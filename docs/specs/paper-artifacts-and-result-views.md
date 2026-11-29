@@ -1044,8 +1044,8 @@ Saving a comment or a reply on a thread the member may send (`can_send`) docks
 the thread at its chat's composer as an "N comments" count. The count opens a
 review list where each thread can be removed. The composer's next message,
 Enter or Send, carries the docked thread ids, and success clears the dock. The
-artifact viewer never docks; its own Send sends
-([viewer](#selection-and-comments)). Whole threads go with their quote and
+artifact viewer docks the same way and keeps its own Send
+([viewer](#selection-and-comments)); threads it sends leave the dock. Whole threads go with their quote and
 place. They ride the send path their target already uses:
 
 | Target | Entry point | Threads arrive as |

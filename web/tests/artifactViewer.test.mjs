@@ -11,6 +11,7 @@ import {
   collapseViewer,
   acceptsArtifactEditMessage,
   artifactOpenChatMessage,
+  artifactCommentDockMessage,
   artifactVersionChanged,
 } from "../src/artifacts/artifactViewerLayout.ts";
 
@@ -106,4 +107,36 @@ test("only a different current version requests a reload, including Undo", () =>
   assert.equal(artifactVersionChanged("one", "one"), false);
   assert.equal(artifactVersionChanged("one", "two"), true);
   assert.equal(artifactVersionChanged("two", "one"), true);
+});
+
+test("viewer comments reach the chat composer and leave it once the viewer sends them", () => {
+  const frame = {};
+  const origin = "http://rcp.test";
+  const docked = { thread_id: "t1", quote: "a chart", text: "label the axes" };
+  const event = (data) => ({ source: frame, origin, data });
+  assert.deepEqual(
+    artifactCommentDockMessage(
+      event({ type: "rcp-comments-docked", version: 1, chat_id: "chat-1", threads: [docked] }),
+      frame,
+      origin,
+    ),
+    { chatId: "chat-1", dock: [docked], remove: [] },
+  );
+  assert.deepEqual(
+    artifactCommentDockMessage(
+      event({ type: "rcp-comments-sent", version: 1, chat_id: "chat-1", thread_ids: ["t1"] }),
+      frame,
+      origin,
+    ),
+    { chatId: "chat-1", dock: [], remove: ["t1"] },
+  );
+  const docking = { type: "rcp-comments-docked", version: 1, chat_id: "chat-1", threads: [docked] };
+  assert.equal(
+    artifactCommentDockMessage({ source: {}, origin, data: docking }, frame, origin),
+    null,
+  );
+  assert.equal(
+    artifactCommentDockMessage(event({ ...docking, chat_id: null }), frame, origin),
+    null,
+  );
 });

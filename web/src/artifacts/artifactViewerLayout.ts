@@ -106,6 +106,42 @@ export function acceptsArtifactEditMessage(
   );
 }
 
+/** A viewer's comments for its chat's composer: threads to dock, or threads the
+ *  viewer itself sent, which leave the composer. Null for any other message. */
+export function artifactCommentDockMessage(
+  event: { source: unknown; origin: string; data: unknown },
+  frame: unknown,
+  origin: string,
+): {
+  chatId: string;
+  dock: { thread_id: string; quote: string; text: string }[];
+  remove: string[];
+} | null {
+  if (!frame || event.source !== frame || event.origin !== origin) return null;
+  const data = event.data as Record<string, unknown> | null;
+  if (!data || data.version !== 1 || typeof data.chat_id !== "string" || !data.chat_id) return null;
+  const text = (value: unknown) => (typeof value === "string" ? value : "");
+  if (data.type === "rcp-comments-docked" && Array.isArray(data.threads))
+    return {
+      chatId: data.chat_id,
+      dock: data.threads
+        .filter((item) => item && typeof item.thread_id === "string")
+        .map((item) => ({
+          thread_id: item.thread_id as string,
+          quote: text(item.quote),
+          text: text(item.text),
+        })),
+      remove: [],
+    };
+  if (data.type === "rcp-comments-sent" && Array.isArray(data.thread_ids))
+    return {
+      chatId: data.chat_id,
+      dock: [],
+      remove: data.thread_ids.filter((id): id is string => typeof id === "string"),
+    };
+  return null;
+}
+
 /** The in-app chat route a viewer asks to open, or null for another message. */
 export function artifactOpenChatMessage(
   event: { source: unknown; origin: string; data: unknown },

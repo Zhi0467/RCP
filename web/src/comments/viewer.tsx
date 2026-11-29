@@ -9,6 +9,7 @@ import { createFrameLocator } from "./viewerFrame.ts";
 import { mountPdf } from "./pdf.ts";
 import { selectionInput } from "./selectionInput.ts";
 import { CommentComposer, type CommentOffer } from "./react/CommentComposer";
+import { dockedThread } from "./react/CommentDock";
 import { CommentPins } from "./react/CommentPins";
 import { CommentRail } from "./react/CommentRail";
 import { useCommentActions } from "./react/useCommentActions";
@@ -37,6 +38,28 @@ interface Surface {
   position(thread: CommentThread): Point | null;
   track(threads: CommentThread[]): void;
   destroy(): void;
+}
+
+/** Saved threads also wait in their chat's composer, when the viewer sits in the app. */
+function toComposer(threads: readonly CommentThread[]) {
+  for (const [chatId, ids] of byChat(threads))
+    window.parent.postMessage(
+      {
+        type: "rcp-comments-docked",
+        version: 1,
+        chat_id: chatId,
+        threads: threads.filter((thread) => ids.includes(thread.thread_id)).map(dockedThread),
+      },
+      location.origin,
+    );
+}
+
+function byChat(threads: readonly CommentThread[]): Map<string, string[]> {
+  const chats = new Map<string, string[]>();
+  for (const thread of threads)
+    if (thread.chat_id)
+      chats.set(thread.chat_id, [...(chats.get(thread.chat_id) ?? []), thread.thread_id]);
+  return chats;
 }
 
 const GONE = "The anchor is gone";
@@ -332,6 +355,11 @@ function ViewerComments({ config }: { config: ViewerConfig }) {
         };
       const result = await client.sendArtifact(config.artifactId, ids, attempt.current.fresh, key);
       keys.current.done();
+      for (const [chatId, sentIds] of byChat(batch))
+        window.parent.postMessage(
+          { type: "rcp-comments-sent", version: 1, chat_id: chatId, thread_ids: sentIds },
+          location.origin,
+        );
       freshRequired.current = false;
       setSent({ queued: Boolean(result.queue_id) });
       if (!result.queue_id && result.operation_id)
@@ -360,7 +388,7 @@ function ViewerComments({ config }: { config: ViewerConfig }) {
     loaded,
     members,
     canPost: canComment,
-    dock: null,
+    dock: toComposer,
     reload,
   });
   failRef.current = comments.showError;
