@@ -344,6 +344,9 @@ def test_orchestrator_chat_takes_human_turns_only_after_the_chain_ends(
                 "stale": "session_stale",
             }[seed]
         )
+        assert resolution["source_operation_id"] == (
+            root.operation_id if seed == "other_provider" else None
+        )
 
 
 def test_orchestrator_chat_turn_blocks_chain_continuation(manifest, tmp_path, monkeypatch):

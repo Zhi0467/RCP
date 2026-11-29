@@ -2274,12 +2274,13 @@ class AgentTaskStoreMixin(StoreMixinBase):
 
     def _orchestrator_session_seed(
         self, connection: sqlite3.Connection, record: AgentTaskRecord, chat_id: str
-    ) -> tuple[str, sqlite3.Row | None] | None:
+    ) -> tuple[str, sqlite3.Row | None, str | None] | None:
         """The orchestrator session an ended chain's first human turn resumes.
 
         None when the chat is no Auto-research chain root on this target. Otherwise
-        the reason code and the newest chain member's orchestrator binding, or no
-        binding when that session cannot continue on this turn's provider and machine.
+        the reason code, the newest chain member's orchestrator binding, or no
+        binding when that session cannot continue on this turn's provider and machine,
+        and the operation a provider switch summarizes.
         """
 
         if self._orchestrator_chat_target(connection, record.project_id, chat_id) != (
@@ -2313,17 +2314,17 @@ class AgentTaskStoreMixin(StoreMixinBase):
             or not binding["native_session_id"]
             or not binding["stage_root"]
         ):
-            return "orchestrator_session_unavailable", None
+            return "orchestrator_session_unavailable", None, None
         # A session the provider already dropped cannot continue here either.
         if binding["recovery_abandoned"]:
-            return "session_recovery_abandoned", None
+            return "session_recovery_abandoned", None, None
         if (dropped := self._dropped_chat_session_reason(connection, binding)) is not None:
-            return dropped, None
+            return dropped, None, None
         previous = json.loads(binding["request_json"])
         reason = native_session_profile_reason(previous, record.request)
         if reason != "current_session":
-            return reason, None
-        return "orchestrator_session", binding
+            return reason, None, binding["operation_id"] if reason == "provider_mismatch" else None
+        return "orchestrator_session", binding, binding["operation_id"]
 
     def _chat_fork_launch(
         self, connection: sqlite3.Connection, record: AgentTaskRecord, chat_id: str
@@ -2544,10 +2545,9 @@ class AgentTaskStoreMixin(StoreMixinBase):
             if current is None and (
                 seed := self._orchestrator_session_seed(connection, record, chat_id)
             ):
-                reason, binding = seed
+                reason, binding, source_operation_id = seed
                 if binding is not None:
                     session_id = binding["native_session_id"]
-                    source_operation_id = binding["operation_id"]
                     record = record.model_copy(
                         update={
                             "stage_machine_id": binding["stage_machine_id"],
