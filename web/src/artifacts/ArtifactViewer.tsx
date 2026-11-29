@@ -165,8 +165,27 @@ export function ArtifactViewer({ onMerge }: { onMerge?: BranchMergeRequest }) {
     setEditing(Boolean(state?.editing_operation_id));
   }, [state]);
   useEffect(() => {
-    if (!target || target.kind !== "artifact") return;
+    if (!target || (target.kind !== "artifact" && target.kind !== "space-artifact")) return;
     const message = (event: MessageEvent) => {
+      const comments = artifactCommentDockMessage(
+        event,
+        iframe.current?.contentWindow,
+        window.location.origin,
+      );
+      if (comments) {
+        const scope = chatDockScope(
+          target.kind === "artifact" ? target.projectId : "space",
+          comments.chatId,
+        );
+        if (comments.sent)
+          undockSent(
+            scope,
+            comments.threads.map((thread) => thread.thread_id),
+          );
+        else dockInScope(scope, comments.threads);
+        return;
+      }
+      if (target.kind !== "artifact") return;
       const chat = artifactOpenChatMessage(
         event,
         iframe.current?.contentWindow,
@@ -174,21 +193,6 @@ export function ArtifactViewer({ onMerge }: { onMerge?: BranchMergeRequest }) {
       );
       if (chat) {
         window.location.hash = chat;
-        return;
-      }
-      const comments = artifactCommentDockMessage(
-        event,
-        iframe.current?.contentWindow,
-        window.location.origin,
-      );
-      if (comments) {
-        const scope = chatDockScope(target.projectId, comments.chatId);
-        if (comments.sent)
-          undockSent(
-            scope,
-            comments.threads.map((thread) => thread.thread_id),
-          );
-        else dockInScope(scope, comments.threads);
         return;
       }
       if (
