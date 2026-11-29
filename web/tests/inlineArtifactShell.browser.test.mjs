@@ -21,7 +21,8 @@ page = b"""<!doctype html><html><body><style>:root{color-scheme:light dark}body{
 d = AgentArtifactDescriptor(artifact_id="a"*24, name="page.html", media_type="text/html", size_bytes=1)
 shell, shell_csp = artifact_viewer_document(d, content_url="/content?version_id=v1", state="temporary", presentation="inline", selectable=True)
 content, _, csp = artifact_content("page.html", "text/html", page, frame_addon=selection_frame_addon(), inline=InlineAppearance("aqua", "dark"))
-print(json.dumps({"shell": shell, "shellCsp": shell_csp, "content": content, "contentCsp": csp}))`,
+svg_shell, svg_csp = artifact_viewer_document(AgentArtifactDescriptor(artifact_id="b"*24, name="plot.svg", media_type="image/svg+xml", size_bytes=1), content_url="/plot.svg", state="temporary", presentation="inline")
+print(json.dumps({"shell": shell, "shellCsp": shell_csp, "content": content, "contentCsp": csp, "svgShell": svg_shell, "svgCsp": svg_csp}))`,
     ],
     { cwd: new URL("../..", import.meta.url), encoding: "utf8" },
   )
@@ -350,4 +351,32 @@ test("a content reload clears the old notice and rejects the previous generation
     await page.evaluate(() => received.filter((v) => v.kind === "rcp-artifact-error").length),
     0,
   );
+});
+
+test("an inline SVG without its own width or height fills its frame", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.route("http://rcp.test/viewer", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: rendered.svgShell,
+        headers: { "Content-Security-Policy": rendered.svgCsp },
+      }),
+    );
+    await page.route("http://rcp.test/plot.svg", (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 330"><rect width="640" height="330"/></svg>',
+      }),
+    );
+    await page.setViewportSize({ width: 390, height: 480 });
+    await page.goto("http://rcp.test/viewer");
+    await page.locator("#previewImage").evaluate((image) => image.decode());
+    const box = await page.locator("#previewImage").boundingBox();
+    assert.equal(Math.round(box.width), 390);
+    assert.equal(Math.round(box.height), Math.round((390 * 330) / 640));
+  } finally {
+    await browser.close();
+  }
 });
