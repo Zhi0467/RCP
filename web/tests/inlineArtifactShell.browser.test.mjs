@@ -17,7 +17,7 @@ from rcp.artifact_comments import selection_frame_addon
 from rcp.artifact_views import InlineAppearance, artifact_content, artifact_viewer_document
 page = b"""<!doctype html><html><body><style>:root{color-scheme:light dark}body{margin:0}.box{height:500px;width:100%}</style>
 <div class=box id=box></div><button id=grow onclick="box.style.height='700px'">grow</button>
-<p id=ink style="color:var(--rcp-ink)">ink</p></body></html>"""
+<p id=ink style="color:light-dark(rgb(1, 2, 3), rgb(4, 5, 6))">ink</p></body></html>"""
 d = AgentArtifactDescriptor(artifact_id="a"*24, name="page.html", media_type="text/html", size_bytes=1)
 shell, shell_csp = artifact_viewer_document(d, content_url="/content?version_id=v1", state="temporary", presentation="inline", selectable=True)
 content, _, csp = artifact_content("page.html", "text/html", page, frame_addon=selection_frame_addon(), inline=InlineAppearance("aqua", "dark"))
@@ -88,7 +88,7 @@ test("an inline artifact fills its fixed frame, blends in dark mode, and selects
     );
     assert.equal(
       await artifact.evaluate(() => getComputedStyle(document.getElementById("ink")).color),
-      "rgb(229, 235, 242)",
+      "rgb(4, 5, 6)",
     );
     assert.equal(
       await artifact.evaluate(() => getComputedStyle(document.body).backgroundColor),

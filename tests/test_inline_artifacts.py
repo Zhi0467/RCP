@@ -13,7 +13,7 @@ from rcp.agents.artifact_contract import (
     REFERENCE_SCOPES,
     artifact_contract,
 )
-from rcp.artifact_theme import ARTIFACT_THEME_TOKENS, artifact_theme_css, theme_tokens
+from rcp.artifact_theme import ARTIFACT_THEME_TOKENS, theme_tokens
 from rcp.artifact_views import (
     InlineAppearance,
     artifact_content,
@@ -72,19 +72,15 @@ def test_a_declared_doctype_leads_the_page_so_it_renders_in_standards_mode() -> 
 
 
 @pytest.mark.parametrize(("theme", "mode"), [("aqua", "dark"), ("classic", "light")])
-def test_inline_html_paints_with_the_reply_theme(theme, mode) -> None:
-    """Every frame in the chain names the same scheme, or the browser paints an opaque backdrop. The
-    theme precedes the page's markup so the page's rules still win.
-    """
+def test_inline_html_takes_only_the_reply_scheme(theme, mode) -> None:
+    """Every frame in the chain names the same scheme, or the browser paints an opaque backdrop."""
     appearance = InlineAppearance(theme, mode)
     document, media_type, csp = artifact_content("game.html", "text/html", PAGE, inline=appearance)
     assert media_type == "text/html"
     page = _srcdoc(str(document))
     assert f":root{{color-scheme:{mode}}}" in str(document).split("<iframe")[0]
-    assert artifact_theme_css(theme, mode) in page
-    for name, value in theme_tokens(theme, mode).items():
-        assert f"--rcp-{name}:{value};" in page
-    assert page.index(artifact_theme_css(theme, mode)) < page.index("<html>")
+    assert f":root{{color-scheme:{mode}!important}}" in page
+    assert "--rcp-" not in page
     assert 'sandbox="allow-scripts"' in str(document)
     assert "connect-src 'none'" in html.unescape(page)
     assert "allow-same-origin" not in str(document)
@@ -160,12 +156,10 @@ def test_the_inline_shell_has_no_chrome() -> None:
     assert "inlineConfig" not in panel
 
 
-def test_the_agent_is_told_to_embed_with_the_tokens_and_bound_rcp_applies() -> None:
-    """Every advertised token is one the frame actually receives."""
+def test_the_agent_is_told_to_embed_within_the_bound_rcp_applies() -> None:
     contract = artifact_contract("/stage/turns/op/artifacts")
     assert "![" in contract and "(/stage/turns/op/artifacts/" in contract
-    for name in ARTIFACT_THEME_TOKENS:
-        assert f"--rcp-{name}" in contract
+    assert "--rcp-" not in contract
     assert f"{ARTIFACT_INLINE_HEIGHT_PX}px" in contract
     assert set(theme_tokens("aqua", "light")) == set(ARTIFACT_THEME_TOKENS)
     for scope, reach in REFERENCE_SCOPES.items():
@@ -214,13 +208,13 @@ def test_stored_routes_serve_the_inline_presentation(manifest, tmp_path: Path) -
             params={"presentation": "inline", "theme": "classic", "color_mode": "dark"},
         )
         assert content.status_code == 200
-        assert artifact_theme_css("classic", "dark") in _srcdoc(content.text)
+        assert ":root{color-scheme:dark!important}" in _srcdoc(content.text)
 
         fallback = client.get(
             f"{base}/{game.artifact_id}/content",
             params={"presentation": "inline", "theme": "neon", "color_mode": "dim"},
         )
-        assert artifact_theme_css("aqua", "light") in _srcdoc(fallback.text)
+        assert ":root{color-scheme:light!important}" in _srcdoc(fallback.text)
 
         text = client.get(f"{base}/{notes.artifact_id}/viewer", params={"presentation": "inline"})
         assert '"selectable": true' in text.text

@@ -91,9 +91,8 @@ Make the report visual first. Give each main finding a figure, such as a chart
 of the measured values, a before-and-after comparison, a diagram of how the
 Evidence bears on the Hypotheses and Decisions, or a timeline of attempts when
 their order matters. A figure replaces prose and tables rather than decorating
-them. Draw figures with inline SVG or HTML and CSS, using `currentColor` or the
-`--rcp-*` colour variables with a fallback so they read in light and dark
-pages; keep every one honest about missing evidence and uncertainty. The HTML
+them. Draw figures with inline SVG or HTML and CSS, using `currentColor` or
+`light-dark(<light>, <dark>)` so they read in light and dark pages; keep every one honest about missing evidence and uncertainty. The HTML
 must remain useful in RCP's opaque sandbox without network resources.
 
 State why the episode ended and distinguish observations from interpretation.

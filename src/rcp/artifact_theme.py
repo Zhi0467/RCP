@@ -1,8 +1,9 @@
 """The app's appearance as artifact surfaces see it, from one table.
 
-The viewer shell paints its own chrome with these values, an inline artifact frame
-receives them as `--rcp-*` custom properties, and the agent's prompt lists the same
-names. A theme the shell cannot learn falls back to the app's default, Aqua light.
+The viewer shell paints its own chrome with these values, and RCP's own inline
+Markdown and text rendering receives them as `--rcp-*` custom properties. An agent's
+HTML page gets only the reply's `color-scheme`. A theme the shell cannot learn
+falls back to the app's default, Aqua light.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ ArtifactColorMode = Literal["light", "dark"]
 DEFAULT_THEME: ArtifactTheme = "aqua"
 DEFAULT_COLOR_MODE: ArtifactColorMode = "light"
 
-# What each token is for, in the words the agent's prompt uses.
+# What each token is for.
 ARTIFACT_THEME_TOKENS: dict[str, str] = {
     "ink": "body text",
     "muted": "secondary text, axis labels, captions",
@@ -177,7 +178,7 @@ def shell_theme_css() -> str:
 
 
 def artifact_theme_css(theme: ArtifactTheme, mode: ArtifactColorMode) -> str:
-    """Zero-specificity defaults an inline frame paints with until its own CSS speaks.
+    """Zero-specificity defaults RCP's inline Markdown and text rendering paints with.
 
     Every frame in the chain must declare the same `color-scheme`, or the browser
     paints an opaque backdrop behind the nested document. A page's own `light dark`
