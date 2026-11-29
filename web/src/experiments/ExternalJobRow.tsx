@@ -46,7 +46,12 @@ export function ExternalJobRow({
         </time>
         <code title={watcher.log_path}>{shortPath(watcher.log_path)}</code>
       </span>
-      {cancellation.last_error && <span role="alert">{cancellation.last_error}</span>}
+      {cancellation.last_error &&
+        (watcher.status === "degraded" ? (
+          <span role="alert">{cancellation.last_error}</span>
+        ) : (
+          <span className="watcher-note">{cancellation.last_error}</span>
+        ))}
       {cancellation.cancel_requested_by && (
         <span className="watcher-note">
           Cancel requested by {cancellation.cancel_requested_by_name || "a member"}

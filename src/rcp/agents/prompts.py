@@ -239,7 +239,7 @@ PAPER_POINTER_LABEL = "the Paper (folder; read-only unless your write boundary n
 PROVIDER_NATIVE_SUBAGENT_LIFETIME = """Provider-native subagents must finish inside the turn. Wait for their results before replying.
 Only helper and scheduler jobs outlive a turn. RCP-managed workers keep their own lifecycle."""
 
-CHAT_MASTER_CONTEXT_VERSION = 33
+CHAT_MASTER_CONTEXT_VERSION = 34
 
 # Staged RCP commands are written against this placeholder; the contract names the current
 # command client once, and a continuation that changes it sends `patch.command_client`.
@@ -639,8 +639,9 @@ def compute_connection_section(connections: list[dict[str, str]] | None) -> str:
 WATCHER_FOLDER_CONTRACT = """Each JSON file in `watchers/` is one of your watchers. It wakes you once when
 all of its checks finish. To arm one, create `watchers/<watcher_id>.json` with a
 short `purpose` and a nonempty `checks` list. Each check has a `check_command`,
-`log_path`, and `cwd`. Use absolute paths. The command only observes and exits
-1 while the work continues, 0 on completion, or another status on failure.
+`log_path`, and `cwd`. Use absolute paths. The command only observes. It exits
+1 while the work continues and 0 once the work has ended, whatever its outcome.
+Another status means the check itself cannot tell; RCP shows it as failing.
 A check may add `cancel_command` that ends exactly that job. Only a member's
 Cancel runs it, and that Cancel also ends the watcher.
 For a graph condition use `graph` instead of `checks`, e.g.
@@ -969,9 +970,9 @@ _INLINE_CONTINUATION_RULES = {
 
 
 # Bumped by hand when the stable policy prose of `discuss_task_contract` changes.
-DISCUSS_POLICY_VERSION = "discuss-v19"
+DISCUSS_POLICY_VERSION = "discuss-v20"
 # Bumped by hand when the stable policy prose of `work_task_contract` changes.
-WORK_POLICY_VERSION = "work-v47"
+WORK_POLICY_VERSION = "work-v48"
 
 
 class PromptFactory:
