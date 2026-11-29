@@ -681,7 +681,7 @@ DIGEST_LANDING_EVENT_LIMIT = 1000
 # Personal sign-in capabilities expire even if the backend remains running.
 OWNER_SIGN_IN_TTL_MINUTES = 10
 
-# Host browser lifecycle; CLI idle values convert to milliseconds at launch.
+# RCP closes a host browser no turn has held for this long.
 BROWSER_SESSION_IDLE_SECONDS = 1800
 # An agent's artifact preview exits on its own after this long without a request,
 # since a Discuss shell may not be allowed to kill it.
