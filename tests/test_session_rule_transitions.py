@@ -262,3 +262,30 @@ async def test_report_human_success_preserves_experiment_report_rebootstrap(mani
     assert not store.episode_report_rebootstrap_pending(
         "project", report.session_id, stage_machine_id="backend", stage_root=str(stage)
     )
+
+
+def test_a_work_turn_that_reopens_the_master_states_the_browser(session):
+    from rcp.providers.browser_grant import BrowserGrant
+    from rcp.runs.tasks.work import _prepare_work_chat_prompt
+
+    store, stage, request, task, succeed = session
+    experiment = task("experiment", episode=True)
+    record_session_master(store, experiment.operation_id, "experiment contract", "experiment-key")
+    succeed(experiment)
+    grant = BrowserGrant(
+        requested=True, status="granted", session_name="rcp-browser", invocation_dir=str(stage)
+    )
+    prompt, _ = _prepare_work_chat_prompt(
+        task("human-next"),
+        request.model_copy(update={"session_id": "session"}),
+        local_stage=stage,
+        remote_stage=None,
+        artifact_path=str(stage / "artifacts"),
+        master_context="chat contract",
+        stable_values={},
+        skill_pointers=[],
+        attachment_pointers=[],
+        ontology_extensions=False,
+        browser_grant=grant,
+    )
+    assert "rcp-browser" in prompt
