@@ -20,8 +20,10 @@ from tests.test_dispatch_authority import _authorizer, _work_authority, _work_re
 from tests.test_storage import _task_record
 
 
-@pytest.mark.parametrize("kind", ["project_chat", "space_chat"])
+@pytest.mark.parametrize("kind", ["project_chat", "space_chat", "experiment_chat"])
 def test_provider_switch_seeds_actual_first_turn(manifest, tmp_path, monkeypatch, kind):
+    plain = kind == "experiment_chat"
+    kind = "project_chat" if plain else kind
     data_dir = tmp_path / "data"
     app = create_named_app(str(manifest.path), data_dir=data_dir)
     store = app.state.background_tasks.store
@@ -122,7 +124,7 @@ def test_provider_switch_seeds_actual_first_turn(manifest, tmp_path, monkeypatch
 
     request = _work_request().model_copy(
         update={
-            "chat_id": thread.thread_id,
+            "chat_id": str(uuid.uuid4()) if plain else thread.thread_id,
             "provider": "claude",
             "browser_requested": False,
             "run_on": BACKEND_MACHINE_ID,

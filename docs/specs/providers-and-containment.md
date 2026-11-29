@@ -1990,8 +1990,10 @@ fenced without blocking other owners' acquisition. A partly written install
 reads as not installed, so Install can repair it. While Install holds the host
 lock, readiness and a second Install answer `installing` at once instead of
 waiting for the lock; the machine card re-checks until it settles.
-Closing an active owner waits for its last lease to finish. Idle timeout
-is passed in milliseconds from the seconds-based limit. Failed remote cleanup
+Closing an active owner waits for its last lease to finish. The browser never
+times out on its own, since a turn may hold it for hours without a command; the
+next ensure closes any owner that no lease has held for
+`BROWSER_SESSION_IDLE_SECONDS`. Failed remote cleanup
 and release remain durable and retry on later ensure or install calls, one
 queued operation per call. Replayed close requests do not prune old epochs from
 stale retention snapshots; a fresh ensure or close owns that pruning. Before

@@ -291,7 +291,7 @@ by a Space turn that itself carried the member's message. Question follow-ups,
 wakes, and handoffs sent from a wake do not.
 
 Each thread keeps one native session, which the provider compacts. Before a
-provider switch's first turn, project and Space threads ask the old provider to
+provider switch's first turn, every chat, private thread or not, asks the old provider to
 summarize its captured native session in one read-only turn, using the existing
 branched-chat fork path in a temporary working directory for local Claude and
 Codex launches. Remote summaries resume the original session and append their
@@ -311,8 +311,8 @@ authority. `staged_history_seed` stages each seed as a content-addressed file in
 the thread's own private stage, which only its owner's turns read. The prompt
 carries one pointer that says to read the file again after a compaction. The compacted seed is retained in the
 task's immutable database contract so a same-task restart reuses it without
-another summary call. Other fresh starts retain their existing
-reasons and receive the tail, bounded by `AGENT_THREAD_TAIL_MAX_MESSAGES` and
+another summary call. Other fresh starts of a private thread, and of any chat whose
+new session replaces an earlier one, retain their existing reasons and receive the tail, bounded by `AGENT_THREAD_TAIL_MAX_MESSAGES` and
 `AGENT_THREAD_TAIL_MAX_BYTES`, newest kept. An older message that does not fit
 ends the tail; a newest message that alone exceeds the budget is cut to fit and
 marked `truncated`, so the tail is never empty. Summary calls use the fixed
@@ -576,8 +576,8 @@ chat had in another native session since that session's last turn.
 Every resolution records `chat_session_resolution`. Fresh-session reasons are
 `no_session_yet`, `session_history_only`, `session_recovery_abandoned`,
 `session_stage_unavailable`, `session_stale`, `session_context_unavailable`,
-`orchestrator_session_unavailable`, `provider_mismatch`, `machine_mismatch`, `login_switch`, or
-`consolidation` (every nightly turn starts fresh). Private provider switches use
+`orchestrator_session_unavailable`, `machine_mismatch`, `login_switch`, or
+`consolidation` (every nightly turn starts fresh). Provider switches use
 `provider_switch_compacted` or `provider_switch_tail` as described under
 [Private agent threads](#private-agent-threads).
 Task views project the latest receipt's outcome and reason code for both project
