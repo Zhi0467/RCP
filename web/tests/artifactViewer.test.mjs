@@ -112,7 +112,7 @@ test("only a different current version requests a reload, including Undo", () =>
 test("viewer comments reach the chat composer and leave it once the viewer sends them", () => {
   const frame = {};
   const origin = "http://rcp.test";
-  const docked = { thread_id: "t1", post_id: "p1", quote: "a chart", text: "label the axes" };
+  const docked = { thread_id: "t1", quote: "a chart", text: "label the axes" };
   const event = (data) => ({ source: frame, origin, data });
   assert.deepEqual(
     artifactCommentDockMessage(

@@ -41,7 +41,7 @@ interface Surface {
 }
 
 /** Saved threads also wait in their chat's composer, when the viewer sits in the app;
- *  threads the viewer sent leave it unless a newer reply docked them since. */
+ *  threads the viewer sent leave it. */
 function postToComposer(
   type: "rcp-comments-docked" | "rcp-comments-sent",
   threads: readonly CommentThread[],

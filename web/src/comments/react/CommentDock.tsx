@@ -6,8 +6,6 @@ import type { CommentThread } from "../types.ts";
 /** A thread waiting at a composer: what its chip and review row show. */
 export interface DockedThread {
   thread_id: string;
-  /** The last post when docked, so a send removes only what it carried. */
-  post_id: string;
   quote: string;
   text: string;
 }
@@ -19,7 +17,6 @@ export function dockedThread(thread: CommentThread): DockedThread {
   const last = thread.posts[thread.posts.length - 1];
   return {
     thread_id: thread.thread_id,
-    post_id: last?.post_id ?? "",
     quote: anchorQuote(thread.anchor) || thread.anchor.where || "",
     text: last?.text ?? "",
   };
@@ -52,14 +49,11 @@ export function dockInScope(scope: string, threads: readonly DockedThread[]) {
   writeDock(scope, [...kept, ...threads]);
 }
 
-/** Takes threads another surface sent off a composer, unless a newer post docked them since. */
-export function undockSent(scope: string, sent: readonly DockedThread[]) {
+/** Takes sent threads off a composer; a send carries each whole thread as stored. */
+export function undockSent(scope: string, threadIds: readonly string[]) {
   writeDock(
     scope,
-    (docks.get(scope) ?? NONE).filter(
-      (item) =>
-        !sent.some((done) => done.thread_id === item.thread_id && done.post_id === item.post_id),
-    ),
+    (docks.get(scope) ?? NONE).filter((item) => !threadIds.includes(item.thread_id)),
   );
 }
 
@@ -82,7 +76,7 @@ export function useCommentDock(scope: string) {
     [scope],
   );
   const clear = useCallback(
-    (carried: readonly DockedThread[]) => undockSent(scope, carried),
+    (threadIds: readonly string[]) => undockSent(scope, threadIds),
     [scope],
   );
   return { items, dock, remove, clear, open, setOpen };

@@ -183,7 +183,11 @@ export function ArtifactViewer({ onMerge }: { onMerge?: BranchMergeRequest }) {
       );
       if (comments) {
         const scope = chatDockScope(target.projectId, comments.chatId);
-        if (comments.sent) undockSent(scope, comments.threads);
+        if (comments.sent)
+          undockSent(
+            scope,
+            comments.threads.map((thread) => thread.thread_id),
+          );
         else dockInScope(scope, comments.threads);
         return;
       }
