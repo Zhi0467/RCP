@@ -1357,6 +1357,8 @@ an observer still unobservable after as many consecutive errors as a group membe
 needs wakes its agent once with the error, alone or in its group, and then stops
 checking. A lone check that loses sight of its job, as `squeue` does once Slurm
 forgets a finished job, therefore cannot hold its episode shut.
+A watcher that has woken its agent or closed delivery shows each check finished;
+an unobservable check's last error stays as a note, not a failure.
 
 Shell completion reports operational liveness, not scientific success. The
 Experiment watcher-state file and generic Work wake message, including child
