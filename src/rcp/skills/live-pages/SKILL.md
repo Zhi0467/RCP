@@ -41,9 +41,8 @@ knows what it shows.
 
 Embed the page where the reader needs it, with Markdown image syntax and its
 absolute artifact path, so it keeps updating inside the reply itself. There the
-page is painted with the reply's theme: draw with the `--rcp-*` custom
-properties the prompt lists, each with a fallback for Expand and downloads,
-leave the background transparent, and size from content and width rather than
+page follows the reply's light or dark mode: draw colors with
+`light-dark(<light>, <dark>)`, leave the background transparent, and size from content and width rather than
 the viewport. For the first example below, the reply would carry
 `![Training loss](<artifact directory>/training-loss.html)` where the reader
 needs the curve. The examples stay minimal; a real dashboard labels its axes,
@@ -58,7 +57,7 @@ After `launch --key training` starts a job that appends records such as
 <!doctype html><title>Training loss</title>
 <script type="application/json" id="rcp-live">{"version":1,"needs":[{"kind":"job","key":"training"},{"kind":"file","path":"/project/runs/training/metrics.jsonl","read":"tail","format":"jsonl"}]}</script>
 <p id="state">Waiting for observations</p>
-<svg viewBox="0 0 600 220" aria-label="Loss by training step"><polyline id="curve" style="fill:none;stroke:var(--rcp-accent, #2563eb);stroke-width:2"/></svg>
+<svg viewBox="0 0 600 220" aria-label="Loss by training step"><polyline id="curve" style="fill:none;stroke:light-dark(#2563eb, #60a5fa);stroke-width:2"/></svg>
 <script>
 addEventListener('message', ({data}) => {
   if (data?.kind !== 'rcp-live-data') return;

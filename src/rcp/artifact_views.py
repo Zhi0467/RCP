@@ -87,10 +87,15 @@ class InlineAppearance:
 
 
 def inline_frame_addon(appearance: InlineAppearance) -> FrameAddon:
-    """Paint the page with the reply's theme; its frame's height is fixed by the chat."""
+    """Set the page's light or dark scheme to the reply's; the chat fixes its frame's height.
+
+    Every frame in the chain must declare the same `color-scheme`, or the browser
+    paints an opaque backdrop behind the nested document. The page's own colors
+    are left as written.
+    """
 
     return FrameAddon(
-        frame_style=artifact_theme_css(appearance.theme, appearance.mode),
+        frame_style=f":root{{color-scheme:{appearance.mode}!important}}",
         wrapper_style=f":root{{color-scheme:{appearance.mode}}}",
         frame_script="",
         wrapper_script="",
