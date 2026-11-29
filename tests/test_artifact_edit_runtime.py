@@ -1277,3 +1277,22 @@ def test_an_unreadable_tracked_file_records_an_unverified_failure(manifest, tmp_
         tracked.chmod(0o600)
     [receipt] = execution.store.agent_task_artifact_edit_outcomes(["edit"])["edit"]
     assert receipt.payload["reason"] == "unverified"
+
+
+def test_an_ordinary_turn_publishes_its_in_place_episode_report_revision(manifest, tmp_path):
+    app, request, execution, _, workspace = _setup(manifest, tmp_path)
+    report = _stored_artifact(
+        app,
+        "origin",
+        "episode-report.html",
+        b"<p>report</p>",
+        supplier="episode_ending",
+        episode_id="episode-1",
+    )
+    tracked = workspace / "turns" / "origin" / "artifacts" / report.name
+    tracked.parent.mkdir(parents=True)
+    tracked.write_bytes(b"<p>report v2</p>")
+    plain = request.model_copy(update={"artifact_context": None, "artifact_edit": None})
+    published = _finalize(app, plain, execution, workspace / "turns" / "next" / "artifacts")
+    assert report.artifact_id in [artifact.artifact_id for artifact in published]
+    assert execution.store.read_artifact_bytes(report.artifact_id) == b"<p>report v2</p>"

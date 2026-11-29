@@ -917,7 +917,9 @@ to node chat. Orchestrator replies go to Runs as delivered mail with a labelled
 answer. There is no new-chat routing, current-view routing, or implicit master reopening.
 
 Artifacts track their origin-stage path and last recorded digest, using the first
-version for legacy artifacts. Space turns use this same lifecycle without project
+version for legacy artifacts. Turn artifacts and episode reports both track, so
+any later turn on that stage that changes a report in place publishes its next
+version. Space turns use this same lifecycle without project
 live-data authority. Their owner-checked state read supplies the loaded version
 and a pinned viewer URL to the shared inline renderer; the member's Agent
 watermark refreshes it after publication. Comments carry that displayed version,
