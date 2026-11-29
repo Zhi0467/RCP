@@ -346,11 +346,7 @@ def _prepare_work_chat_prompt(
     )
     if question_part:
         prompt += "\n\n" + question_part
-    if (
-        node == "session_start"
-        and browser_grant is not None
-        and browser_grant.status != "not_requested"
-    ):
+    if master.bootstrap and browser_grant is not None and browser_grant.status != "not_requested":
         prompt += "\n\n" + browser_prompt_line(browser_grant)
     return prompt, _stage_chat_turn_contract(execution, local_stage, remote_stage, prompt)
 
