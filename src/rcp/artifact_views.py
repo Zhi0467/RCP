@@ -202,6 +202,7 @@ def artifact_viewer_document(
             content_url=content_url,
             live=(live_url, descriptor.artifact_id) if live_url else None,
             selectable=selectable,
+            vector=descriptor.media_type == "image/svg+xml",
         )
     error_channel = secrets.token_hex(16)
     if kind == "html":
@@ -281,8 +282,11 @@ def inline_viewer_document(
     live: tuple[str, str] | None,
     selectable: bool,
     follow_appearance: bool = True,
+    vector: bool = False,
 ) -> tuple[str, str]:
     """The same shell inside a reply: no chrome, transparent, filling its fixed frame.
+
+    A `vector` image may carry no size of its own, so it takes the frame's width.
 
     The chat owns the artifact's actions around it. Agent HTML keeps its unchanged
     opaque sandbox one frame further in; this shell adds no capability to it.
@@ -294,8 +298,9 @@ def inline_viewer_document(
         content_url = _error_content_url(content_url, error_channel)
     title = html.escape(name, quote=True)
     url = html.escape(content_url, quote=True)
+    image_class = ' class="vector"' if vector else ""
     preview = (
-        f'<img id="previewImage" src="{url}" alt="{title}">'
+        f'<img id="previewImage"{image_class} src="{url}" alt="{title}">'
         if kind == "image"
         else f'<iframe id="preview" sandbox="allow-scripts" title="{title}"></iframe>'
     )
@@ -337,7 +342,7 @@ def inline_viewer_document(
 {_THEME_TOKENS_CSS}
 *{{box-sizing:border-box}}html,body{{margin:0;background:transparent;color:var(--ink);font:15px/1.5 var(--ui)}}
 html,body,.canvas{{height:100%}}.canvas{{position:relative}}iframe{{display:block;border:0;width:100%;height:100%;background:transparent}}
-#previewImage{{display:block;max-width:100%;max-height:100vh;height:auto;border-radius:var(--radius)}}
+#previewImage{{display:block;max-width:100%;max-height:100vh;height:auto;border-radius:var(--radius)}}#previewImage.vector{{width:100vw}}
 body:has(#previewImage){{display:flex;align-items:center;justify-content:center}}.canvas:has(#previewImage){{display:inline-block;max-width:100%;height:auto}}#boxLayer{{position:absolute;inset:0;cursor:crosshair}}
 {_VIDEO_STYLE + "#videoPreview{max-height:100vh}" if kind == "video" else ""}
 </style></head><body><main class="canvas">{preview}</main>{script_markup}</body></html>"""
