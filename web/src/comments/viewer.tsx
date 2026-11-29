@@ -40,18 +40,26 @@ interface Surface {
   destroy(): void;
 }
 
-/** Saved threads also wait in their chat's composer, when the viewer sits in the app. */
-function toComposer(threads: readonly CommentThread[]) {
+/** Saved threads also wait in their chat's composer, when the viewer sits in the app;
+ *  threads the viewer sent leave it unless a newer reply docked them since. */
+function postToComposer(
+  type: "rcp-comments-docked" | "rcp-comments-sent",
+  threads: readonly CommentThread[],
+) {
   for (const [chatId, ids] of byChat(threads))
     window.parent.postMessage(
       {
-        type: "rcp-comments-docked",
+        type,
         version: 1,
         chat_id: chatId,
         threads: threads.filter((thread) => ids.includes(thread.thread_id)).map(dockedThread),
       },
       location.origin,
     );
+}
+
+function toComposer(threads: readonly CommentThread[]) {
+  postToComposer("rcp-comments-docked", threads);
 }
 
 function byChat(threads: readonly CommentThread[]): Map<string, string[]> {
@@ -355,11 +363,7 @@ function ViewerComments({ config }: { config: ViewerConfig }) {
         };
       const result = await client.sendArtifact(config.artifactId, ids, attempt.current.fresh, key);
       keys.current.done();
-      for (const [chatId, sentIds] of byChat(batch))
-        window.parent.postMessage(
-          { type: "rcp-comments-sent", version: 1, chat_id: chatId, thread_ids: sentIds },
-          location.origin,
-        );
+      postToComposer("rcp-comments-sent", batch);
       freshRequired.current = false;
       setSent({ queued: Boolean(result.queue_id) });
       if (!result.queue_id && result.operation_id)

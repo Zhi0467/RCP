@@ -1,4 +1,4 @@
-import { chatDockScope, dockInScope, undockInScope } from "../comments/react/CommentDock";
+import { chatDockScope, dockInScope, undockSent } from "../comments/react/CommentDock";
 import { researchViewsProfile } from "../graph/researchViewResources";
 import { CopyReferenceButton } from "../core/CopyReferenceButton";
 import { graphTargetFromHash, projectViewHash } from "../core/graphTarget";
@@ -183,8 +183,8 @@ export function ArtifactViewer({ onMerge }: { onMerge?: BranchMergeRequest }) {
       );
       if (comments) {
         const scope = chatDockScope(target.projectId, comments.chatId);
-        dockInScope(scope, comments.dock);
-        undockInScope(scope, comments.remove);
+        if (comments.sent) undockSent(scope, comments.threads);
+        else dockInScope(scope, comments.threads);
         return;
       }
       if (

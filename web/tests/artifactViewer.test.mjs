@@ -120,15 +120,15 @@ test("viewer comments reach the chat composer and leave it once the viewer sends
       frame,
       origin,
     ),
-    { chatId: "chat-1", dock: [docked], remove: [] },
+    { chatId: "chat-1", sent: false, threads: [docked] },
   );
   assert.deepEqual(
     artifactCommentDockMessage(
-      event({ type: "rcp-comments-sent", version: 1, chat_id: "chat-1", thread_ids: ["t1"] }),
+      event({ type: "rcp-comments-sent", version: 1, chat_id: "chat-1", threads: [docked] }),
       frame,
       origin,
     ),
-    { chatId: "chat-1", dock: [], remove: ["t1"] },
+    { chatId: "chat-1", sent: true, threads: [docked] },
   );
   const docking = { type: "rcp-comments-docked", version: 1, chat_id: "chat-1", threads: [docked] };
   assert.equal(

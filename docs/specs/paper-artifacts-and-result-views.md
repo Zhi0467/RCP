@@ -593,7 +593,7 @@ colors, and applies the launcher's idle timeout. Other turns use logic checks.
 | Type | Presentation |
 | --- | --- |
 | HTML | It opens in the sandboxed viewer without a thumbnail. |
-| Raster or SVG | It opens in the viewer and as an inline picture. |
+| Raster or SVG | It opens in the viewer and as an inline picture. An inline SVG takes the frame's width, since one with only a `viewBox` has no size of its own. |
 | Video | It uses the native player in chat and the viewer, with whole-file comments. |
 | Markdown | The packaged shared chat Markdown and KaTeX renderer runs in an opaque frame. Raw HTML, links and image references remain inert. |
 | Text, data, code, or notebook | It displays as escaped numbered text. Valid JSON and notebooks are formatted. |
