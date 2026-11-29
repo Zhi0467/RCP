@@ -261,6 +261,16 @@ test("inside a project, Agents opens the member's thread with the team list one 
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await mockApi(page, []);
+    await page.route("**/api/projects/*/chat-display", (route) =>
+      route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          archived: ["Kernel profile for block size 64"],
+          titles: {},
+          pinned: [],
+        }),
+      }),
+    );
     await page.goto(
       `http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/agentThreads.html?view=project`,
     );
@@ -275,11 +285,11 @@ test("inside a project, Agents opens the member's thread with the team list one 
     await expand.click();
     const options = list.getByRole("option");
     assert.match(await options.first().getAttribute("aria-label"), /^Moss,/);
-    assert.equal(await options.count(), 3);
+    assert.equal(await options.count(), 2);
     // The member's own row counts like every other listed row, folded or not.
     const all = list.locator('.agent-list-filters [data-filter="all"] span');
-    assert.equal(Number(await all.textContent()), 3);
-    assert.equal(folded, 3);
+    assert.equal(Number(await all.textContent()), 2);
+    assert.equal(folded, 2);
     await page.waitForTimeout(150);
     if (shots) await page.screenshot({ path: `${shots}/project-agents-team-list-1440.png` });
     assert.deepEqual(errors, []);

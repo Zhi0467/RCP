@@ -451,6 +451,9 @@ export function ChatsWorkspace({
     unreadChatIds,
     query,
   );
+  const allCount =
+    Object.values(activeGroups).reduce((total, rows) => total + rows.length, 0) +
+    (ownThread ? 1 : 0);
   // The member's own thread counts in All, and in Working while its turn runs.
   const ownThreadLive = ownThread !== null && threadIsLive(ownThread.thread);
   const ownThreadListed =
@@ -995,8 +998,7 @@ export function ChatsWorkspace({
                 value === "archived"
                   ? archivedCount
                   : value === "all"
-                    ? Object.values(activeGroups).reduce((total, rows) => total + rows.length, 0) +
-                      (ownThread ? 1 : 0)
+                    ? allCount
                     : activeGroups[value].length + (ownThreadLive ? 1 : 0);
               return (
                 <button
@@ -1202,9 +1204,7 @@ export function ChatsWorkspace({
                       type="button"
                     >
                       <PanelLeft size={16} />
-                      <span className="team-count">
-                        {filteredConversations.length + (ownThread ? 1 : 0)}
-                      </span>
+                      <span className="team-count">{allCount}</span>
                     </button>
                     <button
                       aria-label="Show the agents board"
