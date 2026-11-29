@@ -118,6 +118,20 @@ def test_lru_idle_selection(host, tmp_path):
     assert host.live == {"second", "third"}
 
 
+def test_a_held_browser_never_idles_out_and_rcp_closes_it_once_idle(host, tmp_path):
+    host.limits["cap"] = 2
+    host.ensure()
+    host.release()
+    record = json.loads(host.record_path("first").read_text())
+    record["last_used"] -= host.limits["idle"] + 1
+    host.record_path("first").write_text(json.dumps(record))
+    second = Host(request(tmp_path, "second"))
+    second.limits["cap"] = 2
+    second.ensure()
+    assert host.closes == ["first"]
+    assert host.live == {"second"}
+
+
 def test_killed_daemon_is_lost_and_next_ensure_restarts(host):
     host.ensure()
     host.live.clear()
@@ -156,7 +170,7 @@ def test_pinned_config_and_environment_override_ambient_attachment(tmp_path, mon
     assert "PLAYWRIGHT_MCP_CDP_ENDPOINT" not in runtime.env
     assert "PLAYWRIGHT_MCP_HEADLESS" not in runtime.env
     assert "NODE_OPTIONS" not in runtime.env
-    config = pinned_config("/owned/chromium", tmp_path / "profile", tmp_path / "out", 7)
+    config = pinned_config("/owned/chromium", tmp_path / "profile", tmp_path / "out")
     browser = config["browser"]
     assert config["extension"] is False
     assert browser["cdpEndpoint"] is browser["remoteEndpoint"] is None
@@ -164,7 +178,7 @@ def test_pinned_config_and_environment_override_ambient_attachment(tmp_path, mon
     assert browser["launchOptions"]["headless"] is True
     assert browser["launchOptions"]["executablePath"] == "/owned/chromium"
     assert browser["launchOptions"]["args"] == []
-    assert config["timeouts"]["idle"] == 7000
+    assert config["timeouts"]["idle"] == 0
 
 
 def test_owner_tokens_cannot_escape_storage(tmp_path):

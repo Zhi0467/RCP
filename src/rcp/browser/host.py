@@ -142,8 +142,12 @@ def host_lock(root: Path, timeout: float, *, report_install: bool = False):
             fcntl.flock(lock, fcntl.LOCK_UN)
 
 
-def pinned_config(executable: str, profile: Path, output: Path, idle: float) -> dict:
-    """Explicit nulls replace ambient values in 0.1.22's shallow option merges."""
+def pinned_config(executable: str, profile: Path, output: Path) -> dict:
+    """Explicit nulls replace ambient values in 0.1.22's shallow option merges.
+
+    The daemon never idles out on its own: a turn may hold it for hours without a
+    command. RCP closes it once no turn has held it for the idle limit.
+    """
     return {
         "extension": False,
         "browser": {
@@ -172,7 +176,7 @@ def pinned_config(executable: str, profile: Path, output: Path, idle: float) -> 
         "saveSession": False,
         "saveVideo": None,
         "secrets": {},
-        "timeouts": {"idle": int(idle * 1000)},
+        "timeouts": {"idle": 0},
     }
 
 
@@ -518,15 +522,13 @@ class HostRuntime:
         profile.mkdir(mode=0o700, parents=True, exist_ok=True)
         output.mkdir(mode=0o700, parents=True, exist_ok=True)
         config = owner_dir / "config.json"
-        atomic_write(
-            config, json.dumps(pinned_config(executable, profile, output, self.limits["idle"]))
-        )
+        atomic_write(config, json.dumps(pinned_config(executable, profile, output)))
         command = [
             self.node,
             str(self.core / "lib" / "entry" / "cliDaemon.js"),
             record["session_name"],
             f"--config={config}",
-            f"--idle-timeout={int(self.limits['idle'] * 1000)}",
+            "--idle-timeout=0",
         ]
         # The daemon itself is the job's main process, not the CLI's detached launcher.
         if self.backend == "launchd":
@@ -628,10 +630,15 @@ class HostRuntime:
         records = self.records()
         controller = self.request["controller_id"]
         epoch = self.request["controller_epoch"]
+        expired = time.time() - self.limits["idle"]
         for record in records:
             self.prune_old_leases(record)
             self.save(record)
-            if record.get("pending_close") and not record["leases"]:
+            if record["leases"]:
+                continue
+            if record.get("pending_close") or (
+                record["last_used"] < expired and self.alive(record)
+            ):
                 self.close_record(record)
         records = self.records()
         record = next((r for r in records if r["owner_token"] == token), None)
