@@ -368,12 +368,12 @@ class ArtifactStoreMixin(StoreMixinBase):
     def session_artifacts(
         self, project_id: str, stage_machine_id: str, stage_root: str
     ) -> list[Artifact]:
-        """Live turn artifacts whose origin task ran on this exact stage."""
+        """Live artifacts whose origin task ran on this exact stage, whatever made them."""
         with self.connection() as connection:
             rows = connection.execute(
                 "SELECT a.metadata FROM artifacts a JOIN graph_runs g "
                 "ON g.operation_id = json_extract(a.metadata, '$.origin_operation_id') "
-                "WHERE a.project_id = ? AND json_extract(a.metadata, '$.supplier') = 'turn' "
+                "WHERE a.project_id = ? "
                 "AND COALESCE(g.stage_machine_id, '') = ? AND g.stage_root = ? ORDER BY a.artifact_id",
                 (project_id, stage_machine_id, stage_root),
             ).fetchall()

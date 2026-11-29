@@ -1,3 +1,4 @@
+import { chatDockScope, dockInScope, undockSent } from "../comments/react/CommentDock";
 import { researchViewsProfile } from "../graph/researchViewResources";
 import { CopyReferenceButton } from "../core/CopyReferenceButton";
 import { graphTargetFromHash, projectViewHash } from "../core/graphTarget";
@@ -21,6 +22,7 @@ import {
 } from "./artifactViewerModel";
 import {
   acceptsArtifactEditMessage,
+  artifactCommentDockMessage,
   artifactOpenChatMessage,
   artifactVersionChanged,
   collapseViewer,
@@ -172,6 +174,21 @@ export function ArtifactViewer({ onMerge }: { onMerge?: BranchMergeRequest }) {
       );
       if (chat) {
         window.location.hash = chat;
+        return;
+      }
+      const comments = artifactCommentDockMessage(
+        event,
+        iframe.current?.contentWindow,
+        window.location.origin,
+      );
+      if (comments) {
+        const scope = chatDockScope(target.projectId, comments.chatId);
+        if (comments.sent)
+          undockSent(
+            scope,
+            comments.threads.map((thread) => thread.thread_id),
+          );
+        else dockInScope(scope, comments.threads);
         return;
       }
       if (

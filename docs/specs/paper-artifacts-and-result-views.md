@@ -593,7 +593,7 @@ colors, and applies the launcher's idle timeout. Other turns use logic checks.
 | Type | Presentation |
 | --- | --- |
 | HTML | It opens in the sandboxed viewer without a thumbnail. |
-| Raster or SVG | It opens in the viewer and as an inline picture. |
+| Raster or SVG | It opens in the viewer and as an inline picture. An inline SVG takes the frame's width, since one with only a `viewBox` has no size of its own. |
 | Video | It uses the native player in chat and the viewer, with whole-file comments. |
 | Markdown | The packaged shared chat Markdown and KaTeX renderer runs in an opaque frame. Raw HTML, links and image references remain inert. |
 | Text, data, code, or notebook | It displays as escaped numbered text. Valid JSON and notebooks are formatted. |
@@ -917,7 +917,9 @@ to node chat. Orchestrator replies go to Runs as delivered mail with a labelled
 answer. There is no new-chat routing, current-view routing, or implicit master reopening.
 
 Artifacts track their origin-stage path and last recorded digest, using the first
-version for legacy artifacts. Space turns use this same lifecycle without project
+version for legacy artifacts. Every artifact made on a stage tracks there,
+whichever turn, episode, report or provider made it, so any later turn on that
+stage that changes it in place publishes its next version. Space turns use this same lifecycle without project
 live-data authority. Their owner-checked state read supplies the loaded version
 and a pinned viewer URL to the shared inline renderer; the member's Agent
 watermark refreshes it after publication. Comments carry that displayed version,
@@ -1044,8 +1046,8 @@ Saving a comment or a reply on a thread the member may send (`can_send`) docks
 the thread at its chat's composer as an "N comments" count. The count opens a
 review list where each thread can be removed. The composer's next message,
 Enter or Send, carries the docked thread ids, and success clears the dock. The
-artifact viewer never docks; its own Send sends
-([viewer](#selection-and-comments)). Whole threads go with their quote and
+artifact viewer docks the same way and keeps its own Send
+([viewer](#selection-and-comments)); threads it sends leave the dock. Whole threads go with their quote and
 place. They ride the send path their target already uses:
 
 | Target | Entry point | Threads arrive as |

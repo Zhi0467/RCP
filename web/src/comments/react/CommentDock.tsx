@@ -49,6 +49,14 @@ export function dockInScope(scope: string, threads: readonly DockedThread[]) {
   writeDock(scope, [...kept, ...threads]);
 }
 
+/** Takes sent threads off a composer; a send carries each whole thread as stored. */
+export function undockSent(scope: string, threadIds: readonly string[]) {
+  writeDock(
+    scope,
+    (docks.get(scope) ?? NONE).filter((item) => !threadIds.includes(item.thread_id)),
+  );
+}
+
 /** The threads one composer will send with its next message. */
 export function useCommentDock(scope: string) {
   const snapshot = () => docks.get(scope) ?? NONE;
@@ -68,11 +76,7 @@ export function useCommentDock(scope: string) {
     [scope],
   );
   const clear = useCallback(
-    (threadIds: readonly string[]) =>
-      writeDock(
-        scope,
-        (docks.get(scope) ?? NONE).filter((item) => !threadIds.includes(item.thread_id)),
-      ),
+    (threadIds: readonly string[]) => undockSent(scope, threadIds),
     [scope],
   );
   return { items, dock, remove, clear, open, setOpen };
