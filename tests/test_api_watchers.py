@@ -266,3 +266,28 @@ def test_a_member_sees_and_cancels_a_space_agents_job_by_agent_route(manifest, t
     watcher = store.watcher("space-job")
     assert watcher is not None
     assert watcher.state == "cancelled" and watcher.cancelled_by == "human"
+
+
+def test_a_watcher_that_woke_its_agent_reads_finished_with_its_last_error(manifest, tmp_path):
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    project_id = app.state.default_project_id
+    store = app.state.background_tasks.store
+    _turn(store, project_id, "origin", node_id="exp-one", chat_id="chat")
+    _external(store, project_id, "job", "origin")
+    store.record_watcher_check(
+        "job", status="degraded", exit_code=2, error="check exited with status 2"
+    )
+    client = signed_in_client(app)
+
+    def rows() -> dict[str, dict]:
+        listed = client.get(f"/api/projects/{project_id}/watchers").json()
+        return {row["watcher_id"]: row for row in listed}
+
+    assert rows()["job"]["status"] == "degraded"
+
+    with store.connection() as connection:
+        connection.execute("UPDATE watchers SET wake_turn_id = 'wake' WHERE watcher_id = 'job'")
+
+    woken = rows()["job"]
+    assert woken["status"] == "completed"
+    assert "status 2" in str(woken)

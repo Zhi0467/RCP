@@ -233,7 +233,7 @@ def _check_view(
         "stopped"
         if watcher.cancelled_at is not None or removed
         else "completed"
-        if check.completed_at is not None
+        if check.completed_at is not None or not watcher.open
         else "degraded"
         if check.consecutive_error_count > 0
         else "active"
