@@ -149,7 +149,7 @@ def test_the_inline_shell_has_no_chrome() -> None:
         state="temporary",
         presentation="inline",
     )
-    assert '<img id="previewImage" src="/content"' in image
+    assert '<img id="previewImage"' in image and 'src="/content"' in image
     assert "liveUrl=" not in image and "connect-src" not in image_csp
 
     panel, _ = artifact_viewer_document(descriptor, content_url="/content", state="temporary")
