@@ -39,12 +39,14 @@ SECTIONS = {
     ),
     "master_bootstrap": (
         "Open and retain the RCP master contract at:\n{path}\n"
-        "It defines the stable pointers and contracts for this native session."
+        "It defines the stable pointers and contracts for this native session. "
+        "It is long: read all of it, in parts if one read would be cut short."
     ),
     "master_rebootstrap": (
         "Open and retain the RCP master contract at:\n{path}\n"
         "It replaces the master contract this session held before, and defines the stable "
-        "pointers and contracts for this native session."
+        "pointers and contracts for this native session. "
+        "It is long: read all of it, in parts if one read would be cut short."
     ),
     "context_delta": "Changed since the master contract, and current now:",
     "report_revocation": (
@@ -53,7 +55,8 @@ SECTIONS = {
     ),
     "report_rebootstrap": (
         "The file-only instructions have ended. Open the operational master contract "
-        "again at:\n{path}\nand follow it together with the current instructions in this message."
+        "again at:\n{path}\nand follow it together with the current instructions in this message. "
+        "It is long: read all of it, in parts if one read would be cut short."
     ),
 }
 

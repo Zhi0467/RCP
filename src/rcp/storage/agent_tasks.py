@@ -2650,13 +2650,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
                     "native_session_id": session_id,
                 }
             )
-            if (
-                reason == "provider_mismatch"
-                and connection.execute(
-                    "SELECT 1 FROM agent_threads WHERE thread_id = ?", (chat_id,)
-                ).fetchone()
-                is not None
-            ):
+            if reason == "provider_mismatch":
                 reason = "provider_switch_tail"
             resolution = {
                 "outcome": "continued" if session_id else "fresh",

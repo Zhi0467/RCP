@@ -340,7 +340,7 @@ def test_orchestrator_chat_takes_human_turns_only_after_the_chain_ends(
             resolution["reason_code"]
             == {
                 "history_only": "orchestrator_session_unavailable",
-                "other_provider": "provider_mismatch",
+                "other_provider": "provider_switch_tail",
                 "stale": "session_stale",
             }[seed]
         )
