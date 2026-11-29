@@ -52,16 +52,14 @@ export function dockInScope(scope: string, threads: readonly DockedThread[]) {
   writeDock(scope, [...kept, ...threads]);
 }
 
-function undockInScope(scope: string, keep: (item: DockedThread) => boolean) {
-  writeDock(scope, (docks.get(scope) ?? NONE).filter(keep));
-}
-
 /** Takes threads another surface sent off a composer, unless a newer post docked them since. */
 export function undockSent(scope: string, sent: readonly DockedThread[]) {
-  undockInScope(
+  writeDock(
     scope,
-    (item) =>
-      !sent.some((done) => done.thread_id === item.thread_id && done.post_id === item.post_id),
+    (docks.get(scope) ?? NONE).filter(
+      (item) =>
+        !sent.some((done) => done.thread_id === item.thread_id && done.post_id === item.post_id),
+    ),
   );
 }
 
@@ -84,8 +82,7 @@ export function useCommentDock(scope: string) {
     [scope],
   );
   const clear = useCallback(
-    (threadIds: readonly string[]) =>
-      undockInScope(scope, (item) => !threadIds.includes(item.thread_id)),
+    (carried: readonly DockedThread[]) => undockSent(scope, carried),
     [scope],
   );
   return { items, dock, remove, clear, open, setOpen };

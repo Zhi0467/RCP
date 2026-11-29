@@ -1515,12 +1515,13 @@ export function AgentChatView({
   };
 
   const sendMessage = async (queueing = action === "Queue", deliver = send): Promise<boolean> => {
-    const ids = dictating ? [] : commentDock.items.map((item) => item.thread_id);
+    const carried = dictating ? [] : commentDock.items;
+    const ids = carried.map((item) => item.thread_id);
     if (!ids.length) return deliver(null, queueing);
     const sent = await deliver({ ids, key: dockKeys.current.key(ids) }, queueing);
     if (sent) {
       dockKeys.current.done();
-      commentDock.clear(ids);
+      commentDock.clear(carried);
     }
     return sent;
   };
