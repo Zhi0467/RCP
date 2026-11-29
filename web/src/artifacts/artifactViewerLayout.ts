@@ -115,7 +115,7 @@ export function artifactCommentDockMessage(
 ): {
   chatId: string;
   sent: boolean;
-  threads: { thread_id: string; quote: string; text: string }[];
+  threads: { thread_id: string; post_id: string; quote: string; text: string }[];
 } | null {
   if (!frame || event.source !== frame || event.origin !== origin) return null;
   const data = event.data as Record<string, unknown> | null;
@@ -136,6 +136,7 @@ export function artifactCommentDockMessage(
       .filter((item) => item && typeof item.thread_id === "string")
       .map((item) => ({
         thread_id: item.thread_id as string,
+        post_id: text(item.post_id),
         quote: text(item.quote),
         text: text(item.text),
       })),

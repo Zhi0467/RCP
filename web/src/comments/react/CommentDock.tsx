@@ -6,6 +6,8 @@ import type { CommentThread } from "../types.ts";
 /** A thread waiting at a composer: what its chip and review row show. */
 export interface DockedThread {
   thread_id: string;
+  /** The last post when docked, so a send removes only what it carried. */
+  post_id: string;
   quote: string;
   text: string;
 }
@@ -17,6 +19,7 @@ export function dockedThread(thread: CommentThread): DockedThread {
   const last = thread.posts[thread.posts.length - 1];
   return {
     thread_id: thread.thread_id,
+    post_id: last?.post_id ?? "",
     quote: anchorQuote(thread.anchor) || thread.anchor.where || "",
     text: last?.text ?? "",
   };
@@ -57,7 +60,8 @@ function undockInScope(scope: string, keep: (item: DockedThread) => boolean) {
 export function undockSent(scope: string, sent: readonly DockedThread[]) {
   undockInScope(
     scope,
-    (item) => !sent.some((done) => done.thread_id === item.thread_id && done.text === item.text),
+    (item) =>
+      !sent.some((done) => done.thread_id === item.thread_id && done.post_id === item.post_id),
   );
 }
 
