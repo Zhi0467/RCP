@@ -766,8 +766,9 @@ old image byte requests. `/content` renders raw sandboxed content and is not
 another entrance.
 
 Inline content uses the shared shell without chrome, a transparent background,
-the reply's color scheme, and the `--rcp-*` palette before CSS loads. Theme changes
-reload it. Expand and Download use authored fallback colors. Markdown executes
+and the reply's color scheme. RCP sets only the HTML page's `color-scheme`; the
+page's own colors, through `light-dark()` or system colors, follow it. Theme changes
+reload it. Expand and Download show the page as written. Markdown executes
 only RCP's packaged renderer; author HTML and JavaScript remain inert. Its CSP
 allows inline scripts/styles and data fonts, with no same-origin, resource-fetch,
 frame, form, object or base capability. Text stays script-free. The fixed embed
