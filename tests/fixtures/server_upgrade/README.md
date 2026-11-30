@@ -279,3 +279,8 @@ them in (migration 97). Exact source
 preferences and provider limit resets (migration 98). Exact source
 `2d5c7ee0a38e7a1358c9e2cd113e98bfc310e009` upgrades a copy of
 `pre-signed-in-by-v54-e23cf4c` through the existing fixture builder.
+
+`pre-agent-mail-v56-3317d4b` freezes migration 98 before agent mail bumps its
+chat's version (migration 99). Exact source
+`3317d4b9122445a7fe7e4fc2fe7976f7319b4819` upgrades a copy of
+`pre-limits-resume-v55-2d5c7ee` through the existing fixture builder.
