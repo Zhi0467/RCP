@@ -57,8 +57,16 @@ def checks_on(monkeypatch):
 
 
 def test_each_source_parses_its_recorded_body():
-    latest = _latest(BODIES)
+    accepts: dict[str, str | None] = {}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        accepts[request.url.host] = request.headers.get("accept")
+        return httpx.Response(200, stream=httpx.ByteStream(BODIES[_key(request)]))
+
+    latest = ProviderLatest(transport=httpx.MockTransport(handle), now=lambda: NOW)
     latest.refresh(threading.Event())
+    assert accepts["api.github.com"] == "application/vnd.github+json"
+    assert accepts["downloads.claude.ai"] != "application/vnd.github+json"
     assert {provider: value.version for provider, value in latest.snapshot().items()} == {
         "codex": "0.172.0",
         "claude": "2.1.332",
@@ -116,7 +124,9 @@ def test_off_makes_no_fetch_and_hides_known_versions(monkeypatch):
 
 def test_redirects_are_refused():
     def handle(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(302, headers={"location": "https://example.com/x"})
+        if request.url.path == "/moved":
+            return httpx.Response(200, stream=httpx.ByteStream(b"9.9.9"))
+        return httpx.Response(302, headers={"location": f"https://{request.url.host}/moved"})
 
     latest = ProviderLatest(transport=httpx.MockTransport(handle), now=lambda: NOW)
     latest.refresh(threading.Event())
@@ -195,5 +205,6 @@ def test_team_backend_home_row_waits_one_auto_update_interval():
     interval = timedelta(seconds=PROVIDER_AUTO_UPDATE_INTERVAL_SECONDS)
     team = {"machine_id": BACKEND_MACHINE_ID, "space_kind": "team"}
     assert _tag(_row(), seen=NOW - interval + timedelta(minutes=1), **team) is None
+    assert _tag(_row(), seen=NOW - interval, **team) is None
     assert _tag(_row(), seen=NOW - interval - timedelta(minutes=1), **team) == "0.172.0"
     assert _tag(_row(), space_kind="team", seen=NOW) == "0.172.0"

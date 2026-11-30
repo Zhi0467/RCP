@@ -141,6 +141,35 @@ space, the owner may update it. The update POST acknowledges acceptance with 202
 The row polls the machine card until
 `readiness.updating` is false, then displays the card's readiness and update warning.
 
+A row also says when a newer CLI is out. A daily pass,
+[ProviderLatest](../../src/rcp/provider_latest.py), looks up the version each provider's own
+updater reads and keeps it in memory. A source is a GitHub release or a plain text body,
+declared on the provider profile. Only the first `X.Y.Z` counts. The pass runs in every space
+kind from the process that owns the canonical data directory, never when
+`RCP_UPDATE_CHECK=off`. A failed lookup keeps that provider's last good value and logs one
+info line naming the host. Provider sources follow no redirects and accept only uncompressed
+bodies up to `PROVIDER_LATEST_MAX_BYTES`.
+
+The machine card's readiness carries `update_available`, the newer version, when every rule
+in [update_available](../../src/rcp/provider_latest.py) holds:
+- the installed version is lower than the latest;
+- no update is running;
+- the last successful Update did not leave the version unchanged, because then the CLI's own
+  updater found nothing newer for its channel;
+- on the backend machine, the executable lies inside the account home, where Update can act;
+- the row is not one the daily pass keeps current, or that pass has had a full
+  `PROVIDER_AUTO_UPDATE_INTERVAL_SECONDS` since the version first appeared.
+
+A warning or refused Update leaves the tag, because the CLI is still stale. A remote home is
+unknown before an attempt, so a remote row outside it keeps the tag and its refusal reason.
+The tagged pill becomes an `Update to <latest>` button whose hover names the installed
+version and any warning; it starts the same update as the menu. Updating, a start failure on
+this page, unsaved edits, and path problems outrank it; the server's warning and the ready
+labels rank below it. The project Settings tiles keep their plain labels. The space landing
+reads the machine list on mount and refresh, and a small red dot marks its Settings gear
+while any row is tagged. Rows come only from cached readiness, so an unprobed machine
+cannot light it.
+
 The daily backend pass and on-demand updates share
 [update_provider](../../src/rcp/runs/provider_auto_update.py). The daily pass runs
 once per `PROVIDER_AUTO_UPDATE_INTERVAL_SECONDS`, without root, and skips missing

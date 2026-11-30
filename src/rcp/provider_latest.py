@@ -71,7 +71,7 @@ class ProviderLatest:
                 version = asyncio.run(self._lookup(source))
             except (httpx.HTTPError, OSError, ValueError, TimeoutError) as exc:
                 reason = failure_reason(exc, host, limits.PROVIDER_LATEST_DEADLINE_SECONDS)
-                _LOG.info("Latest %s version lookup failed: %s", provider, reason)
+                _LOG.info("Latest %s version lookup at %s failed: %s", provider, host, reason)
                 continue
             with self._lock:
                 known = self._known.get(provider)
