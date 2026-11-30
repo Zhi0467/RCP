@@ -9,8 +9,12 @@ import {
   createProjectRepositoryRequest,
   loadProjectProvisioningRequest,
   loadProjectProvisioningRequests,
+  startProjectProvisioningSetup,
 } from "../src/core/api.ts";
-import { listedSetupRequests } from "../src/projects/projectSetupModel.ts";
+import {
+  listedSetupRequests,
+  provisioningPollReplaces,
+} from "../src/projects/projectSetupModel.ts";
 
 const requestBody = {
   name: "Shared paper project",
@@ -120,6 +124,10 @@ test("project provisioning calls preserve the backend projection and exact reque
     );
     assert.equal(requests[4].init.method, "POST");
     assert.deepEqual(JSON.parse(requests[4].init.body), { final_review_digest: "a".repeat(64) });
+
+    assert.deepEqual(await startProjectProvisioningSetup("request / one"), projectedResponse);
+    assert.equal(requests[5].path, "/api/project-provisioning/requests/request%20%2F%20one/setup");
+    assert.equal(requests[5].init.method, "POST");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -197,4 +205,13 @@ test("existing setup requests list open ones and cancelled ones with keys left o
     listedSetupRequests([open, keysLeft, cleaned, completed]).map((item) => item.request_id),
     ["open", "keys-left"],
   );
+});
+
+test("a poll replaces the view only with newer state or a finished run", () => {
+  const running = { revision: 4, setup_running: true };
+  assert.equal(provisioningPollReplaces(null, running), true);
+  assert.equal(provisioningPollReplaces(running, { revision: 5, setup_running: true }), true);
+  assert.equal(provisioningPollReplaces(running, { revision: 4, setup_running: false }), true);
+  assert.equal(provisioningPollReplaces(running, { revision: 3, setup_running: false }), false);
+  assert.equal(provisioningPollReplaces({ revision: 4, setup_running: false }, running), false);
 });

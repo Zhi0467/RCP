@@ -1106,7 +1106,6 @@ pub async fn prepare(
         &linked_target,
         &linked_incoming,
         read_target_provider_setup(connections, sessions, &target.connection_id).await?,
-        target.operator_route.is_some(),
     )?;
     validate_bundle(&bundle)?;
     coordinator.remove(&request, &target.expected_space_id)?;
@@ -1169,7 +1168,6 @@ pub async fn load_bundle(
         &target_record,
         &incoming,
         read_target_provider_setup(connections, sessions, &target.connection_id).await?,
-        target.operator_route.is_some(),
     )?;
     validate_bundle(&bundle)?;
     Ok(bundle)
@@ -1211,9 +1209,7 @@ pub async fn advance(
     validate_uuid4(source_request_id, "source transfer request identity")?;
 
     // Resolve the target before prepare/load so the tunnel is live for every
-    // authenticated team request. A transfer cannot enter the final-review
-    // protocol without the saved native relay route; manual relay still uses
-    // that same configured route interactively.
+    // authenticated team request.
     let target = ensure_transfer_request_session(
         lifecycle,
         connections,
@@ -1223,7 +1219,6 @@ pub async fn advance(
         source_request_id,
     )
     .await?;
-    server_commands::configured_route(&target)?;
 
     // This repairs an interrupted prepare using the exact native coordinator
     // record before any final-review mutation is considered.
@@ -1242,7 +1237,7 @@ pub async fn advance(
         read_advance_state(&pinned, connections, sessions, &target, source_request_id).await?;
 
     for _ in 0..MAX_ADVANCE_TRANSITIONS {
-        let Some(action) = next_advance_action(&state.source, &state.target, true) else {
+        let Some(action) = next_advance_action(&state.source, &state.target) else {
             return Ok(ProjectTransferAdvanceResult {
                 bundle: state.bundle,
                 relay: None,
@@ -1418,7 +1413,6 @@ async fn read_advance_state(
         &target_record,
         &incoming,
         read_target_provider_setup(connections, sessions, &target.connection_id).await?,
-        target.operator_route.is_some(),
     )?;
     validate_bundle(&bundle)?;
     Ok(ProjectTransferAdvanceState {
@@ -1431,7 +1425,6 @@ async fn read_advance_state(
 fn next_advance_action(
     source: &ProjectTransferRecord,
     target: &ProjectTransferRecord,
-    operator_route_available: bool,
 ) -> Option<ProjectTransferAdvanceAction> {
     if target.can_admit {
         Some(ProjectTransferAdvanceAction::AdmitTarget)
@@ -1443,9 +1436,9 @@ fn next_advance_action(
         Some(ProjectTransferAdvanceAction::AcceptRelease)
     } else if target.can_restore_reentry {
         Some(ProjectTransferAdvanceAction::RestoreReentry)
-    } else if operator_route_available && (source.can_relay || target.can_relay) {
+    } else if source.can_relay || target.can_relay {
         Some(ProjectTransferAdvanceAction::Relay)
-    } else if operator_route_available && source.finished && target.finished {
+    } else if source.finished && target.finished {
         Some(ProjectTransferAdvanceAction::CompletedRetry)
     } else {
         None
@@ -1563,7 +1556,6 @@ pub async fn run_incoming_provision(
     .await?;
     let target =
         resolve_target_connection_for_space(&bundle.target.target_space_id, connections, sessions)?;
-    server_commands::configured_route(&target)?;
     let (exit_code, event_count) = server_commands::run_project_provision(
         &target,
         &bundle.target.request_id,
@@ -2028,11 +2020,8 @@ fn assemble_bundle(
     target: &ProjectTransferRecord,
     incoming: &ProjectProvisioningProjection,
     target_provider_setup: Vec<TargetProviderSetupProjection>,
-    operator_route_available: bool,
 ) -> Result<ProjectTransferBundle, String> {
-    let route_capable = operator_route_available;
-    let (can_advance, advance_label, finished) =
-        aggregate_transfer_decisions(source, target, route_capable);
+    let (can_advance, advance_label, finished) = aggregate_transfer_decisions(source, target);
     let source_projection = source.to_projection()?;
     let include_local_commits = source_projection
         .source_configuration
@@ -2047,7 +2036,7 @@ fn assemble_bundle(
         include_local_commits,
         can_advance,
         advance_label,
-        can_manual_relay: route_capable && (source.can_relay || target.can_relay),
+        can_manual_relay: source.can_relay || target.can_relay,
         finished,
     })
 }
@@ -2058,7 +2047,6 @@ fn assemble_bundle(
 fn aggregate_transfer_decisions(
     source: &ProjectTransferRecord,
     target: &ProjectTransferRecord,
-    operator_route_available: bool,
 ) -> (bool, Option<String>, bool) {
     let actions = [
         (
@@ -2082,7 +2070,7 @@ fn aggregate_transfer_decisions(
             Some("Re-enter the restored transfer and continue"),
         ),
         (
-            operator_route_available && (source.can_relay || target.can_relay),
+            source.can_relay || target.can_relay,
             Some("Relay the sealed project archive and continue"),
         ),
     ];
@@ -3904,7 +3892,6 @@ async fn resolve_target_connection(
             "the source transfer target space has no unique saved desktop connection".into(),
         );
     };
-    server_commands::configured_route(target)?;
     sessions
         .ensure_native_session(connections, tunnels, lifecycle, &target.connection_id)
         .await?;
@@ -4539,7 +4526,7 @@ mod tests {
                 TARGET_SPACE_ID,
             )
             .unwrap();
-            let bundle = assemble_bundle(&source, &target, &incoming, Vec::new(), false).unwrap();
+            let bundle = assemble_bundle(&source, &target, &incoming, Vec::new()).unwrap();
             assert_eq!(bundle.include_local_commits, include_local_commits);
             let value = serde_json::to_value(bundle).unwrap();
             assert_eq!(
@@ -4750,28 +4737,28 @@ mod tests {
         // Fresh final review: target admission is the only eligible action.
         target.can_admit = true;
         assert_eq!(
-            next_advance_action(&source, &target, true),
+            next_advance_action(&source, &target),
             Some(ProjectTransferAdvanceAction::AdmitTarget)
         );
 
         // A crash after target admission resumes at the source acceptance.
         target.can_admit = false;
         source.can_accept_admission = true;
-        assert_eq!(next_advance_action(&source, &target, true), None);
-        assert!(!aggregate_transfer_decisions(&source, &target, true).0);
+        assert_eq!(next_advance_action(&source, &target), None);
+        assert!(!aggregate_transfer_decisions(&source, &target).0);
         target.target_admission_receipt = Some(target_admission_receipt());
         assert_eq!(
-            next_advance_action(&source, &target, true),
+            next_advance_action(&source, &target),
             Some(ProjectTransferAdvanceAction::AcceptAdmission)
         );
-        assert!(aggregate_transfer_decisions(&source, &target, true).0);
+        assert!(aggregate_transfer_decisions(&source, &target).0);
 
         // The source release is its own bounded transition after admission
         // acceptance; a crash here must not skip it or imply a relay.
         source.can_accept_admission = false;
         source.can_release = true;
         assert_eq!(
-            next_advance_action(&source, &target, true),
+            next_advance_action(&source, &target),
             Some(ProjectTransferAdvanceAction::ReleaseSource)
         );
 
@@ -4779,7 +4766,7 @@ mod tests {
         source.can_release = false;
         target.can_accept_release = true;
         assert_eq!(
-            next_advance_action(&source, &target, true),
+            next_advance_action(&source, &target),
             Some(ProjectTransferAdvanceAction::AcceptRelease)
         );
 
@@ -4787,14 +4774,14 @@ mod tests {
         target.can_accept_release = false;
         target.can_restore_reentry = true;
         assert_eq!(
-            next_advance_action(&source, &target, true),
+            next_advance_action(&source, &target),
             Some(ProjectTransferAdvanceAction::RestoreReentry)
         );
 
         target.can_restore_reentry = false;
         source.can_relay = true;
         assert_eq!(
-            next_advance_action(&source, &target, true),
+            next_advance_action(&source, &target),
             Some(ProjectTransferAdvanceAction::Relay)
         );
 
@@ -4803,7 +4790,7 @@ mod tests {
         source.finished = true;
         target.finished = true;
         assert_eq!(
-            next_advance_action(&source, &target, true),
+            next_advance_action(&source, &target),
             Some(ProjectTransferAdvanceAction::CompletedRetry)
         );
     }
@@ -4863,11 +4850,8 @@ mod tests {
     fn native_advance_does_not_silently_fallback_without_a_backend_decision() {
         let mut source = decision_record("source", REQUEST_ID);
         let target = decision_record("target", TARGET_ID);
-        source.can_relay = true;
-        assert_eq!(next_advance_action(&source, &target, false), None);
-
         source.can_relay = false;
-        assert_eq!(next_advance_action(&source, &target, true), None);
+        assert_eq!(next_advance_action(&source, &target), None);
     }
 
     #[test]

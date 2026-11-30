@@ -27,7 +27,6 @@ use crate::{
         validate_digest, ProjectTransferCleanupAcknowledgment, ProjectTransferSourceReleaseReceipt,
         TransferGraphHead,
     },
-    server_commands::ProjectProvisionReadback,
     team_connections::{
         CachedTeamProjectCard, TeamConnectionMetadata, TeamConnectionState, MAX_CACHED_CARDS,
     },
@@ -260,36 +259,6 @@ impl TeamSessionState {
         self.acquire_cookies()?.remove(connection_id);
         self.acquire()?.remove(connection_id);
         Ok(())
-    }
-
-    pub async fn read_project_provisioning(
-        &self,
-        connections: &TeamConnectionState,
-        connection_id: &str,
-        request_id: &str,
-    ) -> Result<ProjectProvisionReadback, String> {
-        let (connection, client, header) = self
-            .authenticated_request_context(connections, connection_id)
-            .await?;
-        let response = client
-            .get(endpoint(
-                &connection.local_origin,
-                &format!("/api/project-provisioning/requests/{request_id}"),
-            )?)
-            .header(COOKIE, header)
-            .send()
-            .await
-            .map_err(|error| {
-                format!("could not read back the project provisioning request: {error}")
-            })?;
-        let readback: ProjectProvisionReadback =
-            response_json(response, "project provisioning request readback").await?;
-        if readback.request_id != request_id
-            || readback.target_space_id != connection.expected_space_id
-        {
-            return Err("the project provisioning readback does not match this team space".into());
-        }
-        Ok(readback)
     }
 
     /// Read only the public target transfer lifecycle through a Rust-owned

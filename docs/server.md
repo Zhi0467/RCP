@@ -112,6 +112,11 @@ curl --fail --silent http://127.0.0.1:8421/api/health
 
 ## 10. Configure one operator route
 
+Team-project setup needs no route: the backend runs it when the member who
+authorized the request chooses **Set up**. Project transfer still reaches the
+server over SSH. It uses the desktop's team login, directly for `rcp@…` and
+through `sudo -n -u rcp` otherwise, so that login needs this narrow rule.
+
 ### Preferred: named operator with one narrow command
 
 Replace `operator` with an existing Linux account and create this sudoers file:

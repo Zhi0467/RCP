@@ -4,14 +4,12 @@ import {
   Check,
   FolderGit2,
   LoaderCircle,
+  Play,
   Plus,
-  Server,
   ShieldCheck,
-  SquareTerminal,
   Trash2,
   TriangleAlert,
 } from "lucide-react";
-import { CopyButton } from "../core/CopyButton";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { EXPERIMENT_BOARD_POLL_DELAY_MS } from "./useProjectTabs";
 import {
@@ -22,19 +20,8 @@ import {
   loadProjectProvisioningRequest,
   loadProjectProvisioningRequests,
   loadSpaceMachines,
+  startProjectProvisioningSetup,
 } from "../core/api";
-import {
-  configureDesktopServerOperatorRoute,
-  isDesktopRuntime,
-  listDesktopTeamConnections,
-  openDesktopProjectProvisionTerminal,
-  probeDesktopServerOperator,
-  runDesktopProjectProvision,
-  type ServerCommandEvent,
-  type ServerOperatorMode,
-  type ServerOperatorProbe,
-  type TeamConnectionMetadata,
-} from "../core/desktopRuntime";
 import {
   modelChange,
   modelOptions,
@@ -47,14 +34,13 @@ import {
 import {
   buildTeamProvisioningRequest,
   defaultRepositoryName,
-  formatCommandArgv,
   githubRepositoryName,
   invalidProjectProvisioningHash,
   listedSetupRequests,
   machineCardName,
   projectProvisioningHash,
   projectProvisioningRequestId,
-  routeProvedBy,
+  provisioningPollReplaces,
   routeGroupId,
   stateRepositoryAfterRename,
   withDefaultRepositoryName,
@@ -119,7 +105,6 @@ const defaultProfile = (model = ""): SetupAgentProfile => ({
 });
 
 export function TeamProjectSetup({ intentChooser, onCancel, onCreated }: Props) {
-  const desktop = isDesktopRuntime();
   const initialHash = typeof window === "undefined" ? "#/projects/new" : window.location.hash;
   const invalidResumeLink = invalidProjectProvisioningHash(initialHash);
   const [step, setStep] = useState(0);
@@ -149,10 +134,6 @@ export function TeamProjectSetup({ intentChooser, onCancel, onCreated }: Props) 
   const [request, setRequest] = useState<ProjectProvisioningResponse | null>(null);
   const [savedRequests, setSavedRequests] = useState<ProjectProvisioningResponse[]>([]);
   const listedRequests = listedSetupRequests(savedRequests);
-  const [connection, setConnection] = useState<TeamConnectionMetadata | null>(null);
-  const [operatorTarget, setOperatorTarget] = useState("");
-  const [probe, setProbe] = useState<ServerOperatorProbe | null>(null);
-  const [events, setEvents] = useState<ServerCommandEvent[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [resumeRouteActive, setResumeRouteActive] = useState(
     () => projectProvisioningRequestId(initialHash) !== null,
@@ -254,42 +235,11 @@ export function TeamProjectSetup({ intentChooser, onCancel, onCreated }: Props) 
     };
   }, []);
 
-  useEffect(() => {
-    if (!desktop) return;
-    let stopped = false;
-    void listDesktopTeamConnections()
-      .then(async (saved) => {
-        const currentOrigin = window.location.origin;
-        const current = saved.find((item) => {
-          try {
-            return new URL(item.local_origin).origin === currentOrigin;
-          } catch {
-            return false;
-          }
-        });
-        if (!current || stopped) return;
-        setConnection(current);
-        // An operator route is a separate capability the human grants, so the
-        // connection's own login is only offered as the draft until they check it.
-        setOperatorTarget(current.operator_route?.ssh_target ?? current.ssh_target);
-        if (current.operator_route) {
-          const checked = await probeDesktopServerOperator(current.connection_id);
-          if (!stopped) setProbe(checked);
-        }
-      })
-      .catch((caught) => {
-        if (!stopped) setError(caught instanceof Error ? caught.message : String(caught));
-      });
-    return () => {
-      stopped = true;
-    };
-  }, [desktop]);
-
   // While the request waits on the server, follow it here instead of asking
   // the human to refresh after each terminal step.
   const watchedRequestId = request?.can_run_setup ? request.request_id : null;
-  const watchedRevision = useRef(request?.revision);
-  watchedRevision.current = request?.revision;
+  const watchedRequest = useRef(request);
+  watchedRequest.current = request;
   useEffect(() => {
     if (watchedRequestId === null) return;
     let active = true;
@@ -300,9 +250,9 @@ export function TeamProjectSetup({ intentChooser, onCancel, onCreated }: Props) 
         const next = await loadProjectProvisioningRequest(watchedRequestId);
         if (failures >= 3 && active) setError(null);
         failures = 0;
-        // Only a newer revision replaces the view, so a poll that overlapped
-        // Run setup cannot put an older answer back.
-        if (active && next.revision > (watchedRevision.current ?? -1)) setCurrentRequest(next);
+        if (active && provisioningPollReplaces(watchedRequest.current, next)) {
+          setCurrentRequest(next);
+        }
       } catch (caught) {
         // Keep polling, but say so once a few checks in a row have failed,
         // since the page has no other way to notice progress.
@@ -517,52 +467,12 @@ export function TeamProjectSetup({ intentChooser, onCancel, onCreated }: Props) 
     }
   };
 
-  const saveAndProbeRoute = async () => {
-    if (!connection) return;
-    if (!operatorTarget.trim()) {
-      setError("Enter the exact SSH target for the server operator route.");
-      return;
-    }
-    setBusy("probe");
+  const startSetup = async () => {
+    if (!request) return;
+    setBusy("setup");
     setError(null);
     try {
-      const updated = await configureDesktopServerOperatorRoute(connection.connection_id, {
-        ssh_target: operatorTarget.trim(),
-        mode: serverOperatorModeFor(operatorTarget),
-      });
-      setConnection(updated);
-      setProbe(await probeDesktopServerOperator(updated.connection_id));
-    } catch (caught) {
-      setProbe(null);
-      setError(caught instanceof Error ? caught.message : String(caught));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const runSetup = async () => {
-    if (!request || !connection || !probe?.available) return;
-    setBusy("run");
-    setError(null);
-    setEvents([]);
-    try {
-      await runDesktopProjectProvision(connection.connection_id, request.request_id, (event) =>
-        setEvents((current) => [...current, event]),
-      );
-      setCurrentRequest(await loadProjectProvisioningRequest(request.request_id));
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const openTerminal = async () => {
-    if (!request || !connection) return;
-    setBusy("terminal");
-    setError(null);
-    try {
-      await openDesktopProjectProvisionTerminal(connection.connection_id, request.request_id);
+      setCurrentRequest(await startProjectProvisioningSetup(request.request_id));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
@@ -577,7 +487,6 @@ export function TeamProjectSetup({ intentChooser, onCancel, onCreated }: Props) 
     }
     if (step === 3 && request) {
       setRequest(null);
-      setEvents([]);
       setResumeRouteActive(false);
       setStep(0);
       window.history.replaceState(
@@ -926,22 +835,8 @@ export function TeamProjectSetup({ intentChooser, onCancel, onCreated }: Props) 
           <ProvisioningStatus
             request={request}
             spaceMachines={spaceMachines}
-            events={events}
-            desktop={desktop}
-            connection={connection}
-            operatorTarget={operatorTarget}
-            probe={probe}
             busy={busy}
-            onOperatorTarget={(value) => {
-              setOperatorTarget(value);
-              setProbe(null);
-            }}
-            onSaveAndProbe={() => void saveAndProbeRoute()}
-            onCopyError={(caught) =>
-              setError(caught instanceof Error ? caught.message : String(caught))
-            }
-            onRun={() => void runSetup()}
-            onTerminal={() => void openTerminal()}
+            onSetup={() => void startSetup()}
             onCancel={() => void cancelRequest()}
             onComplete={() => void completeRequest()}
           />
@@ -1108,26 +1003,6 @@ function TeamRepositoryEditor({
   );
 }
 
-/**
- * How a target reaches the service account follows from who it signs in as:
- * `rcp@host` already is it, and any other login enters it with sudo.
- */
-export function serverOperatorModeFor(operatorTarget: string): ServerOperatorMode {
-  const target = operatorTarget.trim();
-  return target.includes("@") && target.split("@")[0] === "rcp" ? "direct_rcp" : "sudo_rcp";
-}
-
-export function serverOperatorProbeMatchesDraft(
-  probe: ServerOperatorProbe | null,
-  operatorTarget: string,
-): boolean {
-  return (
-    probe?.available === true &&
-    probe.route.ssh_target === operatorTarget.trim() &&
-    probe.route.mode === serverOperatorModeFor(operatorTarget)
-  );
-}
-
 /** One line naming who the project is for and what the ledger above proved. */
 export function finalReviewSummary(request: ProjectProvisioningResponse): string {
   const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -1161,50 +1036,88 @@ export function projectProvisioningCreateModeAvailable(
   return !resumeLoading && !resumeRouteActive && !invalidResumeLink;
 }
 
+type CheckMark = "ready" | "failed" | "checking" | "waiting";
+
+export function checkMark(
+  item: { ready: boolean; diagnostic?: string | null },
+  setupRunning: boolean,
+): CheckMark {
+  if (item.ready) return "ready";
+  if (item.diagnostic) return "failed";
+  return setupRunning ? "checking" : "waiting";
+}
+
+export function provisioningTone(
+  request: Pick<ProjectProvisioningResponse, "can_review" | "diagnostic">,
+): "ready" | "failed" | "waiting" {
+  if (request.can_review) return "ready";
+  return request.diagnostic ? "failed" : "waiting";
+}
+
+function CheckRow({
+  mark,
+  kind,
+  name,
+  state,
+  title,
+  children,
+}: {
+  mark: CheckMark;
+  kind: string;
+  name: ReactNode;
+  state: string;
+  title?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="provisioning-check" title={title}>
+      <span className={`provisioning-mark ${mark}`} />
+      <span className="provisioning-check-name">
+        <small>{kind}</small>
+        {name}
+      </span>
+      <span className={`provisioning-check-state ${mark}`}>{state}</span>
+      {children}
+    </div>
+  );
+}
+
 export function ProvisioningStatus({
   request,
   spaceMachines = [],
-  events,
-  desktop,
-  connection,
-  operatorTarget,
-  probe,
   busy,
-  onOperatorTarget,
-  onSaveAndProbe,
-  onCopyError,
-  onRun,
-  onTerminal,
+  onSetup,
   onCancel,
   onComplete,
 }: {
   request: ProjectProvisioningResponse;
   spaceMachines?: SpaceMachine[];
-  events: ServerCommandEvent[];
-  desktop: boolean;
-  connection: TeamConnectionMetadata | null;
-  operatorTarget: string;
-  probe: ServerOperatorProbe | null;
   busy: string | null;
-  onOperatorTarget: (value: string) => void;
-  onSaveAndProbe: () => void;
-  onCopyError: (error: unknown) => void;
-  onRun: () => void;
-  onTerminal: () => void;
+  onSetup: () => void;
   onCancel: () => void;
   onComplete: () => void;
 }) {
-  const operatorRouteReady = serverOperatorProbeMatchesDraft(probe, operatorTarget);
-  const [overrideOpen, setOverrideOpen] = useState(false);
+  const providerMark = checkMark(
+    {
+      ready: request.provider_checks.every((provider) => provider.ready),
+      diagnostic: request.provider_checks.find((provider) => provider.diagnostic)?.diagnostic,
+    },
+    request.setup_running,
+  );
+  const providersReady = request.provider_checks.filter((provider) => provider.ready).length;
   return (
     <div className="setup-section provisioning-status">
       <SectionHeading
         eyebrow={request.target_project_id ? "Repository setup" : "Adding your RCP project"}
         title={request.name ?? "Shared project setup"}
       />
-      <div className="provisioning-status-banner">
+      <div
+        className={`provisioning-state ${provisioningTone(request)}`}
+        role="status"
+        title={request.next_action ?? undefined}
+      >
+        <span className="provisioning-state-dot" />
         <strong>{request.status_label}</strong>
-        {request.next_action && <span>{request.next_action}</span>}
       </div>
       {request.diagnostic && (
         <div className="setup-error" role="alert">
@@ -1212,263 +1125,131 @@ export function ProvisioningStatus({
           <span>{request.diagnostic}</span>
         </div>
       )}
-      <dl className="provisioning-summary">
-        <div>
-          <dt>Reserved project</dt>
-          <dd>{request.proposed_project_id}</dd>
-        </div>
-        <div>
-          <dt>Authorized by</dt>
-          <dd>{request.authorized_by.display_name}</dd>
-        </div>
-        <div>
-          <dt>Readiness</dt>
-          <dd>
-            {request.readiness.machines_ready}/{request.readiness.machines_total} machines ·{" "}
-            {request.readiness.repositories_ready}/{request.readiness.repositories_total}{" "}
-            repositories · {request.readiness.providers_ready}/{request.readiness.providers_total}{" "}
-            provider roles
-          </dd>
-        </div>
-      </dl>
 
-      {request.can_run_setup &&
-        request.kind !== "connect_repository" &&
-        request.kind !== "incoming_transfer" && (
-          <p>
-            Empty repositories start on main with an empty “Start RCP project” commit by RCP.
-            {request.repositories.some((repository) => repository.source_kind !== "server_only") &&
-              " Setup pushes it to GitHub after you add the deploy key."}
-          </p>
-        )}
-      {request.can_run_setup && (
-        <p className="provisioning-hint">
-          Copy the server command and run it in a shell on the server, logged in as yourself. It
-          runs as rcp through sudo.
-        </p>
-      )}
-      {desktop && connection && request.can_run_setup && !overrideOpen && (
-        <p className="provisioning-hint">
-          {connection.operator_route
-            ? `The app runs setup over ${connection.operator_route.ssh_target}.`
-            : `The app can run setup for you over your SSH login, ${connection.ssh_target}, if it can use sudo there without a password.`}{" "}
-          Use a different login only if this one cannot use sudo on the server, such as when an
-          admin account does setup.{" "}
-          {!connection.operator_route && (
+      {(request.can_start_setup || request.can_cancel) && (
+        <div className="provisioning-controls">
+          {request.can_start_setup && (
             <button
-              className="button ghost tiny"
+              className="button primary provisioning-setup-button"
               type="button"
-              disabled={busy !== null}
-              onClick={onSaveAndProbe}
+              disabled={busy !== null || request.setup_running}
+              onClick={onSetup}
             >
-              Check this login
-            </button>
-          )}
-          <button className="button ghost tiny" type="button" onClick={() => setOverrideOpen(true)}>
-            Use a different SSH login
-          </button>
-        </p>
-      )}
-      {desktop && connection && request.can_run_setup && overrideOpen && (
-        <section className="operator-route-card">
-          <header>
-            <strong>SSH login for server setup</strong>
-            <span>{operatorRouteReady ? "Ready" : "Not checked"}</span>
-          </header>
-          <div>
-            <label>
-              SSH target
-              <input
-                value={operatorTarget}
-                onChange={(event) => onOperatorTarget(event.target.value)}
-                placeholder="operator@server"
-              />
-            </label>
-            <button
-              className="button secondary"
-              type="button"
-              disabled={busy !== null}
-              onClick={onSaveAndProbe}
-            >
-              {busy === "probe" ? (
-                <LoaderCircle className="spin" size={14} />
+              {busy === "setup" || request.setup_running ? (
+                <LoaderCircle className="spin" size={16} />
               ) : (
-                <ShieldCheck size={14} />
-              )}{" "}
-              Use this login
+                <Play size={16} />
+              )}
+              {request.setup_started_at === null || request.setup_running
+                ? "Set up"
+                : "Resume setup"}
             </button>
-          </div>
-          <p className="provisioning-hint">
-            {serverOperatorModeFor(operatorTarget) === "direct_rcp"
-              ? "Signs in as rcp and runs the setup command directly."
-              : "Signs in as this account, then runs the setup command as rcp with sudo. If sudo asks for a password, use Open in Terminal."}
-          </p>
-          {probe?.diagnostic && <p role="alert">{probe.diagnostic}</p>}
-        </section>
-      )}
-
-      <div className="provisioning-controls">
-        {request.can_run_setup && (
-          <CopyButton
-            className="button secondary"
-            disabled={busy !== null}
-            text={formatCommandArgv(request.operator_argv)}
-            onError={onCopyError}
-          >
-            Copy server command
-          </CopyButton>
-        )}
-        {desktop && connection && request.can_run_setup && operatorRouteReady && (
-          <button className="button primary" type="button" disabled={busy !== null} onClick={onRun}>
-            {busy === "run" ? <LoaderCircle className="spin" size={14} /> : <Server size={14} />}{" "}
-            Run setup now
-          </button>
-        )}
-        {desktop &&
-          connection?.operator_route &&
-          request.can_run_setup &&
-          probe &&
-          !probe.available && (
+          )}
+          {request.can_cancel && (
             <button
-              className="button secondary"
+              className="button ghost"
               type="button"
               disabled={busy !== null}
-              onClick={onTerminal}
+              onClick={onCancel}
             >
-              <SquareTerminal size={14} /> Open in Terminal
+              Cancel request
             </button>
           )}
-        {request.can_cancel && (
-          <button
-            className="button danger"
-            type="button"
-            disabled={busy !== null}
-            onClick={onCancel}
-          >
-            Cancel request
-          </button>
-        )}
-      </div>
-
-      {events.length > 0 && (
-        <section
-          className="provisioning-events"
-          role="log"
-          aria-live="polite"
-          aria-relevant="additions"
-          aria-label="Current server command progress"
-        >
-          {events.map((event, index) =>
-            event.event === "plan" ? (
-              <div key={`plan-${index}`}>
-                <strong>Plan</strong>
-                <span>
-                  {event.steps.map((item) => `${item.number}. ${item.title}`).join(" · ")}
-                </span>
-              </div>
-            ) : (
-              <div key={`step-${index}`}>
-                <strong>
-                  {event.step.number}. {event.step.title}
-                </strong>
-                <span>{event.step.message}</span>
-              </div>
-            ),
-          )}
-        </section>
+        </div>
       )}
 
-      {request.operator_action && (
-        <OperatorActionPanel
-          step={request.operator_action}
-          route={connection?.operator_route ?? null}
-          routeProved={routeProvedBy(probe, connection?.connection_id, connection?.operator_route)}
-        />
-      )}
+      {request.operator_action && <OperatorActionPanel step={request.operator_action} />}
 
-      <section className="provisioning-ledger">
-        <h2>Machines</h2>
+      <section className="provisioning-checklist" aria-label="Setup checks">
         {request.machines.map((machine) => {
           const card = spaceMachines.find((item) => item.machine_id === machine.machine_id);
           return (
-            <article key={machine.machine_id}>
-              <strong>
-                {card?.name ?? machine.machine_id} · {machine.status_label}
-              </strong>
-              {card && (
-                <span>
-                  {machineHostLabel(card.host, "team")}
-                  {card.os_account ? ` · ${card.os_account}` : ""}
-                </span>
-              )}
-              <code>
-                {machine.resolved_central_root ??
-                  machine.intended_central_root ??
-                  "Home-derived path pending"}
-              </code>
-            </article>
+            <CheckRow
+              key={machine.machine_id}
+              mark={checkMark(machine, request.setup_running)}
+              kind="Machine"
+              name={card?.name ?? machine.machine_id}
+              state={machine.status_label}
+              title={[
+                card && machineHostLabel(card.host, "team"),
+                card?.os_account,
+                machine.resolved_central_root ?? machine.intended_central_root,
+              ]
+                .filter(Boolean)
+                .join("\n")}
+            />
           );
         })}
-        <h2>Repositories</h2>
         {request.repositories.map((repository) => (
-          <article key={repository.alias}>
-            <strong>
-              {repository.alias} · {repository.status_label}
-            </strong>
-            <span>{repository.repository?.identity ?? "Server only"}</span>
-            {request.kind === "add_repository" && (
-              <span>
-                {repository.count_as_project_truth
+          <CheckRow
+            key={repository.alias}
+            mark={checkMark(repository, request.setup_running)}
+            kind="Repository"
+            name={repository.alias}
+            state={repository.status_label}
+            title={[
+              repository.repository?.identity ?? "Server only. Its code is not backed up.",
+              request.kind === "add_repository" &&
+                (repository.count_as_project_truth
                   ? "Counts as project truth"
-                  : "Outside project truth"}
-              </span>
+                  : "Outside project truth"),
+              repository.source_kind !== "server_only" && gitWriteFact(repository.write_verified),
+              repository.resolved_path ?? repository.intended_path,
+            ]
+              .filter(Boolean)
+              .join("\n")}
+          >
+            {repository.diagnostic && (
+              <p className="provisioning-check-diagnostic">{repository.diagnostic}</p>
             )}
-            {repository.source_kind === "server_only" ? (
-              <p>Its code is not backed up.</p>
-            ) : (
-              <span>{gitWriteFact(repository.write_verified)}</span>
-            )}
-            <code>{repository.resolved_path ?? repository.intended_path ?? "Path pending"}</code>
             {request.cancelled_at !== null &&
               request.cancellation_disposition === "prepared_state_preserved" &&
               repository.deploy_key_label &&
               repository.settings_url && (
-                <span>
+                <p className="provisioning-check-diagnostic">
                   <a href={repository.settings_url} target="_blank" rel="noreferrer">
                     Remove deploy key
                   </a>{" "}
                   <code>{repository.deploy_key_label}</code>
-                </span>
+                </p>
               )}
-            {repository.diagnostic && <p>{repository.diagnostic}</p>}
-          </article>
+          </CheckRow>
         ))}
-        <h2>Provider roles</h2>
-        <div className="provider-role-chips">
-          {request.provider_checks.map((provider) => (
-            <span
-              key={provider.profile}
-              className={`provider-role-chip ${providerChipTone(provider)}`}
-              title={[
-                provider.status_label,
-                `${provider.provider} · ${provider.runtime_id} · ${machineCardName(spaceMachines, provider.machine_id)}`,
-                provider.execution_account &&
-                  `${provider.execution_account} · ${provider.binary_path}`,
-              ]
-                .filter(Boolean)
-                .join("\n")}
-            >
-              {provider.profile}
-            </span>
-          ))}
-        </div>
-        {request.provider_checks
-          .filter((provider) => provider.diagnostic)
-          .map((provider) => (
-            <p key={provider.profile} className="provider-role-diagnostic">
-              <strong>{provider.profile}</strong> {provider.diagnostic}
-            </p>
-          ))}
+        {request.provider_checks.length > 0 && (
+          <CheckRow
+            mark={providerMark}
+            kind="Agents"
+            name={
+              <span className="provider-role-chips">
+                {request.provider_checks.map((provider) => (
+                  <span
+                    key={provider.profile}
+                    className={`provider-role-chip ${providerChipTone(provider)}`}
+                    title={[
+                      provider.status_label,
+                      `${provider.provider} · ${provider.runtime_id} · ${machineCardName(spaceMachines, provider.machine_id)}`,
+                      provider.execution_account &&
+                        `${provider.execution_account} · ${provider.binary_path}`,
+                    ]
+                      .filter(Boolean)
+                      .join("\n")}
+                  >
+                    {provider.profile}
+                  </span>
+                ))}
+              </span>
+            }
+            state={`${providersReady}/${request.provider_checks.length}`}
+          >
+            {request.provider_checks
+              .filter((provider) => provider.diagnostic)
+              .map((provider) => (
+                <p key={provider.profile} className="provisioning-check-diagnostic">
+                  <strong>{provider.profile}</strong> {provider.diagnostic}
+                </p>
+              ))}
+          </CheckRow>
+        )}
       </section>
 
       {request.final_review && (

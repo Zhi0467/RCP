@@ -676,7 +676,7 @@
   },
   "src/projects/TeamProjectSetup.tsx": {
     "rcp/no-comments": {
-      "count": 9
+      "count": 5
     }
   },
   "src/projects/TeamSpaceGroups.tsx": {
@@ -1356,7 +1356,7 @@
   },
   "tests/projectSetup.test.mjs": {
     "rcp/no-comments": {
-      "count": 9
+      "count": 8
     }
   },
   "tests/projectTransfer.browser.test.mjs": {

@@ -703,10 +703,17 @@ requests that still have deploy keys to remove on GitHub.
 
 Creation checks for an existing identity or Patch history before overwrite and
 again at review. Either causes refusal. It never adopts retained research. Personal history requires
-transfer. Desktop setup needs a separately proven operator SSH route using
-system SSH, without collecting private keys or sudo passwords. Interactive work
-opens the fixed command in Terminal. Browsers receive an operator command to
-copy.
+transfer.
+
+The authorizer's **Set up** runs preparation inside the team service, so no
+member needs an SSH login or sudo. `ProjectSetupRunner` walks
+`prepare_project_provision_command` against the in-process coordinator. It plans
+synchronously and refuses in the request, keeps one daemon-thread run per
+request, and admits each plan and step through the maintenance gate. A stopped
+run leaves its reason in the durable request; the next Set up resumes. Runs are
+abandoned at shutdown because every step is durable. The CLI command stays as
+the admin path and shares the per-request lock. Incoming transfer still runs
+target setup over the desktop's SSH route, which defaults to the team login.
 
 Final completion requires the exact review digest and a current member while the
 preparation authorizer remains enrolled. It rechecks configuration and profiles,
