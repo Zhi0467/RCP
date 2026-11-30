@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Bot,
   Check,
+  ChevronDown,
   ExternalLink,
   FolderGit2,
   LoaderCircle,
@@ -37,6 +38,8 @@ import {
   runtimeOptions,
 } from "./providers";
 import {
+  agentCliFoldTone,
+  agentCliRows,
   buildTeamProvisioningRequest,
   defaultRepositoryName,
   githubRepositoryName,
@@ -49,6 +52,8 @@ import {
   routeGroupId,
   stateRepositoryAfterRename,
   withDefaultRepositoryName,
+  type AgentCliRow,
+  type AgentCliTone,
 } from "./projectSetupModel";
 import { OperatorActionPanel } from "./OperatorActionPanel";
 import { NewMachineForm } from "./MachineCard";
@@ -1041,22 +1046,17 @@ function TeamRepositoryEditor({
 /** One line naming who the project is for and what the ledger above proved. */
 export function finalReviewSummary(request: ProjectProvisioningResponse): string {
   const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-  const { machines_total, repositories_total, providers_total } = request.readiness;
+  const { machines_total, repositories_total } = request.readiness;
+  const clis = new Set(
+    request.provider_checks.map((check) => `${check.machine_id}/${check.provider}`),
+  ).size;
   const owner =
     request.final_review?.authorized_by.display_name ?? request.authorized_by.display_name;
   return (
     `Prepared for ${owner}: ${count(machines_total, "machine", "machines")}, ` +
     `${count(repositories_total, "repository", "repositories")}, and ` +
-    `${count(providers_total, "provider role", "provider roles")}, all checked above.`
+    `${count(clis, "agent CLI", "agent CLIs")}, all checked above.`
   );
-}
-
-export function providerChipTone(provider: {
-  ready: boolean;
-  diagnostic: string | null;
-}): "ready" | "failed" | "waiting" {
-  if (provider.ready) return "ready";
-  return provider.diagnostic ? "failed" : "waiting";
 }
 
 export function gitWriteFact(writeVerified: boolean): string {
@@ -1163,7 +1163,7 @@ function InvitePicker({
   );
 }
 
-type CheckMark = "ready" | "failed" | "checking" | "waiting";
+type CheckMark = "ready" | "needs" | "failed" | "checking" | "waiting";
 
 export function checkMark(
   item: { ready: boolean; diagnostic?: string | null },
@@ -1175,11 +1175,15 @@ export function checkMark(
 }
 
 export function provisioningTone(
-  request: Pick<ProjectProvisioningResponse, "can_review" | "diagnostic" | "setup_running">,
-): "ready" | "failed" | "running" | "waiting" {
+  request: Pick<
+    ProjectProvisioningResponse,
+    "can_review" | "diagnostic" | "setup_running" | "operator_action"
+  >,
+): "ready" | "failed" | "running" | "action" | "waiting" {
   if (request.can_review) return "ready";
   if (request.setup_running) return "running";
-  return request.diagnostic ? "failed" : "waiting";
+  if (request.diagnostic) return "failed";
+  return request.operator_action ? "action" : "waiting";
 }
 
 function CheckRow({
@@ -1210,6 +1214,56 @@ function CheckRow({
   );
 }
 
+const CLI_MARKS: Record<AgentCliTone, CheckMark> = {
+  ready: "ready",
+  needs: "needs",
+  failed: "failed",
+  checking: "checking",
+  waiting: "waiting",
+};
+
+function AgentCliFold({ rows }: { rows: AgentCliRow[] }) {
+  const ready = rows.filter((row) => row.tone === "ready").length;
+  const needsAction = rows.some((row) => row.tone === "needs" || row.tone === "failed");
+  const [open, setOpen] = useState(needsAction);
+  useEffect(() => {
+    if (needsAction) setOpen(true);
+  }, [needsAction]);
+  const tone = agentCliFoldTone(rows);
+  return (
+    <details
+      className="provisioning-check provisioning-cli-fold"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>
+        <span className={`provisioning-mark ${CLI_MARKS[tone]}`} />
+        <span className="provisioning-check-name">
+          <Bot size={14} aria-hidden />
+          <span className="provisioning-cli-names">{rows.map((row) => row.label).join(" · ")}</span>
+        </span>
+        <span className={`provisioning-check-state ${CLI_MARKS[tone]}`}>
+          {ready === rows.length ? "Ready" : `${ready}/${rows.length} ready`}
+          <ChevronDown size={14} aria-hidden />
+        </span>
+      </summary>
+      <div className="provisioning-cli-rows">
+        {rows.map((row) => (
+          <div key={row.key} className="provisioning-cli-row" title={row.facts || undefined}>
+            <span className={`provisioning-mark ${CLI_MARKS[row.tone]}`} />
+            <span>
+              {row.label}
+              {row.version && <code>{row.version}</code>}
+            </span>
+            <span className={`provisioning-check-state ${CLI_MARKS[row.tone]}`}>{row.state}</span>
+            {row.detail && <p className="provisioning-check-note">{row.detail}</p>}
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
+
 export function ProvisioningStatus({
   request,
   spaceMachines = [],
@@ -1227,14 +1281,6 @@ export function ProvisioningStatus({
 }) {
   const [invitees, setInvitees] = useState<string[]>([]);
   const grantPending = request.repositories.some((repository) => repository.deploy_key_grant);
-  const providerMark = checkMark(
-    {
-      ready: request.provider_checks.every((provider) => provider.ready),
-      diagnostic: request.provider_checks.find((provider) => provider.diagnostic)?.diagnostic,
-    },
-    request.setup_running,
-  );
-  const providersReady = request.provider_checks.filter((provider) => provider.ready).length;
   return (
     <div className="setup-section provisioning-status">
       <SectionHeading
@@ -1277,7 +1323,7 @@ export function ProvisioningStatus({
           )}
           {request.can_cancel && (
             <button
-              className="button ghost"
+              className="button secondary"
               type="button"
               disabled={busy !== null}
               onClick={onCancel}
@@ -1315,12 +1361,14 @@ export function ProvisioningStatus({
         {request.repositories.map((repository) => (
           <CheckRow
             key={repository.alias}
-            mark={checkMark(repository, request.setup_running)}
+            mark={
+              repository.deploy_key_grant ? "needs" : checkMark(repository, request.setup_running)
+            }
             icon={<FolderGit2 size={14} aria-hidden />}
-            name={repository.alias}
-            state={repository.status_label}
+            name={repository.repository?.identity ?? repository.alias}
+            state={repository.deploy_key_grant ? "Needs deploy key" : repository.status_label}
             title={[
-              repository.repository?.identity,
+              repository.repository && repository.alias,
               request.kind === "add_repository" &&
                 (repository.count_as_project_truth
                   ? "Counts as project truth"
@@ -1352,39 +1400,13 @@ export function ProvisioningStatus({
           </CheckRow>
         ))}
         {request.provider_checks.length > 0 && (
-          <CheckRow
-            mark={providerMark}
-            icon={<Bot size={14} aria-hidden />}
-            name={
-              <span className="provider-role-chips">
-                {request.provider_checks.map((provider) => (
-                  <span
-                    key={provider.profile}
-                    className={`provider-role-chip ${providerChipTone(provider)}`}
-                    title={[
-                      provider.status_label,
-                      `${provider.provider} · ${provider.runtime_id} · ${machineCardName(spaceMachines, provider.machine_id)}`,
-                      provider.execution_account &&
-                        `${provider.execution_account} · ${provider.binary_path}`,
-                    ]
-                      .filter(Boolean)
-                      .join("\n")}
-                  >
-                    {provider.profile}
-                  </span>
-                ))}
-              </span>
-            }
-            state={`${providersReady}/${request.provider_checks.length}`}
-          >
-            {request.provider_checks
-              .filter((provider) => provider.diagnostic)
-              .map((provider) => (
-                <p key={provider.profile} className="provisioning-check-diagnostic">
-                  <strong>{provider.profile}</strong> {provider.diagnostic}
-                </p>
-              ))}
-          </CheckRow>
+          <AgentCliFold
+            rows={agentCliRows(
+              request.provider_checks,
+              (machineId) => machineCardName(spaceMachines, machineId),
+              request.setup_running,
+            )}
+          />
         )}
       </section>
 

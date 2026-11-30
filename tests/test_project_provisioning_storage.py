@@ -1065,3 +1065,33 @@ def test_repository_contract_migration_round_trip(tmp_path: Path) -> None:
             repositories=[_repository()],
             provider_checks=[],
         )
+
+
+@pytest.mark.parametrize("terminal_status", ["ready_for_review", "completed"])
+def test_provider_needs_leaves_old_review_digests_and_rows_unchanged(
+    tmp_path: Path,
+    terminal_status: str,
+) -> None:
+    store, authorizer = _team_store(tmp_path)
+    terminal = _reviewed(store, _create(store, authorizer), terminal_status)
+    with sqlite3.connect(store.path) as connection:
+        stored_checks = json.loads(
+            connection.execute(
+                "SELECT provider_checks_json FROM project_provisioning_requests"
+                " WHERE request_id = ?",
+                (terminal.request_id,),
+            ).fetchone()[0]
+        )
+    assert all("needs" not in check for check in stored_checks)
+    old_writer = terminal.model_copy(
+        update={
+            "provider_checks": [
+                type(check).model_validate(check.model_dump(mode="json", exclude={"needs"}))
+                for check in terminal.provider_checks
+            ]
+        }
+    )
+    assert project_provisioning_review_digest(old_writer) == terminal.final_review_digest
+
+    loaded = store.project_provisioning_request(terminal.request_id)
+    assert loaded is not None and loaded.status == terminal_status
