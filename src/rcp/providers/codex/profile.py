@@ -15,6 +15,7 @@ from rcp.providers.base import (
     AgentCapability,
     AgentStatusDelta,
     ModelChoice,
+    ProviderLatestSource,
     ProviderLimitProbe,
     ProviderNativeUpdate,
     ProviderProfile,
@@ -131,6 +132,9 @@ class CodexProfile(ProviderProfile):
     native_update = ProviderNativeUpdate(
         installer_url="https://chatgpt.com/codex/install.sh",
         installer_env=("CODEX_NON_INTERACTIVE=1",),
+        latest=ProviderLatestSource(
+            "https://api.github.com/repos/openai/codex/releases/latest", "github_release"
+        ),
     )
     session_format = CodexSessionFormat()
     autocompact_hint = "a token count"

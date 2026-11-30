@@ -1007,3 +1007,40 @@ def test_machine_omits_unsupported_shell_timeout(app, monkeypatch):
     monkeypatch.setattr(type(profile_for("opencode")), "shell_timeout_default_seconds", None)
     machine = _backend(signed_in_client(app))
     assert "opencode" not in {item["provider"] for item in machine["shell_timeout_providers"]}
+
+
+def test_cards_offer_a_newer_cli_on_listing_and_after_a_save(app, monkeypatch) -> None:
+    from datetime import UTC, datetime
+
+    from rcp.provider_latest import LatestVersion
+
+    client = signed_in_client(app)
+    home = pwd.getpwuid(os.geteuid()).pw_dir
+    launcher = app.state.catalog.launcher
+    monkeypatch.setattr(
+        launcher,
+        "cached_readiness",
+        lambda login, *, binary=None: ProviderReadiness(
+            provider=login.provider,
+            installed=True,
+            authenticated=True,
+            version=f"{login.provider} 1.0.0",
+            binary_path=f"{home}/.local/bin/{login.provider}",
+        ),
+    )
+    monkeypatch.setattr(
+        app.state.services.provider_latest,
+        "snapshot",
+        lambda: {"codex": LatestVersion("1.1.0", datetime.now(UTC))},
+    )
+
+    def offers(machine: dict) -> dict[str, object]:
+        readiness = machine["provider_readiness"]
+        return {provider: readiness[provider]["update_available"] for provider in readiness}
+
+    listed = _backend(client)
+    assert offers(listed)["codex"] == "1.1.0"
+    assert offers(listed)["claude"] is None
+    saved = client.patch(f"/api/space/machines/{BACKEND_MACHINE_ID}", json={"name": "Laptop"})
+    assert saved.status_code == 200, saved.text
+    assert offers(saved.json())["codex"] == "1.1.0"

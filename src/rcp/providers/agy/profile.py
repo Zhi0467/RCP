@@ -18,6 +18,7 @@ from rcp.providers.base import (
     AgentCompaction,
     AgentStatusDelta,
     ModelChoice,
+    ProviderLatestSource,
     ProviderLimitProbe,
     ProviderNativeUpdate,
     ProviderProfile,
@@ -316,7 +317,12 @@ class AgyProfile(ProviderProfile):
     id = "agy"
     label = "Antigravity"
     install_paths = (".local/bin/agy",)
-    native_update = ProviderNativeUpdate(self_update_args=("update",))
+    native_update = ProviderNativeUpdate(
+        self_update_args=("update",),
+        latest=ProviderLatestSource(
+            "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/", "text"
+        ),
+    )
     legacy_runtime_id = _RUNTIME
     default_runtime = "stream-json"
     runtime_aliases = {"stream-json": _RUNTIME, _RUNTIME: _RUNTIME}

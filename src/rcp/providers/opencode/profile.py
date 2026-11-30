@@ -21,6 +21,7 @@ from rcp.artifact_preview import PREVIEW_COMMAND
 from rcp.providers.base import (
     AgentCapability,
     ModelChoice,
+    ProviderLatestSource,
     ProviderNativeUpdate,
     ProviderProfile,
     ProviderRuntime,
@@ -158,7 +159,12 @@ class OpenCodeProfile(ProviderProfile):
     label = "OpenCode"
     install_paths = (".opencode/bin/opencode",)
     usage_profile = "opencode.step.v1"
-    native_update = ProviderNativeUpdate(self_update_args=("upgrade",))
+    native_update = ProviderNativeUpdate(
+        self_update_args=("upgrade",),
+        latest=ProviderLatestSource(
+            "https://api.github.com/repos/anomalyco/opencode/releases/latest", "github_release"
+        ),
+    )
     legacy_runtime_id = _RUNTIME_ID
     default_runtime = "run-json"
     runtime_aliases = {"run-json": _RUNTIME_ID, _RUNTIME_ID: _RUNTIME_ID}
