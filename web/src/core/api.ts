@@ -348,6 +348,15 @@ export function loadProjectProvisioningRequest(
   );
 }
 
+export function startProjectProvisioningSetup(
+  requestId: string,
+): Promise<ProjectProvisioningResponse> {
+  return api<ProjectProvisioningResponse>(
+    `/api/project-provisioning/requests/${encodeURIComponent(requestId)}/setup`,
+    { method: "POST", body: JSON.stringify({}) },
+  );
+}
+
 export function cancelProjectProvisioningRequest(
   requestId: string,
 ): Promise<ProjectProvisioningResponse> {

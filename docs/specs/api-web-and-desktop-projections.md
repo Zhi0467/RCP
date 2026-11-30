@@ -1052,14 +1052,15 @@ Ready provider checks include executable/version/runtime/account/time proof,
 never credentials or provider-home paths. The Web renders these answers; native
 subprocess success alone never proves completion.
 
-Member connection and operator route are separate. A native operator route is
-explicit direct service-account SSH or a named route using noninteractive sudo.
-The Web derives the route form from the login. **Run setup now** requires a
-read-only probe for the fixed provision command. Native execution takes only a
-validated request id, bounds/screens structured events, and verifies durable
-readback from the expected team space. Interactive SSH/sudo instead opens or
-shows that fixed command in Terminal; browsers offer its copyable operator form.
-No arbitrary server-returned command is executed.
+Team setup is one action. `can_start_setup` offers **Set up** to the
+authorizer, and `setup_running` reports the backend run; a poll replaces the
+view only with a newer revision or the same revision once that run ended. The
+page shows a status dot, the button, Cancel, and one checklist row per machine,
+repository and agent set, with paths and facts on hover. Incoming transfer keeps
+a native operator route: a saved route, else the team login, as direct
+service-account SSH for `rcp@…` or noninteractive sudo. Native execution takes
+only a validated request id, bounds/screens structured events, and verifies
+durable readback from the expected team space. No arbitrary server-returned command is executed.
 
 CLI progress is presentation only; the CLI reports state through the backend's
 private control channel. Final human review alone creates/re-homes a project.

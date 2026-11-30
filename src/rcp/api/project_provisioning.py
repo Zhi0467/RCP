@@ -45,6 +45,7 @@ from rcp.server_ops.project_provision import (
     ProjectProvisionCoordinator,
     ProjectProvisionRefused,
 )
+from rcp.server_ops.project_setup_runner import ProjectSetupRunner
 from rcp.service import ProjectService
 from rcp.setup import ProjectSetupManager
 from rcp.storage import (
@@ -450,6 +451,8 @@ class ProjectProvisioningResponse(_StrictModel):
     status_label: str
     next_action: str | None
     can_run_setup: bool
+    can_start_setup: bool
+    setup_running: bool
     can_review: bool
     can_cancel: bool
     target_space_id: str
@@ -1362,8 +1365,13 @@ def project_provisioning_requests(
 ) -> list[ProjectProvisioningResponse]:
     identity_access.require_team_space()
     viewer = identity_access.acting_user(request)
+    runner: ProjectSetupRunner | None = request.app.state.project_setup_runner
     return [
-        _project_provisioning_response(record, viewer_user_id=viewer.user_id)
+        _project_provisioning_response(
+            record,
+            viewer_user_id=viewer.user_id,
+            setup_running=runner is not None and runner.is_running(record.request_id),
+        )
         for record in store.project_provisioning_requests()
         if record.kind != "incoming_transfer"
         and (
@@ -1392,7 +1400,56 @@ def project_provisioning_request(
         and not store.is_project_member(record.target_project_id, viewer.user_id)
     ):
         raise HTTPException(status_code=404, detail="Provisioning request not found")
-    return _project_provisioning_response(record, viewer_user_id=viewer.user_id)
+    runner: ProjectSetupRunner | None = request.app.state.project_setup_runner
+    return _project_provisioning_response(
+        record,
+        viewer_user_id=viewer.user_id,
+        setup_running=runner is not None and runner.is_running(request_id),
+    )
+
+
+@router.post(
+    "/api/project-provisioning/requests/{request_id}/setup",
+    response_model=ProjectProvisioningResponse,
+)
+def start_project_provisioning_setup(
+    request_id: str,
+    request: Request,
+    *,
+    identity_access: IdentityDependency,
+    store: StoreDependency,
+) -> ProjectProvisioningResponse:
+    """Run server setup in the team service for the member who authorized it."""
+
+    identity_access.require_team_space()
+    viewer = identity_access.acting_user(request)
+    record = _request_or_404(store, request_id)
+    if record.kind == "incoming_transfer" or (
+        record.target_project_id is not None
+        and not store.is_project_member(record.target_project_id, viewer.user_id)
+    ):
+        raise HTTPException(status_code=404, detail="Provisioning request not found")
+    if not provisioning_policy.is_requester(record, viewer.user_id):
+        raise HTTPException(
+            status_code=403,
+            detail="Only the member who authorized this preparation may run its setup.",
+        )
+    runner: ProjectSetupRunner | None = request.app.state.project_setup_runner
+    if runner is None:
+        raise HTTPException(
+            status_code=409,
+            detail="This backend cannot run server setup.",
+        )
+    try:
+        runner.start(request_id)
+    except ProjectProvisionRefused as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    current = _request_or_404(store, request_id)
+    return _project_provisioning_response(
+        current,
+        viewer_user_id=viewer.user_id,
+        setup_running=runner.is_running(request_id),
+    )
 
 
 @router.post(
@@ -1891,6 +1948,7 @@ def _project_provisioning_response(
     record: ProjectProvisioningRequestRecord,
     *,
     viewer_user_id: str,
+    setup_running: bool = False,
 ) -> ProjectProvisioningResponse:
     machines = [_machine_projection(machine) for machine in record.machines]
     repositories = [_repository_projection(repository) for repository in record.repositories]
@@ -1906,15 +1964,22 @@ def _project_provisioning_response(
         and all(repository.ready for repository in repositories)
         and all(provider.ready for provider in providers),
     )
+    can_run_setup = record.cancellation_disposition is None and record.status in {
+        "waiting_for_server_setup",
+        "setup_in_progress",
+        "operator_action_needed",
+    }
     return ProjectProvisioningResponse(
         request_id=record.request_id,
         kind=record.kind,
         status=record.status,
         status_label=_STATUS_LABELS[record.status],
         next_action=_next_action(record),
-        can_run_setup=record.cancellation_disposition is None
-        and record.status
-        in {"waiting_for_server_setup", "setup_in_progress", "operator_action_needed"},
+        can_run_setup=can_run_setup,
+        can_start_setup=can_run_setup
+        and record.kind != "incoming_transfer"
+        and provisioning_policy.is_requester(record, viewer_user_id),
+        setup_running=setup_running,
         can_review=record.status == "ready_for_review"
         and (
             record.kind not in {"add_repository", "connect_repository"}
@@ -1977,7 +2042,7 @@ def _next_action(record: ProjectProvisioningRequestRecord) -> str | None:
     if record.status == "waiting_for_server_setup":
         return "Run server setup."
     if record.status == "setup_in_progress":
-        return "Wait for server setup, or resume the same command after an interruption."
+        return "Wait for server setup, or resume it after an interruption."
     if record.status == "operator_action_needed":
         assert record.operator_action is not None
         return record.operator_action.message

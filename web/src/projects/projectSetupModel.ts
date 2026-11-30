@@ -358,6 +358,22 @@ export function machineCardName(
   return machines.find((machine) => machine.machine_id === machineId)?.name ?? machineId;
 }
 
+/**
+ * A poll replaces the view only with a newer revision, or with the same
+ * revision once the backend run that produced it has finished, so an answer
+ * that overlapped a click cannot put an older state back.
+ */
+export function provisioningPollReplaces(
+  current: Pick<ProjectProvisioningResponse, "revision" | "setup_running"> | null,
+  next: Pick<ProjectProvisioningResponse, "revision" | "setup_running">,
+): boolean {
+  if (!current) return true;
+  return (
+    next.revision > current.revision ||
+    (next.revision === current.revision && current.setup_running && !next.setup_running)
+  );
+}
+
 /** Open requests, plus cancelled ones whose GitHub deploy keys still need removing. */
 export function listedSetupRequests(
   requests: ProjectProvisioningResponse[],

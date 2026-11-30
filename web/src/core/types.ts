@@ -384,6 +384,8 @@ export interface ProjectProvisioningResponse {
   status_label: string;
   next_action: string | null;
   can_run_setup: boolean;
+  can_start_setup: boolean;
+  setup_running: boolean;
   can_review: boolean;
   can_cancel: boolean;
   target_space_id: string;

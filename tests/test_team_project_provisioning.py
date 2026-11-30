@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -38,6 +39,7 @@ from rcp.server_ops.git_credentials import (
 )
 from rcp.server_ops.github import parse_github_repository_ref
 from rcp.server_ops.layout import DEFAULT_SERVER_LAYOUT, ServerLayout
+from rcp.server_ops.maintenance import MaintenanceAdmissionClosed
 from rcp.server_ops.project_checkout import (
     CheckoutAccount,
     ProjectCheckoutRefused,
@@ -49,6 +51,7 @@ from rcp.server_ops.project_provision import (
     ProjectProvisionRefused,
     prepare_project_provision_command,
 )
+from rcp.server_ops.project_setup_runner import ProjectSetupRunner
 from rcp.server_ops.provider_readiness import ProviderReadinessCoordinator
 from rcp.server_runtime import ServerMetadata, published_server_metadata
 from rcp.storage import (
@@ -1584,3 +1587,100 @@ def test_existing_project_coordinator_prepares_add_and_connect(tmp_path, monkeyp
             if body["kind"] == "connect_repository":
                 assert credentials.probe_calls == 0
                 assert ready.repositories[0].git_check.write_verified
+
+
+def _setup_runner(coordinator, *, admit=None, start_thread=None):
+    def open_gate(_effect: str):
+        return contextlib.nullcontext()
+
+    return ProjectSetupRunner(
+        coordinator,
+        admit=admit or open_gate,
+        identity=CallerIdentity(uid=501, username="rcp", host="lab.example"),
+        **({"start_thread": start_thread} if start_thread else {}),
+    )
+
+
+def test_backend_setup_runs_one_walk_per_request_to_review(tmp_path: Path) -> None:
+    store, request = _store_and_request(tmp_path)
+    coordinator, _, _ = _coordinator(store, tmp_path)
+    started: list = []
+    runner = _setup_runner(coordinator, start_thread=lambda _name, run: started.append(run))
+
+    runner.start(request.request_id)
+    runner.start(request.request_id)
+
+    assert len(started) == 1
+    assert runner.is_running(request.request_id)
+    started[0]()
+    assert not runner.is_running(request.request_id)
+    stored = store.project_provisioning_request(request.request_id)
+    assert stored is not None and stored.status == "ready_for_review"
+
+
+def test_backend_setup_refuses_at_start_and_stops_mid_walk_when_admission_closes(
+    tmp_path: Path,
+) -> None:
+    store, request = _store_and_request(tmp_path)
+    coordinator, _, _ = _coordinator(store, tmp_path)
+
+    def closed(effect: str):
+        raise MaintenanceAdmissionClosed(f"Maintenance blocks {effect}.")
+
+    refused = _setup_runner(coordinator, admit=closed)
+    with pytest.raises(ProjectProvisionRefused):
+        refused.start(request.request_id)
+    assert not refused.is_running(request.request_id)
+
+    steps = 0
+
+    @contextlib.contextmanager
+    def closes_after_first_step(effect: str):
+        nonlocal steps
+        if effect == "project setup step":
+            steps += 1
+            if steps > 1:
+                raise MaintenanceAdmissionClosed("Maintenance blocks project setup step.")
+        yield
+
+    runner = _setup_runner(
+        coordinator,
+        admit=closes_after_first_step,
+        start_thread=lambda _name, run: run(),
+    )
+    runner.start(request.request_id)
+
+    assert not runner.is_running(request.request_id)
+    stored = store.project_provisioning_request(request.request_id)
+    assert stored is not None and stored.status == "setup_in_progress"
+    _setup_runner(coordinator, start_thread=lambda _name, run: run()).start(request.request_id)
+    stored = store.project_provisioning_request(request.request_id)
+    assert stored is not None and stored.status == "ready_for_review"
+
+
+def test_setup_endpoint_is_the_authorizers_and_needs_the_team_service(tmp_path: Path) -> None:
+    store, request = _store_and_request(tmp_path)
+    coordinator, _, _ = _coordinator(store, tmp_path)
+    bob = store.preprovision_team_member("Bob")
+    selected = [bob.user_id]
+    app = create_app(
+        data_dir=store.path.parent,
+        trusted_principal_resolver=lambda _request, opened: opened.space_user(selected[0]),
+    )
+    url = f"/api/project-provisioning/requests/{request.request_id}"
+    with TestClient(app, base_url="http://127.0.0.1:8421") as client:
+        assert client.post(f"{url}/setup").status_code == 403
+        assert client.get(url).json()["can_start_setup"] is False
+
+        selected[0] = request.authorized_by.user_id
+        assert client.get(url).json()["can_start_setup"] is True
+        assert client.post(f"{url}/setup").status_code == 409
+
+        app.state.project_setup_runner = _setup_runner(
+            coordinator, start_thread=lambda _name, run: run()
+        )
+        started = client.post(f"{url}/setup")
+
+    assert started.status_code == 200
+    assert started.json()["status"] == "ready_for_review"
+    assert started.json()["setup_running"] is False

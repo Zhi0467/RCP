@@ -58,8 +58,6 @@ const {
   gitWriteFact,
   projectProvisioningCreateModeAvailable,
   providerChipTone,
-  serverOperatorModeFor,
-  serverOperatorProbeMatchesDraft,
   TeamProjectSetup,
 } = await server.ssrLoadModule("/src/projects/TeamProjectSetup.tsx");
 
@@ -600,27 +598,6 @@ test("a provider chip is ready, failed with a diagnostic, or still waiting", () 
   assert.equal(providerChipTone({ ready: false, diagnostic: null }), "waiting");
 });
 
-test("an operator probe is valid only for the exact displayed route", () => {
-  const probe = {
-    connection_id: "team-1",
-    available: true,
-    route: { ssh_target: "operator@server", mode: "sudo_rcp" },
-    diagnostic: null,
-  };
-  assert.equal(serverOperatorProbeMatchesDraft(probe, " operator@server "), true);
-  assert.equal(serverOperatorProbeMatchesDraft(probe, "rcp@server"), false);
-  // A route saved before the mode followed the target is no longer proved.
-  const stale = { ...probe, route: { ssh_target: "rcp@server", mode: "sudo_rcp" } };
-  assert.equal(serverOperatorProbeMatchesDraft(stale, "rcp@server"), false);
-});
-
-test("the operator route mode follows the account the target signs in as", () => {
-  assert.equal(serverOperatorModeFor(" rcp@server "), "direct_rcp");
-  assert.equal(serverOperatorModeFor("operator@server"), "sudo_rcp");
-  assert.equal(serverOperatorModeFor("rcpadmin@server"), "sudo_rcp");
-  assert.equal(serverOperatorModeFor("server"), "sudo_rcp");
-});
-
 test("a deep-linked request blocks the blank create form before its durable read", () => {
   const originalWindow = globalThis.window;
   globalThis.window = {
@@ -706,7 +683,7 @@ test("a machine shows by its card name and by its id only when the card is unkno
   assert.equal(machineCardName(cards, "card-gone"), "card-gone");
 });
 
-test("the provisioning view renders backend answers and hides native actions in a browser", async () => {
+test("the provisioning view renders backend answers and offers Set up only to its authorizer", async () => {
   const request = {
     request_id: "11111111-1111-4111-8111-111111111111",
     kind: "create_team_project",
@@ -714,6 +691,8 @@ test("the provisioning view renders backend answers and hides native actions in 
     status_label: "Operator action needed",
     next_action: "Grant repository write access, then resume setup.",
     can_run_setup: true,
+    can_start_setup: false,
+    setup_running: false,
     can_review: false,
     can_cancel: false,
     target_space_id: "space-1",
@@ -818,17 +797,8 @@ test("the provisioning view renders backend answers and hides native actions in 
   const operatorHtml = renderMarkup(
     React.createElement(ProvisioningStatus, {
       request,
-      events: [],
-      desktop: false,
-      connection: null,
-      operatorTarget: "",
-      probe: null,
       busy: null,
-      onOperatorTarget: noop,
-      onSaveAndProbe: noop,
-      onCopy: noop,
-      onRun: noop,
-      onTerminal: noop,
+      onSetup: noop,
       onCancel: noop,
       onComplete: noop,
     }),
@@ -840,6 +810,19 @@ test("the provisioning view renders backend answers and hides native actions in 
 
   assert.doesNotMatch(operatorHtml, /deploy_key|operator_action_needed/);
   assert.match(operatorHtml, /card-server/);
+  assert.doesNotMatch(operatorHtml, /provisioning-setup-button|operator-route-card/);
+
+  const authorizerHtml = renderMarkup(
+    React.createElement(ProvisioningStatus, {
+      request: { ...request, can_start_setup: true, setup_running: true },
+      busy: null,
+      onSetup: noop,
+      onCancel: noop,
+      onComplete: noop,
+    }),
+  );
+  assert.equal(authorizerHtml.match(/provisioning-setup-button/g)?.length, 1);
+  assert.match(authorizerHtml, /provisioning-setup-button"[^>]*disabled/);
 
   const namedHtml = renderMarkup(
     React.createElement(ProvisioningStatus, {
@@ -847,22 +830,13 @@ test("the provisioning view renders backend answers and hides native actions in 
       spaceMachines: [
         { machine_id: "card-server", name: "Lab server", host: "", os_account: "rcp" },
       ],
-      events: [],
-      desktop: false,
-      connection: null,
-      operatorTarget: "",
-      probe: null,
       busy: null,
-      onOperatorTarget: noop,
-      onSaveAndProbe: noop,
-      onCopy: noop,
-      onRun: noop,
-      onTerminal: noop,
+      onSetup: noop,
       onCancel: noop,
       onComplete: noop,
     }),
   );
-  const namedLedger = namedHtml.slice(namedHtml.indexOf('class="provisioning-ledger"'));
+  const namedLedger = namedHtml.slice(namedHtml.indexOf('class="provisioning-checklist"'));
   assert.match(namedLedger, /Lab server/);
   assert.doesNotMatch(namedLedger, /card-server/);
 
@@ -897,17 +871,8 @@ test("the provisioning view renders backend answers and hides native actions in 
   const readyHtml = renderMarkup(
     React.createElement(ProvisioningStatus, {
       request: readyRequest,
-      events: [],
-      desktop: false,
-      connection: null,
-      operatorTarget: "",
-      probe: null,
       busy: null,
-      onOperatorTarget: noop,
-      onSaveAndProbe: noop,
-      onCopy: noop,
-      onRun: noop,
-      onTerminal: noop,
+      onSetup: noop,
       onCancel: noop,
       onComplete: noop,
     }),
