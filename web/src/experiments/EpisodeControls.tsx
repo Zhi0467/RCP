@@ -1,4 +1,4 @@
-import { ArrowLeftRight, LoaderCircle, Play, Plus } from "lucide-react";
+import { ArrowLeftRight, LoaderCircle, OctagonAlert, Play, Plus } from "lucide-react";
 import type {
   AgentTask,
   Episode,
@@ -7,6 +7,7 @@ import type {
   RunPresentation,
 } from "../core/types";
 import { TaskActionButton, taskActionItem } from "../agents/taskActions";
+import { buildNotificationLink } from "../core/notificationLinks";
 import { OverflowMenu, type OverflowMenuItem } from "../ui/OverflowMenu";
 import { episodeCanSwitchProvider } from "./campaigns";
 import { authorizedInvocationCount, pausedResumeTurns } from "./runProjection";
@@ -90,8 +91,9 @@ export function EpisodeControls({
       ? (actions.find((action) => action.kind === "continue") ?? null)
       : null;
   const stopPending = Boolean(experimentControl?.stop_pending);
-  const overrideBlockerIds = stopPending ? [] : (continueAction?.override_blocker_ids ?? []);
-  const overrideBlockers = overrideBlockerIds.length > 0;
+  const blockers = stopPending ? [] : (continueAction?.override_blockers ?? []);
+  const overrideBlockerIds = blockers.map((blocker) => blocker.node_id);
+  const overrideBlockers = blockers.length > 0;
   const continuationReady =
     continueAction !== null &&
     (!experimentControl ||
@@ -143,10 +145,31 @@ export function EpisodeControls({
       ? overrideBlockers
         ? "Resume anyway"
         : `Resume · ${resumeTurns} ${resumeTurns === 1 ? "turn" : "turns"}`
-      : `${parsedAdditionalTurns !== null ? `Add ${parsedAdditionalTurns} turns` : "Add turns"}${
-          overrideBlockers ? " anyway" : ""
-        }`;
-  const continueTitle = overrideBlockers ? overrideBlockerIds.join(", ") : undefined;
+      : `${
+          parsedAdditionalTurns !== null
+            ? `Add ${parsedAdditionalTurns} ${parsedAdditionalTurns === 1 ? "turn" : "turns"}`
+            : "Add turns"
+        }${overrideBlockers ? " anyway" : ""}`;
+  const blockerLinks = episode && overrideBlockers && (
+    <span className="run-blockers">
+      {blockers.map((blocker) => (
+        <a
+          key={blocker.node_id}
+          className="entity-chip"
+          title={blocker.node_id}
+          href={buildNotificationLink({
+            projectId: episode.project_id,
+            target: episode.graph_target.kind === "main" ? "main" : episode.graph_target.branch_id,
+            kind: "node",
+            itemId: blocker.node_id,
+          })}
+        >
+          <OctagonAlert size={11} aria-hidden="true" />
+          <span>{blocker.title}</span>
+        </a>
+      ))}
+    </span>
+  );
   const turnsInput = continueAction && resumeTurns === null && (
     <input
       type="number"
@@ -181,7 +204,7 @@ export function EpisodeControls({
       items.push({
         label: continueLabel,
         icon: resumeTurns !== null ? Play : Plus,
-        ...(continueTitle ? { title: continueTitle } : {}),
+        ...(overrideBlockers ? { title: blockers.map((blocker) => blocker.title).join(", ") } : {}),
         disabled: turns === null || continuationBlocked,
         onSelect: () => void submitContinuation(),
       });
@@ -223,6 +246,7 @@ export function EpisodeControls({
           Switch provider…
         </button>
       )}
+      {blockerLinks}
       {continueAction && (
         <form
           className="campaign-reauthorize"
@@ -235,7 +259,6 @@ export function EpisodeControls({
           <button
             className="button primary compact experiment-continue-button"
             type="submit"
-            title={continueTitle}
             disabled={turns === null || continuationBlocked}
             aria-busy={continueBusy || undefined}
           >

@@ -966,9 +966,9 @@ other Blocker is open. A missing Blocker, a governing-Decision gate, an
 operational gate or a saved stage out of reach is never overridden, and those
 refusals come first: `continuation_blocked` means open Blockers are the only
 refusal left. The same decision (`blocker_override_offer`) publishes the offer on
-the run's `continue` action as `override_blocker_ids`, and the Experiment
-control's `ready_with_override`; every surface that offers a continue shows
-**Resume anyway** from that action and sends those ids. Answering a question with turns continues
+the run's `continue` action as `override_blockers` (id and title), and the
+Experiment control's `ready_with_override`; every surface that offers a continue
+names those Blockers as node links beside **Resume anyway** and sends their ids. Answering a question with turns continues
 without an override, so an open Blocker refuses it. The continuation's root request records the overridden ids
 (`control_overridden_blocker_ids`), and the episode's own watcher wakes skip
 exactly those for its whole life. A newly linked or different open Blocker still

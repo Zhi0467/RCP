@@ -36,7 +36,9 @@ const paused: Episode = {
   presentation: {
     ...answered.presentation,
     actions: answered.presentation.actions.map((action) =>
-      action.kind === "continue" ? { ...action, override_blocker_ids: ["blk/loader"] } : action,
+      action.kind === "continue"
+        ? { ...action, override_blockers: [{ node_id: "blk/loader", title: "Loader crashes" }] }
+        : action,
     ),
   },
 };

@@ -11,7 +11,13 @@ from rcp.core.models import (
     Experiment,
     GraphState,
 )
-from rcp.run_presentation import RunPresentation, RunState, present_run, run_actions
+from rcp.run_presentation import (
+    RunBlocker,
+    RunPresentation,
+    RunState,
+    present_run,
+    run_actions,
+)
 from rcp.runs.experiment_admission import experiment_control_from_runtime
 from rcp.storage import ExperimentLoopRuntime
 
@@ -211,7 +217,13 @@ def _experiment_control_response(
                 can_continue=episode is not None and episode.can_continue,
                 report_episode_id=report_episode_id,
                 start_node_id=experiment_id if control.ready else None,
-                override_blocker_ids=override_offer,
+                override_blockers=[
+                    RunBlocker(
+                        node_id=blocker_id,
+                        title=getattr(state.nodes.get(blocker_id), "title", None) or blocker_id,
+                    )
+                    for blocker_id in override_offer
+                ],
             ),
         )
         if control.episode_id is not None

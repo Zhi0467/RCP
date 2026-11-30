@@ -66,7 +66,7 @@ const EMPTY_RUN: RunState = {
   busyAction: null,
   taskActionId: null,
   error: null,
-  additionalTurns: "",
+  additionalTurns: "1",
 };
 
 type Decision = "approved" | "rejected";

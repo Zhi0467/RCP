@@ -1530,7 +1530,11 @@ test("an open Blocker disables Resume unless the continue action offers an overr
   assert.match(blocked(false), /experiment-continue-button"[^>]*disabled=""/);
   const overridable = blocked(true);
   assert.doesNotMatch(overridable, /experiment-continue-button"[^>]*disabled=""/);
-  assert.match(overridable, /title="[^"]*blk\/loader[^"]*"/);
+  assert.match(
+    overridable,
+    /class="run-blockers"><a class="entity-chip"[^>]*href="[^"]*blk%2Floader"/,
+  );
+  assert.doesNotMatch(blocked(false), /run-blockers/);
 });
 
 test("without a continuation callback an ended episode only starts fresh", () => {

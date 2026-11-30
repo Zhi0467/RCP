@@ -567,9 +567,11 @@ def test_continue_resumes_an_ended_experiment_episode_in_its_session(
     assert stored.authorized_by is not None
 
 
-def _continue_offer(control: dict) -> list[str]:
+def _continue_offer(control: dict) -> list[tuple[str, str]]:
     [action] = [item for item in control["presentation"]["actions"] if item["kind"] == "continue"]
-    return action.get("override_blocker_ids", [])
+    return [
+        (blocker["node_id"], blocker["title"]) for blocker in action.get("override_blockers", [])
+    ]
 
 
 def test_no_override_is_offered_when_the_saved_stage_is_out_of_reach(manifest, tmp_path) -> None:
@@ -614,7 +616,7 @@ def test_resume_refuses_an_open_blocker_unless_the_member_overrides_it(
     paused = loop.control()
     assert (paused["ready"], paused["ready_with_override"]) == (False, True)
     assert paused["recommendation"] == "resolve_requirements"
-    assert _continue_offer(paused) == [BLOCKER_ID]
+    assert _continue_offer(paused) == [(BLOCKER_ID, "Loader crashes")]
     url = f"/api/projects/{loop.project_id}/episodes/{loop.episode_id}/continue"
     body = {"invocation_ceiling": 3, "request_id": str(uuid.uuid4())}
 

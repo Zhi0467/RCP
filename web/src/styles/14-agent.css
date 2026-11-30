@@ -645,6 +645,31 @@
   color: var(--muted);
   flex: none;
 }
+.run-blockers {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.run-blockers .entity-chip {
+  max-width: 100%;
+  min-width: 0;
+}
+.run-blockers .entity-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.run-blockers .entity-chip svg {
+  color: var(--red);
+}
+.approval-actions:has(.run-blockers) {
+  flex-wrap: wrap;
+}
+.approval-actions .run-blockers {
+  flex-basis: 100%;
+  order: -1;
+}
 
 /* ---------- Approval card: the question card that carries a protected act ---------- */
 .approval-card {

@@ -89,6 +89,15 @@ _DISPLAY: dict[RunState, tuple[str, RunTone]] = {
 _ENDED_STATUSES: frozenset[EpisodeStatus] = frozenset({"completed", "failed", "stopped"})
 
 
+class RunBlocker(BaseModel):
+    """An open Blocker a continue would override, as its card names it."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    node_id: str
+    title: str
+
+
 class RunAction(BaseModel):
     """One control a run offers now, with the exact record it acts on."""
 
@@ -99,7 +108,7 @@ class RunAction(BaseModel):
     operation_id: str | None = None
     report_episode_id: str | None = None
     node_id: str | None = None
-    override_blocker_ids: list[str] = Field(
+    override_blockers: list[RunBlocker] = Field(
         default_factory=list, exclude_if=lambda value: not value
     )
     """On ``continue``: the open Blockers a member's override would carry it past."""
@@ -178,7 +187,7 @@ def run_actions(
     can_continue: bool,
     report_episode_id: str | None,
     start_node_id: str | None = None,
-    override_blocker_ids: Sequence[str] = (),
+    override_blockers: Sequence[RunBlocker] = (),
 ) -> list[RunAction]:
     actions: list[RunAction] = []
     if task_control is not None and control_task_id is not None:
@@ -190,7 +199,7 @@ def run_actions(
             RunAction(
                 kind="continue",
                 episode_id=episode_id,
-                override_blocker_ids=list(override_blocker_ids),
+                override_blockers=list(override_blockers),
             )
         )
     if start_node_id is not None:

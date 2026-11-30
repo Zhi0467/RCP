@@ -42,7 +42,9 @@ test("a paused Experiment in the dock resumes its unused turns past its Blocker 
     assert.equal(continued.length, 1);
     assert.equal(continued[0].invocation_ceiling, 3);
     assert.deepEqual(continued[0].override_blocker_ids, ["blk/loader"]);
-    assert.equal(await resume.getAttribute("title"), "blk/loader");
+    const blocker = page.locator(".episode-run-card .run-blockers a");
+    assert.equal(await blocker.textContent(), "Loader crashes");
+    assert.match(await blocker.getAttribute("href"), /\/node\/blk%2Floader$/);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
     assert.deepEqual(errors, []);
   } finally {
