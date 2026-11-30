@@ -191,8 +191,9 @@ sudo -u rcp -H /bin/bash -lc '~/.opencode/bin/opencode providers login'
 ### Update provider CLIs
 
 The running backend updates each provider CLI installed in the `rcp` home once a
-day, as `rcp` itself. It waits while a backend turn using that provider is
-running, pausing or queued. A failed update leaves the installed version in use and
+day, as `rcp` itself. While a backend turn using that provider is running,
+pausing or queued, that day's update is skipped and tried again the next day.
+**Update to** on the row updates it on demand. A failed update leaves the installed version in use and
 shows on the provider's row of the backend machine card. A CLI installed
 outside the `rcp` home, or on another machine, is not updated automatically.
 
@@ -250,7 +251,7 @@ An admin can run the same steps from a server shell:
 sudo -u rcp -H /usr/local/bin/rcp server project provision <request-id>
 ```
 
-Use the same flow for **Add repository** or **Connect to GitHub**. Merge divergent
+Use the same flow for **Add repository** or **Connect to GitHub**, without the member picker. Merge divergent
 GitHub history yourself before retrying.
 
 ## Add another machine, such as a cloud VM

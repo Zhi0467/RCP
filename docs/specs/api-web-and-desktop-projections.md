@@ -2710,8 +2710,13 @@ conflict, or a comment thread another queued message holds. `DELETE .../queue/{q
 removes an unstarted or refused message; a started one is 409. `GET` returns
 `{items}` ordered by readiness: `{kind: "handoff", handoff_id, message,
 source_agent_name, ready_at}` for pending handoffs whose Space turn succeeded,
-and `{kind: "message", queue_id, message, created_at, refusal_reason,
-attachment_count}`.
+`{kind: "message", queue_id, message, created_at, refusal_reason,
+attachment_count, comment_thread_ids}`, and, on an Experiment agent's thread,
+`{kind: "mail", message_id, sender_name, message, created_at, refusal_reason}`
+for undelivered human mail, where `refusal_reason` is `resume_to_deliver`,
+`add_turns_to_deliver`, or null. That chat's transcript adds each delivered mail
+as a `source: "mail"` user line with `sender_name`, before the turn that claimed
+it ([Experiment mail](conversations-episodes-and-watchers.md)).
 
 Chat transcripts and the Space transcript stamp each message's `shown_at`
 (`stamp_shown_at` in `api/chats.py`). A member message shows its turn's first

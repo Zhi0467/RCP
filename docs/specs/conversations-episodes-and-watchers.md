@@ -1076,11 +1076,13 @@ wait for its human is also open to the chat the Experiment runs in, as before.
   once, judging the graph as it stands before this turn's Patch, and exits non-zero
   with the reason when it would be refused: `continuation_blocked`, naming
   `--override-blockers`, when only open Blockers refuse it, and
-  `episode_not_resumable` otherwise. A graph gate this turn resolves must land in an
+  `episode_not_resumable` for any other admission refusal. An episode that is not
+  waiting for its human, already continued, or out of unused turns is refused
+  before admission, without a code. A graph gate this turn resolves must land in an
   earlier turn, since this turn's Patch lands only at its end. `--override-blockers`
   is the member's explicit override, so only a turn carrying the member's own
   words may pass it (`member_turn`); a watcher, mail or Bulletin wake is refused
-  with `override_needs_member_turn` and is never told about the flag. The
+  with `override_needs_member_turn`, and its refusals never name the flag. The
   command's check captures the Blocker ids it covers, the receipt keeps them, and
   settlement refuses if any other Blocker is open by then. An accepted resume starts only after the turn succeeds:
   the episode usually resumes this chat's own session, and the turn's Patch lands
