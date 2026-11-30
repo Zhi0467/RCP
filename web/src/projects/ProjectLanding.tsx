@@ -9,13 +9,7 @@ import { machinePowerWarnings } from "./machinePower";
 import { ProviderLoginNotice } from "./ProviderLoginNotice";
 import { waitsOnOtherMember } from "./providerLoginsModel";
 import { CopyButton, useCopy } from "../core/CopyButton";
-import {
-  api,
-  loadProjectDeletionPreview,
-  loadProviderLogins,
-  loadSpaceMachines,
-} from "../core/api";
-import { cliUpdateOffered } from "./spaceMachines";
+import { api, loadProjectDeletionPreview, loadProviderLogins } from "../core/api";
 import {
   Ellipsis,
   FolderPlus,
@@ -95,6 +89,7 @@ interface Props {
   onExitTeamSpace?: () => void;
   onOpenSpaceSettings?: (section?: SpaceSettingsSectionId) => void;
   onRefresh: () => Promise<unknown>;
+  cliUpdate?: boolean;
   onOpenSignIns?: (state: ProjectLoginNotice) => void;
   /** The page's voice session, which a thread's mic binds to that thread. */
   voice: VoiceAgent;
@@ -352,10 +347,6 @@ export function ProjectDeletedDialog({
   );
 }
 
-function readCliUpdate(): Promise<boolean> {
-  return loadSpaceMachines().then(cliUpdateOffered, () => false);
-}
-
 export function ProjectLanding({
   projects,
   groups = [],
@@ -381,6 +372,7 @@ export function ProjectLanding({
   onExitTeamSpace,
   onOpenSpaceSettings,
   onRefresh,
+  cliUpdate = false,
   onOpenSignIns,
   voice,
   addTeamSpaceRequested = false,
@@ -388,16 +380,10 @@ export function ProjectLanding({
   palette,
 }: Props) {
   const [refreshing, setRefreshing] = useState(false);
-  const [cliUpdate, setCliUpdate] = useState(false);
-  useEffect(() => {
-    void readCliUpdate().then(setCliUpdate);
-  }, []);
   const refresh = () => {
     if (refreshing) return;
     setRefreshing(true);
-    void Promise.all([onRefresh(), readCliUpdate().then(setCliUpdate)]).finally(() =>
-      setRefreshing(false),
-    );
+    void onRefresh().finally(() => setRefreshing(false));
   };
   const [groupId, setGroupId] = useState(() =>
     parseProjectGroupHash(typeof window === "undefined" ? "" : window.location.hash),

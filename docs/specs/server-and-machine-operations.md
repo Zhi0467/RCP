@@ -165,10 +165,10 @@ unknown before an attempt, so a remote row outside it keeps the tag and its refu
 The tagged pill becomes an `Update to <latest>` button whose hover names the installed
 version and any warning; it starts the same update as the menu. Updating, a start failure on
 this page, unsaved edits, and path problems outrank it; the server's warning and the ready
-labels rank below it. The project Settings tiles keep their plain labels. The space landing
-reads the machine list on mount and refresh, and a small red dot marks its Settings gear
-while any row is tagged. Rows come only from cached readiness, so an unprobed machine
-cannot light it.
+labels rank below it. The project Settings tiles keep their plain labels. The space home
+reads the machine list when it opens and on its refresh, alongside invitations, and a
+small red dot marks its Settings gear while any row is tagged.
+Rows come only from cached readiness, so an unprobed machine cannot light it.
 
 The daily backend pass and on-demand updates share
 [update_provider](../../src/rcp/runs/provider_auto_update.py). The daily pass runs

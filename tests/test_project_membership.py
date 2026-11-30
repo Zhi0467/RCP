@@ -221,6 +221,7 @@ def test_api_services_are_typed_wired_and_membership_gate_is_module_level(
         "health_composition",
         "server_status_composition",
         "release_check",
+        "provider_latest",
         "provider_credentials",
         "provider_sign_ins",
         "provider_updates",
