@@ -24,6 +24,7 @@ import {
   stateRepositoryAfterRemoval,
   stateRepositoryAfterRename,
   withDefaultRepositoryName,
+  agentCliRows,
 } from "../src/projects/projectSetupModel.ts";
 import { appStylesheet, withResolvedTypeScale } from "./appStylesheet.mjs";
 
@@ -57,7 +58,6 @@ const {
   ProvisioningStatus,
   gitWriteFact,
   projectProvisioningCreateModeAvailable,
-  providerChipTone,
   TeamProjectSetup,
 } = await server.ssrLoadModule("/src/projects/TeamProjectSetup.tsx");
 
@@ -592,10 +592,49 @@ test("copyable server argv preserves exact token boundaries", () => {
   );
 });
 
-test("a provider chip is ready, failed with a diagnostic, or still waiting", () => {
-  assert.equal(providerChipTone({ ready: true, diagnostic: null }), "ready");
-  assert.equal(providerChipTone({ ready: false, diagnostic: "missing login" }), "failed");
-  assert.equal(providerChipTone({ ready: false, diagnostic: null }), "waiting");
+test("agent CLIs fold every role onto one row per CLI and machine, most basic need first", () => {
+  const check = (overrides) => ({
+    provider: "codex",
+    provider_label: "Codex",
+    machine_id: "m1",
+    ready: false,
+    needs: null,
+    version: null,
+    diagnostic: null,
+    ...overrides,
+  });
+  const name = (id) => ({ m1: "Server", m2: "GPU" })[id];
+
+  const ready = agentCliRows(
+    [check({ ready: true, version: "1.2.3" }), check({ ready: true, version: "1.2.3" })],
+    name,
+    false,
+  );
+  assert.deepEqual(
+    ready.map((row) => [row.label, row.version, row.tone]),
+    [["Codex", "1.2.3", "ready"]],
+  );
+
+  const mixed = agentCliRows(
+    [
+      check({ ready: true }),
+      check({ needs: "sign_in", diagnostic: "not signed in" }),
+      check({ needs: "install" }),
+      check({ provider: "claude", provider_label: "Claude", machine_id: "m2" }),
+    ],
+    name,
+    true,
+  );
+  assert.deepEqual(
+    mixed.map((row) => [row.label, row.tone]),
+    [
+      ["Codex · Server", "needs"],
+      ["Claude · GPU", "checking"],
+    ],
+  );
+  assert.equal(mixed[0].detail, "not signed in");
+  assert.equal(agentCliRows([check({ diagnostic: "old record" })], name, false)[0].tone, "failed");
+  assert.equal(agentCliRows([check({})], name, false)[0].tone, "waiting");
 });
 
 test("a deep-linked request blocks the blank create form before its durable read", () => {

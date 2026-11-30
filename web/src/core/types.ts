@@ -344,9 +344,12 @@ export interface ProjectProvisioningDeployKeyGrant {
   fingerprint: string | null;
 }
 
+export type ProviderCheckNeeds = "install" | "update" | "sign_in" | "settings" | "connection";
+
 export interface ProjectProvisioningProviderProjection {
   profile: AgentExecutionProfile | LegacyAgentTaskKind;
   provider: ProviderId;
+  provider_label: string;
   runtime_id: string;
   model: string;
   reasoning: string;
@@ -354,6 +357,7 @@ export interface ProjectProvisioningProviderProjection {
   status: ProjectProvisioningCheckStatus;
   status_label: string;
   ready: boolean;
+  needs: ProviderCheckNeeds | null;
   binary_path: string | null;
   version: string | null;
   resolved_runtime_id: string | null;

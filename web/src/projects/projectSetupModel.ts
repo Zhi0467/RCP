@@ -3,7 +3,9 @@ import type {
   ProjectCreationControl,
   ProjectCreationIntent,
   ProjectProvisioningCreateRequest,
+  ProjectProvisioningProviderProjection,
   ProjectProvisioningResponse,
+  ProviderCheckNeeds,
 } from "../core/types";
 
 const UUID4_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -370,4 +372,71 @@ export function listedSetupRequests(
       (request.cancelled_at === null ||
         request.cancellation_disposition === "prepared_state_preserved"),
   );
+}
+
+export type AgentCliTone = "ready" | "needs" | "failed" | "checking" | "waiting";
+
+export interface AgentCliRow {
+  key: string;
+  label: string;
+  version: string | null;
+  tone: AgentCliTone;
+  state: string;
+  detail: string | null;
+}
+
+const CLI_NEEDS_ORDER: ProviderCheckNeeds[] = [
+  "connection",
+  "install",
+  "update",
+  "sign_in",
+  "settings",
+];
+
+const CLI_NEEDS_LABELS: Record<ProviderCheckNeeds, string> = {
+  connection: "Can't connect",
+  install: "Needs install",
+  update: "Needs update",
+  sign_in: "Needs sign-in",
+  settings: "Check settings",
+};
+
+/**
+ * One row per agent CLI on each machine, however many roles share it. A CLI is
+ * ready only when every role using it is; otherwise it shows its most basic need
+ * first, since signing in cannot help a CLI that is not installed.
+ */
+export function agentCliRows(
+  checks: ReadonlyArray<
+    Pick<
+      ProjectProvisioningProviderProjection,
+      "provider" | "provider_label" | "machine_id" | "ready" | "needs" | "version" | "diagnostic"
+    >
+  >,
+  machineName: (machineId: string) => string,
+  setupRunning: boolean,
+): AgentCliRow[] {
+  const groups = new Map<string, typeof checks>();
+  for (const check of checks) {
+    const key = `${check.machine_id}\u0000${check.provider}`;
+    groups.set(key, [...(groups.get(key) ?? []), check]);
+  }
+  const machineCount = new Set(checks.map((check) => check.machine_id)).size;
+  return [...groups].map(([key, group]) => {
+    const first = group[0]!;
+    const label =
+      machineCount > 1
+        ? `${first.provider_label} · ${machineName(first.machine_id)}`
+        : first.provider_label;
+    const version = group.find((check) => check.version)?.version ?? null;
+    const detail = group.find((check) => check.diagnostic)?.diagnostic ?? null;
+    const need = CLI_NEEDS_ORDER.find((item) => group.some((check) => check.needs === item));
+    if (group.every((check) => check.ready))
+      return { key, label, version, tone: "ready", state: "Ready", detail: null };
+    if (need) return { key, label, version, tone: "needs", state: CLI_NEEDS_LABELS[need], detail };
+    if (detail) return { key, label, version, tone: "failed", state: "Needs attention", detail };
+    return setupRunning
+      ? { key, label, version, tone: "checking", state: "Checking", detail: null }
+      : { key, label, version, tone: "waiting", state: "Waiting for setup", detail: null };
+  });
 }

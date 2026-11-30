@@ -225,6 +225,12 @@ def test_request_plan_is_read_only_and_success_persists_exact_nonsecret_proof(
     )
 
 
+def _stored_needs(store, request_id: str) -> str | None:
+    stored = store.project_provisioning_request(request_id)
+    assert stored is not None
+    return stored.provider_checks[0].needs
+
+
 def test_missing_native_login_pauses_the_initial_request_with_exact_operator_action(
     tmp_path: Path,
 ) -> None:
@@ -268,6 +274,7 @@ def test_missing_native_login_pauses_the_initial_request_with_exact_operator_act
     assert stored.status == "operator_action_needed"
     assert stored.operator_action == checked.step
     assert stored.provider_checks[0].status == "operator_action_needed"
+    assert stored.provider_checks[0].needs == "sign_in"
     assert stored.provider_checks[0].binary_path is None
 
 
@@ -292,6 +299,7 @@ def test_wrong_remote_account_stops_before_provider_probe(tmp_path: Path) -> Non
     assert "reached bob" in checked.step.message
     assert "requires OS account alice" in checked.step.message
     assert launcher.readiness_calls == []
+    assert _stored_needs(store, request.request_id) == "connection"
     assert checked.step.actions[-1] == CommandAction(
         argv=("sudo", "-u", "rcp", "-H", "ssh", "gpu.example", "id -un"),
         execution=OPERATOR_SHELL,
@@ -322,6 +330,7 @@ def test_unsupported_saved_model_requires_configuration_not_login(tmp_path: Path
     assert checked.step.state == "operator_action_needed"
     assert "saved model 'gpt-test'" in checked.step.message
     assert all(isinstance(action, ExternalAction) for action in checked.step.actions)
+    assert _stored_needs(store, request.request_id) == "settings"
 
 
 def test_missing_catalog_cannot_approve_an_explicit_saved_model(tmp_path: Path) -> None:
@@ -364,6 +373,7 @@ def test_orchestrator_uses_the_real_provider_version_floor(tmp_path: Path) -> No
 
     assert checked.step.state == "operator_action_needed"
     assert "requires 0.138.0 or newer" in checked.step.message
+    assert _stored_needs(store, request.request_id) == "update"
 
 
 def test_work_like_profile_check_refuses_a_host_that_cannot_sandbox(tmp_path: Path) -> None:

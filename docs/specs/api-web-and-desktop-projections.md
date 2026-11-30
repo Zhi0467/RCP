@@ -1055,8 +1055,13 @@ subprocess success alone never proves completion.
 Team setup is one action. `can_start_setup` offers **Set up** to the
 authorizer, and `setup_running` reports the backend run; a poll replaces the
 view only with a newer revision or the same revision once that run ended. The
-page shows a status dot, the button, Cancel, and one checklist row per machine,
-repository and agent set, with paths and facts on hover. While a repository
+page shows a status dot (grey waiting, pulsing blue while the run works, amber at
+a human stop), the button, Cancel, and one checklist row per machine and
+repository, a GitHub repository named by its owner/name. Agent CLIs share one
+fold with one line per CLI and machine, however many roles use it; it opens while
+any CLI needs action. Each provider check records what it `needs` (install,
+update, sign-in, settings or connection), so the page never parses diagnostic
+text. Paths and facts go on hover. While a repository
 waits for its deploy key, its `deploy_key_grant` carries the GitHub add link,
 title, key and fingerprint, and the row expands with them; **Resume setup**
 continues once the key is added. `diagnostic` is null while an operator action

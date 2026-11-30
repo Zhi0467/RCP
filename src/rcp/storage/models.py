@@ -342,6 +342,7 @@ ProjectProvisioningCheckStatus = Literal[
     "operator_action_needed",
     "ready",
 ]
+ProviderCheckNeeds = Literal["install", "update", "sign_in", "settings", "connection"]
 ProjectProvisioningCancellationDisposition = Literal[
     "nothing_to_remove",
     "request_owned_state_removed",
@@ -625,6 +626,7 @@ class ProjectProvisioningProviderIntent(_StrictProvisioningModel):
 
 class ProjectProvisioningProviderCheckRecord(ProjectProvisioningProviderIntent):
     status: ProjectProvisioningCheckStatus = "pending"
+    needs: ProviderCheckNeeds | None = None
     binary_path: str | None = None
     version: str | None = Field(default=None, max_length=240)
     resolved_runtime_id: str | None = None

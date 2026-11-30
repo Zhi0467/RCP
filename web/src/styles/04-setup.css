@@ -743,30 +743,6 @@
   font-size: var(--type-3xs);
   margin: 10px 0 0;
 }
-.provider-role-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.provider-role-chip {
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  font-family: var(--mono);
-  font-size: var(--type-3xs);
-  padding: 4px 10px;
-}
-.provider-role-chip.ready {
-  background: color-mix(in srgb, var(--sheet) 80%, var(--green));
-  border-color: var(--green);
-}
-.provider-role-chip.waiting {
-  background: var(--amber-soft);
-  border-color: var(--amber);
-}
-.provider-role-chip.failed {
-  background: var(--red-soft);
-  border-color: var(--red);
-}
 .provisioning-operator-action p {
   color: var(--ink-soft);
   line-height: 1.45;
@@ -995,13 +971,17 @@
     box-shadow 240ms ease;
   width: 9px;
 }
-.provisioning-state.waiting .provisioning-state-dot,
-.provisioning-state.running .provisioning-state-dot {
+.provisioning-state.waiting .provisioning-state-dot {
+  background: var(--line-strong);
+}
+.provisioning-state.action .provisioning-state-dot {
   background: var(--amber);
   box-shadow: 0 0 0 4px var(--amber-soft);
 }
 .provisioning-state.running .provisioning-state-dot {
   animation: pulse 0.8s ease-in-out infinite alternate;
+  background: var(--cobalt);
+  box-shadow: 0 0 0 4px var(--cobalt-soft);
 }
 .provisioning-state.failed .provisioning-state-dot {
   background: var(--red);
@@ -1089,10 +1069,12 @@
   padding: 3px 10px;
 }
 .provisioning-grant-field {
-  align-items: center;
   display: grid;
   gap: 8px;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) 7.5rem;
+}
+.provisioning-grant-field > .button {
+  min-height: 0;
 }
 .provisioning-grant-field > code {
   background: var(--sheet);
@@ -1145,6 +1127,64 @@
 .provisioning-mark.failed {
   background: var(--red);
   border-color: var(--red);
+}
+.provisioning-mark.needs {
+  background: var(--amber-soft);
+  border-color: var(--amber);
+}
+.provisioning-cli-fold {
+  display: block;
+  padding: 0;
+}
+.provisioning-cli-fold > summary {
+  align-items: center;
+  column-gap: 10px;
+  cursor: pointer;
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  list-style: none;
+  padding: 11px 14px;
+}
+.provisioning-cli-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.provisioning-cli-names {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.provisioning-cli-fold .provisioning-check-name {
+  flex-wrap: nowrap;
+}
+.provisioning-cli-fold > summary .provisioning-check-state {
+  align-items: center;
+  display: inline-flex;
+  gap: 4px;
+  white-space: nowrap;
+}
+.provisioning-cli-fold > summary svg:last-child {
+  transition: transform 200ms ease;
+}
+.provisioning-cli-fold[open] > summary svg:last-child {
+  transform: rotate(180deg);
+}
+.provisioning-cli-rows {
+  border-top: 1px solid var(--line);
+  padding: 4px 14px 8px 38px;
+}
+.provisioning-cli-row {
+  align-items: center;
+  column-gap: 10px;
+  display: grid;
+  font-size: var(--type-2xs);
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  padding: 7px 0;
+}
+.provisioning-cli-row code {
+  color: var(--muted);
+  font-size: var(--type-3xs);
+  margin-left: 8px;
 }
 .provisioning-mark.checking {
   animation: spin 1s linear infinite;

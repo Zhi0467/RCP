@@ -297,7 +297,7 @@ def _store_and_request(
         ],
         provider_checks=[
             ProjectProvisioningProviderIntent(
-                profile="seed",
+                profile="node_chat",
                 provider="codex",
                 runtime_id="codex:exec",
                 model="gpt-test",

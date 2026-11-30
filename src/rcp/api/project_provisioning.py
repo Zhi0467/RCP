@@ -36,7 +36,7 @@ from rcp.policies import provisioning as provisioning_policy
 from rcp.policies import transfer as transfer_policy
 from rcp.project_transfer import capture_project_transfer_source
 from rcp.projects import ProjectCatalog
-from rcp.providers import ProviderId
+from rcp.providers import ProviderId, profile_for
 from rcp.provisioning_repositories import effective_repositories
 from rcp.server_ops.github import GitHubRepositoryRef, parse_github_repository_ref
 from rcp.server_ops.layout import DEFAULT_SERVER_LAYOUT
@@ -70,6 +70,7 @@ from rcp.storage import (
     SpaceKind,
     TeamAuthenticationError,
 )
+from rcp.storage.models import ProviderCheckNeeds
 from rcp.storage.provisioning import project_transfer_source_configuration_sha256
 from rcp.transfer.source import (
     advance_source_project_transfer,
@@ -424,6 +425,7 @@ class ProjectProvisioningRepositoryProjection(_StrictModel):
 class ProjectProvisioningProviderProjection(_StrictModel):
     profile: RecordedAgentProfile
     provider: ProviderId
+    provider_label: str
     runtime_id: str
     model: str
     reasoning: str
@@ -431,6 +433,7 @@ class ProjectProvisioningProviderProjection(_StrictModel):
     status: ProjectProvisioningCheckStatus
     status_label: str
     ready: bool
+    needs: ProviderCheckNeeds | None
     binary_path: str | None
     version: str | None
     resolved_runtime_id: str | None
@@ -2198,6 +2201,7 @@ def _provider_projection(
     return ProjectProvisioningProviderProjection(
         profile=check.profile,
         provider=check.provider,
+        provider_label=profile_for(check.provider).label,
         runtime_id=check.runtime_id,
         model=check.model,
         reasoning=check.reasoning,
@@ -2205,6 +2209,7 @@ def _provider_projection(
         status=check.status,
         status_label=_CHECK_LABELS[check.status],
         ready=check.status == "ready",
+        needs=check.needs,
         binary_path=check.binary_path,
         version=check.version,
         resolved_runtime_id=check.resolved_runtime_id,
