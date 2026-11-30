@@ -405,6 +405,17 @@ def _start_experiment_wake(
     return admitted
 
 
+def experiment_accepts_mail(runtime: ExperimentLoopRuntime) -> bool:
+    """Whether the Experiment can take another invocation, which claims waiting mail."""
+    return not (
+        runtime.paused
+        or runtime.episode_exited
+        or runtime.stop_requested
+        or runtime.invocation_ceiling is None
+        or runtime.invocations_used >= runtime.invocation_ceiling
+    )
+
+
 def wake_experiment_for_mail(
     tasks: BackgroundAgentTasks, episode_id: str, *, cause: Literal["mail", "mention"]
 ) -> Literal["now", "next_turn"]:
@@ -436,12 +447,8 @@ def wake_experiment_for_mail(
     if (
         runtime.episode_id != episode.episode_id
         or runtime.chat_id is None
-        or runtime.paused
+        or not experiment_accepts_mail(runtime)
         or runtime.task_active
-        or runtime.episode_exited
-        or runtime.stop_requested
-        or runtime.invocation_ceiling is None
-        or runtime.invocations_used >= runtime.invocation_ceiling
         or runtime.run_on is None
         or experiment is None
         or experiment.machine_id != runtime.run_on
@@ -475,6 +482,7 @@ def wake_experiment_for_mail(
     if preflight.readiness != "ready":
         return "next_turn"
     assert preflight.session_id is not None
+    assert runtime.invocation_ceiling is not None
     admission = ExperimentInvocationAdmission(
         episode_id=episode.episode_id,
         invocation=runtime.invocations_used + 1,

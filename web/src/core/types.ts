@@ -4236,7 +4236,7 @@ export type AgentThreadQueueItem =
       sender_name: string;
       message: string;
       created_at: string;
-      refusal_reason: "resume_to_deliver" | "add_turns_to_deliver" | null;
+      refusal_reason: "add_turns_to_deliver" | null;
     };
 
 /** `GET /api/agent-threads/{thread_id}/queue`. */

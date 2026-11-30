@@ -1154,6 +1154,21 @@ the episode's saved session and stage under the Stop fence. Mail never steers an
 active provider invocation. An ended or stopping Experiment refuses with `episode_not_running`
 and points to adding turns with a note.
 
+**Experiment mail is visible.** The Experiment's chat (`episodes.agent_id`, inherited by
+continuations) shows the human mail sent to its episodes. Question answers are excluded,
+because they show on their cards.
+- Undelivered mail is a `Message` row in the thread's queue strip, with the sender's
+  name. The sender is the member who sent it, or "Member" when unknown.
+- The row is marked "add turns to deliver" when
+  [experiment_accepts_mail](../../src/rcp/runs/experiment_loop.py) is false for the
+  chat's newest episode: it is paused at its limit, exited, stopping, or out of turns.
+  That predicate is shared with the mail wake path.
+- Claimed mail leaves the strip and becomes a transcript line stamped `delivered_at`.
+  Claims happen at invocation start, so time order puts it before that turn's output.
+- Mail rows never affect Steer, queueing or Stop and send.
+- Mail insert and claim bump the chat's `chat:<id>` watermark, so open views refresh
+  during a running turn. The strip reloads with the transcript.
+
 Add-turns and message requests derive their request ids from the turn and key,
 so a replay returns the same continuation or message. Pause and resume record a
 receipt, so a replay answers with the turn they already controlled. To change

@@ -112,6 +112,7 @@ from rcp.runs.agent_threads import (
 )
 from rcp.runs.approval_cards import ProposalCardView, draws_proposal_cards, proposal_cards
 from rcp.runs.artifact_edit_admission import admit_space_artifact_comment
+from rcp.runs.experiment_loop import experiment_accepts_mail
 from rcp.runs.space_chat import admit_space_invocations, space_transcript_lock
 from rcp.runs.turn_attachments import claim_turn_attachments
 from rcp.service import (
@@ -1188,6 +1189,34 @@ def remove_queued_message(
     return {"queue_id": queue_id}
 
 
+def _waiting_mail(store: AppStore, project_id: str, chat_id: str) -> list[dict[str, object]]:
+    waiting = [mail for mail in store.agent_mail(project_id, chat_id) if mail.delivered_at is None]
+    if not waiting:
+        return []
+    episode = store.chat_newest_experiment_episode(project_id, chat_id)
+    deliverable = (
+        episode is not None
+        and episode.control_node_id is not None
+        and experiment_accepts_mail(
+            store.experiment_loop_runtime(
+                project_id, episode.control_node_id, graph_target=episode.graph_target
+            )
+        )
+    )
+    refusal = None if deliverable else "add_turns_to_deliver"
+    return [
+        {
+            "kind": "mail",
+            "message_id": mail.message_id,
+            "sender_name": mail.sender_name,
+            "message": mail.body,
+            "created_at": mail.created_at,
+            "refusal_reason": refusal,
+        }
+        for mail in waiting
+    ]
+
+
 @router.get("/api/agent-threads/{thread_id}/queue")
 def thread_queue(
     thread_id: str,
@@ -1225,6 +1254,8 @@ def thread_queue(
         }
         for row in store.agent_thread_queue(thread.agent_id)
     )
+    if thread.project_id:
+        items.extend(_waiting_mail(store, thread.project_id, thread.agent_id))
     items.sort(key=lambda item: str(item.get("ready_at") or item.get("created_at")))
     return {"items": items}
 

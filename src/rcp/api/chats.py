@@ -626,6 +626,38 @@ def chat(
             transcript = ChatTranscript.model_validate(
                 {**summary, "message_count": len(messages), "messages": messages}
             )
+    if summary is not None and summary["graph_target"] == service.history.graph_target.model_dump():
+        mail = [
+            ChatMessage(
+                message_id=item.message_id,
+                role="user",
+                source="mail",
+                sender_name=item.sender_name,
+                text=item.body,
+                timestamp=item.delivered_at,
+            )
+            for item in sorted(
+                store.agent_mail(project_id, chat_id), key=lambda item: item.delivered_at or ""
+            )
+            if item.delivered_at is not None
+        ]
+        if mail:
+            messages = list(
+                heapq.merge(
+                    mail,
+                    transcript.messages if transcript is not None else [],
+                    key=lambda message: datetime.fromisoformat(message.timestamp),
+                )
+            )
+            transcript = (
+                ChatTranscript.model_validate(
+                    {**summary, "message_count": len(messages), "messages": messages}
+                )
+                if transcript is None
+                else transcript.model_copy(
+                    update={"message_count": len(messages), "messages": messages}
+                )
+            )
     if (
         transcript is None
         and summary is not None

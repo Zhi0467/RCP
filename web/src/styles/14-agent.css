@@ -497,7 +497,8 @@
   display: flex;
   margin-bottom: 0;
 }
-.chat-turn-trigger.handoff {
+.chat-turn-trigger.handoff,
+.chat-turn-trigger.mail {
   align-items: center;
   background: color-mix(in srgb, var(--cobalt) 10%, transparent);
   border-radius: 999px;
@@ -506,6 +507,15 @@
   font: 700 var(--type-3xs) / 1 var(--mono);
   margin-bottom: 8px;
   padding: 4px 8px;
+}
+.chat-mail-lead {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.chat-mail-lead .chat-turn-trigger {
+  margin: 0;
 }
 /* A handed-off turn's settlement: who ran it and how it ended. */
 .handoff-result {

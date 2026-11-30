@@ -74,7 +74,7 @@ export function ThreadQueue({
 }) {
   const [leaving, setLeaving] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set());
-  const shown = items.filter((item) => item.kind === "handoff" || !gone.has(item.queue_id));
+  const shown = items.filter((item) => item.kind !== "message" || !gone.has(item.queue_id));
   if (!shown.length) return null;
   const forget = (id: string) => {
     setGone((known) => new Set([...known].filter((item) => item !== id)));
@@ -98,6 +98,27 @@ export function ThreadQueue({
             </li>
           );
         const reason = item.refusal_reason?.replaceAll("_", " ");
+        if (item.kind === "mail")
+          return (
+            <li
+              className="thread-queue-row"
+              key={`mail:${item.message_id}`}
+              data-refused={reason ? "" : undefined}
+            >
+              {reason && (
+                <TriangleAlert className="thread-queue-mark" size={13} aria-hidden="true" />
+              )}
+              <span className="chat-turn-trigger mail">Message</span>
+              <strong>{item.sender_name}</strong>
+              <span
+                className="thread-queue-text"
+                title={reason ? `${reason}\n${item.message}` : item.message}
+              >
+                {reason && <span className="thread-queue-reason">{reason}</span>}
+                {item.message}
+              </span>
+            </li>
+          );
         const files = item.attachment_count ?? 0;
         const comments = item.comment_thread_ids?.length ?? 0;
         return (
