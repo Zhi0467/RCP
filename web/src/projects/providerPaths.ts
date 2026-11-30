@@ -31,3 +31,15 @@ export function providerPathPresentation(
     return { label: `${updated ?? "Ready"}${version}`, kind: "ready", note };
   return { label: `${updated ?? "Not recorded"}${version}`, kind: "warning", note };
 }
+
+/** The newer version a machine card row offers in its tag, unless a stronger state shows. */
+export function offeredUpdate(
+  readiness: ProviderReadiness | undefined,
+  value: string,
+  recorded: string,
+  update: { updating: boolean; failure: string | null },
+): string | null {
+  const offer = readiness?.update_available;
+  if (!offer || update.updating || update.failure || value !== recorded) return null;
+  return providerPathPresentation(readiness, value, recorded).kind === "error" ? null : offer;
+}

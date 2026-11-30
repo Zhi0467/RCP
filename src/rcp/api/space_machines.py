@@ -9,10 +9,13 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import pwd
 import re
 import shlex
 import threading
+from collections.abc import Mapping
 from contextlib import ExitStack
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Annotated, Literal, NamedTuple
 
@@ -28,6 +31,7 @@ from rcp.api.dependencies import (
     get_catalog,
     get_identity_access,
     get_project_display_cache,
+    get_provider_latest,
     get_store,
     project_write_admission,
 )
@@ -50,6 +54,7 @@ from rcp.machine_login import MachineLoginFailure, login_account, trust_host_key
 from rcp.machine_upgrade import read_legacy_manifest
 from rcp.operator_commands import operator_route
 from rcp.projects import ProjectCatalog, ProjectDisplayCache
+from rcp.provider_latest import LatestVersion, update_available
 from rcp.providers import PROVIDER_IDS, ProviderId, profile_for
 from rcp.rcp_home import command_socket_directory
 from rcp.setup import MachineBrowseFailure, browse_machine_directory, run_machine_directory_request
@@ -315,6 +320,7 @@ def _machine_view(
     visible: set[str],
     store: AppStore,
     launcher: AgentLauncher | None,
+    latest: Mapping[ProviderId, LatestVersion],
 ) -> dict[str, object]:
     projects = usage.projects.get(machine.machine_id, [])
     readiness = {
@@ -324,6 +330,24 @@ def _machine_view(
         )
         for provider in PROVIDER_IDS
         if launcher is not None
+    }
+    home = pwd.getpwuid(os.geteuid()).pw_dir
+    now = datetime.now(UTC)
+    offered = {
+        provider: value.model_copy(
+            update={
+                "update_available": update_available(
+                    value,
+                    latest.get(provider),
+                    machine_id=machine.machine_id,
+                    space_kind=store.space_kind,
+                    home=home,
+                    now=now,
+                )
+            }
+        )
+        for provider, value in readiness.items()
+        if value is not None
     }
     return {
         "machine_id": machine.machine_id,
@@ -362,9 +386,7 @@ def _machine_view(
             for profile in map(profile_for, PROVIDER_IDS)
         ],
         "provider_readiness": {
-            provider: value.model_dump(mode="json")
-            for provider, value in readiness.items()
-            if value is not None
+            provider: value.model_dump(mode="json") for provider, value in offered.items()
         },
         "compute_probes": _compute_probes(store, machine.machine_id, projects),
         # Agents run on each project's base machine; only there does the helper launch.
@@ -383,9 +405,10 @@ def _one_machine_view(
     machine: SpaceMachineRecord,
     visible: set[str],
     launcher: AgentLauncher | None = None,
+    latest: Mapping[ProviderId, LatestVersion] | None = None,
 ) -> dict[str, object]:
     usage = _machine_usage(store)
-    return _machine_view(machine, usage, visible, store, launcher)
+    return _machine_view(machine, usage, visible, store, launcher, latest or {})
 
 
 def _visible_project_ids(
@@ -566,7 +589,14 @@ def list_space_machines(
     store.backend_space_machine()
     return {
         "machines": [
-            _machine_view(machine, usage, visible, store, catalog.launcher)
+            _machine_view(
+                machine,
+                usage,
+                visible,
+                store,
+                catalog.launcher,
+                get_provider_latest(request).snapshot(),
+            )
             for machine in store.space_machines()
         ]
     }
@@ -840,7 +870,11 @@ def update_space_machine(
             _refresh_machine_probes(store, catalog, updated)
             updated = _machine_or_404(store, machine_id)
         return _one_machine_view(
-            store, updated, _visible_project_ids(request, identity_access, store), catalog.launcher
+            store,
+            updated,
+            _visible_project_ids(request, identity_access, store),
+            catalog.launcher,
+            get_provider_latest(request).snapshot(),
         )
 
 
@@ -894,6 +928,7 @@ def check_space_machine_compute(
         _machine_or_404(store, machine_id),
         _visible_project_ids(request, identity_access, store),
         catalog.launcher,
+        get_provider_latest(request).snapshot(),
     )
 
 
@@ -937,7 +972,11 @@ def resolve_space_machine_provider(
         refresh=True,
     )
     return _one_machine_view(
-        store, updated, _visible_project_ids(request, identity_access, store), launcher
+        store,
+        updated,
+        _visible_project_ids(request, identity_access, store),
+        launcher,
+        get_provider_latest(request).snapshot(),
     )
 
 

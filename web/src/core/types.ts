@@ -3249,6 +3249,8 @@ export interface ProviderReadiness {
   updated_from?: string | null;
   /** An in-app update of this CLI is running; absent from older servers. */
   updating?: boolean;
+  /** A newer published version a machine card offers to install; absent elsewhere. */
+  update_available?: string | null;
   /** Whether Work-like launches can run here. Null means it was not checked. */
   work_like_available?: boolean | null;
   work_like_reason?: string | null;

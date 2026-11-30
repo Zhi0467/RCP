@@ -385,6 +385,18 @@ class _JsonlProviderRuntime(ProviderRuntime):
 
 
 @dataclass(frozen=True)
+class ProviderLatestSource:
+    """Where the provider's own updater learns its newest version.
+
+    `github_release` reads a GitHub release's JSON `tag_name`; `text` reads the
+    body. Either way the version is the first `X.Y.Z` found.
+    """
+
+    url: str
+    shape: Literal["github_release", "text"]
+
+
+@dataclass(frozen=True)
 class ProviderNativeUpdate:
     """How the provider's own supported update runs on a team server.
 
@@ -396,6 +408,7 @@ class ProviderNativeUpdate:
     self_update_args: tuple[str, ...] | None = None
     installer_url: str | None = None
     installer_env: tuple[str, ...] = ()
+    latest: ProviderLatestSource | None = None
 
     def __post_init__(self) -> None:
         if (self.self_update_args is None) == (self.installer_url is None):

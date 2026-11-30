@@ -136,6 +136,7 @@ class ProviderReadiness(BaseModel):
     update_warning: str | None = None
     updated_from: str | None = None
     updating: bool = False
+    update_available: str | None = None
     #: None means the profile has no work-like probe or it could not be checked.
     work_like_available: bool | None = None
     work_like_reason: str | None = None

@@ -3,6 +3,7 @@ import { projectGroupHash } from "./projects/projectGroups";
 import { EvidenceFlagProvider } from "./graph/EvidenceFlagContext";
 import { StaleEdgeProvider } from "./graph/StaleEdgeContext";
 import { EvidenceFlagInbox } from "./projects/EvidenceFlagInbox";
+import { cliUpdateOffered } from "./projects/spaceMachines";
 import { evidenceFlagRows } from "./projects/evidenceFlags";
 import { rememberOpenChat, rememberedChat, topTab } from "./core/viewTabs";
 import { errorMessage } from "./core/errors";
@@ -165,6 +166,7 @@ import {
   loadTeamSessions,
   loadProjectReadiness,
   loadProviderLogins,
+  loadSpaceMachines,
   loadMergePreview,
   mergeEpisodeToMain,
   mergeGraphFork,
@@ -854,6 +856,15 @@ function MemberApp({
       // stop the projects you already have from rendering.
     }
   }, []);
+  const [cliUpdate, setCliUpdate] = useState(false);
+  const refreshCliUpdate = useCallback(
+    () =>
+      loadSpaceMachines()
+        .then(cliUpdateOffered)
+        .catch(() => false)
+        .then(setCliUpdate),
+    [],
+  );
   const {
     state: projectSession,
     dispatchProjectSession,
@@ -1919,6 +1930,7 @@ function MemberApp({
         })
         .finally(() => setLoading(false));
       void refreshProjectInvitations();
+      void refreshCliUpdate();
       return;
     }
     const previous = lastProjectOpen.current;
@@ -2000,6 +2012,7 @@ function MemberApp({
     getProjectSessionState,
     loadProjectIndex,
     refreshProjectInvitations,
+    refreshCliUpdate,
     resetProjectChats,
     resetProjectTasks,
     resetProjectHistory,
@@ -2075,8 +2088,13 @@ function MemberApp({
     updateFlag: updateEvidenceFlag,
   } = useConsolidation(backendSessionReady ? apiBase : "", String(graph.revision));
   const refreshSpaceHome = useCallback(
-    () => Promise.all([loadProjectIndex().catch(() => undefined), refreshProjectInvitations()]),
-    [loadProjectIndex, refreshProjectInvitations],
+    () =>
+      Promise.all([
+        loadProjectIndex().catch(() => undefined),
+        refreshProjectInvitations(),
+        refreshCliUpdate(),
+      ]),
+    [loadProjectIndex, refreshProjectInvitations, refreshCliUpdate],
   );
   const spaceHomeOpen = backendSessionReady && !projectId && !setupOpen;
   useEffect(() => {
@@ -4686,6 +4704,7 @@ function MemberApp({
           onExitTeamSpace={desktop ? () => exitTeamSpace() : undefined}
           onOpenSpaceSettings={openSpaceSettings}
           onRefresh={refreshSpaceHome}
+          cliUpdate={cliUpdate}
           onOpenSignIns={openSignIns}
           voice={voice}
           addTeamSpaceRequested={addTeamSpaceRequested}

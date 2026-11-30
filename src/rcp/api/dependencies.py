@@ -19,6 +19,7 @@ from rcp.limits import REMOTE_STATE_RECONCILE_WINDOW_SECONDS
 from rcp.notifications import NotificationSender
 from rcp.phone_listener import PhoneListener
 from rcp.projects import ProjectCatalog, ProjectDisplayCache
+from rcp.provider_latest import ProviderLatest
 from rcp.release_check import ReleaseCheck
 from rcp.runs.provider_sign_in import ProviderSignInRunner
 from rcp.runs.provider_update import ProviderUpdateRunner
@@ -77,6 +78,7 @@ class ApiServices:
     health_composition: HealthComposition
     server_status_composition: ServerStatusComposition
     release_check: ReleaseCheck
+    provider_latest: ProviderLatest
     provider_credentials: ProviderCredentialStore
     provider_sign_ins: ProviderSignInRunner
     provider_updates: ProviderUpdateRunner
@@ -95,6 +97,10 @@ def _api_services(request: Request) -> ApiServices:
 
 def get_release_check(request: Request) -> ReleaseCheck:
     return _api_services(request).release_check
+
+
+def get_provider_latest(request: Request) -> ProviderLatest:
+    return _api_services(request).provider_latest
 
 
 def get_store(request: Request) -> AppStore:

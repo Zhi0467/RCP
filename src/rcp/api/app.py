@@ -137,6 +137,7 @@ from rcp.keyed_locks import ExperimentAdmission, KeyedLocks
 from rcp.limits import (
     ARTIFACT_IMPORT_RETRY_SECONDS,
     PROVIDER_AUTO_UPDATE_INTERVAL_SECONDS,
+    PROVIDER_LATEST_CHECK_INTERVAL_SECONDS,
     PROVIDER_SESSION_SWEEP_INTERVAL_SECONDS,
     RUN_STAGE_RETENTION_DAYS,
     SERVER_CONTROL_UPDATE_MAINTENANCE_TIMEOUT_SECONDS,
@@ -153,6 +154,7 @@ from rcp.paper.git_poller import PaperGitPoller
 from rcp.paper.git_sync import PaperGit, shared_deploy_key
 from rcp.phone_listener import PhoneListener
 from rcp.projects import ProjectCatalog, ProjectDisplayCache, fill_space_machines
+from rcp.provider_latest import ProviderLatest
 from rcp.provider_skills import ProviderSkillInventoryManager
 from rcp.providers import configured_runtime_id
 from rcp.release_check import ReleaseCheck
@@ -1773,6 +1775,7 @@ def create_app(
     supervisor_version = None
     if space_kind == "team":
         current_version, pinned, supervisor_version = read_installed_release_identity(server_layout)
+    provider_latest = ProviderLatest()
     release_check = ReleaseCheck(
         space_kind,
         current_version,
@@ -1838,6 +1841,7 @@ def create_app(
         health_composition=health_composition,
         server_status_composition=server_status_composition,
         release_check=release_check,
+        provider_latest=provider_latest,
         provider_credentials=provider_credentials,
         provider_sign_ins=provider_sign_ins,
         provider_updates=ProviderUpdateRunner(
@@ -2071,7 +2075,10 @@ def create_app(
                     app_data,
                 )
             return
-        passes = [(provider_session_sweep_pass, PROVIDER_SESSION_SWEEP_INTERVAL_SECONDS)]
+        passes = [
+            (provider_session_sweep_pass, PROVIDER_SESSION_SWEEP_INTERVAL_SECONDS),
+            (provider_latest.refresh, PROVIDER_LATEST_CHECK_INTERVAL_SECONDS),
+        ]
         if space_kind == "team":
             passes.append((provider_auto_update_pass, PROVIDER_AUTO_UPDATE_INTERVAL_SECONDS))
         provider_session_sweep_tasks[:] = [

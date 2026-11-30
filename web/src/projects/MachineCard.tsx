@@ -35,6 +35,7 @@ import {
 import type {
   MachineLoginFailureCode,
   ProviderId,
+  ProviderReadiness,
   SpaceMachine,
   SpaceMachineCreateRequest,
   SpaceMachineUpdateRequest,
@@ -45,7 +46,7 @@ import { MachineDependenciesRow } from "./MachineDependenciesRow";
 import { PathPicker } from "./PathPicker";
 import { Fold } from "../core/Fold";
 import { computeProbePresentation } from "../experiments/compute";
-import { providerPathPresentation } from "./providerPaths";
+import { offeredUpdate, providerPathPresentation } from "./providerPaths";
 import { OverflowMenu } from "../ui/OverflowMenu";
 
 interface Props {
@@ -543,6 +544,31 @@ export function useProviderUpdateWatch(watching: boolean, onPoll: () => Promise<
   return error;
 }
 
+function UpdateOffer({
+  version,
+  readiness,
+  disabled,
+  onClick,
+}: {
+  version: string;
+  readiness: ProviderReadiness | undefined;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  const hover = [`Installed ${readiness?.version ?? ""}`, readiness?.update_warning];
+  return (
+    <button
+      type="button"
+      className="provider-path-state available"
+      title={hover.filter(Boolean).join(" · ")}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      Update to {version}
+    </button>
+  );
+}
+
 function ProviderPathRow({
   record,
   provider,
@@ -590,6 +616,17 @@ function ProviderPathRow({
     ...presented,
     note: updating ? (pollError ?? undefined) : (updateFailure ?? resolveFailure ?? presented.note),
   };
+  const offered = offeredUpdate(readiness, path.draft.trim(), recorded, {
+    updating,
+    failure: updateFailure,
+  });
+  const startUpdate = () => {
+    setStarting(true);
+    void onUpdate().then((accepted) => {
+      setStarted(accepted);
+      setStarting(false);
+    });
+  };
   return (
     <div
       className="provider-path-row"
@@ -605,9 +642,18 @@ function ProviderPathRow({
         data-machine-setting="provider_path"
         disabled={writesDisabled || path.saving}
       />
-      <span className={`provider-path-state ${state.kind}`} title={state.note}>
-        {state.label}
-      </span>
+      {offered ? (
+        <UpdateOffer
+          version={offered}
+          readiness={readiness}
+          disabled={writesDisabled || resolving !== null}
+          onClick={startUpdate}
+        />
+      ) : (
+        <span className={`provider-path-state ${state.kind}`} title={state.note}>
+          {state.label}
+        </span>
+      )}
       {updating || resolving === provider ? (
         <span className="icon-button compact provider-path-menu" role="status" aria-label="Working">
           <LoaderCircle className="spin" size={14} />
@@ -624,13 +670,7 @@ function ProviderPathRow({
             {
               label: "Update",
               icon: Download,
-              onSelect: () => {
-                setStarting(true);
-                void onUpdate().then((accepted) => {
-                  setStarted(accepted);
-                  setStarting(false);
-                });
-              },
+              onSelect: startUpdate,
             },
           ]}
         />

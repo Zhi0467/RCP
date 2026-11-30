@@ -249,3 +249,44 @@ for (const width of [1440, 390])
     assert.ok(!(await card("bo").textContent()).includes(clock));
     await assertNoSideScroll(page);
   });
+
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+])
+  test(`a row behind the latest version offers it in its tag (${width}px)`, async (t) => {
+    const { page, state, errors } = await openCard(
+      t,
+      { width, height },
+      (provider, method, current) => {
+        current.record.provider_readiness[provider].updating = true;
+        return { status: 202, json: { ok: true } };
+      },
+      (current) => {
+        const codex = current.record.provider_readiness.codex;
+        if (!codex.updating) codex.update_available = "0.132.0";
+        else codex.update_available = null;
+        return null;
+      },
+    );
+    const codex = row(page, "codex");
+    const offer = codex.getByRole("button", { name: "Update to 0.132.0" });
+    await offer.waitFor();
+    assert.equal(await offer.getAttribute("title"), "Installed 0.131.0");
+    assert.equal(
+      await row(page, "claude")
+        .getByRole("button", { name: /Update to/ })
+        .count(),
+      0,
+    );
+    await assertNoSideScroll(page);
+    if (shots) {
+      mkdirSync(shots, { recursive: true });
+      await page.screenshot({ path: `${shots}/provider-row-offer-${width}.png`, fullPage: true });
+    }
+    await offer.click();
+    await codex.locator(".provider-path-state.pending").waitFor();
+    assert.equal(await offer.count(), 0);
+    assert.deepEqual(state.calls, [["POST", "codex"]]);
+    assert.deepEqual(errors, []);
+  });
