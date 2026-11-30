@@ -139,10 +139,18 @@ class ExperimentOperationalState(BaseModel):
 
 
 class ExperimentControlState(BaseModel):
+    """Whether a fresh episode may start, and whether a member may continue an ended one.
+
+    ``continuation_ready`` is ``ready`` without the Blocker gates: Resume, Add turns, and the
+    member's Work chat acting for them run past an open Blocker, never past a Decision gate.
+    """
+
     model_config = ConfigDict(extra="forbid")
 
     ready: bool
     reasons: list[str] = Field(default_factory=list)
+    continuation_ready: bool = False
+    continuation_reasons: list[str] = Field(default_factory=list)
     # The subset of `reasons` a human resolves in the graph, published so no
     # reader has to tell graph gates from operational ones by matching prose.
     graph_reasons: list[str] = Field(default_factory=list)
@@ -303,7 +311,8 @@ def derive_experiment_control_state(
     if not isinstance(node, Experiment):
         raise ValueError(f"Node {experiment_id!r} is not an Experiment.")
 
-    graph_control = experiment_graph_control(state, experiment_id)
+    decision_reasons = experiment_decision_reasons(state, experiment_id)
+    graph_reasons = [*decision_reasons, *experiment_blocker_reasons(state, experiment_id)]
     governing = governing_decision_bundle(state, experiment_id)
 
     fresh_start_reasons: list[str] = []
@@ -355,12 +364,15 @@ def derive_experiment_control_state(
         and operational.watcher_delivery_diagnostic
     ):
         operational_reasons.append(operational.watcher_delivery_diagnostic)
-    reasons = [*graph_control.reasons, *fresh_start_reasons, *operational_reasons]
+    reasons = [*graph_reasons, *fresh_start_reasons, *operational_reasons]
+    continuation_reasons = [*decision_reasons, *fresh_start_reasons, *operational_reasons]
     return ExperimentControlState(
         ready=not reasons,
         reasons=reasons,
-        graph_reasons=list(graph_control.reasons),
-        isolated_start_reasons=[*graph_control.reasons, *fresh_start_reasons],
+        continuation_ready=not continuation_reasons,
+        continuation_reasons=continuation_reasons,
+        graph_reasons=graph_reasons,
+        isolated_start_reasons=[*graph_reasons, *fresh_start_reasons],
         invocations_used=invocations_used,
         invocation_ceiling=ceiling,
         invocations_remaining=max(ceiling - invocations_used, 0),
@@ -376,6 +388,15 @@ def derive_experiment_control_state(
 def experiment_graph_precondition_reasons(state: GraphState, experiment_id: str) -> list[str]:
     """Return only graph facts that gate a new or automatic loop invocation."""
 
+    return [
+        *experiment_decision_reasons(state, experiment_id),
+        *experiment_blocker_reasons(state, experiment_id),
+    ]
+
+
+def experiment_decision_reasons(state: GraphState, experiment_id: str) -> list[str]:
+    """Governing-Decision gates, which every invocation honors, a member's continuation too."""
+
     node = state.nodes.get(experiment_id)
     if not isinstance(node, Experiment):
         raise ValueError(f"Node {experiment_id!r} is not an Experiment.")
@@ -389,7 +410,17 @@ def experiment_graph_precondition_reasons(state: GraphState, experiment_id: str)
             reasons.append(f"Decision {decision_id} is not decided with a selected option.")
         if _has_pending_proposal(state, decision_id):
             reasons.append(f"Decision {decision_id} has a pending proposal.")
+    return reasons
 
+
+def experiment_blocker_reasons(state: GraphState, experiment_id: str) -> list[str]:
+    """Blocker gates, which stop fresh and automatic invocations but not a member's continuation.
+
+    The worker a member resumes is often the one that must fix what its own Blocker
+    describes, so a continuation that honored it could never run.
+    """
+
+    reasons: list[str] = []
     for blocker_id in _related_targets(state, experiment_id, "blocked_by"):
         blocker = state.nodes.get(blocker_id)
         if not isinstance(blocker, Blocker):
@@ -397,6 +428,16 @@ def experiment_graph_precondition_reasons(state: GraphState, experiment_id: str)
         elif blocker.status == "open":
             reasons.append(f"Blocker {blocker_id} is open.")
     return reasons
+
+
+def experiment_open_blocker_ids(state: GraphState, experiment_id: str) -> list[str]:
+    """The Blockers this Experiment is ``blocked_by`` that are still open."""
+
+    return [
+        blocker_id
+        for blocker_id in _related_targets(state, experiment_id, "blocked_by")
+        if isinstance(blocker := state.nodes.get(blocker_id), Blocker) and blocker.status == "open"
+    ]
 
 
 def experiment_graph_control(state: GraphState, experiment_id: str) -> ExperimentGraphControl:

@@ -19,7 +19,8 @@ from rcp.service import RunRequest
 from rcp.transport import StateUnavailable
 from tests.helpers import signed_in_client
 
-from .helpers import create_named_app, wait_for_task
+from .helpers import append_fixture_patch, create_named_app, wait_for_task
+from .lifecycles.episode import BLOCKER_ID, open_gate_patch
 from .test_episode_api import _sse, create_terminal_auto_episode
 from .test_experiment_stop import EXPERIMENT_ID, _Loop
 
@@ -563,6 +564,35 @@ def test_continue_resumes_an_ended_experiment_episode_in_its_session(
     assert stored is not None
     assert stored.continuation_request_id == request_id
     assert stored.authorized_by is not None
+
+
+def test_resume_runs_past_an_open_blocker_that_still_stops_a_fresh_start(
+    manifest, tmp_path: Path
+) -> None:
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    loop = _Loop(app, invocation_ceiling=3)
+    append_fixture_patch(loop.service, open_gate_patch(blocker=True))
+    loop.start_episode()
+    stage = tmp_path / "loop-stage"
+    loop.bind_session(stage, native_session_id="native-session-abc")
+    loop.settle_exhausted_ending(ending="human_pause")
+    tasks = app.state.background_tasks
+    tasks.stream = _session_resuming_stream(
+        kind="node_chat", session_id="native-session-abc", stage_root=str(stage), seen=[]
+    )
+
+    paused = loop.control()
+    assert paused["can_start"] is False
+    assert paused["continuation_ready"] is True
+    assert paused["recommendation"] != "resolve_requirements"
+    response = loop.client.post(
+        f"/api/projects/{loop.project_id}/episodes/{loop.episode_id}/continue",
+        json={"invocation_ceiling": 2, "request_id": str(uuid.uuid4())},
+    )
+
+    assert response.status_code == 202, response.text
+    root = wait_for_task(tasks.store, response.json()["root_operation_id"], expect="succeeded")
+    assert BLOCKER_ID in RunRequest.model_validate(root.request).message
 
 
 def test_a_note_on_continuing_an_ended_experiment_reaches_its_first_turn(

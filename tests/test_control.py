@@ -6,6 +6,7 @@ import pytest
 
 from rcp.control import (
     ExperimentOperationalState,
+    admit_experiment_watcher_invocation,
     derive_experiment_control_state,
     governing_decision_bundle,
 )
@@ -184,6 +185,33 @@ def test_readiness_is_derived_from_decisions_proposals_blockers_and_ceiling() ->
     assert len(gated.reasons) == 3
     assert gated.invocations_used == 0
     assert gated.invocation_ceiling == 1
+
+
+def test_a_members_continuation_runs_past_an_open_blocker_but_never_an_open_decision() -> None:
+    state = _state()
+    blocker = state.nodes["blk/capacity"]
+    state.nodes[blocker.id] = blocker.model_copy(update={"status": "open"})
+
+    blocked = derive_experiment_control_state(state, EXPERIMENT_ID)
+    assert not blocked.ready
+    assert blocked.continuation_ready
+    assert blocked.continuation_reasons == []
+    watcher_wake = admit_experiment_watcher_invocation(
+        state,
+        EXPERIMENT_ID,
+        episode_id="episode",
+        invocations_used=1,
+        invocation_ceiling=3,
+        decision_bundle=[PIN],
+    )
+    assert watcher_wake is None
+
+    state.nodes[DECISION_ID] = state.nodes[DECISION_ID].model_copy(
+        update={"status": "open", "selected_option": None}
+    )
+    undecided = derive_experiment_control_state(state, EXPERIMENT_ID)
+    assert not undecided.continuation_ready
+    assert len(undecided.continuation_reasons) == 1
 
 
 @pytest.mark.parametrize("source", ["hyp/target", EXPERIMENT_ID])

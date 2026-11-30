@@ -85,6 +85,8 @@ class WorkEpisodeControls(Protocol):
 
     def resume_turn(self, act: WorkEpisodeAct) -> AgentTaskRecord: ...
 
+    def check_experiment_resume(self, act: WorkEpisodeAct) -> None: ...
+
     def add_turns(
         self,
         act: WorkEpisodeAct,

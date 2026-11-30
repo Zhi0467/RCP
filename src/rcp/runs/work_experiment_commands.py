@@ -30,6 +30,8 @@ from rcp.runs.experiment_admission import (
 )
 from rcp.runs.work_episode_controls import (
     _AUTO_RESEARCH_RECEIPT,
+    EpisodeRefused,
+    WorkEpisodeAct,
     chat_started_episode,
     control_own_turn,
     handle_work_episode_controls,
@@ -194,6 +196,26 @@ def _schedule_work_experiment_resume(
             status="invalid",
             message="This chat may control only an episode it started; tell the human to use Runs.",
             result={"code": "episode_not_started_here"},
+        )
+    controls = execution.episode_controls
+    if controls is None:
+        return CommandResponse(
+            request_id=request.request_id,
+            status="unavailable",
+            message="Episode controls are unavailable for this turn.",
+        )
+    try:
+        controls.check_experiment_resume(
+            WorkEpisodeAct(
+                source_operation_id=execution.operation_id, episode_id=episode.episode_id
+            )
+        )
+    except EpisodeRefused as exc:
+        return CommandResponse(
+            request_id=request.request_id,
+            status="invalid",
+            message=str(exc),
+            result={"code": exc.code},
         )
     request_id = turn_keyed_id(turn_lineage(execution), "resume", request.idempotency_key)
     store.record_agent_task_receipt(

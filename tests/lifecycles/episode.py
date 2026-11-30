@@ -121,6 +121,46 @@ EXPERIMENT_ID = "exp/bounded-loop"
 NODE_PATH = "exp%2Fbounded-loop"
 
 
+BLOCKER_ID = "blk/own-fault"
+DECISION_ID = "dec/undecided"
+
+
+def open_gate_patch(*, blocker: bool = False, decision: bool = False) -> Patch:
+    """Gate the Experiment on an open Blocker, an undecided governing Decision, or both."""
+
+    nodes: list[dict[str, object]] = []
+    edges: list[dict[str, object]] = []
+    if blocker:
+        nodes.append(
+            {
+                "id": BLOCKER_ID,
+                "type": "blocker",
+                "title": "Loader crashes",
+                "description": "Only the worker can fix its loader.",
+            }
+        )
+        edges.append({"source": EXPERIMENT_ID, "target": BLOCKER_ID, "relation": "blocked_by"})
+    if decision:
+        nodes.append(
+            {
+                "id": DECISION_ID,
+                "type": "decision",
+                "title": "Batch size",
+                "question": "Which batch size?",
+                "options": ["small", "large"],
+            }
+        )
+        edges.append({"source": EXPERIMENT_ID, "target": DECISION_ID, "relation": "governed_by"})
+    return Patch(
+        kind="refresh",
+        author="agent",
+        summary="Gated the experiment.",
+        run_truth_scope=["repo-a"],
+        repositories_read=["repo-a"],
+        ops=[{"op": "create_nodes", "nodes": nodes}, {"op": "create_edges", "edges": edges}],
+    )
+
+
 def task_authority(request: RunRequest, *, kind: str = "node_chat"):
     authority = resolve_dispatch_authority(kind, request)
     assert authority is not None

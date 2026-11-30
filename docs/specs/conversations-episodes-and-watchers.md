@@ -955,6 +955,14 @@ An episode that paused for its human (`human_pause`) instead offers
 **Resume · N turns**, on its Runs card on any graph target and in the node's
 drawer: the same continuation, with the turns it left unused.
 
+A continuation is the member's own act, so open Blockers do not refuse it: Resume,
+Add N turns, and the member's Work chat acting for them run past an open Blocker.
+The worker is often the one that must fix what its own Blocker describes. Its first
+continued turn names the open Blockers and asks it to fix them first. Readiness
+publishes this as `continuation_ready` and `continuation_reasons`. Governing-Decision
+gates still refuse a continuation. Fresh starts and watcher wakes still stop on an
+open Blocker.
+
 Fresh human Run may pick provider/model/reasoning, defaulting to node_chat;
 machine stays with that profile. Continuations keep the source binding. Children
 use the orchestrator's explicit pick, otherwise Settings. Starts and
@@ -1049,10 +1057,12 @@ wait for its human is also open to the chat the Experiment runs in, as before.
   turn continues in its saved session.
 - `episode --resume <id>` on an Experiment that ended to wait for its human
   continues it with its unused turns, when the member says what it waited for is
-  done or asks to resume it. That resume starts only after the turn succeeds:
-  the episode usually resumes this chat's own session, and the turn's Patch, such
-  as a resolved Blocker, lands at its end. A failure is recorded on the turn and
-  **Resume** stays offered. A paused Experiment tells its human to reply in its
+  done or asks to resume it. The command checks the continuation's admission at
+  once, judging the graph as it stands before this turn's Patch, and exits with
+  `episode_not_resumable` and the reason when it would be refused. An open Blocker
+  never refuses it. An accepted resume starts only after the turn succeeds:
+  the episode usually resumes this chat's own session, and the turn's Patch lands
+  at its end. A later failure is recorded on the turn and **Resume** stays offered. A paused Experiment tells its human to reply in its
   chat once the pause is resolved, and an Experiment-node chat's loop status
   carries the episode's ending.
 - `episode --add-turns <id> --invocation-limit <n> [--body-file <note>]` is

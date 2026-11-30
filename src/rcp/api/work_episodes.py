@@ -25,6 +25,7 @@ from rcp.api.episodes import (
     StartEpisodeBody,
     serialize_episode,
 )
+from rcp.api.experiments import check_work_experiment_resume
 from rcp.api.tasks import pause_task_as, resume_task_as
 from rcp.background import BackgroundAgentTasks
 from rcp.core.models import AuthorizedHuman
@@ -229,6 +230,18 @@ class MemberEpisodeControls:
                 )
             except HTTPException as exc:
                 raise _refused(exc, TURN_CONTROL_REFUSALS["resume"]) from exc
+
+    def check_experiment_resume(self, act: WorkEpisodeAct) -> None:
+        try:
+            check_work_experiment_resume(
+                self.catalog,
+                self.tasks().store,
+                self.operation_lock,
+                act.source_operation_id,
+                act.episode_id,
+            )
+        except ValueError as exc:
+            raise EpisodeRefused(TURN_CONTROL_REFUSALS["resume"], str(exc)) from exc
 
     def add_turns(
         self,

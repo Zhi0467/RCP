@@ -9,12 +9,14 @@ from rcp.agents import AgentProcessControl
 from rcp.agents.command_mailbox import CommandTurnIdentity
 from rcp.agents.command_protocol import EpisodeCommandRequest, EpisodeControlArguments
 from rcp.background import AgentTaskExecution
+from rcp.core.models import Patch
 from rcp.runs.questions import work_command_handler
 from rcp.runs.work_experiment_commands import start_scheduled_experiment_resumes
 from rcp.service import RunRequest, resolve_dispatch_authority
 from rcp.storage import AgentTaskRecord
 
-from .helpers import create_named_app, wait_for_task
+from .helpers import append_fixture_patch, create_named_app, wait_for_task
+from .lifecycles.episode import BLOCKER_ID, open_gate_patch
 from .test_episode_continuation import _session_resuming_stream
 from .test_experiment_stop import EXPERIMENT_ID, _Loop
 
@@ -32,78 +34,89 @@ def _resume(episode_id: str, key: str) -> EpisodeCommandRequest:
     )
 
 
-def test_work_reply_resumes_a_paused_experiment_with_its_unused_turns(
-    manifest, tmp_path: Path
-) -> None:
+def _paused_loop(manifest, tmp_path: Path, *gates: Patch):
     app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
     loop = _Loop(app, invocation_ceiling=3)
+    for gate in gates:
+        append_fixture_patch(loop.service, gate)
     loop.start_episode()
     stage = tmp_path / "loop-stage"
     loop.bind_session(stage, native_session_id="native-session-abc")
     loop.settle_exhausted_ending(ending="human_pause")
     tasks = app.state.background_tasks
-    store = tasks.store
     seen: list[tuple[str | None, str | None]] = []
     tasks.stream = _session_resuming_stream(
         kind="node_chat", session_id="native-session-abc", stage_root=str(stage), seen=seen
     )
-    request = RunRequest(
+    return loop, tasks, stage, seen
+
+
+def _work_turn(
+    loop: _Loop,
+    tasks,
+    operation_id: str,
+    chat_id: str | None = None,
+    session_id: str | None = "native-session-abc",
+):
+    store = tasks.store
+    now = store.now()
+    turn = RunRequest(
         provider="codex",
         run_truth_scope=["repo-a"],
         chat_scope="node",
         node_id=EXPERIMENT_ID,
-        chat_id=loop.chat_id,
-        session_id="native-session-abc",
+        chat_id=chat_id or loop.chat_id,
+        session_id=session_id,
         message="Signed in again; carry on.",
         mode="work",
     )
-
-    def work_turn(
-        operation_id: str,
-        chat_id: str = loop.chat_id,
-        session_id: str | None = "native-session-abc",
-    ):
-        now = store.now()
-        turn = request.model_copy(update={"chat_id": chat_id, "session_id": session_id})
-        store.create_agent_task(
-            AgentTaskRecord(
-                operation_id=operation_id,
-                project_id=loop.project_id,
-                kind="node_chat",
-                status="running",
-                request=turn.model_dump(mode="json"),
-                created_at=now,
-                updated_at=now,
-                status_message="Working.",
-                authorized_by=loop.authorizer,
-                dispatch_authority=resolve_dispatch_authority("node_chat", turn),
-            )
-        )
-        execution = AgentTaskExecution(
+    store.create_agent_task(
+        AgentTaskRecord(
             operation_id=operation_id,
-            store=store,
-            control=AgentProcessControl(),
-            experiment_card_raiser=tasks.experiment_card_raiser,
+            project_id=loop.project_id,
+            kind="node_chat",
+            status="running",
+            request=turn.model_dump(mode="json"),
+            created_at=now,
+            updated_at=now,
+            status_message="Working.",
+            authorized_by=loop.authorizer,
+            dispatch_authority=resolve_dispatch_authority("node_chat", turn),
         )
-        handler = work_command_handler(execution, None)
-        assert "episode" in handler.allowed_verbs
-        identity = CommandTurnIdentity(
-            episode_id=None, task_id=operation_id, turn_id="turn", authority="broker"
-        )
-        return lambda command: handler(command, identity)
+    )
+    execution = AgentTaskExecution(
+        operation_id=operation_id,
+        store=store,
+        control=AgentProcessControl(),
+        experiment_card_raiser=tasks.experiment_card_raiser,
+        episode_controls=tasks.episode_controls,
+    )
+    handler = work_command_handler(execution, None)
+    assert "episode" in handler.allowed_verbs
+    identity = CommandTurnIdentity(
+        episode_id=None, task_id=operation_id, turn_id="turn", authority="broker"
+    )
+    return lambda command: handler(command, identity)
 
-    elsewhere = work_turn("work-elsewhere", chat_id="another-chat")
+
+def test_work_reply_resumes_a_paused_experiment_with_its_unused_turns(
+    manifest, tmp_path: Path
+) -> None:
+    loop, tasks, stage, seen = _paused_loop(manifest, tmp_path)
+    store = tasks.store
+
+    elsewhere = _work_turn(loop, tasks, "work-elsewhere", chat_id="another-chat")
     assert elsewhere(_resume(loop.episode_id, "resume")).result == {
         "code": "episode_not_started_here"
     }
     store.fail_agent_task("work-elsewhere", "Refused.")
-    failed = work_turn("work-failed")
+    failed = _work_turn(loop, tasks, "work-failed")
     assert failed(_resume(loop.episode_id, "resume")).status == "ok"
     store.fail_agent_task("work-failed", "The provider stopped.")
     start_scheduled_experiment_resumes(store, "work-failed", tasks.experiment_resumer)
     assert store.episode_continuation(loop.episode_id) is None
 
-    reply = work_turn(WORK_TURN)
+    reply = _work_turn(loop, tasks, WORK_TURN)
     assert reply(_resume("no-such-episode", "missing")).status == "invalid"
     scheduled = reply(_resume(loop.episode_id, "resume"))
     assert scheduled.status == "ok", scheduled.message
@@ -131,9 +144,42 @@ def test_work_reply_resumes_a_paused_experiment_with_its_unused_turns(
 
     first = loop.episode_id
     loop.episode_id = continuation.episode_id
+    loop.bind_session(stage, operation_id=continuation.root_operation_id or "")
     loop.settle_exhausted_ending(
         ending="human_pause", concluding_operation_id=continuation.root_operation_id or ""
     )
-    again = work_turn("work-again", session_id=None)(_resume(first, "resume-again"))
+    again = _work_turn(loop, tasks, "work-again", session_id=None)(_resume(first, "resume-again"))
     assert again.status == "ok", again.message
     assert again.result["episode_id"] == continuation.episode_id
+
+
+def test_an_open_blocker_does_not_refuse_the_members_resume(manifest, tmp_path: Path) -> None:
+    loop, tasks, _stage, _seen = _paused_loop(manifest, tmp_path, open_gate_patch(blocker=True))
+    store = tasks.store
+
+    scheduled = _work_turn(loop, tasks, WORK_TURN)(_resume(loop.episode_id, "resume"))
+    assert scheduled.status == "ok", scheduled.message
+    store.complete_agent_task(WORK_TURN, applied_revision=None, result={"messages": []})
+    start_scheduled_experiment_resumes(store, WORK_TURN, tasks.experiment_resumer)
+
+    continuation = store.episode_continuation(loop.episode_id)
+    assert continuation is not None
+    root = wait_for_task(store, continuation.root_operation_id or "", expect="succeeded")
+    assert BLOCKER_ID in RunRequest.model_validate(root.request).message
+
+
+def test_an_undecided_decision_refuses_the_resume_when_the_command_runs(
+    manifest, tmp_path: Path
+) -> None:
+    loop, tasks, _stage, _seen = _paused_loop(
+        manifest, tmp_path, open_gate_patch(blocker=True, decision=True)
+    )
+    store = tasks.store
+
+    refused = _work_turn(loop, tasks, WORK_TURN)(_resume(loop.episode_id, "resume"))
+
+    assert refused.status == "invalid"
+    assert refused.result == {"code": "episode_not_resumable"}
+    store.complete_agent_task(WORK_TURN, applied_revision=None, result={"messages": []})
+    start_scheduled_experiment_resumes(store, WORK_TURN, tasks.experiment_resumer)
+    assert store.episode_continuation(loop.episode_id) is None

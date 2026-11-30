@@ -88,7 +88,8 @@ export function EpisodeControls({
   const stopPending = Boolean(experimentControl?.stop_pending);
   const continuationReady =
     continueAction !== null &&
-    (!experimentControl || (experimentControl.can_start && !experimentControl.stop_pending));
+    (!experimentControl ||
+      (experimentControl.continuation_ready && !experimentControl.stop_pending));
   const resumeTurns = continueAction ? pausedResumeTurns(episode) : null;
   const canSwitchProvider =
     Boolean(onSwitchProvider && task && turnKind) &&
