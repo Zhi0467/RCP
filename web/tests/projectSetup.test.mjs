@@ -811,6 +811,35 @@ test("the provisioning view renders backend answers and offers Set up only to it
   assert.doesNotMatch(operatorHtml, /deploy_key|operator_action_needed/);
   assert.match(operatorHtml, /card-server/);
   assert.doesNotMatch(operatorHtml, /provisioning-setup-button|operator-route-card/);
+  assert.match(operatorHtml, /provisioning-operator-action/);
+  assert.doesNotMatch(operatorHtml, /request with space/);
+  assert.doesNotMatch(operatorHtml, /provisioning-grant/);
+
+  const grant = {
+    add_url: "https://github.com/openai/rcp/settings/keys",
+    title: "rcp:space-1:project-1:paper",
+    key: "ssh-ed25519 public",
+    fingerprint: "SHA256:key",
+  };
+  const grantHtml = renderMarkup(
+    React.createElement(ProvisioningStatus, {
+      request: {
+        ...request,
+        repositories: request.repositories.map((repository) => ({
+          ...repository,
+          deploy_key_grant: grant,
+        })),
+      },
+      busy: null,
+      onSetup: noop,
+      onCancel: noop,
+      onComplete: noop,
+    }),
+  );
+  assert.equal(grantHtml.match(/class="provisioning-grant"/g)?.length, 1);
+  assert.match(grantHtml, /href="https:\/\/github.com\/openai\/rcp\/settings\/keys"/);
+  assert.match(grantHtml, /rcp:space-1:project-1:paper/);
+  assert.doesNotMatch(grantHtml, /provisioning-operator-action/);
 
   const authorizerHtml = renderMarkup(
     React.createElement(ProvisioningStatus, {

@@ -123,7 +123,10 @@ test("project provisioning calls preserve the backend projection and exact reque
       "/api/project-provisioning/requests/request%20%2F%20one/complete",
     );
     assert.equal(requests[4].init.method, "POST");
-    assert.deepEqual(JSON.parse(requests[4].init.body), { final_review_digest: "a".repeat(64) });
+    assert.deepEqual(JSON.parse(requests[4].init.body), {
+      final_review_digest: "a".repeat(64),
+      invite_user_ids: [],
+    });
 
     assert.deepEqual(await startProjectProvisioningSetup("request / one"), projectedResponse);
     assert.equal(requests[5].path, "/api/project-provisioning/requests/request%20%2F%20one/setup");

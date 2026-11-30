@@ -31,6 +31,18 @@ DIRECTORY_MODE = 0o700
 MAX_PUBLIC_KEY_BYTES = 16 * 1024
 COMMAND_TIMEOUT_SECONDS = 30.0
 SAFE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+GITHUB_HOST_KEYS = (
+    "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl",
+    "github.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENj"
+    "QEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=",
+    "github.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9"
+    "j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsme"
+    "rOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxk"
+    "xCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK"
+    "5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTw"
+    "vqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp"
+    "+S5hpQs+p1vN1/wsjk=",
+)
 
 
 def _uuid4(value: str, label: str) -> str:
@@ -543,6 +555,31 @@ def _cleanup_probe_directory(
     return {"removed": True}
 
 
+def _trust_github(expected_account: str) -> dict[str, object]:
+    """Pin GitHub's published host keys so no member has to accept one by hand."""
+
+    account, home = _account(expected_account)
+    ssh_directory = home / ".ssh"
+    _ensure_directory(ssh_directory, uid=account.pw_uid, label="account SSH directory")
+    known_hosts = ssh_directory / "known_hosts"
+    present: set[str] = set()
+    if os.path.lexists(known_hosts):
+        info = os.lstat(known_hosts)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != account.pw_uid
+            or stat.S_IMODE(info.st_mode) & 0o022
+        ):
+            raise ValueError("known_hosts has unsafe type, ownership, or mode")
+        present = {line.strip() for line in known_hosts.read_text(encoding="utf-8").splitlines()}
+    missing = [line for line in GITHUB_HOST_KEYS if line not in present]
+    if missing:
+        descriptor = os.open(known_hosts, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        with os.fdopen(descriptor, "a", encoding="utf-8") as handle:
+            handle.write("".join(f"{line}\n" for line in missing))
+    return {"added": len(missing)}
+
+
 def main() -> None:
     try:
         operation = sys.argv[1]
@@ -556,6 +593,8 @@ def main() -> None:
             result = _prepare_probe_directory(*sys.argv[2:])
         elif operation == "probe-cleanup" and len(sys.argv) == 5:
             result = _cleanup_probe_directory(*sys.argv[2:])
+        elif operation == "trust-github" and len(sys.argv) == 3:
+            result = _trust_github(sys.argv[2])
         else:
             raise ValueError("credential helper operation is invalid")
     except (IndexError, ValueError) as exc:

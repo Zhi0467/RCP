@@ -625,6 +625,10 @@ Credentials, traversal, alternate hosts or ports and unsafe components cause
 refusal before input or output. GitHub uses a write-enabled deploy key per
 repository, including public repositories. RCP collects no GitHub user token or
 OAuth credentials.
+A repository admin attaches each key on GitHub; RCP has no GitHub credential
+that could do it. Before the write probe, the shipped helper pins GitHub's
+published SSH host keys into the checkout account's `known_hosts`, so host trust
+stops a member only after GitHub rotates its keys.
 
 Private keys remain only on the checked checkout account in RCP-owned private
 storage. A shipped helper validates the uid, home and modes. Neither the

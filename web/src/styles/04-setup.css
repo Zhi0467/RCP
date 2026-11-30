@@ -1069,6 +1069,75 @@
   margin: 6px 0 0;
   overflow-wrap: anywhere;
 }
+.provisioning-grant {
+  display: grid;
+  gap: 8px;
+  grid-column: 2 / -1;
+  margin-top: 10px;
+}
+.provisioning-grant-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.provisioning-grant-actions > a {
+  text-decoration: none;
+}
+.provisioning-grant-requirement {
+  background: var(--amber-soft);
+  border: 1px solid var(--amber);
+  border-radius: 999px;
+  font-size: var(--type-3xs);
+  padding: 3px 10px;
+}
+.provisioning-grant-field {
+  align-items: center;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+}
+.provisioning-grant-field > small {
+  color: var(--muted);
+  font-size: var(--type-4xs);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.provisioning-grant-field > code {
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: var(--type-3xs);
+  min-width: 0;
+  overflow: hidden;
+  padding: 7px 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.provisioning-invite {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 14px;
+}
+.provisioning-invite > select {
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  font-size: var(--type-2xs);
+  padding: 6px 10px;
+}
+.provisioning-invitee {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  display: inline-flex;
+  font-size: var(--type-2xs);
+  gap: 6px;
+  padding: 4px 8px 4px 10px;
+}
 .provisioning-mark {
   border: 1.5px solid var(--line-strong);
   border-radius: 50%;

@@ -334,6 +334,14 @@ export interface ProjectProvisioningRepositoryProjection {
   public_key_fingerprint: string | null;
   checked_at: string | null;
   diagnostic: string | null;
+  deploy_key_grant: ProjectProvisioningDeployKeyGrant | null;
+}
+
+export interface ProjectProvisioningDeployKeyGrant {
+  add_url: string;
+  title: string;
+  key: string;
+  fingerprint: string | null;
 }
 
 export interface ProjectProvisioningProviderProjection {
@@ -405,6 +413,7 @@ export interface ProjectProvisioningResponse {
   operator_action: ServerStep | null;
   operator_argv: string[];
   final_review: ProjectProvisioningFinalReview | null;
+  invitation_failures: { user_id: string; display_name: string | null }[];
   cancellation_disposition: ProjectProvisioningCancellationDisposition | null;
   revision: number;
   created_at: string;
