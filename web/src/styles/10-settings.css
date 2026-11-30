@@ -2254,6 +2254,19 @@ button.agent-provider-label {
   border-color: color-mix(in srgb, var(--cobalt) 35%, var(--line));
   color: var(--cobalt-dark);
 }
+button.provider-path-state.available {
+  background: var(--cobalt-soft);
+  border-color: color-mix(in srgb, var(--cobalt) 45%, var(--line));
+  color: var(--cobalt-dark);
+  cursor: pointer;
+  font-family: inherit;
+}
+button.provider-path-state.available:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--cobalt) 18%, var(--surface));
+}
+button.provider-path-state.available:disabled {
+  cursor: default;
+}
 .machine-compute {
   min-width: 0;
 }

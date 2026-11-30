@@ -145,3 +145,10 @@ export function createMachineWriteQueue(save: MachineSave) {
     run: queue,
   };
 }
+
+/** Whether any machine card row offers a newer CLI, which lights the Settings gear. */
+export function cliUpdateOffered(machines: MachineSettingsRecord[]): boolean {
+  return machines.some((machine) =>
+    Object.values(machine.provider_readiness).some((readiness) => readiness?.update_available),
+  );
+}

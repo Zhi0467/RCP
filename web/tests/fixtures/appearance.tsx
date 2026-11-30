@@ -98,6 +98,8 @@ function Fixture() {
       }}
       identityError={null}
       onRequestIdentityName={noop}
+      onOpenSpaceSettings={noop}
+      onRefresh={resolved}
     />
   );
 }

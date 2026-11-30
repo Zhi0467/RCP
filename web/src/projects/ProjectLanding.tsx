@@ -9,7 +9,13 @@ import { machinePowerWarnings } from "./machinePower";
 import { ProviderLoginNotice } from "./ProviderLoginNotice";
 import { waitsOnOtherMember } from "./providerLoginsModel";
 import { CopyButton, useCopy } from "../core/CopyButton";
-import { api, loadProjectDeletionPreview, loadProviderLogins } from "../core/api";
+import {
+  api,
+  loadProjectDeletionPreview,
+  loadProviderLogins,
+  loadSpaceMachines,
+} from "../core/api";
+import { cliUpdateOffered } from "./spaceMachines";
 import {
   Ellipsis,
   FolderPlus,
@@ -346,6 +352,10 @@ export function ProjectDeletedDialog({
   );
 }
 
+function readCliUpdate(): Promise<boolean> {
+  return loadSpaceMachines().then(cliUpdateOffered, () => false);
+}
+
 export function ProjectLanding({
   projects,
   groups = [],
@@ -378,10 +388,16 @@ export function ProjectLanding({
   palette,
 }: Props) {
   const [refreshing, setRefreshing] = useState(false);
+  const [cliUpdate, setCliUpdate] = useState(false);
+  useEffect(() => {
+    void readCliUpdate().then(setCliUpdate);
+  }, []);
   const refresh = () => {
     if (refreshing) return;
     setRefreshing(true);
-    void onRefresh().finally(() => setRefreshing(false));
+    void Promise.all([onRefresh(), readCliUpdate().then(setCliUpdate)]).finally(() =>
+      setRefreshing(false),
+    );
   };
   const [groupId, setGroupId] = useState(() =>
     parseProjectGroupHash(typeof window === "undefined" ? "" : window.location.hash),
@@ -653,7 +669,7 @@ export function ProjectLanding({
         </button>
         {onOpenSpaceSettings && (
           <button
-            className="landing-space-settings"
+            className={`landing-space-settings${cliUpdate ? " has-update" : ""}`}
             type="button"
             aria-label="Space settings"
             title="Space settings"

@@ -590,6 +590,21 @@ function ProviderPathRow({
     ...presented,
     note: updating ? (pollError ?? undefined) : (updateFailure ?? resolveFailure ?? presented.note),
   };
+  const offered =
+    readiness?.update_available &&
+    !updating &&
+    !updateFailure &&
+    path.draft.trim() === recorded &&
+    presented.kind !== "error"
+      ? readiness.update_available
+      : null;
+  const startUpdate = () => {
+    setStarting(true);
+    void onUpdate().then((accepted) => {
+      setStarted(accepted);
+      setStarting(false);
+    });
+  };
   return (
     <div
       className="provider-path-row"
@@ -605,9 +620,23 @@ function ProviderPathRow({
         data-machine-setting="provider_path"
         disabled={writesDisabled || path.saving}
       />
-      <span className={`provider-path-state ${state.kind}`} title={state.note}>
-        {state.label}
-      </span>
+      {offered ? (
+        <button
+          type="button"
+          className="provider-path-state available"
+          title={[`Installed ${readiness?.version ?? ""}`, readiness?.update_warning]
+            .filter(Boolean)
+            .join(" · ")}
+          disabled={writesDisabled || resolving !== null}
+          onClick={startUpdate}
+        >
+          Update to {offered}
+        </button>
+      ) : (
+        <span className={`provider-path-state ${state.kind}`} title={state.note}>
+          {state.label}
+        </span>
+      )}
       {updating || resolving === provider ? (
         <span className="icon-button compact provider-path-menu" role="status" aria-label="Working">
           <LoaderCircle className="spin" size={14} />
@@ -624,13 +653,7 @@ function ProviderPathRow({
             {
               label: "Update",
               icon: Download,
-              onSelect: () => {
-                setStarting(true);
-                void onUpdate().then((accepted) => {
-                  setStarted(accepted);
-                  setStarting(false);
-                });
-              },
+              onSelect: startUpdate,
             },
           ]}
         />
