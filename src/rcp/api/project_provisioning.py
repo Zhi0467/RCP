@@ -469,6 +469,7 @@ class ProjectProvisioningResponse(_StrictModel):
     next_action: str | None
     can_run_setup: bool
     can_start_setup: bool
+    provider_stop: bool
     setup_running: bool
     can_review: bool
     can_cancel: bool
@@ -2048,6 +2049,8 @@ def _project_provisioning_response(
         and record.kind != "incoming_transfer"
         and provisioning_policy.is_requester(record, viewer_user_id),
         setup_running=setup_running,
+        provider_stop=record.operator_action is not None
+        and record.operator_action.phase == "provider_readiness",
         can_review=record.status == "ready_for_review"
         and (
             record.kind not in {"add_repository", "connect_repository"}

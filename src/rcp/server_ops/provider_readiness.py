@@ -648,7 +648,7 @@ class ProviderReadinessCoordinator:
             return (
                 ExternalAction(
                     instruction=(
-                        f"Update {label} for OS account {target.os_account} through the "
+                        f"Bring {label} up to date for OS account {target.os_account} through the "
                         "provider's ordinary update workflow, then resume setup."
                     )
                 ),

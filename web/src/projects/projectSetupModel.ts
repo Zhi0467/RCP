@@ -6,6 +6,7 @@ import type {
   ProjectProvisioningProviderProjection,
   ProjectProvisioningResponse,
   ProviderCheckNeeds,
+  ProviderId,
 } from "../core/types";
 
 const UUID4_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -385,6 +386,9 @@ export function agentCliFoldTone(rows: ReadonlyArray<Pick<AgentCliRow, "tone">>)
 
 export interface AgentCliRow {
   key: string;
+  provider: ProviderId;
+  machineId: string;
+  need: ProviderCheckNeeds | null;
   label: string;
   version: string | null;
   tone: AgentCliTone;
@@ -400,6 +404,20 @@ const CLI_NEEDS_ORDER: ProviderCheckNeeds[] = [
   "sign_in",
   "settings",
 ];
+
+const CLI_NEED_TITLES: Record<ProviderCheckNeeds, (label: string) => string> = {
+  connection: (label) => `Reach ${label}`,
+  install: (label) => `Install ${label}`,
+  update: (label) => `Update ${label}`,
+  sign_in: (label) => `Sign ${label} in`,
+  settings: (label) => `Check ${label} settings`,
+};
+
+/** The status line for a stop on an agent CLI: what to do, named by the CLI. */
+export function agentCliStopTitle(rows: ReadonlyArray<AgentCliRow>): string | null {
+  const row = rows.find((item) => item.need !== null);
+  return row?.need ? CLI_NEED_TITLES[row.need](row.label) : null;
+}
 
 const CLI_NEEDS_LABELS: Record<ProviderCheckNeeds, string> = {
   connection: "Can't connect",
@@ -447,13 +465,21 @@ export function agentCliRows(
     const version = group.find((check) => check.version)?.version ?? null;
     const proof = group.find((check) => check.binary_path);
     const facts = [proof?.binary_path, proof?.execution_account].filter(Boolean).join("\n");
-    const row = { key, label, version, facts };
+    const row = {
+      key,
+      provider: first.provider,
+      machineId: first.machine_id,
+      label,
+      version,
+      facts,
+      need: null,
+    };
     const need = CLI_NEEDS_ORDER.find((item) => group.some((check) => check.needs === item));
     if (group.every((check) => check.ready))
       return { ...row, tone: "ready", state: "Ready", detail: null };
     if (need) {
       const detail = group.find((check) => check.needs === need)?.diagnostic ?? null;
-      return { ...row, tone: "needs", state: CLI_NEEDS_LABELS[need], detail };
+      return { ...row, need, tone: "needs", state: CLI_NEEDS_LABELS[need], detail };
     }
     const detail = group.find((check) => check.diagnostic)?.diagnostic ?? null;
     if (detail) return { ...row, tone: "failed", state: "Needs attention", detail };

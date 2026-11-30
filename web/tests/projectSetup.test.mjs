@@ -26,6 +26,7 @@ import {
   withDefaultRepositoryName,
   agentCliFoldTone,
   agentCliRows,
+  agentCliStopTitle,
 } from "../src/projects/projectSetupModel.ts";
 import { appStylesheet, withResolvedTypeScale } from "./appStylesheet.mjs";
 
@@ -55,12 +56,12 @@ const {
   transferRelayFailure,
   transferTargetIsReady,
 } = await server.ssrLoadModule("/src/projects/TransferProjectSetup.tsx");
-const {
-  ProvisioningStatus,
-  gitWriteFact,
-  projectProvisioningCreateModeAvailable,
-  TeamProjectSetup,
-} = await server.ssrLoadModule("/src/projects/TeamProjectSetup.tsx");
+const { projectProvisioningCreateModeAvailable, TeamProjectSetup } = await server.ssrLoadModule(
+  "/src/projects/TeamProjectSetup.tsx",
+);
+const { ProvisioningStatus, gitWriteFact } = await server.ssrLoadModule(
+  "/src/projects/ProvisioningStatus.tsx",
+);
 
 after(() => server.close());
 
@@ -643,6 +644,12 @@ test("agent CLIs fold every role onto one row per CLI and machine, most basic ne
     false,
   );
   assert.equal(signIn[0].detail, "login");
+  assert.deepEqual(
+    [signIn[0].need, signIn[0].provider, signIn[0].machineId],
+    ["sign_in", "codex", "m1"],
+  );
+  assert.notEqual(agentCliStopTitle(mixed), null);
+  assert.equal(agentCliStopTitle(ready), null);
   assert.equal(agentCliFoldTone([{ tone: "checking" }, { tone: "needs" }]), "needs");
   assert.equal(agentCliFoldTone([{ tone: "ready" }, { tone: "ready" }]), "ready");
   assert.equal(agentCliRows([check({ diagnostic: "old record" })], name, false)[0].tone, "failed");
@@ -966,11 +973,10 @@ test("the provisioning view renders backend answers and offers Set up only to it
 
   assert.match(finalReviewHtml, /Alice/);
 
-  const source = await readFile(
-    new URL("../src/projects/TeamProjectSetup.tsx", import.meta.url),
-    "utf8",
-  );
-  assert.doesNotMatch(source, /request\.status\b/);
+  for (const file of ["TeamProjectSetup.tsx", "ProvisioningStatus.tsx"]) {
+    const source = await readFile(new URL(`../src/projects/${file}`, import.meta.url), "utf8");
+    assert.doesNotMatch(source, /request\.status\b/);
+  }
 
   assert.doesNotMatch(operatorHtml, /provisioning-final-review/);
   assert.match(readyHtml, /class="provisioning-final-review"/);

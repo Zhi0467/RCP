@@ -206,16 +206,25 @@
   .setup-layout {
     padding: 18px 10px 45px;
   }
-  .setup-step {
-    display: block;
-    padding: 4px;
-    text-align: center;
+  .setup-steps {
+    display: flex;
+    gap: 6px;
   }
-  .setup-step > span:first-child {
-    margin: 0 auto 4px;
+  .setup-step {
+    align-items: center;
+    display: flex;
+    padding: 4px;
+    width: auto;
   }
   .setup-step strong {
-    font-size: var(--type-4xs);
+    margin: 0;
+    white-space: nowrap;
+  }
+  .setup-step:not(.active) strong {
+    display: none;
+  }
+  .setup-sheet {
+    min-height: 0;
   }
   .setup-section {
     padding: 30px 20px 25px;

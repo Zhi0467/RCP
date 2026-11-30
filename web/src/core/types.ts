@@ -397,6 +397,8 @@ export interface ProjectProvisioningResponse {
   next_action: string | null;
   can_run_setup: boolean;
   can_start_setup: boolean;
+  /** The current stop is an agent CLI's own need, shown and fixed on its CLI row. */
+  provider_stop: boolean;
   setup_running: boolean;
   can_review: boolean;
   can_cancel: boolean;

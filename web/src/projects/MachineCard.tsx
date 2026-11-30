@@ -511,7 +511,7 @@ function ProviderExecutables(props: MachineFoldProps) {
 }
 
 /** Polls a running CLI update until the refreshed card confirms it ended. */
-function useProviderUpdateWatch(watching: boolean, onPoll: () => Promise<boolean>) {
+export function useProviderUpdateWatch(watching: boolean, onPoll: () => Promise<boolean>) {
   const pollCard = useRef(onPoll);
   pollCard.current = onPoll;
   const [error, setError] = useState<string | null>(null);

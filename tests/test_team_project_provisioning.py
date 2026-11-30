@@ -815,6 +815,9 @@ def test_unsafe_credential_path_pauses_with_exact_account_and_project_resume(
     stored = store.project_provisioning_request(request.request_id)
     assert stored is not None and stored.status == "operator_action_needed"
     assert stored.repositories[0].git_check.status == "operator_action_needed"
+    assert not _project_provisioning_response(
+        stored, viewer_user_id=request.authorized_by.user_id
+    ).provider_stop
     assert store.project(request.proposed_project_id) is None
 
 
@@ -851,6 +854,9 @@ def test_provider_login_pause_resumes_the_unified_project_command(tmp_path: Path
     assert stored is not None and stored.status == "operator_action_needed"
     assert stored.provider_checks[0].status == "operator_action_needed"
     assert stored.provider_checks[0].diagnostic == "Codex is not authenticated."
+    assert _project_provisioning_response(
+        stored, viewer_user_id=request.authorized_by.user_id
+    ).provider_stop
     assert store.project(request.proposed_project_id) is None
 
 

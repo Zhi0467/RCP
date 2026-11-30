@@ -1148,12 +1148,6 @@
 .provisioning-cli-fold > summary::-webkit-details-marker {
   display: none;
 }
-.provisioning-cli-names {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .provisioning-cli-fold .provisioning-check-name {
   flex-wrap: nowrap;
 }
@@ -1181,7 +1175,21 @@
   grid-template-columns: 14px minmax(0, 1fr) auto;
   padding: 7px 0;
 }
-.provisioning-cli-row code {
+.provisioning-cli-row .sign-in-card {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  min-height: 0;
+  padding: 0;
+}
+.provisioning-cli-row > :has(.sign-in-token) {
+  grid-column: 2 / -1;
+  margin-top: 8px;
+}
+.provisioning-cli-row .sign-in-more {
+  display: none;
+}
+.provisioning-cli-row > span > code {
   color: var(--muted);
   font-size: var(--type-3xs);
   margin-left: 8px;

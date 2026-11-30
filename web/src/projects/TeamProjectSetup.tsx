@@ -1,22 +1,15 @@
 import {
   ArrowLeft,
   ArrowRight,
-  Bot,
   Check,
-  ChevronDown,
-  ExternalLink,
   FolderGit2,
   LoaderCircle,
-  Play,
   Plus,
-  Server,
   ShieldCheck,
   Trash2,
   TriangleAlert,
-  X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CopyButton, copiedOr } from "../core/CopyButton";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { EXPERIMENT_BOARD_POLL_DELAY_MS } from "./useProjectTabs";
 import {
   api,
@@ -38,8 +31,6 @@ import {
   runtimeOptions,
 } from "./providers";
 import {
-  agentCliFoldTone,
-  agentCliRows,
   buildTeamProvisioningRequest,
   defaultRepositoryName,
   githubRepositoryName,
@@ -52,25 +43,23 @@ import {
   routeGroupId,
   stateRepositoryAfterRename,
   withDefaultRepositoryName,
-  type AgentCliRow,
-  type AgentCliTone,
 } from "./projectSetupModel";
-import { OperatorActionPanel } from "./OperatorActionPanel";
 import { NewMachineForm } from "./MachineCard";
 import { AddMachineTile, MachineTile } from "./MachineTile";
 import { machineHostLabel } from "./spaceMachines";
 import type {
   AgentExecutionProfile,
-  IdentityResponse,
   ProjectProvisioningCreateRequest,
-  ProjectProvisioningDeployKeyGrant,
   ProjectProvisioningResponse,
   ProviderReadiness,
   SetupAgentProfile,
   SetupAgents,
   SpaceMachine,
-  SpaceUserSummary,
 } from "../core/types";
+
+const ProvisioningStatus = lazy(() =>
+  import("./ProvisioningStatus").then((module) => ({ default: module.ProvisioningStatus })),
+);
 
 interface Props {
   intentChooser: ReactNode;
@@ -863,14 +852,16 @@ export function TeamProjectSetup({ intentChooser, onCancel, onCreated }: Props) 
         )}
 
         {!resumeLoading && !invalidResumeLink && step === 3 && request && (
-          <ProvisioningStatus
-            request={request}
-            spaceMachines={spaceMachines}
-            busy={busy}
-            onSetup={() => void startSetup()}
-            onCancel={() => void cancelRequest()}
-            onComplete={(inviteUserIds) => void completeRequest(inviteUserIds)}
-          />
+          <Suspense fallback={null}>
+            <ProvisioningStatus
+              request={request}
+              spaceMachines={spaceMachines}
+              busy={busy}
+              onSetup={() => void startSetup()}
+              onCancel={() => void cancelRequest()}
+              onComplete={(inviteUserIds) => void completeRequest(inviteUserIds)}
+            />
+          </Suspense>
         )}
 
         {error && (
@@ -1043,26 +1034,6 @@ function TeamRepositoryEditor({
   );
 }
 
-/** One line naming who the project is for and what the ledger above proved. */
-export function finalReviewSummary(request: ProjectProvisioningResponse): string {
-  const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-  const { machines_total, repositories_total } = request.readiness;
-  const clis = new Set(
-    request.provider_checks.map((check) => `${check.machine_id}/${check.provider}`),
-  ).size;
-  const owner =
-    request.final_review?.authorized_by.display_name ?? request.authorized_by.display_name;
-  return (
-    `Prepared for ${owner}: ${count(machines_total, "machine", "machines")}, ` +
-    `${count(repositories_total, "repository", "repositories")}, and ` +
-    `${count(clis, "agent CLI", "agent CLIs")}, all checked above.`
-  );
-}
-
-export function gitWriteFact(writeVerified: boolean): string {
-  return writeVerified ? "Git write verified" : "Git write not verified";
-}
-
 export function projectProvisioningCreateModeAvailable(
   resumeLoading: boolean,
   resumeRouteActive: boolean,
@@ -1071,376 +1042,7 @@ export function projectProvisioningCreateModeAvailable(
   return !resumeLoading && !resumeRouteActive && !invalidResumeLink;
 }
 
-function DeployKeyGrant({ grant }: { grant: ProjectProvisioningDeployKeyGrant }) {
-  return (
-    <div className="provisioning-grant" title={grant.fingerprint ?? undefined}>
-      <div className="provisioning-grant-actions">
-        <a
-          className="button primary tiny"
-          href={grant.add_url}
-          target="_blank"
-          rel="noreferrer"
-          title="Needs a repository admin"
-        >
-          <ExternalLink size={12} /> Add on GitHub
-        </a>
-        <span className="provisioning-grant-requirement">Allow write access</span>
-      </div>
-      {(
-        [
-          ["Copy title", grant.title],
-          ["Copy key", grant.key],
-        ] as const
-      ).map(([label, value]) => (
-        <div className="provisioning-grant-field" key={label}>
-          <code>{value}</code>
-          <CopyButton className="button secondary tiny" text={value}>
-            {copiedOr(label)}
-          </CopyButton>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function InvitePicker({
-  selected,
-  onChange,
-}: {
-  selected: string[];
-  onChange: (next: string[]) => void;
-}) {
-  const [candidates, setCandidates] = useState<SpaceUserSummary[]>([]);
-  useEffect(() => {
-    let stopped = false;
-    void Promise.all([
-      api<SpaceUserSummary[]>("/api/space/users"),
-      api<IdentityResponse>("/api/identity"),
-    ])
-      .then(([users, identity]) => {
-        if (!stopped) setCandidates(users.filter((user) => user.user_id !== identity.user.user_id));
-      })
-      .catch(() => {
-        if (!stopped) setCandidates([]);
-      });
-    return () => {
-      stopped = true;
-    };
-  }, []);
-  if (candidates.length === 0) return null;
-  const nameOf = (userId: string) =>
-    candidates.find((user) => user.user_id === userId)?.display_name ?? userId;
-  return (
-    <div className="provisioning-invite">
-      <select
-        aria-label="Invite members"
-        value=""
-        onChange={(event) => {
-          if (event.target.value) onChange([...selected, event.target.value]);
-        }}
-      >
-        <option value="">Invite…</option>
-        {candidates
-          .filter((user) => !selected.includes(user.user_id))
-          .map((user) => (
-            <option key={user.user_id} value={user.user_id}>
-              {user.display_name}
-            </option>
-          ))}
-      </select>
-      {selected.map((userId) => (
-        <button
-          key={userId}
-          className="provisioning-invitee"
-          type="button"
-          aria-label={`Remove ${nameOf(userId)}`}
-          onClick={() => onChange(selected.filter((item) => item !== userId))}
-        >
-          {nameOf(userId)} <X size={12} />
-        </button>
-      ))}
-    </div>
-  );
-}
-
-type CheckMark = "ready" | "needs" | "failed" | "checking" | "waiting";
-
-export function checkMark(
-  item: { ready: boolean; diagnostic?: string | null },
-  setupRunning: boolean,
-): CheckMark {
-  if (item.ready) return "ready";
-  if (item.diagnostic) return "failed";
-  return setupRunning ? "checking" : "waiting";
-}
-
-export function provisioningTone(
-  request: Pick<
-    ProjectProvisioningResponse,
-    "can_review" | "diagnostic" | "setup_running" | "operator_action"
-  >,
-): "ready" | "failed" | "running" | "action" | "waiting" {
-  if (request.can_review) return "ready";
-  if (request.setup_running) return "running";
-  if (request.diagnostic) return "failed";
-  return request.operator_action ? "action" : "waiting";
-}
-
-function CheckRow({
-  mark,
-  icon,
-  name,
-  state,
-  title,
-  children,
-}: {
-  mark: CheckMark;
-  icon: ReactNode;
-  name: ReactNode;
-  state: string;
-  title?: string;
-  children?: ReactNode;
-}) {
-  return (
-    <div className="provisioning-check" title={title}>
-      <span className={`provisioning-mark ${mark}`} />
-      <span className="provisioning-check-name">
-        {icon}
-        {name}
-      </span>
-      <span className={`provisioning-check-state ${mark}`}>{state}</span>
-      {children}
-    </div>
-  );
-}
-
-const CLI_MARKS: Record<AgentCliTone, CheckMark> = {
-  ready: "ready",
-  needs: "needs",
-  failed: "failed",
-  checking: "checking",
-  waiting: "waiting",
-};
-
-function AgentCliFold({ rows }: { rows: AgentCliRow[] }) {
-  const ready = rows.filter((row) => row.tone === "ready").length;
-  const needsAction = rows.some((row) => row.tone === "needs" || row.tone === "failed");
-  const [open, setOpen] = useState(needsAction);
-  useEffect(() => {
-    if (needsAction) setOpen(true);
-  }, [needsAction]);
-  const tone = agentCliFoldTone(rows);
-  return (
-    <details
-      className="provisioning-check provisioning-cli-fold"
-      open={open}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-    >
-      <summary>
-        <span className={`provisioning-mark ${CLI_MARKS[tone]}`} />
-        <span className="provisioning-check-name">
-          <Bot size={14} aria-hidden />
-          <span className="provisioning-cli-names">{rows.map((row) => row.label).join(" · ")}</span>
-        </span>
-        <span className={`provisioning-check-state ${CLI_MARKS[tone]}`}>
-          {ready === rows.length ? "Ready" : `${ready}/${rows.length} ready`}
-          <ChevronDown size={14} aria-hidden />
-        </span>
-      </summary>
-      <div className="provisioning-cli-rows">
-        {rows.map((row) => (
-          <div key={row.key} className="provisioning-cli-row" title={row.facts || undefined}>
-            <span className={`provisioning-mark ${CLI_MARKS[row.tone]}`} />
-            <span>
-              {row.label}
-              {row.version && <code>{row.version}</code>}
-            </span>
-            <span className={`provisioning-check-state ${CLI_MARKS[row.tone]}`}>{row.state}</span>
-            {row.detail && <p className="provisioning-check-note">{row.detail}</p>}
-          </div>
-        ))}
-      </div>
-    </details>
-  );
-}
-
-export function ProvisioningStatus({
-  request,
-  spaceMachines = [],
-  busy,
-  onSetup,
-  onCancel,
-  onComplete,
-}: {
-  request: ProjectProvisioningResponse;
-  spaceMachines?: SpaceMachine[];
-  busy: string | null;
-  onSetup: () => void;
-  onCancel: () => void;
-  onComplete: (inviteUserIds: string[]) => void;
-}) {
-  const [invitees, setInvitees] = useState<string[]>([]);
-  const grantPending = request.repositories.some((repository) => repository.deploy_key_grant);
-  return (
-    <div className="setup-section provisioning-status">
-      <SectionHeading
-        eyebrow={request.target_project_id ? "Repository setup" : "Adding your RCP project"}
-        title={request.name ?? "Shared project setup"}
-      />
-      <div
-        className={`provisioning-state ${provisioningTone(request)}`}
-        role="status"
-        title={request.next_action ?? undefined}
-      >
-        <span className="provisioning-state-dot" />
-        <strong>{request.operator_action?.title ?? request.status_label}</strong>
-      </div>
-      {request.diagnostic && (
-        <div className="setup-error" role="alert">
-          <TriangleAlert size={16} />
-          <span>{request.diagnostic}</span>
-        </div>
-      )}
-
-      {(request.can_start_setup || request.can_cancel) && (
-        <div className="provisioning-controls">
-          {request.can_start_setup && (
-            <button
-              className="button primary provisioning-setup-button"
-              type="button"
-              disabled={busy !== null || request.setup_running}
-              onClick={onSetup}
-            >
-              {busy === "setup" || request.setup_running ? (
-                <LoaderCircle className="spin" size={16} />
-              ) : (
-                <Play size={16} />
-              )}
-              {request.setup_started_at === null || request.setup_running
-                ? "Set up"
-                : "Resume setup"}
-            </button>
-          )}
-          {request.can_cancel && (
-            <button
-              className="button secondary"
-              type="button"
-              disabled={busy !== null}
-              onClick={onCancel}
-            >
-              Cancel request
-            </button>
-          )}
-        </div>
-      )}
-
-      {request.operator_action && !grantPending && (
-        <OperatorActionPanel step={request.operator_action} resumesInPage />
-      )}
-
-      <section className="provisioning-checklist" aria-label="Setup checks">
-        {request.machines.map((machine) => {
-          const card = spaceMachines.find((item) => item.machine_id === machine.machine_id);
-          return (
-            <CheckRow
-              key={machine.machine_id}
-              mark={checkMark(machine, request.setup_running)}
-              icon={<Server size={14} aria-hidden />}
-              name={card?.name ?? machine.machine_id}
-              state={machine.status_label}
-              title={[
-                card && machineHostLabel(card.host, "team"),
-                card?.os_account,
-                machine.resolved_central_root ?? machine.intended_central_root,
-              ]
-                .filter(Boolean)
-                .join("\n")}
-            />
-          );
-        })}
-        {request.repositories.map((repository) => (
-          <CheckRow
-            key={repository.alias}
-            mark={
-              repository.deploy_key_grant ? "needs" : checkMark(repository, request.setup_running)
-            }
-            icon={<FolderGit2 size={14} aria-hidden />}
-            name={repository.repository?.identity ?? repository.alias}
-            state={repository.deploy_key_grant ? "Needs deploy key" : repository.status_label}
-            title={[
-              repository.repository && repository.alias,
-              request.kind === "add_repository" &&
-                (repository.count_as_project_truth
-                  ? "Counts as project truth"
-                  : "Outside project truth"),
-              repository.source_kind !== "server_only" && gitWriteFact(repository.write_verified),
-              repository.resolved_path ?? repository.intended_path,
-            ]
-              .filter(Boolean)
-              .join("\n")}
-          >
-            {repository.source_kind === "server_only" && (
-              <p className="provisioning-check-note">Server only. Its code is not backed up.</p>
-            )}
-            {repository.deploy_key_grant && <DeployKeyGrant grant={repository.deploy_key_grant} />}
-            {repository.diagnostic && (
-              <p className="provisioning-check-diagnostic">{repository.diagnostic}</p>
-            )}
-            {request.cancelled_at !== null &&
-              request.cancellation_disposition === "prepared_state_preserved" &&
-              repository.deploy_key_label &&
-              repository.settings_url && (
-                <p className="provisioning-check-diagnostic">
-                  <a href={repository.settings_url} target="_blank" rel="noreferrer">
-                    Remove deploy key
-                  </a>{" "}
-                  <code>{repository.deploy_key_label}</code>
-                </p>
-              )}
-          </CheckRow>
-        ))}
-        {request.provider_checks.length > 0 && (
-          <AgentCliFold
-            rows={agentCliRows(
-              request.provider_checks,
-              (machineId) => machineCardName(spaceMachines, machineId),
-              request.setup_running,
-            )}
-          />
-        )}
-      </section>
-
-      {request.final_review && (
-        <section className="provisioning-final-review">
-          <h2>Final review</h2>
-          <p>{finalReviewSummary(request)}</p>
-          {request.can_review && request.kind === "create_team_project" && (
-            <InvitePicker selected={invitees} onChange={setInvitees} />
-          )}
-          {request.can_review && (
-            <button
-              className="button primary"
-              type="button"
-              disabled={busy !== null}
-              onClick={() => onComplete(invitees)}
-            >
-              {busy === "complete" ? (
-                <LoaderCircle className="spin" size={14} />
-              ) : (
-                <Check size={14} />
-              )}{" "}
-              {request.kind === "add_repository" || request.kind === "connect_repository"
-                ? "Confirm repository"
-                : "Confirm and create project"}
-            </button>
-          )}
-        </section>
-      )}
-    </div>
-  );
-}
-
-function SectionHeading({ eyebrow, title }: { eyebrow: string; title: string }) {
+export function SectionHeading({ eyebrow, title }: { eyebrow: string; title: string }) {
   return (
     <header className="setup-section-heading">
       <span className="eyebrow">{eyebrow}</span>
