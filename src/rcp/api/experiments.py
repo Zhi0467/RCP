@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from functools import partial
-from typing import Annotated
+from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import UUID4
@@ -35,6 +36,7 @@ from rcp.projects import ProjectCatalog
 from rcp.runs.agent_threads import task_owner
 from rcp.runs.auto_research_admission import require_auto_research_child_profile_pick
 from rcp.runs.experiment_admission import (
+    CONTINUATION_BLOCKED,
     ExperimentNotReady,
     PlanChanged,
     WorkExperimentResume,
@@ -307,9 +309,14 @@ def resume_work_experiment(
                 catalog=catalog,
                 store=store,
                 background_tasks=tasks,
+                override_blockers=resume.overridden_blocker_ids is not None,
+                granted_blocker_ids=resume.overridden_blocker_ids,
             )
         except HTTPException as exc:
-            raise ValueError(str(exc.detail)) from exc
+            detail: object = exc.detail
+            if isinstance(detail, dict):
+                detail = cast("dict[str, object]", detail).get("message")
+            raise ValueError(str(detail)) from exc
 
 
 def check_work_experiment_resume(
@@ -318,25 +325,27 @@ def check_work_experiment_resume(
     operation_lock: KeyedLocks,
     source_operation_id: str,
     episode_id: str,
-) -> None:
+    *,
+    override_blockers: bool,
+) -> list[str]:
     """Raise now what resuming ``episode_id`` once this Work turn succeeds would raise.
 
     The turn's own Patch has not landed yet, so a gate it changes is judged as it stands.
+    A graph or session refusal is the continue route's own HTTP refusal. Returns the
+    open Blockers an override covers, which settlement may not exceed.
     """
 
     source = _work_resume_source(store, source_operation_id)
     with operation_lock(source.project_id):
         episode = _admit_work_resume(catalog, store, source, episode_id)
-        try:
-            _prepare_experiment_continuation(
-                source.project_id,
-                episode,
-                invocation_ceiling=unused_turns(episode),
-                catalog=catalog,
-                store=store,
-            )
-        except HTTPException as exc:
-            raise ValueError(str(exc.detail)) from exc
+        return _prepare_experiment_continuation(
+            source.project_id,
+            episode,
+            invocation_ceiling=unused_turns(episode),
+            catalog=catalog,
+            store=store,
+            override_blockers=override_blockers,
+        ).overridden_blocker_ids
 
 
 def _work_resume_source(store: AppStore, source_operation_id: str) -> AgentTaskRecord:
@@ -489,12 +498,15 @@ def continue_experiment_episode(
     store: AppStore,
     background_tasks: BackgroundAgentTasks,
     note: str | None = None,
+    override_blockers: bool = False,
+    granted_blocker_ids: Collection[str] | None = None,
 ) -> EpisodeRecord:
     """Add turns to an ended Experiment episode by resuming its bound session.
 
     The continuation is a new episode with its own ceiling, invocation 1 of
     which resumes the source's native session inside the source's stage.
-    ``authorized_by`` is the member who asked, so open Blockers do not refuse it.
+    ``override_blockers`` is ``authorized_by``'s explicit choice to run past the open
+    Blockers, limited to ``granted_blocker_ids`` when the choice was made earlier.
     The caller holds the Experiment operation lock.
     """
 
@@ -510,6 +522,8 @@ def continue_experiment_episode(
         catalog=catalog,
         store=store,
         note=note,
+        override_blockers=override_blockers,
+        granted_blocker_ids=granted_blocker_ids,
     )
     try:
         start_experiment_continuation(
@@ -535,6 +549,7 @@ class _PreparedContinuation:
     request: RunRequest
     stage_machine_id: str | None
     stage_root: str
+    overridden_blocker_ids: list[str]
 
 
 def _prepare_experiment_continuation(
@@ -545,8 +560,13 @@ def _prepare_experiment_continuation(
     catalog: ProjectCatalog,
     store: AppStore,
     note: str | None = None,
+    override_blockers: bool = False,
+    granted_blocker_ids: Collection[str] | None = None,
 ) -> _PreparedContinuation:
     """Admit a member's continuation of an ended Experiment episode, or raise why not.
+
+    A refusal only open Blockers cause carries the code ``CONTINUATION_BLOCKED`` and
+    their ids, so the member can choose to override them.
 
     It reuses the Run path: the source's last turn request, re-pinned to the
     current graph revision and Decision bundle. The session's chat keeps its
@@ -595,14 +615,28 @@ def _prepare_experiment_continuation(
         node_id,
         graph_target=source.graph_target,
     )
-    if not control.continuation_ready:
-        raise HTTPException(status_code=409, detail=" ".join(control.continuation_reasons))
+    open_blockers = experiment_open_blocker_ids(state, node_id)
+    overriding = (
+        override_blockers
+        and control.ready_with_override
+        and (granted_blocker_ids is None or set(open_blockers) <= set(granted_blocker_ids))
+    )
+    if not (control.ready or overriding):
+        if control.ready_with_override:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": CONTINUATION_BLOCKED,
+                    "message": " ".join(control.reasons),
+                    "blocker_ids": open_blockers,
+                },
+            )
+        raise HTTPException(status_code=409, detail=" ".join(control.reasons))
     episode_id = str(uuid.uuid4())
     request = RunRequest.model_validate(last_turn.request).model_copy(
         update={
-            "message": _continuation_message(
-                node_id, note, experiment_open_blocker_ids(state, node_id)
-            ),
+            "message": _continuation_message(node_id, note, open_blockers if overriding else []),
+            "control_overridden_blocker_ids": open_blockers if overriding else [],
             "browser_requested": source.browser_requested,
             "session_id": experiment.native_session_id,
             "chat_id": experiment.chat_id,
@@ -635,6 +669,7 @@ def _prepare_experiment_continuation(
         request=request,
         stage_machine_id=experiment.stage_machine_id,
         stage_root=experiment.stage_root,
+        overridden_blocker_ids=open_blockers if overriding else [],
     )
 
 

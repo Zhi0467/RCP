@@ -459,6 +459,7 @@ async def test_apply_accepts_only_this_workspace_patch_json(tmp_path) -> None:
         ("episode", "--key", "episode-once", "--stop", "episode-1", "--provider", "codex"),
         ("episode", "--key", "episode-once", "--resume", "episode-1", "--effort", "high"),
         ("episode", "--key", "episode-once", "--add-turns", "episode-1"),
+        ("episode", "--key", "episode-once", "--stop", "episode-1", "--override-blockers"),
         ("episode", "--key", "episode-once", "--pause", "episode-1", "--invocation-limit", "2"),
         ("episode", "--key", "episode-once", "--message", "episode-1"),
         ("resume", "--key", "resume-once", "worker-1", "--model", "gpt-5"),
@@ -1036,6 +1037,7 @@ async def test_every_mutating_verb_survives_the_real_broker_round_trip(tmp_path)
         ),
         ("episode", "--stop", "episode-1", "--key", "k-episode-stop"),
         ("episode", "--resume", "episode-1", "--key", "k-episode-resume"),
+        ("episode", "--resume", "episode-1", "--override-blockers", "--key", "k-episode-override"),
         ("episode", "--pause", "episode-1", "--key", "k-episode-pause"),
         (
             "episode",
@@ -1106,6 +1108,7 @@ async def test_every_mutating_verb_survives_the_real_broker_round_trip(tmp_path)
         "episode",
         "episode",
         "episode",
+        "episode",
         "inbox",
         "inbox",
         "finish",
@@ -1138,6 +1141,11 @@ async def test_every_mutating_verb_survives_the_real_broker_round_trip(tmp_path)
         arguments["action"]: arguments
         for verb, arguments in seen
         if verb == "episode" and arguments["action"] != "kick_off_experiment"
+    }
+    assert controls["resume"] == {
+        "action": "resume",
+        "episode_id": "episode-1",
+        "override_blockers": True,
     }
     assert controls["pause"] == {"action": "pause", "episode_id": "episode-1"}
     assert controls["add_turns"] == {

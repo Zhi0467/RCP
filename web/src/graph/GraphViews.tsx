@@ -1174,7 +1174,11 @@ interface ExecutionProps {
   onStopEpisode: (episodeId: string) => Promise<void>;
   onArchiveEpisode: ArchiveEpisodeAction;
   onMergeEpisode: (episodeId: string, body: MergeEpisodeBody) => Promise<void>;
-  onContinueEpisode: (episodeId: string, invocationCeiling: number) => Promise<void>;
+  onContinueEpisode: (
+    episodeId: string,
+    invocationCeiling: number,
+    overrideBlockers?: boolean,
+  ) => Promise<void>;
   onSendEpisodeMessage: (
     episodeId: string,
     body: string,
@@ -1774,7 +1778,11 @@ function ExperimentEpisodeCard({
   onStopExperimentWatcher: (watcherId: string) => void;
   onRecoverExperiment: (task: AgentTask, action: "resume" | "retry") => void;
   onSwitchExperimentProvider: (task: AgentTask) => void;
-  onContinueEpisode: (episodeId: string, invocationCeiling: number) => Promise<void>;
+  onContinueEpisode: (
+    episodeId: string,
+    invocationCeiling: number,
+    overrideBlockers?: boolean,
+  ) => Promise<void>;
   episodeReportHref: (episodeId: string) => string;
 }) {
   const detailId = useId();
@@ -1862,8 +1870,8 @@ function ExperimentEpisodeCard({
             onRun={(invocationCeiling, browserRequested, launchConfig, message) =>
               onRunExperiment(run.node, invocationCeiling, browserRequested, launchConfig, message)
             }
-            onContinue={(episodeId, invocationCeiling) =>
-              void onContinueEpisode(episodeId, invocationCeiling)
+            onContinue={(episodeId, invocationCeiling, overrideBlockers) =>
+              void onContinueEpisode(episodeId, invocationCeiling, overrideBlockers)
             }
             onStopLoop={() => onStopExperiment(run.node.id, episode.episode_id)}
             onStopWatcher={onStopExperimentWatcher}

@@ -15,6 +15,7 @@ from rcp.api.episodes import episode_on_branch
 from rcp.background import AgentTaskExecution
 from rcp.providers.browser_grant import BrowserTurnStatus
 from rcp.runs.auto_research import AutoResearchRunRequest
+from rcp.runs.experiment_admission import CONTINUATION_BLOCKED
 from rcp.service import RunRequest
 from rcp.transport import StateUnavailable
 from tests.helpers import signed_in_client
@@ -566,7 +567,7 @@ def test_continue_resumes_an_ended_experiment_episode_in_its_session(
     assert stored.authorized_by is not None
 
 
-def test_resume_runs_past_an_open_blocker_that_still_stops_a_fresh_start(
+def test_resume_refuses_an_open_blocker_unless_the_member_overrides_it(
     manifest, tmp_path: Path
 ) -> None:
     app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
@@ -580,19 +581,22 @@ def test_resume_runs_past_an_open_blocker_that_still_stops_a_fresh_start(
     tasks.stream = _session_resuming_stream(
         kind="node_chat", session_id="native-session-abc", stage_root=str(stage), seen=[]
     )
-
     paused = loop.control()
-    assert paused["can_start"] is False
-    assert paused["continuation_ready"] is True
-    assert paused["recommendation"] != "resolve_requirements"
-    response = loop.client.post(
-        f"/api/projects/{loop.project_id}/episodes/{loop.episode_id}/continue",
-        json={"invocation_ceiling": 2, "request_id": str(uuid.uuid4())},
-    )
+    assert (paused["ready"], paused["ready_with_override"]) == (False, True)
+    assert paused["recommendation"] == "resolve_requirements"
+    url = f"/api/projects/{loop.project_id}/episodes/{loop.episode_id}/continue"
+    body = {"invocation_ceiling": 2, "request_id": str(uuid.uuid4())}
 
+    refused = loop.client.post(url, json=body)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == CONTINUATION_BLOCKED
+    assert refused.json()["detail"]["blocker_ids"] == [BLOCKER_ID]
+    assert tasks.store.episode_continuation(loop.episode_id) is None
+
+    response = loop.client.post(url, json={**body, "override_blockers": True})
     assert response.status_code == 202, response.text
     root = wait_for_task(tasks.store, response.json()["root_operation_id"], expect="succeeded")
-    assert BLOCKER_ID in RunRequest.model_validate(root.request).message
+    assert RunRequest.model_validate(root.request).control_overridden_blocker_ids == [BLOCKER_ID]
 
 
 def test_a_note_on_continuing_an_ended_experiment_reaches_its_first_turn(

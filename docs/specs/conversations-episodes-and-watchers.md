@@ -955,13 +955,20 @@ An episode that paused for its human (`human_pause`) instead offers
 **Resume · N turns**, on its Runs card on any graph target and in the node's
 drawer: the same continuation, with the turns it left unused.
 
-A continuation is the member's own act, so open Blockers do not refuse it: Resume,
-Add N turns, and the member's Work chat acting for them run past an open Blocker.
-The worker is often the one that must fix what its own Blocker describes. Its first
-continued turn names the open Blockers and asks it to fix them first. Readiness
-publishes this as `continuation_ready` and `continuation_reasons`. Governing-Decision
-gates still refuse a continuation. Fresh starts and watcher wakes still stop on an
-open Blocker.
+An open Blocker refuses a continuation like any other start, with the code
+`continuation_blocked` and the open Blocker ids. A member may override it
+explicitly: the card's **Resume anyway** or **Add N turns anyway**, shown on hover
+with the open Blockers, or the Work chat's `--override-blockers`. The worker is
+often the one that must fix what its own Blocker describes, and without an override
+it could never run. The override skips exactly the Blockers open at that moment.
+A missing Blocker, a governing-Decision gate or an operational gate is never
+overridden. The continuation's root request records the overridden ids
+(`control_overridden_blocker_ids`), and the episode's own watcher wakes skip
+exactly those for its whole life. A newly linked or different open Blocker still
+stops it. Other episodes and fresh starts are unaffected. Its first continued turn
+names the overridden Blockers and asks it to fix them first. Readiness publishes
+`blocker_reasons` and `ready_with_override`, whether an override would make it
+ready.
 
 Fresh human Run may pick provider/model/reasoning, defaulting to node_chat;
 machine stays with that profile. Continuations keep the source binding. Children
@@ -1058,15 +1065,18 @@ wait for its human is also open to the chat the Experiment runs in, as before.
 - `episode --resume <id>` on an Experiment that ended to wait for its human
   continues it with its unused turns, when the member says what it waited for is
   done or asks to resume it. The command checks the continuation's admission at
-  once, judging the graph as it stands before this turn's Patch, and exits with
-  `episode_not_resumable` and the reason when it would be refused. An open Blocker
-  never refuses it. An accepted resume starts only after the turn succeeds:
+  once, judging the graph as it stands before this turn's Patch, and exits non-zero
+  with the reason when it would be refused: `continuation_blocked`, naming
+  `--override-blockers`, when only open Blockers refuse it, and
+  `episode_not_resumable` otherwise. `--override-blockers` is the member's explicit
+  override; the receipt keeps the Blockers it covered, and settlement refuses if
+  any other Blocker is open by then. An accepted resume starts only after the turn succeeds:
   the episode usually resumes this chat's own session, and the turn's Patch lands
   at its end. A later failure is recorded on the turn and **Resume** stays offered. A paused Experiment tells its human to reply in its
   chat once the pause is resolved, and an Experiment-node chat's loop status
   carries the episode's ending.
-- `episode --add-turns <id> --invocation-limit <n> [--body-file <note>]` is
-  **Add N turns** on an ended episode of either mode. The continuation keeps the
+- `episode --add-turns <id> --invocation-limit <n> [--body-file <note>]
+  [--override-blockers]` is **Add N turns** on an ended episode of either mode. The continuation keeps the
   branch, code worktree and session, so it is how the chat restarts an episode on
   the same branch. The optional note reaches the continued agent first: an
   Experiment reads it in its first continued turn, and an orchestrator receives it

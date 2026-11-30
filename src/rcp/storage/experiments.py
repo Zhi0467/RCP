@@ -2791,6 +2791,11 @@ class ExperimentStoreMixin(StoreMixinBase):
             not isinstance(item, str) for item in completion_criteria
         ):
             raise ValueError("Stored experiment-loop root is missing its completion criteria.")
+        overridden_blocker_ids = root_request.get("control_overridden_blocker_ids") or []
+        if not isinstance(overridden_blocker_ids, list) or any(
+            not isinstance(item, str) for item in overridden_blocker_ids
+        ):
+            raise ValueError("Stored experiment-loop root has invalid overridden Blockers.")
         current_row, current_request = max(
             episode_entries,
             key=lambda entry: (entry[0]["created_at"], entry[0]["storage_rowid"]),
@@ -2846,6 +2851,7 @@ class ExperimentStoreMixin(StoreMixinBase):
             and parent.stop_requested_at is None,
             decision_bundle=pins,
             completion_criteria=completion_criteria,
+            overridden_blocker_ids=overridden_blocker_ids,
             stop_requested=parent.stop_requested_at is not None,
             stop_settled=parent.stop_settled_at is not None,
             browser_requested=episode.browser_requested if episode else False,

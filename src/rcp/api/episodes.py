@@ -123,6 +123,7 @@ class ContinueEpisodeBody(BaseModel):
         max_length=EPISODE_TEXT_MAX_LENGTH,
         exclude_if=lambda v: v is None,
     )
+    override_blockers: bool = Field(default=False, exclude_if=lambda v: not v)
 
     @field_validator("request_id")
     @classmethod

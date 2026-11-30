@@ -350,14 +350,7 @@ def _experiment_recommendation(
     # A report is the deliverable of the ending, not the next step past it. Once
     # the loop is actually resumable again, recommending the report would leave
     # the human with no published pointer to the control that moves the work on.
-    continuable = bool(
-        episode is not None
-        and episode.ending is not None
-        and episode.can_continue
-        and control.continuation_ready
-    )
-    ready = control.ready or continuable
-    resumable = health in {"paused_at_limit", "human_stopped"} and ready
+    resumable = health in {"paused_at_limit", "human_stopped"} and control.ready
     if (
         episode is not None
         and episode.wrapup_state == "ready"
@@ -370,7 +363,7 @@ def _experiment_recommendation(
     if health == "failed":
         # An ended failure is past recovering in place; what moves the work on is
         # the control the card offers, Add turns or Start new episode.
-        return "start_episode" if ready else "none"
+        return "start_episode" if control.ready else "none"
     if active:
         return "wait"
     # Retry stays available, because signing in is what makes it work and
@@ -386,7 +379,7 @@ def _experiment_recommendation(
         return "wait"
     if health == "completed":
         return "none"
-    if control.graph_reasons and not continuable:
+    if control.graph_reasons:
         return "resolve_requirements"
     ended = episode is not None and episode.ending is not None
     if (
@@ -397,8 +390,8 @@ def _experiment_recommendation(
     ):
         return "stop_and_restart"
     if health in {"paused_at_limit", "human_stopped"}:
-        return "start_episode" if ready else "review"
-    if ready:
+        return "start_episode" if control.ready else "review"
+    if control.ready:
         return "start_episode"
     return "review"
 

@@ -32,7 +32,11 @@ interface Props {
   /** A surface offers only the controls it handles; an absent handler hides its offer. */
   onOperateTask?: (task: AgentTask, action: EpisodeTaskAction) => Promise<void>;
   onSwitchProvider?: (task: AgentTask) => void;
-  onContinue?: (episodeId: string, invocationCeiling: number) => Promise<void>;
+  onContinue?: (
+    episodeId: string,
+    invocationCeiling: number,
+    overrideBlockers?: boolean,
+  ) => Promise<void>;
   onStop?: (episodeId: string) => Promise<void>;
   onError?: (message: string | null) => void;
   /** `menu` draws the same offers as rows of one ⋯ menu. */
@@ -86,10 +90,18 @@ export function EpisodeControls({
       ? (actions.find((action) => action.kind === "continue") ?? null)
       : null;
   const stopPending = Boolean(experimentControl?.stop_pending);
+  const overrideBlockers = Boolean(
+    continueAction &&
+    experimentControl &&
+    !experimentControl.can_start &&
+    experimentControl.ready_with_override &&
+    !experimentControl.stop_pending,
+  );
   const continuationReady =
     continueAction !== null &&
     (!experimentControl ||
-      (experimentControl.continuation_ready && !experimentControl.stop_pending));
+      overrideBlockers ||
+      (experimentControl.can_start && !experimentControl.stop_pending));
   const resumeTurns = continueAction ? pausedResumeTurns(episode) : null;
   const canSwitchProvider =
     Boolean(onSwitchProvider && task && turnKind) &&
@@ -123,7 +135,7 @@ export function EpisodeControls({
   const submitContinuation = async () => {
     if (turns === null || continuationBlocked || !onContinue) return;
     await report(async () => {
-      await onContinue(continueId, turns);
+      await onContinue(continueId, turns, overrideBlockers);
       onAdditionalTurnsChange("");
     });
   };
@@ -133,10 +145,13 @@ export function EpisodeControls({
       ? "Resuming…"
       : "Adding turns…"
     : resumeTurns !== null
-      ? `Resume · ${resumeTurns} ${resumeTurns === 1 ? "turn" : "turns"}`
-      : parsedAdditionalTurns !== null
-        ? `Add ${parsedAdditionalTurns} turns`
-        : "Add turns";
+      ? overrideBlockers
+        ? "Resume anyway"
+        : `Resume · ${resumeTurns} ${resumeTurns === 1 ? "turn" : "turns"}`
+      : `${parsedAdditionalTurns !== null ? `Add ${parsedAdditionalTurns} turns` : "Add turns"}${
+          overrideBlockers ? " anyway" : ""
+        }`;
+  const continueTitle = overrideBlockers ? experimentControl?.blocker_reasons.join(" ") : undefined;
   const turnsInput = continueAction && resumeTurns === null && (
     <input
       type="number"
@@ -171,6 +186,7 @@ export function EpisodeControls({
       items.push({
         label: continueLabel,
         icon: resumeTurns !== null ? Play : Plus,
+        ...(continueTitle ? { title: continueTitle } : {}),
         disabled: turns === null || continuationBlocked,
         onSelect: () => void submitContinuation(),
       });
@@ -224,6 +240,7 @@ export function EpisodeControls({
           <button
             className="button primary compact experiment-continue-button"
             type="submit"
+            title={continueTitle}
             disabled={turns === null || continuationBlocked}
             aria-busy={continueBusy || undefined}
           >

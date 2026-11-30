@@ -3085,6 +3085,7 @@ class ExperimentLoopRuntime(BaseModel):
     episode_exited: bool = False
     decision_bundle: list[dict[str, object]] = Field(default_factory=list)
     completion_criteria: list[str] = Field(default_factory=list)
+    overridden_blocker_ids: list[str] = Field(default_factory=list)
     stop_requested: bool = False
     stop_settled: bool = False
     session_bound: bool = False

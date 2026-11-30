@@ -25,6 +25,7 @@ from rcp.agents.staged_command_client import (
     EPISODE_BODY,
     EPISODE_MESSAGE,
     EPISODE_NO_WAKE,
+    EPISODE_OVERRIDE_BLOCKERS,
     EPISODE_PAUSE,
     EPISODE_RESUME,
     EPISODE_STOP,
@@ -32,6 +33,7 @@ from rcp.agents.staged_command_client import (
     episode_control_usage,
 )
 from rcp.limits import AUTO_RESEARCH_PROMPT_FILE_MAX_BYTES
+from rcp.runs.experiment_admission import CONTINUATION_BLOCKED
 
 if TYPE_CHECKING:
     from rcp.api.episode_routes import EpisodeMessageSent
@@ -85,7 +87,9 @@ class WorkEpisodeControls(Protocol):
 
     def resume_turn(self, act: WorkEpisodeAct) -> AgentTaskRecord: ...
 
-    def check_experiment_resume(self, act: WorkEpisodeAct) -> None: ...
+    def check_experiment_resume(
+        self, act: WorkEpisodeAct, *, override_blockers: bool
+    ) -> list[str]: ...
 
     def add_turns(
         self,
@@ -94,6 +98,7 @@ class WorkEpisodeControls(Protocol):
         invocation_ceiling: int,
         request_id: str,
         note: str | None = None,
+        override_blockers: bool = False,
     ) -> EpisodeRecord: ...
 
     def answer(
@@ -205,6 +210,18 @@ def _refuse(request: EpisodeCommandRequest, message: str, code: str | None) -> C
     )
 
 
+def refuse_episode(request: EpisodeCommandRequest, exc: EpisodeRefused) -> CommandResponse:
+    """The member control's refusal; one only open Blockers cause names the override flag."""
+
+    message = str(exc)
+    if exc.code == CONTINUATION_BLOCKED:
+        message += (
+            f" If the member confirms, run it again with {EPISODE_OVERRIDE_BLOCKERS[1]} "
+            "to continue anyway."
+        )
+    return _refuse(request, message, exc.code)
+
+
 def _unavailable(request: EpisodeCommandRequest, message: str) -> CommandResponse:
     return CommandResponse(request_id=request.request_id, status="unavailable", message=message)
 
@@ -221,7 +238,7 @@ def _attempt(
     try:
         return action()
     except EpisodeRefused as exc:
-        return _refuse(request, str(exc), exc.code)
+        return refuse_episode(request, exc)
     except ValueError as exc:
         return _refuse(request, str(exc), default_code)
 
@@ -395,7 +412,11 @@ def handle_work_episode_controls(
 
         def add_turns() -> CommandResponse:
             continuation = controls.add_turns(
-                act, invocation_ceiling=limit, request_id=request_id, note=note
+                act,
+                invocation_ceiling=limit,
+                request_id=request_id,
+                note=note,
+                override_blockers=arguments.override_blockers,
             )
             execution.store.record_agent_task_event(
                 execution.operation_id,
@@ -432,7 +453,7 @@ def handle_work_episode_controls(
         recipient = execution.store.episode(sent.episode_id)
         wait = (
             None
-            if recipient is None or recipient.mode != "experiment_loop"
+            if recipient is None or recipient.control_node_id is None
             else experiment_mail_wait(execution.store, recipient)
         )
         last_turn = (
@@ -485,7 +506,9 @@ def work_episode_control_usage(client: str) -> str:
     from rcp.agents.prompts import EPISODE_MAILBOX_RULES, MAIL_SEND_RULE
 
     add_turns = episode_control_usage(
-        EPISODE_ADD_TURNS, required=(KICKOFF_LIMIT,), optional=(EPISODE_BODY,)
+        EPISODE_ADD_TURNS,
+        required=(KICKOFF_LIMIT,),
+        optional=(EPISODE_BODY, EPISODE_OVERRIDE_BLOCKERS),
     )
     message = episode_control_usage(
         EPISODE_MESSAGE, required=(EPISODE_BODY,), optional=(EPISODE_NO_WAKE,)
@@ -504,11 +527,14 @@ def work_episode_control_usage(client: str) -> str:
         "turn finishes, then it ends.\n"
         f"- Paused: `{client} {episode_control_usage(EPISODE_RESUME)}` resumes the paused "
         "turn in its session.\n"
-        "- Ended to wait for its human (ending human_pause): the same `--resume` continues "
-        "its session with its unused turns.\n"
+        "- Ended to wait for its human (ending human_pause): "
+        f"`{client} {episode_control_usage(EPISODE_RESUME, optional=(EPISODE_OVERRIDE_BLOCKERS,))}` "
+        "continues its session with its unused turns.\n"
         f"- Ended otherwise: `{client} {add_turns}` continues it on the same branch, code "
         "worktree, and session. The optional body file is a note the continued agent reads "
         "first.\n"
+        f"An open Blocker refuses both. Pass `{EPISODE_OVERRIDE_BLOCKERS[1]}` only when the "
+        "member asked to continue past that Blocker, or confirms after the refusal.\n"
         "Every correction says what changed and which node to re-read. A graph change lands "
         "with your Patch, so message or add turns in a later turn, once it has landed; "
         "`--resume` may share the Patch's turn because it waits for the Patch to land. If the "

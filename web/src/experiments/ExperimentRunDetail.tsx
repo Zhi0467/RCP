@@ -55,7 +55,7 @@ interface Props {
     message?: string,
   ) => void;
   /** Add turns to the ended episode in its own session; absent where no episode can continue. */
-  onContinue?: (episodeId: string, invocationCeiling: number) => void;
+  onContinue?: (episodeId: string, invocationCeiling: number, overrideBlockers?: boolean) => void;
   onStopLoop: () => void;
   onRecover: (action: "resume" | "retry") => void;
   onSwitchProvider: () => void;
@@ -229,8 +229,8 @@ export function ExperimentRunDetail({
             onSwitchProvider={onSwitchProvider}
             onContinue={
               onContinue
-                ? async (id, turns) => {
-                    onContinue(id, turns);
+                ? async (id, turns, overrideBlockers) => {
+                    onContinue(id, turns, overrideBlockers);
                   }
                 : undefined
             }

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from typing import Any, TypeAlias
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -139,18 +139,19 @@ class ExperimentOperationalState(BaseModel):
 
 
 class ExperimentControlState(BaseModel):
-    """Whether a fresh episode may start, and whether a member may continue an ended one.
+    """Whether an episode may start or continue, and whether a member's override would let it.
 
-    ``continuation_ready`` is ``ready`` without the Blocker gates: Resume, Add turns, and the
-    member's Work chat acting for them run past an open Blocker, never past a Decision gate.
+    ``blocker_reasons`` is the open-Blocker part of ``reasons``. ``ready_with_override`` is
+    ``ready`` without it: a member's continuation that overrides Blockers may run, never
+    past a Decision or operational gate.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     ready: bool
     reasons: list[str] = Field(default_factory=list)
-    continuation_ready: bool = False
-    continuation_reasons: list[str] = Field(default_factory=list)
+    blocker_reasons: list[str] = Field(default_factory=list)
+    ready_with_override: bool = False
     # The subset of `reasons` a human resolves in the graph, published so no
     # reader has to tell graph gates from operational ones by matching prose.
     graph_reasons: list[str] = Field(default_factory=list)
@@ -306,13 +307,26 @@ def derive_experiment_control_state(
     detached_work_active: bool = False,
     episode_decision_bundle: Iterable[ExperimentDecisionPin] | None = None,
     operational: ExperimentOperationalState | None = None,
+    overridden_blocker_ids: Iterable[str] = (),
 ) -> ExperimentControlState:
     node = state.nodes.get(experiment_id)
     if not isinstance(node, Experiment):
         raise ValueError(f"Node {experiment_id!r} is not an Experiment.")
 
-    decision_reasons = experiment_decision_reasons(state, experiment_id)
-    graph_reasons = [*decision_reasons, *experiment_blocker_reasons(state, experiment_id)]
+    overridden = set(overridden_blocker_ids)
+    gates = [
+        (reason, blocker_id)
+        for reason, blocker_id in _blocker_gates(state, experiment_id)
+        if blocker_id is None or blocker_id not in overridden
+    ]
+    fixed_graph_reasons = [
+        *experiment_decision_reasons(state, experiment_id),
+        *(reason for reason, blocker_id in gates if blocker_id is None),
+    ]
+    blocker_reasons = [reason for reason, blocker_id in gates if blocker_id is not None]
+    graph_reasons = experiment_graph_precondition_reasons(
+        state, experiment_id, overridden_blocker_ids=overridden
+    )
     governing = governing_decision_bundle(state, experiment_id)
 
     fresh_start_reasons: list[str] = []
@@ -365,12 +379,11 @@ def derive_experiment_control_state(
     ):
         operational_reasons.append(operational.watcher_delivery_diagnostic)
     reasons = [*graph_reasons, *fresh_start_reasons, *operational_reasons]
-    continuation_reasons = [*decision_reasons, *fresh_start_reasons, *operational_reasons]
     return ExperimentControlState(
         ready=not reasons,
         reasons=reasons,
-        continuation_ready=not continuation_reasons,
-        continuation_reasons=continuation_reasons,
+        blocker_reasons=blocker_reasons,
+        ready_with_override=not (fixed_graph_reasons or fresh_start_reasons or operational_reasons),
         graph_reasons=graph_reasons,
         isolated_start_reasons=[*graph_reasons, *fresh_start_reasons],
         invocations_used=invocations_used,
@@ -385,17 +398,30 @@ def derive_experiment_control_state(
     )
 
 
-def experiment_graph_precondition_reasons(state: GraphState, experiment_id: str) -> list[str]:
-    """Return only graph facts that gate a new or automatic loop invocation."""
+def experiment_graph_precondition_reasons(
+    state: GraphState,
+    experiment_id: str,
+    *,
+    overridden_blocker_ids: Collection[str] = (),
+) -> list[str]:
+    """Return only graph facts that gate a new or automatic loop invocation.
+
+    ``overridden_blocker_ids`` are the open Blockers a member overrode for the
+    episode asking; a missing Blocker is never overridden.
+    """
 
     return [
         *experiment_decision_reasons(state, experiment_id),
-        *experiment_blocker_reasons(state, experiment_id),
+        *(
+            reason
+            for reason, blocker_id in _blocker_gates(state, experiment_id)
+            if blocker_id not in overridden_blocker_ids
+        ),
     ]
 
 
 def experiment_decision_reasons(state: GraphState, experiment_id: str) -> list[str]:
-    """Governing-Decision gates, which every invocation honors, a member's continuation too."""
+    """Governing-Decision gates, which every invocation honors, an override too."""
 
     node = state.nodes.get(experiment_id)
     if not isinstance(node, Experiment):
@@ -413,21 +439,17 @@ def experiment_decision_reasons(state: GraphState, experiment_id: str) -> list[s
     return reasons
 
 
-def experiment_blocker_reasons(state: GraphState, experiment_id: str) -> list[str]:
-    """Blocker gates, which stop fresh and automatic invocations but not a member's continuation.
+def _blocker_gates(state: GraphState, experiment_id: str) -> list[tuple[str, str | None]]:
+    """Each Blocker gate's reason, with the id of the open Blocker an override may skip."""
 
-    The worker a member resumes is often the one that must fix what its own Blocker
-    describes, so a continuation that honored it could never run.
-    """
-
-    reasons: list[str] = []
+    gates: list[tuple[str, str | None]] = []
     for blocker_id in _related_targets(state, experiment_id, "blocked_by"):
         blocker = state.nodes.get(blocker_id)
         if not isinstance(blocker, Blocker):
-            reasons.append(f"Blocker {blocker_id} is missing.")
+            gates.append((f"Blocker {blocker_id} is missing.", None))
         elif blocker.status == "open":
-            reasons.append(f"Blocker {blocker_id} is open.")
-    return reasons
+            gates.append((f"Blocker {blocker_id} is open.", blocker_id))
+    return gates
 
 
 def experiment_open_blocker_ids(state: GraphState, experiment_id: str) -> list[str]:
@@ -435,8 +457,8 @@ def experiment_open_blocker_ids(state: GraphState, experiment_id: str) -> list[s
 
     return [
         blocker_id
-        for blocker_id in _related_targets(state, experiment_id, "blocked_by")
-        if isinstance(blocker := state.nodes.get(blocker_id), Blocker) and blocker.status == "open"
+        for _, blocker_id in _blocker_gates(state, experiment_id)
+        if blocker_id is not None
     ]
 
 
@@ -536,8 +558,13 @@ def admit_experiment_watcher_invocation(
     task_active: bool = False,
     episode_exited: bool = False,
     stop_requested: bool = False,
+    overridden_blocker_ids: Collection[str] = (),
 ) -> ExperimentInvocationAdmission | None:
-    """Admit the next automatic wake, or leave its watcher completion pending."""
+    """Admit the next automatic wake, or leave its watcher completion pending.
+
+    ``overridden_blocker_ids`` are the open Blockers a member overrode when
+    starting this episode; any other open Blocker still holds the wake.
+    """
 
     if episode_id is None:
         raise ValueError("An Experiment watcher cannot wake without an authorized episode.")
@@ -551,7 +578,9 @@ def admit_experiment_watcher_invocation(
         return None
     if invocations_used >= invocation_ceiling:
         return None
-    if experiment_graph_precondition_reasons(state, experiment_id):
+    if experiment_graph_precondition_reasons(
+        state, experiment_id, overridden_blocker_ids=overridden_blocker_ids
+    ):
         return None
     return ExperimentInvocationAdmission(
         episode_id=episode_id,

@@ -2884,7 +2884,7 @@ class AutoResearchStoreMixin(StoreMixinBase):
 
         with self.connection() as connection:
             row = connection.execute(
-                f"SELECT e.* {_CHAT_EPISODES} AND e.mode='experiment_loop' "
+                f"SELECT e.* {_CHAT_EPISODES} AND e.control_node_id IS NOT NULL "
                 "ORDER BY e.created_at DESC, e.episode_id DESC LIMIT 1",
                 (project_id, chat_id),
             ).fetchone()

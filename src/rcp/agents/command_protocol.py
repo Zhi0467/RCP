@@ -413,6 +413,13 @@ class _EpisodeTargetArguments(BaseModel):
 
 class EpisodeControlArguments(_EpisodeTargetArguments):
     action: Literal["stop", "resume"]
+    override_blockers: bool = Field(default=False, exclude_if=lambda value: not value)
+
+    @model_validator(mode="after")
+    def only_resume_overrides_blockers(self) -> EpisodeControlArguments:
+        if self.override_blockers and self.action != "resume":
+            raise ValueError("only resume takes override_blockers")
+        return self
 
 
 class WorkEpisodeControlArguments(_EpisodeTargetArguments):
@@ -433,6 +440,7 @@ class WorkEpisodeControlArguments(_EpisodeTargetArguments):
         exclude_if=lambda value: value is None,
     )
     no_wake: bool = Field(default=False, exclude_if=lambda value: not value)
+    override_blockers: bool = Field(default=False, exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def action_options(self) -> WorkEpisodeControlArguments:
@@ -446,6 +454,8 @@ class WorkEpisodeControlArguments(_EpisodeTargetArguments):
             raise ValueError("pause takes no body file")
         if self.no_wake and self.action != "message":
             raise ValueError("only message takes no_wake")
+        if self.override_blockers and self.action != "add_turns":
+            raise ValueError("only add_turns takes override_blockers")
         return self
 
 

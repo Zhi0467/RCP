@@ -317,6 +317,7 @@ def deliver_experiment_watchers(
             task_active=runtime.task_active,
             episode_exited=runtime.episode_exited,
             stop_requested=runtime.stop_requested,
+            overridden_blocker_ids=runtime.overridden_blocker_ids,
         )
         if admission is None:
             return

@@ -116,7 +116,11 @@ interface Props {
     message?: string,
   ) => void;
   /** Resumes an Experiment episode that paused for its human, with its unused turns. */
-  onResumeExperiment?: (episodeId: string, turns: number) => void | Promise<void>;
+  onResumeExperiment?: (
+    episodeId: string,
+    turns: number,
+    overrideBlockers?: boolean,
+  ) => void | Promise<void>;
   /** The server's branch-name refusal code from the last Experiment start, if any. */
   experimentBranchNameRefusal?: string | null;
   /** The project's branches, for the branch field's placeholder and overlap tags. */
@@ -841,10 +845,10 @@ export function DetailDrawer({
                           resumeBusy ? `continue:${experimentControl.episode.episode_id}` : null
                         }
                         taskActionId={null}
-                        onContinue={async (episodeId, turns) => {
+                        onContinue={async (episodeId, turns, overrideBlockers) => {
                           setResumeBusy(true);
                           try {
-                            await onResumeExperiment(episodeId, turns);
+                            await onResumeExperiment(episodeId, turns, overrideBlockers);
                           } finally {
                             setResumeBusy(false);
                           }

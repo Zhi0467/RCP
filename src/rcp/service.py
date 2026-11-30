@@ -1101,6 +1101,9 @@ class RunRequest(BaseModel):
     control_invocation_ceiling: int | None = Field(default=None, ge=1)
     control_decision_bundle: list[ExperimentDecisionPin] = Field(default_factory=list)
     control_completion_criteria: list[str] = Field(default_factory=list)
+    control_overridden_blocker_ids: list[str] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
     watcher_ids: list[str] = Field(default_factory=list)
     workflow_ids: list[str] | None = None
     skill_ids: list[str] | None = None

@@ -1501,6 +1501,38 @@ test("a pause for the human resumes with its unused turns, even on a branch card
   assert.doesNotMatch(html, /experiment-run-button/);
 });
 
+test("an open Blocker disables Resume unless the member may override it", () => {
+  const paused = episode({ status: "needs_action", ending: "human_pause", can_continue: true });
+  const blocked = (readyWithOverride) =>
+    render(
+      {
+        node: node(),
+        control: control({
+          ready: false,
+          reasons: ["Blocker blk/loader is open."],
+          graph_reasons: ["Blocker blk/loader is open."],
+          blocker_reasons: ["Blocker blk/loader is open."],
+          ready_with_override: readyWithOverride,
+          episode: paused,
+          health: "needs_action",
+          recommendation: "resolve_requirements",
+          can_start: false,
+        }),
+        taskGroup: null,
+        currentTask: null,
+        watchers: [],
+        currentWatchers: [],
+        health: "needs_action",
+      },
+      { onContinue() {} },
+    );
+
+  assert.match(blocked(false), /experiment-continue-button"[^>]*disabled=""/);
+  const overridable = blocked(true);
+  assert.doesNotMatch(overridable, /experiment-continue-button"[^>]*disabled=""/);
+  assert.match(overridable, /title="[^"]*blk\/loader[^"]*"/);
+});
+
 test("without a continuation callback an ended episode only starts fresh", () => {
   const html = render({
     node: node(),

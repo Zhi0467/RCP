@@ -8,8 +8,10 @@ from pathlib import Path
 from rcp.agents import AgentProcessControl
 from rcp.agents.command_mailbox import CommandTurnIdentity
 from rcp.agents.command_protocol import EpisodeCommandRequest, EpisodeControlArguments
+from rcp.agents.staged_command_client import EPISODE_OVERRIDE_BLOCKERS
 from rcp.background import AgentTaskExecution
 from rcp.core.models import Patch
+from rcp.runs.experiment_admission import CONTINUATION_BLOCKED
 from rcp.runs.questions import work_command_handler
 from rcp.runs.work_experiment_commands import start_scheduled_experiment_resumes
 from rcp.service import RunRequest, resolve_dispatch_authority
@@ -23,14 +25,16 @@ from .test_experiment_stop import EXPERIMENT_ID, _Loop
 WORK_TURN = "work-reply"
 
 
-def _resume(episode_id: str, key: str) -> EpisodeCommandRequest:
+def _resume(episode_id: str, key: str, *, override: bool = False) -> EpisodeCommandRequest:
     return EpisodeCommandRequest(
         mailbox_id="a" * 32,
         request_id=uuid.uuid4().hex,
         credential="b" * 64,
         verb="episode",
         idempotency_key=key,
-        arguments=EpisodeControlArguments(action="resume", episode_id=episode_id),
+        arguments=EpisodeControlArguments(
+            action="resume", episode_id=episode_id, override_blockers=override
+        ),
     )
 
 
@@ -153,11 +157,19 @@ def test_work_reply_resumes_a_paused_experiment_with_its_unused_turns(
     assert again.result["episode_id"] == continuation.episode_id
 
 
-def test_an_open_blocker_does_not_refuse_the_members_resume(manifest, tmp_path: Path) -> None:
+def test_an_open_blocker_refuses_the_resume_unless_the_command_overrides_it(
+    manifest, tmp_path: Path
+) -> None:
     loop, tasks, _stage, _seen = _paused_loop(manifest, tmp_path, open_gate_patch(blocker=True))
     store = tasks.store
+    reply = _work_turn(loop, tasks, WORK_TURN)
 
-    scheduled = _work_turn(loop, tasks, WORK_TURN)(_resume(loop.episode_id, "resume"))
+    refused = reply(_resume(loop.episode_id, "plain"))
+    assert refused.status == "invalid"
+    assert refused.result == {"code": CONTINUATION_BLOCKED}
+    assert EPISODE_OVERRIDE_BLOCKERS[1] in (refused.message or "")
+
+    scheduled = reply(_resume(loop.episode_id, "override", override=True))
     assert scheduled.status == "ok", scheduled.message
     store.complete_agent_task(WORK_TURN, applied_revision=None, result={"messages": []})
     start_scheduled_experiment_resumes(store, WORK_TURN, tasks.experiment_resumer)
@@ -165,10 +177,31 @@ def test_an_open_blocker_does_not_refuse_the_members_resume(manifest, tmp_path: 
     continuation = store.episode_continuation(loop.episode_id)
     assert continuation is not None
     root = wait_for_task(store, continuation.root_operation_id or "", expect="succeeded")
-    assert BLOCKER_ID in RunRequest.model_validate(root.request).message
+    request = RunRequest.model_validate(root.request)
+    assert request.control_overridden_blocker_ids == [BLOCKER_ID]
+    assert BLOCKER_ID in request.message
+    runtime = store.experiment_loop_runtime(
+        loop.project_id, EXPERIMENT_ID, graph_target=continuation.graph_target
+    )
+    assert runtime.overridden_blocker_ids == [BLOCKER_ID]
 
 
-def test_an_undecided_decision_refuses_the_resume_when_the_command_runs(
+def test_a_blocker_added_after_the_override_refuses_the_resume_at_settlement(
+    manifest, tmp_path: Path
+) -> None:
+    loop, tasks, _stage, _seen = _paused_loop(manifest, tmp_path, open_gate_patch(blocker=True))
+    store = tasks.store
+
+    scheduled = _work_turn(loop, tasks, WORK_TURN)(_resume(loop.episode_id, "o", override=True))
+    assert scheduled.status == "ok", scheduled.message
+    append_fixture_patch(loop.service, open_gate_patch(blocker=True, blocker_id="blk/new"))
+    store.complete_agent_task(WORK_TURN, applied_revision=None, result={"messages": []})
+    start_scheduled_experiment_resumes(store, WORK_TURN, tasks.experiment_resumer)
+
+    assert store.episode_continuation(loop.episode_id) is None
+
+
+def test_an_undecided_decision_refuses_the_resume_even_with_the_override(
     manifest, tmp_path: Path
 ) -> None:
     loop, tasks, _stage, _seen = _paused_loop(
@@ -176,7 +209,7 @@ def test_an_undecided_decision_refuses_the_resume_when_the_command_runs(
     )
     store = tasks.store
 
-    refused = _work_turn(loop, tasks, WORK_TURN)(_resume(loop.episode_id, "resume"))
+    refused = _work_turn(loop, tasks, WORK_TURN)(_resume(loop.episode_id, "resume", override=True))
 
     assert refused.status == "invalid"
     assert refused.result == {"code": "episode_not_resumable"}

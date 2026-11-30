@@ -125,7 +125,9 @@ BLOCKER_ID = "blk/own-fault"
 DECISION_ID = "dec/undecided"
 
 
-def open_gate_patch(*, blocker: bool = False, decision: bool = False) -> Patch:
+def open_gate_patch(
+    *, blocker: bool = False, decision: bool = False, blocker_id: str = BLOCKER_ID
+) -> Patch:
     """Gate the Experiment on an open Blocker, an undecided governing Decision, or both."""
 
     nodes: list[dict[str, object]] = []
@@ -133,13 +135,13 @@ def open_gate_patch(*, blocker: bool = False, decision: bool = False) -> Patch:
     if blocker:
         nodes.append(
             {
-                "id": BLOCKER_ID,
+                "id": blocker_id,
                 "type": "blocker",
                 "title": "Loader crashes",
                 "description": "Only the worker can fix its loader.",
             }
         )
-        edges.append({"source": EXPERIMENT_ID, "target": BLOCKER_ID, "relation": "blocked_by"})
+        edges.append({"source": EXPERIMENT_ID, "target": blocker_id, "relation": "blocked_by"})
     if decision:
         nodes.append(
             {

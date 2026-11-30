@@ -952,6 +952,7 @@ def continue_episode_once(
         store=store,
         background_tasks=background_tasks,
         note=body.note,
+        override_blockers=body.override_blockers,
     )
     return continuation, False
 
@@ -998,11 +999,13 @@ def continue_ended_episode(
     store: AppStore,
     background_tasks: BackgroundAgentTasks,
     note: str | None = None,
+    override_blockers: bool = False,
 ) -> EpisodeRecord:
     """Create one continuation of an ended episode, in either mode.
 
     The caller holds the project's write admission, which is also the
-    Experiment operation lock this request needs.
+    Experiment operation lock this request needs. Only an Experiment has
+    Blocker gates for ``override_blockers`` to skip.
     """
 
     try:
@@ -1037,6 +1040,7 @@ def continue_ended_episode(
             store=store,
             background_tasks=background_tasks,
             note=note,
+            override_blockers=override_blockers,
         )
     except (EpisodeNotRunning, StateUnavailable, ValueError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc

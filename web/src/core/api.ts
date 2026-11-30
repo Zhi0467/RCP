@@ -796,10 +796,15 @@ export function continueEpisode(
   episodeId: string,
   invocationCeiling: number,
   requestId: string,
+  overrideBlockers = false,
 ): Promise<Episode> {
   return api<Episode>(`${apiBase}/episodes/${encodeURIComponent(episodeId)}/continue`, {
     method: "POST",
-    body: JSON.stringify({ invocation_ceiling: invocationCeiling, request_id: requestId }),
+    body: JSON.stringify({
+      invocation_ceiling: invocationCeiling,
+      request_id: requestId,
+      ...(overrideBlockers ? { override_blockers: true } : {}),
+    }),
   });
 }
 

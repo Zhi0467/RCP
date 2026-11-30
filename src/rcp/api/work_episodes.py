@@ -231,15 +231,18 @@ class MemberEpisodeControls:
             except HTTPException as exc:
                 raise _refused(exc, TURN_CONTROL_REFUSALS["resume"]) from exc
 
-    def check_experiment_resume(self, act: WorkEpisodeAct) -> None:
+    def check_experiment_resume(self, act: WorkEpisodeAct, *, override_blockers: bool) -> list[str]:
         try:
-            check_work_experiment_resume(
+            return check_work_experiment_resume(
                 self.catalog,
                 self.tasks().store,
                 self.operation_lock,
                 act.source_operation_id,
                 act.episode_id,
+                override_blockers=override_blockers,
             )
+        except HTTPException as exc:
+            raise _refused(exc, TURN_CONTROL_REFUSALS["resume"]) from exc
         except ValueError as exc:
             raise EpisodeRefused(TURN_CONTROL_REFUSALS["resume"], str(exc)) from exc
 
@@ -250,6 +253,7 @@ class MemberEpisodeControls:
         invocation_ceiling: int,
         request_id: str,
         note: str | None = None,
+        override_blockers: bool = False,
     ) -> EpisodeRecord:
         episode, authorizer = self._episode(act)
         store = self.tasks().store
@@ -272,7 +276,10 @@ class MemberEpisodeControls:
                 continuation, _ = continue_episode_once(
                     episode,
                     ContinueEpisodeBody(
-                        invocation_ceiling=invocation_ceiling, request_id=request_id, note=note
+                        invocation_ceiling=invocation_ceiling,
+                        request_id=request_id,
+                        note=note,
+                        override_blockers=override_blockers,
                     ),
                     authorized_by=authorizer,
                     catalog=self.catalog,
