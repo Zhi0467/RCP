@@ -234,7 +234,6 @@ from rcp.runs.work_experiment_commands import (
 )
 from rcp.server_ops.backup import BackupArchiveReceipt, latest_protected_backup_receipt
 from rcp.server_ops.backup_capture import BackupCaptureCoordinator
-from rcp.server_ops.cli import CallerIdentity
 from rcp.server_ops.control import (
     SERVER_CONTROL_OPERATIONS,
     ServerControlBackupCaptureResult,
@@ -784,11 +783,6 @@ def create_app(
         project_setup_runner = ProjectSetupRunner(
             project_provision_coordinator,
             admit=admit_project_setup,
-            identity=CallerIdentity(
-                uid=os.geteuid(),
-                username=server_layout.service_account,
-                host=project_provision_coordinator.local_host,
-            ),
         )
         target_transfer_upload_coordinator = TargetTransferUploadCoordinator(
             store,
@@ -2552,6 +2546,8 @@ def create_app(
             fence_canonical_lock_waits()
             if control_started and control_server is not None:
                 control_server.stop()
+            if project_setup_runner is not None:
+                await asyncio.to_thread(project_setup_runner.stop)
             for task in startup_maintenance:
                 task.cancel()
             for task in startup_maintenance:

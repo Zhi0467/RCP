@@ -123,7 +123,10 @@ test("project provisioning calls preserve the backend projection and exact reque
       "/api/project-provisioning/requests/request%20%2F%20one/complete",
     );
     assert.equal(requests[4].init.method, "POST");
-    assert.deepEqual(JSON.parse(requests[4].init.body), { final_review_digest: "a".repeat(64) });
+    assert.deepEqual(JSON.parse(requests[4].init.body), {
+      final_review_digest: "a".repeat(64),
+      invite_user_ids: [],
+    });
 
     assert.deepEqual(await startProjectProvisioningSetup("request / one"), projectedResponse);
     assert.equal(requests[5].path, "/api/project-provisioning/requests/request%20%2F%20one/setup");
@@ -207,11 +210,11 @@ test("existing setup requests list open ones and cancelled ones with keys left o
   );
 });
 
-test("a poll replaces the view only with newer state or a finished run", () => {
-  const running = { revision: 4, setup_running: true };
-  assert.equal(provisioningPollReplaces(null, running), true);
-  assert.equal(provisioningPollReplaces(running, { revision: 5, setup_running: true }), true);
-  assert.equal(provisioningPollReplaces(running, { revision: 4, setup_running: false }), true);
-  assert.equal(provisioningPollReplaces(running, { revision: 3, setup_running: false }), false);
-  assert.equal(provisioningPollReplaces({ revision: 4, setup_running: false }, running), false);
+test("a poll never restores an older revision or a state from before a Set up click", () => {
+  const current = { revision: 4 };
+  assert.equal(provisioningPollReplaces(null, current, true), true);
+  assert.equal(provisioningPollReplaces(current, { revision: 4 }, true), true);
+  assert.equal(provisioningPollReplaces(current, { revision: 5 }, true), true);
+  assert.equal(provisioningPollReplaces(current, { revision: 3 }, true), false);
+  assert.equal(provisioningPollReplaces(current, { revision: 5 }, false), false);
 });

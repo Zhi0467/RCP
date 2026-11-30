@@ -1056,9 +1056,21 @@ Team setup is one action. `can_start_setup` offers **Set up** to the
 authorizer, and `setup_running` reports the backend run; a poll replaces the
 view only with a newer revision or the same revision once that run ended. The
 page shows a status dot, the button, Cancel, and one checklist row per machine,
-repository and agent set, with paths and facts on hover. Incoming transfer keeps
+repository and agent set, with paths and facts on hover. While a repository
+waits for its deploy key, its `deploy_key_grant` carries the GitHub add link,
+title, key and fingerprint, and the row expands with them; **Resume setup**
+continues once the key is added. `diagnostic` is null while an operator action
+is the current stop, because `next_action` already says it. Any other operator
+action renders the operator panel without a resume command. Final review of a
+new team project offers an **Invite** picker of space members. Confirm sends the
+picks as `invite_user_ids`; after completion seats the confirmer, the backend
+invites each pick not already seated or invited, so a replayed Confirm is
+idempotent. An unseated confirmer sends none. Failures come back as
+`invitation_failures` and never undo the project; the page then stays, names
+them, and offers **Open project**. Incoming transfer keeps
 a native operator route: a saved route, else the team login, as direct
-service-account SSH for `rcp@…` or noninteractive sudo. Native execution takes
+service-account SSH for `rcp@…` or noninteractive sudo. Every advance probes
+that route before its first transition, so release never starts without it. Native execution takes
 only a validated request id, bounds/screens structured events, and verifies
 durable readback from the expected team space. No arbitrary server-returned command is executed.
 

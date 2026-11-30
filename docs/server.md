@@ -236,15 +236,20 @@ committing on a transferred detached HEAD. If source HEAD changed, start a new r
 
 Choose **Create a shared team project**. Enter the project name, repositories
 and their central machines, state repository and provider profiles. Enter a
-GitHub URL or leave it blank for **Server only**. Run its displayed command:
+GitHub URL or leave it blank for **Server only**. At **Server setup**, choose
+**Set up**; the backend prepares each machine, checkout and provider.
+
+At each GitHub stop, choose **Add on GitHub**, paste the shown title and key
+with **Allow write access**, then choose **Resume setup**. Adding a deploy key
+needs a repository admin. At **ready for review**, check the rows, pick members
+to **Invite**, and choose **Confirm and create project**.
+
+An admin can run the same steps from a server shell:
 
 ```bash
 sudo -u rcp -H /usr/local/bin/rcp server project provision <request-id>
 ```
 
-At each GitHub stop, add the displayed repository deploy key with **Allow write
-access**, then press Enter. At **ready for review**, check the checkout, Git,
-machine and provider answers in the wizard and choose **Create project**.
 Use the same flow for **Add repository** or **Connect to GitHub**. Merge divergent
 GitHub history yourself before retrying.
 

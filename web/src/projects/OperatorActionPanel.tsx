@@ -117,12 +117,15 @@ export function OperatorActionPanel({
   step,
   route = null,
   routeProved = false,
+  resumesInPage = false,
   onRefresh,
 }: {
   step: ServerStep;
   route?: ServerOperatorRoute | null;
   /** Whether that route has been proved able to run these commands. */
   routeProved?: boolean;
+  /** The page's own Resume button replaces the step's resume command. */
+  resumesInPage?: boolean;
   onRefresh?: () => void;
 }) {
   const target =
@@ -239,7 +242,7 @@ export function OperatorActionPanel({
             </OperatorStep>
           ),
         )}
-        {step.resume_argv.length > 0 && (
+        {!resumesInPage && step.resume_argv.length > 0 && (
           <OperatorStep title="Resume setup">
             <CommandBlock
               argv={step.resume_argv}

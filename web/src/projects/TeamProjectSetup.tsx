@@ -1,16 +1,21 @@
 import {
   ArrowLeft,
   ArrowRight,
+  Bot,
   Check,
+  ExternalLink,
   FolderGit2,
   LoaderCircle,
   Play,
   Plus,
+  Server,
   ShieldCheck,
   Trash2,
   TriangleAlert,
+  X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { CopyButton, copiedOr } from "../core/CopyButton";
 import { EXPERIMENT_BOARD_POLL_DELAY_MS } from "./useProjectTabs";
 import {
   api,
@@ -51,12 +56,15 @@ import { AddMachineTile, MachineTile } from "./MachineTile";
 import { machineHostLabel } from "./spaceMachines";
 import type {
   AgentExecutionProfile,
+  IdentityResponse,
   ProjectProvisioningCreateRequest,
+  ProjectProvisioningDeployKeyGrant,
   ProjectProvisioningResponse,
   ProviderReadiness,
   SetupAgentProfile,
   SetupAgents,
   SpaceMachine,
+  SpaceUserSummary,
 } from "../core/types";
 
 interface Props {
@@ -135,6 +143,7 @@ export function TeamProjectSetup({ intentChooser, onCancel, onCreated }: Props) 
   const [savedRequests, setSavedRequests] = useState<ProjectProvisioningResponse[]>([]);
   const listedRequests = listedSetupRequests(savedRequests);
   const [busy, setBusy] = useState<string | null>(null);
+  const [unopenedProject, setUnopenedProject] = useState<string | null>(null);
   const [resumeRouteActive, setResumeRouteActive] = useState(
     () => projectProvisioningRequestId(initialHash) !== null,
   );
@@ -240,6 +249,7 @@ export function TeamProjectSetup({ intentChooser, onCancel, onCreated }: Props) 
   const watchedRequestId = request?.can_run_setup ? request.request_id : null;
   const watchedRequest = useRef(request);
   watchedRequest.current = request;
+  const setupClicks = useRef(0);
   useEffect(() => {
     if (watchedRequestId === null) return;
     let active = true;
@@ -247,10 +257,14 @@ export function TeamProjectSetup({ intentChooser, onCancel, onCreated }: Props) 
     let failures = 0;
     const poll = async () => {
       try {
+        const clicks = setupClicks.current;
         const next = await loadProjectProvisioningRequest(watchedRequestId);
         if (failures >= 3 && active) setError(null);
         failures = 0;
-        if (active && provisioningPollReplaces(watchedRequest.current, next)) {
+        if (
+          active &&
+          provisioningPollReplaces(watchedRequest.current, next, clicks === setupClicks.current)
+        ) {
           setCurrentRequest(next);
         }
       } catch (caught) {
@@ -449,7 +463,7 @@ export function TeamProjectSetup({ intentChooser, onCancel, onCreated }: Props) 
     }
   };
 
-  const completeRequest = async () => {
+  const completeRequest = async (inviteUserIds: string[]) => {
     if (!request?.final_review) return;
     setBusy("complete");
     setError(null);
@@ -457,8 +471,18 @@ export function TeamProjectSetup({ intentChooser, onCancel, onCreated }: Props) 
       const completed = await completeProjectProvisioningRequest(
         request.request_id,
         request.final_review.digest,
+        inviteUserIds,
       );
       setCurrentRequest(completed);
+      if (completed.invitation_failures.length > 0) {
+        setUnopenedProject(completed.proposed_project_id);
+        setError(
+          `Not invited: ${completed.invitation_failures
+            .map((failure) => failure.display_name ?? failure.user_id)
+            .join(", ")}`,
+        );
+        return;
+      }
       onCreated(completed.proposed_project_id);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
@@ -471,11 +495,13 @@ export function TeamProjectSetup({ intentChooser, onCancel, onCreated }: Props) 
     if (!request) return;
     setBusy("setup");
     setError(null);
+    setupClicks.current += 1;
     try {
       setCurrentRequest(await startProjectProvisioningSetup(request.request_id));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
+      setupClicks.current += 1;
       setBusy(null);
     }
   };
@@ -838,7 +864,7 @@ export function TeamProjectSetup({ intentChooser, onCancel, onCreated }: Props) 
             busy={busy}
             onSetup={() => void startSetup()}
             onCancel={() => void cancelRequest()}
-            onComplete={() => void completeRequest()}
+            onComplete={(inviteUserIds) => void completeRequest(inviteUserIds)}
           />
         )}
 
@@ -846,6 +872,15 @@ export function TeamProjectSetup({ intentChooser, onCancel, onCreated }: Props) 
           <div className="setup-error" role="alert">
             <TriangleAlert size={16} />
             <span>{error}</span>
+            {unopenedProject && (
+              <button
+                className="button primary tiny"
+                type="button"
+                onClick={() => onCreated(unopenedProject)}
+              >
+                Open project
+              </button>
+            )}
           </div>
         )}
         {!resumeLoading && !invalidResumeLink && (
@@ -1036,6 +1071,98 @@ export function projectProvisioningCreateModeAvailable(
   return !resumeLoading && !resumeRouteActive && !invalidResumeLink;
 }
 
+function DeployKeyGrant({ grant }: { grant: ProjectProvisioningDeployKeyGrant }) {
+  return (
+    <div className="provisioning-grant" title={grant.fingerprint ?? undefined}>
+      <div className="provisioning-grant-actions">
+        <a
+          className="button primary tiny"
+          href={grant.add_url}
+          target="_blank"
+          rel="noreferrer"
+          title="Needs a repository admin"
+        >
+          <ExternalLink size={12} /> Add on GitHub
+        </a>
+        <span className="provisioning-grant-requirement">Allow write access</span>
+      </div>
+      {(
+        [
+          ["Copy title", grant.title],
+          ["Copy key", grant.key],
+        ] as const
+      ).map(([label, value]) => (
+        <div className="provisioning-grant-field" key={label}>
+          <code>{value}</code>
+          <CopyButton className="button secondary tiny" text={value}>
+            {copiedOr(label)}
+          </CopyButton>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function InvitePicker({
+  selected,
+  onChange,
+}: {
+  selected: string[];
+  onChange: (next: string[]) => void;
+}) {
+  const [candidates, setCandidates] = useState<SpaceUserSummary[]>([]);
+  useEffect(() => {
+    let stopped = false;
+    void Promise.all([
+      api<SpaceUserSummary[]>("/api/space/users"),
+      api<IdentityResponse>("/api/identity"),
+    ])
+      .then(([users, identity]) => {
+        if (!stopped) setCandidates(users.filter((user) => user.user_id !== identity.user.user_id));
+      })
+      .catch(() => {
+        if (!stopped) setCandidates([]);
+      });
+    return () => {
+      stopped = true;
+    };
+  }, []);
+  if (candidates.length === 0) return null;
+  const nameOf = (userId: string) =>
+    candidates.find((user) => user.user_id === userId)?.display_name ?? userId;
+  return (
+    <div className="provisioning-invite">
+      <select
+        aria-label="Invite members"
+        value=""
+        onChange={(event) => {
+          if (event.target.value) onChange([...selected, event.target.value]);
+        }}
+      >
+        <option value="">Invite…</option>
+        {candidates
+          .filter((user) => !selected.includes(user.user_id))
+          .map((user) => (
+            <option key={user.user_id} value={user.user_id}>
+              {user.display_name}
+            </option>
+          ))}
+      </select>
+      {selected.map((userId) => (
+        <button
+          key={userId}
+          className="provisioning-invitee"
+          type="button"
+          aria-label={`Remove ${nameOf(userId)}`}
+          onClick={() => onChange(selected.filter((item) => item !== userId))}
+        >
+          {nameOf(userId)} <X size={12} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
 type CheckMark = "ready" | "failed" | "checking" | "waiting";
 
 export function checkMark(
@@ -1048,22 +1175,23 @@ export function checkMark(
 }
 
 export function provisioningTone(
-  request: Pick<ProjectProvisioningResponse, "can_review" | "diagnostic">,
-): "ready" | "failed" | "waiting" {
+  request: Pick<ProjectProvisioningResponse, "can_review" | "diagnostic" | "setup_running">,
+): "ready" | "failed" | "running" | "waiting" {
   if (request.can_review) return "ready";
+  if (request.setup_running) return "running";
   return request.diagnostic ? "failed" : "waiting";
 }
 
 function CheckRow({
   mark,
-  kind,
+  icon,
   name,
   state,
   title,
   children,
 }: {
   mark: CheckMark;
-  kind: string;
+  icon: ReactNode;
   name: ReactNode;
   state: string;
   title?: string;
@@ -1073,7 +1201,7 @@ function CheckRow({
     <div className="provisioning-check" title={title}>
       <span className={`provisioning-mark ${mark}`} />
       <span className="provisioning-check-name">
-        <small>{kind}</small>
+        {icon}
         {name}
       </span>
       <span className={`provisioning-check-state ${mark}`}>{state}</span>
@@ -1095,8 +1223,10 @@ export function ProvisioningStatus({
   busy: string | null;
   onSetup: () => void;
   onCancel: () => void;
-  onComplete: () => void;
+  onComplete: (inviteUserIds: string[]) => void;
 }) {
+  const [invitees, setInvitees] = useState<string[]>([]);
+  const grantPending = request.repositories.some((repository) => repository.deploy_key_grant);
   const providerMark = checkMark(
     {
       ready: request.provider_checks.every((provider) => provider.ready),
@@ -1117,7 +1247,7 @@ export function ProvisioningStatus({
         title={request.next_action ?? undefined}
       >
         <span className="provisioning-state-dot" />
-        <strong>{request.status_label}</strong>
+        <strong>{request.operator_action?.title ?? request.status_label}</strong>
       </div>
       {request.diagnostic && (
         <div className="setup-error" role="alert">
@@ -1158,7 +1288,9 @@ export function ProvisioningStatus({
         </div>
       )}
 
-      {request.operator_action && <OperatorActionPanel step={request.operator_action} />}
+      {request.operator_action && !grantPending && (
+        <OperatorActionPanel step={request.operator_action} resumesInPage />
+      )}
 
       <section className="provisioning-checklist" aria-label="Setup checks">
         {request.machines.map((machine) => {
@@ -1167,7 +1299,7 @@ export function ProvisioningStatus({
             <CheckRow
               key={machine.machine_id}
               mark={checkMark(machine, request.setup_running)}
-              kind="Machine"
+              icon={<Server size={14} aria-hidden />}
               name={card?.name ?? machine.machine_id}
               state={machine.status_label}
               title={[
@@ -1184,11 +1316,11 @@ export function ProvisioningStatus({
           <CheckRow
             key={repository.alias}
             mark={checkMark(repository, request.setup_running)}
-            kind="Repository"
+            icon={<FolderGit2 size={14} aria-hidden />}
             name={repository.alias}
             state={repository.status_label}
             title={[
-              repository.repository?.identity ?? "Server only. Its code is not backed up.",
+              repository.repository?.identity,
               request.kind === "add_repository" &&
                 (repository.count_as_project_truth
                   ? "Counts as project truth"
@@ -1199,6 +1331,10 @@ export function ProvisioningStatus({
               .filter(Boolean)
               .join("\n")}
           >
+            {repository.source_kind === "server_only" && (
+              <p className="provisioning-check-note">Server only. Its code is not backed up.</p>
+            )}
+            {repository.deploy_key_grant && <DeployKeyGrant grant={repository.deploy_key_grant} />}
             {repository.diagnostic && (
               <p className="provisioning-check-diagnostic">{repository.diagnostic}</p>
             )}
@@ -1218,7 +1354,7 @@ export function ProvisioningStatus({
         {request.provider_checks.length > 0 && (
           <CheckRow
             mark={providerMark}
-            kind="Agents"
+            icon={<Bot size={14} aria-hidden />}
             name={
               <span className="provider-role-chips">
                 {request.provider_checks.map((provider) => (
@@ -1256,12 +1392,15 @@ export function ProvisioningStatus({
         <section className="provisioning-final-review">
           <h2>Final review</h2>
           <p>{finalReviewSummary(request)}</p>
+          {request.can_review && request.kind === "create_team_project" && (
+            <InvitePicker selected={invitees} onChange={setInvitees} />
+          )}
           {request.can_review && (
             <button
               className="button primary"
               type="button"
               disabled={busy !== null}
-              onClick={onComplete}
+              onClick={() => onComplete(invitees)}
             >
               {busy === "complete" ? (
                 <LoaderCircle className="spin" size={14} />

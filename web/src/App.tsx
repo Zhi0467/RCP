@@ -4567,7 +4567,7 @@ function MemberApp({
       </>
     );
   }
-  if (loading && !project)
+  if (loading && !project && !setupOpen)
     return (
       <div className="app-loading">
         <LoaderCircle className="spin" />

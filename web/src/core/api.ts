@@ -369,12 +369,16 @@ export function cancelProjectProvisioningRequest(
 export function completeProjectProvisioningRequest(
   requestId: string,
   finalReviewDigest: string,
+  inviteUserIds: string[] = [],
 ): Promise<ProjectProvisioningResponse> {
   return api<ProjectProvisioningResponse>(
     `/api/project-provisioning/requests/${encodeURIComponent(requestId)}/complete`,
     {
       method: "POST",
-      body: JSON.stringify({ final_review_digest: finalReviewDigest }),
+      body: JSON.stringify({
+        final_review_digest: finalReviewDigest,
+        invite_user_ids: inviteUserIds,
+      }),
     },
   );
 }

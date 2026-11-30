@@ -155,6 +155,13 @@ class _Credentials:
                 temporary_ref=None,
                 diagnostic="The GitHub repository has no commit.",
             )
+        if self.probe_status == "github_host_trust_needed":
+            return GitWriteProbe(
+                status="github_host_trust_needed",
+                commit=None,
+                temporary_ref=None,
+                diagnostic="GitHub host trust is not established.",
+            )
         return GitWriteProbe(
             status="github_grant_needed",
             commit="a" * 40,
@@ -411,9 +418,8 @@ def test_cli_returns_zero_only_after_ready_for_review_readback(tmp_path: Path) -
     exit_code = run_server_command(
         args,
         identity=CallerIdentity(uid=501, username="rcp", host="lab.example"),
-        handler=lambda command, identity: prepare_project_provision_command(
+        handler=lambda command, _identity: prepare_project_provision_command(
             command,
-            identity,
             control=coordinator,
         ),
         stream=output,
@@ -459,9 +465,8 @@ def test_cli_refuses_zero_exit_when_final_ready_readback_is_missing(tmp_path: Pa
     exit_code = run_server_command(
         args,
         identity=CallerIdentity(uid=501, username="rcp", host="lab.example"),
-        handler=lambda command, identity: prepare_project_provision_command(
+        handler=lambda command, _identity: prepare_project_provision_command(
             command,
-            identity,
             control=_MissingReadyReadback(),
         ),
         stream=output,
@@ -643,9 +648,8 @@ def test_missing_github_grant_persists_exact_project_resume_then_completes(
     exit_code = run_server_command(
         args,
         identity=CallerIdentity(uid=501, username="rcp", host="lab.example"),
-        handler=lambda command, identity: prepare_project_provision_command(
+        handler=lambda command, _identity: prepare_project_provision_command(
             command,
-            identity,
             control=coordinator,
         ),
         stream=output,
@@ -1596,7 +1600,6 @@ def _setup_runner(coordinator, *, admit=None, start_thread=None):
     return ProjectSetupRunner(
         coordinator,
         admit=admit or open_gate,
-        identity=CallerIdentity(uid=501, username="rcp", host="lab.example"),
         **({"start_thread": start_thread} if start_thread else {}),
     )
 
@@ -1653,9 +1656,33 @@ def test_backend_setup_refuses_at_start_and_stops_mid_walk_when_admission_closes
     assert not runner.is_running(request.request_id)
     stored = store.project_provisioning_request(request.request_id)
     assert stored is not None and stored.status == "setup_in_progress"
+    view = _project_provisioning_response(
+        stored, viewer_user_id=request.authorized_by.user_id, runner=runner
+    )
+    assert view.diagnostic is not None and not view.setup_running
     _setup_runner(coordinator, start_thread=lambda _name, run: run()).start(request.request_id)
     stored = store.project_provisioning_request(request.request_id)
     assert stored is not None and stored.status == "ready_for_review"
+    assert runner.stop_reason(request.request_id, stored.revision) is None
+
+
+def test_backend_setup_shutdown_refuses_new_steps_and_waits_for_the_current_one(
+    tmp_path: Path,
+) -> None:
+    store, request = _store_and_request(tmp_path)
+    coordinator, _, _ = _coordinator(store, tmp_path)
+    started: list = []
+    runner = _setup_runner(coordinator, start_thread=lambda _name, run: started.append(run))
+    runner.start(request.request_id)
+
+    assert runner.stop(timeout=0) is False
+    started[0]()
+    assert runner.stop(timeout=0) is True
+    with pytest.raises(ProjectProvisionRefused):
+        runner.start(request.request_id)
+    stored = store.project_provisioning_request(request.request_id)
+    assert stored is not None and stored.status == "waiting_for_server_setup"
+    assert runner.stop_reason(request.request_id, stored.revision) is not None
 
 
 def test_setup_endpoint_is_the_authorizers_and_needs_the_team_service(tmp_path: Path) -> None:
@@ -1684,3 +1711,64 @@ def test_setup_endpoint_is_the_authorizers_and_needs_the_team_service(tmp_path: 
     assert started.status_code == 200
     assert started.json()["status"] == "ready_for_review"
     assert started.json()["setup_running"] is False
+
+
+def test_confirm_invites_the_reviewers_picks_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app, ready, alice, bob, _repository_path = _ready_team_app(tmp_path, monkeypatch)
+    store = app.state.services.store
+    chen = store.preprovision_team_member("Chen")
+    picks = [alice.user_id, chen.user_id, bob.user_id, "11111111-1111-4111-8111-111111111111"]
+    body = {"final_review_digest": ready.final_review_digest, "invite_user_ids": picks}
+    url = f"/api/project-provisioning/requests/{ready.request_id}/complete"
+
+    with TestClient(app) as client:
+        first = client.post(url, json=body)
+        replay = client.post(url, json=body)
+
+    assert first.status_code == 200 and replay.status_code == 200
+    failed = "11111111-1111-4111-8111-111111111111"
+    assert [item["user_id"] for item in first.json()["invitation_failures"]] == [failed]
+    assert [item["user_id"] for item in replay.json()["invitation_failures"]] == [failed]
+    for invited in (alice, chen):
+        pending = store.pending_project_invitations(invited.user_id)
+        assert [(item.project_id, item.invited_by) for item in pending] == [
+            (ready.proposed_project_id, bob.user_id)
+        ]
+    assert store.pending_project_invitations(bob.user_id) == []
+
+
+@pytest.mark.parametrize(
+    ("probe_status", "grant_shown"),
+    [("github_grant_needed", True), ("github_host_trust_needed", False)],
+)
+def test_only_a_grant_only_pause_publishes_the_deploy_key_row(
+    tmp_path: Path,
+    probe_status: str,
+    grant_shown: bool,
+) -> None:
+    store, request = _store_and_request(tmp_path)
+    credentials = _Credentials(probe_status=probe_status)
+    coordinator, _, _ = _coordinator(store, tmp_path, credentials=credentials)
+    _setup_runner(coordinator, start_thread=lambda _name, run: run()).start(request.request_id)
+
+    paused = store.project_provisioning_request(request.request_id)
+    assert paused is not None and paused.status == "operator_action_needed"
+    view = _project_provisioning_response(paused, viewer_user_id=request.authorized_by.user_id)
+    grant = view.repositories[0].deploy_key_grant
+    assert view.diagnostic is None
+    assert (grant is not None) is grant_shown
+    if grant is not None:
+        assert grant.add_url == paused.repositories[0].repository.settings_url
+        assert grant.title == paused.repositories[0].git_check.deploy_key_label
+        assert grant.key.startswith("ssh-ed25519 ")
+        assert view.repositories[0].diagnostic is None
+
+    credentials.probe_status = "ready"
+    _setup_runner(coordinator, start_thread=lambda _name, run: run()).start(request.request_id)
+    resumed = store.project_provisioning_request(request.request_id)
+    assert resumed is not None and resumed.status == "ready_for_review"
+    view = _project_provisioning_response(resumed, viewer_user_id=request.authorized_by.user_id)
+    assert view.repositories[0].deploy_key_grant is None

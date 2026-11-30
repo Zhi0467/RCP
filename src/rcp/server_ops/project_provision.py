@@ -15,7 +15,7 @@ from typing import BinaryIO, Literal, Protocol
 from rcp.limits import PROJECT_PROVISION_CANCEL_WAIT_SECONDS
 from rcp.machine_cards import card
 from rcp.server_ops._local_primitives import canonical_json_bytes
-from rcp.server_ops.cli import CallerIdentity, PreparedServerCommand, ServerEventEmitter
+from rcp.server_ops.cli import PreparedServerCommand, ServerEventEmitter
 from rcp.server_ops.control import (
     ServerControlClient,
     ServerControlError,
@@ -109,7 +109,6 @@ class _ProvisionBoundary:
 
 def prepare_project_provision_command(
     request: ServerCommandRequest,
-    identity: CallerIdentity,
     *,
     control: ProjectProvisionControl | None = None,
     layout: ServerLayout = DEFAULT_SERVER_LAYOUT,

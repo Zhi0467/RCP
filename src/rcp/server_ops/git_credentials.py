@@ -378,6 +378,9 @@ class GitCredentialManager:
         request_id: str,
     ) -> GitWriteProbe:
         material = self.inspect_key(machine, material)
+        trusted = self._helper(machine, ("trust-github", machine.os_account))
+        if set(trusted) != {"added"} or not isinstance(trusted["added"], int):
+            raise GitCredentialRefused("The GitHub host-trust receipt is invalid.")
         prepared = self._helper(
             machine,
             ("probe-prepare", machine.os_account, request_id),

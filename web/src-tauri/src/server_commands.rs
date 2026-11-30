@@ -92,7 +92,7 @@ pub async fn probe(
         connection_id: connection.connection_id.clone(),
         available,
         route,
-        diagnostic: (!available).then(|| probe_failure_message(output.exit_code)),
+        diagnostic: (!available).then(|| probe_failure_message(output.exit_code, &output.stderr)),
     })
 }
 
@@ -686,11 +686,13 @@ fn diagnostic_suffix(value: &str) -> String {
     }
 }
 
-fn probe_failure_message(exit_code: i32) -> String {
+fn probe_failure_message(exit_code: i32, stderr: &str) -> String {
     if exit_code == SSH_CONNECTION_FAILED {
         "This login could not connect to the server.".into()
-    } else {
+    } else if stderr.contains("sudo") {
         "This login needs a password for sudo on the server.".into()
+    } else {
+        format!("This login cannot run server setup (exit {exit_code}).")
     }
 }
 
