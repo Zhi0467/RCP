@@ -651,17 +651,37 @@
   gap: 4px;
   min-width: 0;
 }
-.run-blockers .entity-chip {
+.run-blocker {
+  align-items: baseline;
+  background: color-mix(in srgb, var(--coral) 10%, var(--sheet));
+  border: 1px solid color-mix(in srgb, var(--coral) 40%, transparent);
+  border-radius: 5px;
+  color: var(--ink);
+  display: inline-flex;
+  font-size: var(--type-xs);
+  gap: 5px;
+  line-height: 1.35;
   max-width: 100%;
   min-width: 0;
+  padding: 0 6px;
+  text-decoration: none;
 }
-.run-blockers .entity-chip span {
+.run-blocker:hover {
+  background: color-mix(in srgb, var(--coral) 18%, var(--sheet));
+}
+.run-blocker-kind {
+  color: var(--coral);
+  flex: none;
+  font-size: var(--type-2xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.run-blocker-title {
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.run-blockers .entity-chip svg {
-  color: var(--red);
 }
 .approval-actions:has(.run-blockers) {
   flex-wrap: wrap;

@@ -1,4 +1,4 @@
-import { ArrowLeftRight, LoaderCircle, OctagonAlert, Play, Plus } from "lucide-react";
+import { ArrowLeftRight, LoaderCircle, Play, Plus } from "lucide-react";
 import type {
   AgentTask,
   Episode,
@@ -155,7 +155,7 @@ export function EpisodeControls({
       {blockers.map((blocker) => (
         <a
           key={blocker.node_id}
-          className="entity-chip"
+          className="run-blocker"
           title={blocker.node_id}
           href={buildNotificationLink({
             projectId: episode.project_id,
@@ -164,8 +164,8 @@ export function EpisodeControls({
             itemId: blocker.node_id,
           })}
         >
-          <OctagonAlert size={11} aria-hidden="true" />
-          <span>{blocker.title}</span>
+          <span className="run-blocker-kind">Blocker</span>
+          <span className="run-blocker-title">{blocker.title}</span>
         </a>
       ))}
     </span>

@@ -228,7 +228,13 @@ function render(run, props = {}) {
     }),
   );
   const step = run.control.recommendation;
-  if (step !== "start_episode" || (!props.startDisabled && props.allowStart !== false)) {
+  const overrideOffered = (run.control.presentation?.actions ?? []).some(
+    (action) => action.override_blockers?.length,
+  );
+  if (
+    !overrideOffered &&
+    (step !== "start_episode" || (!props.startDisabled && props.allowStart !== false))
+  ) {
     assert.ok(html.includes(`class="experiment-run-recommendation ${step}"`));
   }
   return html;
@@ -1532,9 +1538,11 @@ test("an open Blocker disables Resume unless the continue action offers an overr
   assert.doesNotMatch(overridable, /experiment-continue-button"[^>]*disabled=""/);
   assert.match(
     overridable,
-    /class="run-blockers"><a class="entity-chip"[^>]*href="[^"]*blk%2Floader"/,
+    /class="run-blockers"><a class="run-blocker"[^>]*href="[^"]*blk%2Floader"/,
   );
+  assert.doesNotMatch(overridable, /experiment-gate-reasons|experiment-run-recommendation/);
   assert.doesNotMatch(blocked(false), /run-blockers/);
+  assert.match(blocked(false), /experiment-gate-reasons/);
 });
 
 test("without a continuation callback an ended episode only starts fresh", () => {

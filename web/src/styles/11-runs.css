@@ -27,6 +27,9 @@
     align-items: stretch;
     flex-direction: column;
   }
+  .experiment-run-health > strong {
+    white-space: normal;
+  }
   .experiment-run-actions {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
