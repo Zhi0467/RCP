@@ -1055,7 +1055,7 @@ subprocess success alone never proves completion.
 Team setup is one action. `can_start_setup` offers **Set up** to the
 authorizer, and `setup_running` reports the backend run; a poll replaces the
 view only with a newer revision or the same revision once that run ended. The
-page shows a status dot (grey waiting, pulsing blue while the run works, amber at
+page shows a status dot (grey waiting, pulsing in the accent colour while the run works, amber at
 a human stop), the button, Cancel, and one checklist row per machine and
 repository, a GitHub repository named by its owner/name. Agent CLIs share one
 fold with one line per CLI and machine, however many roles use it; it opens while

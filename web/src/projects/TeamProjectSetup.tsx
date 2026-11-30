@@ -38,6 +38,7 @@ import {
   runtimeOptions,
 } from "./providers";
 import {
+  agentCliFoldTone,
   agentCliRows,
   buildTeamProvisioningRequest,
   defaultRepositoryName,
@@ -1228,10 +1229,7 @@ function AgentCliFold({ rows }: { rows: AgentCliRow[] }) {
   useEffect(() => {
     if (needsAction) setOpen(true);
   }, [needsAction]);
-  const tone: AgentCliTone =
-    ready === rows.length
-      ? "ready"
-      : (rows.find((row) => row.tone !== "ready" && row.tone !== "waiting")?.tone ?? "waiting");
+  const tone = agentCliFoldTone(rows);
   return (
     <details
       className="provisioning-check provisioning-cli-fold"
@@ -1251,13 +1249,14 @@ function AgentCliFold({ rows }: { rows: AgentCliRow[] }) {
       </summary>
       <div className="provisioning-cli-rows">
         {rows.map((row) => (
-          <div key={row.key} className="provisioning-cli-row" title={row.detail ?? undefined}>
+          <div key={row.key} className="provisioning-cli-row" title={row.facts || undefined}>
             <span className={`provisioning-mark ${CLI_MARKS[row.tone]}`} />
             <span>
               {row.label}
               {row.version && <code>{row.version}</code>}
             </span>
             <span className={`provisioning-check-state ${CLI_MARKS[row.tone]}`}>{row.state}</span>
+            {row.detail && <p className="provisioning-check-note">{row.detail}</p>}
           </div>
         ))}
       </div>

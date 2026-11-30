@@ -376,6 +376,13 @@ export function listedSetupRequests(
 
 export type AgentCliTone = "ready" | "needs" | "failed" | "checking" | "waiting";
 
+const CLI_TONE_ORDER: AgentCliTone[] = ["needs", "failed", "checking", "waiting", "ready"];
+
+/** The fold's summary tone: a human action outranks a CLI still being checked. */
+export function agentCliFoldTone(rows: ReadonlyArray<Pick<AgentCliRow, "tone">>): AgentCliTone {
+  return CLI_TONE_ORDER.find((tone) => rows.some((row) => row.tone === tone)) ?? "ready";
+}
+
 export interface AgentCliRow {
   key: string;
   label: string;
@@ -383,6 +390,7 @@ export interface AgentCliRow {
   tone: AgentCliTone;
   state: string;
   detail: string | null;
+  facts: string;
 }
 
 const CLI_NEEDS_ORDER: ProviderCheckNeeds[] = [
@@ -410,7 +418,15 @@ export function agentCliRows(
   checks: ReadonlyArray<
     Pick<
       ProjectProvisioningProviderProjection,
-      "provider" | "provider_label" | "machine_id" | "ready" | "needs" | "version" | "diagnostic"
+      | "provider"
+      | "provider_label"
+      | "machine_id"
+      | "ready"
+      | "needs"
+      | "version"
+      | "diagnostic"
+      | "binary_path"
+      | "execution_account"
     >
   >,
   machineName: (machineId: string) => string,
@@ -429,14 +445,20 @@ export function agentCliRows(
         ? `${first.provider_label} · ${machineName(first.machine_id)}`
         : first.provider_label;
     const version = group.find((check) => check.version)?.version ?? null;
-    const detail = group.find((check) => check.diagnostic)?.diagnostic ?? null;
+    const proof = group.find((check) => check.binary_path);
+    const facts = [proof?.binary_path, proof?.execution_account].filter(Boolean).join("\n");
+    const row = { key, label, version, facts };
     const need = CLI_NEEDS_ORDER.find((item) => group.some((check) => check.needs === item));
     if (group.every((check) => check.ready))
-      return { key, label, version, tone: "ready", state: "Ready", detail: null };
-    if (need) return { key, label, version, tone: "needs", state: CLI_NEEDS_LABELS[need], detail };
-    if (detail) return { key, label, version, tone: "failed", state: "Needs attention", detail };
+      return { ...row, tone: "ready", state: "Ready", detail: null };
+    if (need) {
+      const detail = group.find((check) => check.needs === need)?.diagnostic ?? null;
+      return { ...row, tone: "needs", state: CLI_NEEDS_LABELS[need], detail };
+    }
+    const detail = group.find((check) => check.diagnostic)?.diagnostic ?? null;
+    if (detail) return { ...row, tone: "failed", state: "Needs attention", detail };
     return setupRunning
-      ? { key, label, version, tone: "checking", state: "Checking", detail: null }
-      : { key, label, version, tone: "waiting", state: "Waiting for setup", detail: null };
+      ? { ...row, tone: "checking", state: "Checking", detail: null }
+      : { ...row, tone: "waiting", state: "Waiting for setup", detail: null };
   });
 }

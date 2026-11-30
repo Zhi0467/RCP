@@ -626,7 +626,7 @@ class ProjectProvisioningProviderIntent(_StrictProvisioningModel):
 
 class ProjectProvisioningProviderCheckRecord(ProjectProvisioningProviderIntent):
     status: ProjectProvisioningCheckStatus = "pending"
-    needs: ProviderCheckNeeds | None = None
+    needs: ProviderCheckNeeds | None = Field(default=None, exclude_if=lambda value: value is None)
     binary_path: str | None = None
     version: str | None = Field(default=None, max_length=240)
     resolved_runtime_id: str | None = None

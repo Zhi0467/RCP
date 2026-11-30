@@ -24,6 +24,7 @@ import {
   stateRepositoryAfterRemoval,
   stateRepositoryAfterRename,
   withDefaultRepositoryName,
+  agentCliFoldTone,
   agentCliRows,
 } from "../src/projects/projectSetupModel.ts";
 import { appStylesheet, withResolvedTypeScale } from "./appStylesheet.mjs";
@@ -632,7 +633,18 @@ test("agent CLIs fold every role onto one row per CLI and machine, most basic ne
       ["Claude · GPU", "checking"],
     ],
   );
-  assert.equal(mixed[0].detail, "not signed in");
+  assert.equal(mixed[0].detail, null);
+  const signIn = agentCliRows(
+    [
+      check({ needs: "settings", diagnostic: "model" }),
+      check({ needs: "sign_in", diagnostic: "login" }),
+    ],
+    name,
+    false,
+  );
+  assert.equal(signIn[0].detail, "login");
+  assert.equal(agentCliFoldTone([{ tone: "checking" }, { tone: "needs" }]), "needs");
+  assert.equal(agentCliFoldTone([{ tone: "ready" }, { tone: "ready" }]), "ready");
   assert.equal(agentCliRows([check({ diagnostic: "old record" })], name, false)[0].tone, "failed");
   assert.equal(agentCliRows([check({})], name, false)[0].tone, "waiting");
 });
