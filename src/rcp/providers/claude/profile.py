@@ -19,6 +19,7 @@ from rcp.providers.base import (
     AgentStatusDelta,
     AgentSubagent,
     ModelChoice,
+    ProviderLatestSource,
     ProviderNativeUpdate,
     ProviderProfile,
     ProviderRuntime,
@@ -395,7 +396,12 @@ class ClaudeProfile(ProviderProfile):
     usage_profile = "claude.query.v1"
     local_session_roots_field = "claude_roots"
     remote_session_roots_field = "remote_claude_roots"
-    native_update = ProviderNativeUpdate(self_update_args=("update",))
+    native_update = ProviderNativeUpdate(
+        self_update_args=("update",),
+        latest=ProviderLatestSource(
+            "https://downloads.claude.ai/claude-code-releases/latest", "text"
+        ),
+    )
     session_format = ClaudeSessionFormat()
     autocompact_hint = f"auto, or {_AUTOCOMPACT_MIN_TOKENS} to {_AUTOCOMPACT_MAX_TOKENS} tokens"
     legacy_runtime_id = "claude.stream-json.v1"

@@ -27,13 +27,15 @@ _VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 _COMMIT = re.compile(r"[0-9a-f]{40}", re.ASCII)
 _ASSET_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", re.ASCII)
 _SUPERVISOR_WHEEL = re.compile(rf"rcp_supervisor-({_VERSION.pattern})-py3-none-any\.whl", re.ASCII)
-_GITHUB_HOSTS = {
-    "api.github.com",
-    "github.com",
-    "release-assets.githubusercontent.com",
-    "objects.githubusercontent.com",
-    "github-releases.githubusercontent.com",
-}
+_GITHUB_HOSTS = frozenset(
+    {
+        "api.github.com",
+        "github.com",
+        "release-assets.githubusercontent.com",
+        "objects.githubusercontent.com",
+        "github-releases.githubusercontent.com",
+    }
+)
 
 ReleaseStatus = Literal[
     "update_available", "current", "pinned", "unchecked", "failed", "off", "unknown"
@@ -67,15 +69,21 @@ def base_version(version: str | None) -> str | None:
     return base if _VERSION.fullmatch(base) else None
 
 
-def _numbers(version: str) -> tuple[int, ...]:
+def version_numbers(version: str) -> tuple[int, ...]:
     return tuple(map(int, version.split(".")))
 
 
-def _github_redirect(url: str) -> bool:
+def first_version(text: str) -> str | None:
+    """The first `X.Y.Z` in free text such as `codex-cli 0.172.0` or `rust-v0.172.0`."""
+    match = re.search(r"(?<![0-9.])" + _VERSION.pattern, text)
+    return match[0] if match else None
+
+
+def _allowed_redirect(url: str, hosts: frozenset[str]) -> bool:
     parsed = urlsplit(url)
     return (
         parsed.scheme == "https"
-        and parsed.hostname in _GITHUB_HOSTS
+        and parsed.hostname in hosts
         and parsed.port in (None, 443)
         and parsed.username is None
         and parsed.password is None
@@ -83,35 +91,54 @@ def _github_redirect(url: str) -> bool:
     )
 
 
-async def _metadata(client: httpx.AsyncClient, url: str) -> dict:
+async def read_bounded(
+    client: httpx.AsyncClient, url: str, *, redirect_hosts: frozenset[str], max_bytes: int
+) -> bytes:
+    """One uncompressed body of at most `max_bytes`, following only HTTPS redirects
+    to `redirect_hosts`."""
     for _ in range(limits.RELEASE_CHECK_MAX_REDIRECTS + 1):
         async with client.stream("GET", url) as response:
             if response.is_redirect:
                 target = str(response.url.join(response.headers["location"]))
-                if not _github_redirect(target):
-                    raise ValueError("release redirect is outside GitHub")
+                if not _allowed_redirect(target, redirect_hosts):
+                    raise ValueError(f"redirect from {response.url.host} is not allowed")
                 url = target
                 continue
             response.raise_for_status()
             if response.headers.get("content-encoding", "identity") != "identity":
-                raise ValueError("unexpected release content encoding")
+                raise ValueError("unexpected content encoding")
             body = bytearray()
             async for chunk in response.aiter_raw():
                 body.extend(chunk)
-                if len(body) > limits.RELEASE_CHECK_MAX_BYTES:
-                    raise ValueError("release metadata exceeds its size limit")
-            data = json.loads(body)
-            if not isinstance(data, dict):
-                raise ValueError("release metadata is not an object")
-            return data
-    raise ValueError("too many release redirects")
+                if len(body) > max_bytes:
+                    raise ValueError("response exceeds its size limit")
+            return bytes(body)
+    raise ValueError("too many redirects")
+
+
+async def _metadata(client: httpx.AsyncClient, url: str) -> dict:
+    data = json.loads(
+        await read_bounded(
+            client,
+            url,
+            redirect_hosts=_GITHUB_HOSTS,
+            max_bytes=limits.RELEASE_CHECK_MAX_BYTES,
+        )
+    )
+    if not isinstance(data, dict):
+        raise ValueError("release metadata is not an object")
+    return data
 
 
 class _UnknownVersion(ValueError):
     pass
 
 
-def _failure_reason(exc: BaseException) -> str:
+def failure_reason(
+    exc: BaseException,
+    source: str = "GitHub",
+    deadline: float = limits.RELEASE_CHECK_DEADLINE_SECONDS,
+) -> str:
     """A short reason safe to show and log: no response body, headers, or URL query."""
 
     if isinstance(exc, httpx.HTTPStatusError):
@@ -120,13 +147,13 @@ def _failure_reason(exc: BaseException) -> str:
             response.status_code in (403, 429)
             and response.headers.get("x-ratelimit-remaining") == "0"
         ):
-            return f"GitHub rate limit reached (HTTP {response.status_code})"
-        return f"GitHub answered HTTP {response.status_code}"
+            return f"{source} rate limit reached (HTTP {response.status_code})"
+        return f"{source} answered HTTP {response.status_code}"
     if isinstance(exc, (httpx.TimeoutException, TimeoutError)):
-        return f"no answer from GitHub within {limits.RELEASE_CHECK_DEADLINE_SECONDS} s"
+        return f"no answer from {source} within {deadline} s"
     detail = (str(exc).splitlines() or [""])[0][:200] or type(exc).__name__
     if isinstance(exc, httpx.TransportError | OSError):
-        return f"could not reach GitHub: {detail}"
+        return f"could not reach {source}: {detail}"
     # Our own validation messages, or a JSON decode error position.
     return detail
 
@@ -245,7 +272,8 @@ class ReleaseCheck:
                 # The update refuses until the supervisor is at least the release's.
                 if release_supervisor is not None and (
                     self._installed_supervisor is None
-                    or _numbers(release_supervisor) > _numbers(self._installed_supervisor)
+                    or version_numbers(release_supervisor)
+                    > version_numbers(self._installed_supervisor)
                 ):
                     supervisor = route.command(["rcp", "server", "supervisor", "update"], root=True)
                     command = f"{supervisor} && {command}"
@@ -288,7 +316,7 @@ class ReleaseCheck:
         try:
             version, commit, ready, supervisor = asyncio.run(self._lookup(companion))
         except (httpx.HTTPError, OSError, ValueError, TimeoutError, KeyError) as exc:
-            reason = _failure_reason(exc)
+            reason = failure_reason(exc)
             _LOG.warning("Release check failed (%s): %s", type(exc).__name__, reason)
             with self._lock:
                 self._notice = self._notice.model_copy(
@@ -303,7 +331,7 @@ class ReleaseCheck:
             with self._lock:
                 self._release_supervisor = supervisor
                 current = self._notice.current_version
-                newer = current is not None and _numbers(version) > _numbers(current)
+                newer = current is not None and version_numbers(version) > version_numbers(current)
                 self._notice = self._notice.model_copy(
                     update={
                         "status": "update_available" if newer else "current",
@@ -341,7 +369,7 @@ class ReleaseCheck:
                     companion
                     and not ready
                     and current is not None
-                    and _numbers(version) > _numbers(current)
+                    and version_numbers(version) > version_numbers(current)
                 ):
                     try:
                         data = await _metadata(client, f"{API_BASE}/tags/desktop-v{version}")

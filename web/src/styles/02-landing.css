@@ -691,6 +691,20 @@
   background: var(--landing-sheet);
   border-color: color-mix(in srgb, var(--landing-rule) 72%, var(--landing-ink));
 }
+.landing-space-settings.has-update {
+  position: relative;
+}
+.landing-space-settings.has-update::after {
+  background: var(--red);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--landing-paper);
+  content: "";
+  height: 8px;
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  width: 8px;
+}
 .landing-refresh + .landing-space-settings {
   margin-left: 8px;
 }

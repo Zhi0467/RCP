@@ -89,6 +89,7 @@ interface Props {
   onExitTeamSpace?: () => void;
   onOpenSpaceSettings?: (section?: SpaceSettingsSectionId) => void;
   onRefresh: () => Promise<unknown>;
+  cliUpdate?: boolean;
   onOpenSignIns?: (state: ProjectLoginNotice) => void;
   /** The page's voice session, which a thread's mic binds to that thread. */
   voice: VoiceAgent;
@@ -371,6 +372,7 @@ export function ProjectLanding({
   onExitTeamSpace,
   onOpenSpaceSettings,
   onRefresh,
+  cliUpdate = false,
   onOpenSignIns,
   voice,
   addTeamSpaceRequested = false,
@@ -653,7 +655,7 @@ export function ProjectLanding({
         </button>
         {onOpenSpaceSettings && (
           <button
-            className="landing-space-settings"
+            className={`landing-space-settings${cliUpdate ? " has-update" : ""}`}
             type="button"
             aria-label="Space settings"
             title="Space settings"

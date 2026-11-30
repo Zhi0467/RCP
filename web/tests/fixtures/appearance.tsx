@@ -98,6 +98,9 @@ function Fixture() {
       }}
       identityError={null}
       onRequestIdentityName={noop}
+      onOpenSpaceSettings={noop}
+      onRefresh={resolved}
+      cliUpdate={new URLSearchParams(window.location.search).has("cli-update")}
     />
   );
 }

@@ -52,6 +52,23 @@ def turns_using(store: AppStore, provider: ProviderId, machine_id: str) -> int:
     )
 
 
+def inside_home(binary_path: str | None, home: str) -> bool:
+    return binary_path is not None and PurePosixPath(binary_path).is_relative_to(
+        PurePosixPath(home)
+    )
+
+
+def auto_updated(space_kind: str, machine_id: str, binary_path: str | None, home: str) -> bool:
+    """Whether the daily pass keeps this executable current by itself.
+
+    The pass is scheduled only in team spaces and updates only backend binaries
+    `inside_home`.
+    """
+    return (
+        space_kind == "team" and machine_id == BACKEND_MACHINE_ID and inside_home(binary_path, home)
+    )
+
+
 def update_provider(
     store: AppStore,
     launcher: AgentLauncher,
@@ -102,7 +119,7 @@ def auto_update_providers(
         if stop.is_set():
             return
         binary = launcher.provider_binary(provider, BACKEND_MACHINE_ID) or target.discover(provider)
-        if binary is None or not PurePosixPath(binary).is_relative_to(PurePosixPath(target.home)):
+        if not inside_home(binary, target.home):
             continue
         try:
             change = update_provider(
