@@ -1501,7 +1501,7 @@ test("a pause for the human resumes with its unused turns, even on a branch card
   assert.doesNotMatch(html, /experiment-run-button/);
 });
 
-test("an open Blocker disables Resume unless the member may override it", () => {
+test("an open Blocker disables Resume unless the continue action offers an override", () => {
   const paused = episode({ status: "needs_action", ending: "human_pause", can_continue: true });
   const blocked = (readyWithOverride) =>
     render(

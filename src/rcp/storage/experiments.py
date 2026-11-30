@@ -2866,6 +2866,7 @@ class ExperimentStoreMixin(StoreMixinBase):
             resolved_skill_packages=binding_request.get("resolved_skill_packages") or [],
             run_on=(episode.machine_id if episode is not None else None)
             or _optional_str(binding_request.get("run_on")),
+            stage_machine_id=episode.stage_machine_id if episode is not None else None,
             run_truth_scope=(
                 [str(item) for item in root_request["run_truth_scope"]]
                 if isinstance(root_request.get("run_truth_scope"), list)

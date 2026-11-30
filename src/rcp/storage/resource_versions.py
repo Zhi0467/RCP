@@ -337,6 +337,9 @@ def migrate_agent_mail_chat_versions(connection: sqlite3.Connection) -> None:
     """
     for event in ("insert", "update", "delete"):
         connection.execute(f"DROP TRIGGER resource_auto_research_messages_{event}")
+        connection.execute(
+            f"DROP TRIGGER IF EXISTS resource_auto_research_messages_agent_threads_{event}"
+        )
     _install_auto_research_message_versions(connection, worker_chat=True)
     install_agent_thread_version(
         connection,

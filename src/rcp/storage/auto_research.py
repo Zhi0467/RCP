@@ -61,9 +61,11 @@ _LEGACY_AUTO_RESEARCH_TABLES: tuple[tuple[str, str], ...] = (
 )
 
 _CHAT_EPISODES = (
-    "FROM episodes AS e WHERE e.project_id=:project AND (e.agent_id=:chat OR "
-    "(e.agent_id IS NULL AND e.continues_episode_id IN (SELECT episode_id FROM episodes "
-    "WHERE project_id=:project AND agent_id=:chat)))"
+    "FROM episodes AS e WHERE e.episode_id IN ("
+    "SELECT episode_id FROM episodes WHERE agent_id=:chat AND project_id=:project "
+    "UNION SELECT continued.episode_id FROM episodes AS chat "
+    "JOIN episodes AS continued ON continued.continues_episode_id=chat.episode_id "
+    "WHERE chat.agent_id=:chat AND chat.project_id=:project AND continued.agent_id IS NULL)"
 )
 
 
@@ -71,7 +73,10 @@ def migrate_agent_mail(connection: sqlite3.Connection) -> None:
     """Index the episodes a chat runs, and move the chat's watermarks on its mail."""
     from rcp.storage.resource_versions import migrate_agent_mail_chat_versions
 
-    connection.execute("CREATE INDEX episodes_project_agent ON episodes(project_id, agent_id)")
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS episodes_chat ON episodes(agent_id, project_id) "
+        "WHERE agent_id IS NOT NULL"
+    )
     migrate_agent_mail_chat_versions(connection)
 
 

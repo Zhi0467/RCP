@@ -10,10 +10,11 @@ import "../../src/styles.css";
 
 /**
  * A chat dock with one Experiment run paused for its human beside a running
- * Auto-research run. `?view=menu` draws the running run's controls as a menu.
+ * Auto-research run; only its open Blocker holds the Experiment, so the member may
+ * resume it anyway. `?view=menu` draws the running run's controls as a menu.
  */
 const ended = new Date().toISOString();
-const paused = withEpisodeAnswers(
+const answered = withEpisodeAnswers(
   {
     ...base,
     mode: "experiment_loop",
@@ -30,6 +31,15 @@ const paused = withEpisodeAnswers(
   },
   "A long Experiment title that wraps beside its state",
 ) as unknown as Episode;
+const paused: Episode = {
+  ...answered,
+  presentation: {
+    ...answered.presentation,
+    actions: answered.presentation.actions.map((action) =>
+      action.kind === "continue" ? { ...action, override_blocker_ids: ["blk/loader"] } : action,
+    ),
+  },
+};
 const running = withEpisodeAnswers({
   ...base,
   episode_id: "episode/beta",

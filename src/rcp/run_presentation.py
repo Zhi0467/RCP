@@ -7,9 +7,10 @@ and session rules. No surface keeps a second label, tone, or status table.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from rcp.episode_health import (
     EpisodeBlockedReason,
@@ -98,6 +99,10 @@ class RunAction(BaseModel):
     operation_id: str | None = None
     report_episode_id: str | None = None
     node_id: str | None = None
+    override_blocker_ids: list[str] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
+    """On ``continue``: the open Blockers a member's override would carry it past."""
 
 
 class RunPresentation(BaseModel):
@@ -173,6 +178,7 @@ def run_actions(
     can_continue: bool,
     report_episode_id: str | None,
     start_node_id: str | None = None,
+    override_blocker_ids: Sequence[str] = (),
 ) -> list[RunAction]:
     actions: list[RunAction] = []
     if task_control is not None and control_task_id is not None:
@@ -180,7 +186,13 @@ def run_actions(
             RunAction(kind=task_control, episode_id=episode_id, operation_id=control_task_id)
         )
     if can_continue:
-        actions.append(RunAction(kind="continue", episode_id=episode_id))
+        actions.append(
+            RunAction(
+                kind="continue",
+                episode_id=episode_id,
+                override_blocker_ids=list(override_blocker_ids),
+            )
+        )
     if start_node_id is not None:
         actions.append(RunAction(kind="start", node_id=start_node_id))
     if can_stop:

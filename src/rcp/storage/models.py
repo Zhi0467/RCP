@@ -3096,6 +3096,7 @@ class ExperimentLoopRuntime(BaseModel):
     model: str | None = None
     reasoning: str | None = None
     run_on: str | None = None
+    stage_machine_id: str | None = None
     run_truth_scope: list[str] | None = None
     workflow_ids: list[str] = Field(default_factory=list)
     skill_ids: list[str] = Field(default_factory=list)

@@ -25,7 +25,7 @@ from rcp.api.episodes import _episode_for_http, child_experiment_on_owned_branch
 from rcp.api.graph_changes import require_graph_edit_admission
 from rcp.api.identity import IdentityAccess
 from rcp.background import BackgroundAgentTasks
-from rcp.control import ExperimentControlState, experiment_open_blocker_ids, governing_links
+from rcp.control import ExperimentControlState, blocker_override_offer, governing_links
 from rcp.core.models import AuthorizedHuman, Experiment
 from rcp.core.transition_models import GraphTargetRef
 from rcp.history.branches import canonical_branch_id
@@ -639,28 +639,35 @@ def _prepare_experiment_continuation(
         node_id,
         graph_target=source.graph_target,
     )
-    open_blockers = experiment_open_blocker_ids(state, node_id)
-    overriding = (
-        control.ready_with_override
-        and bool(open_blockers)
-        and set(open_blockers) <= set(override_blocker_ids)
-    )
+    pinned = RunRequest.model_validate(last_turn.request)
+    # The saved stage is frozen on one card; a turn on another card cannot reach it.
+    if (pinned.run_on or target_service.manifest.base_machine) != experiment.stage_machine_id:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "The saved stage is not on the machine this project's agents run on now, so the "
+                "session cannot be resumed. Start a new episode instead."
+            ),
+        )
+    offer = blocker_override_offer(control, stage_reachable=True)
+    overriding = bool(offer) and set(offer) <= set(override_blocker_ids)
+    open_blockers = offer if overriding else []
     if not (control.ready or overriding):
-        if control.ready_with_override:
+        if offer:
             raise HTTPException(
                 status_code=409,
                 detail={
                     "code": CONTINUATION_BLOCKED,
                     "message": " ".join(control.reasons),
-                    "blocker_ids": open_blockers,
+                    "blocker_ids": offer,
                 },
             )
         raise HTTPException(status_code=409, detail=" ".join(control.reasons))
     episode_id = str(uuid.uuid4())
-    request = RunRequest.model_validate(last_turn.request).model_copy(
+    request = pinned.model_copy(
         update={
-            "message": _continuation_message(node_id, note, open_blockers if overriding else []),
-            "control_overridden_blocker_ids": open_blockers if overriding else [],
+            "message": _continuation_message(node_id, note, open_blockers),
+            "control_overridden_blocker_ids": open_blockers,
             "browser_requested": source.browser_requested,
             "session_id": experiment.native_session_id,
             "chat_id": experiment.chat_id,
@@ -680,20 +687,11 @@ def _prepare_experiment_continuation(
             "resolved_provider_skills": [],
         }
     )
-    # The saved stage is frozen on one card; a turn on another card cannot reach it.
-    if (request.run_on or target_service.manifest.base_machine) != experiment.stage_machine_id:
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                "The saved stage is not on the machine this project's agents run on now, so the "
-                "session cannot be resumed. Start a new episode instead."
-            ),
-        )
     return _PreparedContinuation(
         request=request,
         stage_machine_id=experiment.stage_machine_id,
         stage_root=experiment.stage_root,
-        overridden_blocker_ids=open_blockers if overriding else [],
+        overridden_blocker_ids=open_blockers,
     )
 
 

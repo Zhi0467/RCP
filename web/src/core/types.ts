@@ -902,6 +902,8 @@ export interface RunAction {
   report_episode_id: string | null;
   /** The Experiment a new episode starts on. */
   node_id: string | null;
+  /** On `continue`: the open Blockers a member's override would carry it past. */
+  override_blocker_ids?: string[];
 }
 
 /** The server-decided display of one run; every surface renders it as published. */

@@ -90,13 +90,8 @@ export function EpisodeControls({
       ? (actions.find((action) => action.kind === "continue") ?? null)
       : null;
   const stopPending = Boolean(experimentControl?.stop_pending);
-  const overrideBlockers = Boolean(
-    continueAction &&
-    experimentControl &&
-    !experimentControl.can_start &&
-    experimentControl.ready_with_override &&
-    !experimentControl.stop_pending,
-  );
+  const overrideBlockerIds = stopPending ? [] : (continueAction?.override_blocker_ids ?? []);
+  const overrideBlockers = overrideBlockerIds.length > 0;
   const continuationReady =
     continueAction !== null &&
     (!experimentControl ||
@@ -135,11 +130,7 @@ export function EpisodeControls({
   const submitContinuation = async () => {
     if (turns === null || continuationBlocked || !onContinue) return;
     await report(async () => {
-      await onContinue(
-        continueId,
-        turns,
-        overrideBlockers ? (experimentControl?.blocker_ids ?? []) : [],
-      );
+      await onContinue(continueId, turns, overrideBlockerIds);
       onAdditionalTurnsChange("");
     });
   };
@@ -155,7 +146,7 @@ export function EpisodeControls({
       : `${parsedAdditionalTurns !== null ? `Add ${parsedAdditionalTurns} turns` : "Add turns"}${
           overrideBlockers ? " anyway" : ""
         }`;
-  const continueTitle = overrideBlockers ? experimentControl?.blocker_ids.join(", ") : undefined;
+  const continueTitle = overrideBlockers ? overrideBlockerIds.join(", ") : undefined;
   const turnsInput = continueAction && resumeTurns === null && (
     <input
       type="number"

@@ -567,6 +567,36 @@ def test_continue_resumes_an_ended_experiment_episode_in_its_session(
     assert stored.authorized_by is not None
 
 
+def _continue_offer(control: dict) -> list[str]:
+    [action] = [item for item in control["presentation"]["actions"] if item["kind"] == "continue"]
+    return action.get("override_blocker_ids", [])
+
+
+def test_no_override_is_offered_when_the_saved_stage_is_out_of_reach(manifest, tmp_path) -> None:
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    loop = _Loop(app, invocation_ceiling=3)
+    append_fixture_patch(loop.service, open_gate_patch(blocker=True))
+    loop.start_episode()
+    loop.bind_session(tmp_path / "loop-stage", native_session_id="native-session-abc")
+    loop.settle_exhausted_ending(ending="human_pause")
+    with app.state.background_tasks.store.connection() as connection:
+        connection.execute(
+            "UPDATE experiment_episode_state SET machine_id='elsewhere' WHERE episode_id=?",
+            (loop.episode_id,),
+        )
+        connection.execute(
+            "UPDATE graph_runs SET request_json=json_set(request_json,'$.run_on','elsewhere') "
+            "WHERE operation_id='loop-root'"
+        )
+
+    paused = loop.control()
+    assert (paused["ready_with_override"], _continue_offer(paused)) == (False, [])
+    url = f"/api/projects/{loop.project_id}/episodes/{loop.episode_id}/continue"
+    refused = loop.client.post(url, json={"invocation_ceiling": 2, "request_id": str(uuid.uuid4())})
+    assert refused.status_code == 409, refused.text
+    assert not isinstance(refused.json()["detail"], dict)
+
+
 def test_resume_refuses_an_open_blocker_unless_the_member_overrides_it(
     manifest, tmp_path: Path
 ) -> None:
@@ -584,6 +614,7 @@ def test_resume_refuses_an_open_blocker_unless_the_member_overrides_it(
     paused = loop.control()
     assert (paused["ready"], paused["ready_with_override"]) == (False, True)
     assert paused["recommendation"] == "resolve_requirements"
+    assert _continue_offer(paused) == [BLOCKER_ID]
     url = f"/api/projects/{loop.project_id}/episodes/{loop.episode_id}/continue"
     body = {"invocation_ceiling": 3, "request_id": str(uuid.uuid4())}
 

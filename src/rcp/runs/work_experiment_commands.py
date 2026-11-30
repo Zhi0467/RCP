@@ -37,8 +37,10 @@ from rcp.runs.work_episode_controls import (
     control_own_turn,
     handle_work_episode_controls,
     intent_sha256,
+    member_spoke,
     previous_receipt,
     refuse_episode,
+    refuse_woken_override,
     stop_own_episode,
     turn_keyed_branch_id,
     turn_keyed_id,
@@ -184,6 +186,9 @@ def _schedule_work_experiment_resume(
     and this turn's Patch lands only when the turn ends, so nothing starts now.
     """
 
+    woken = refuse_woken_override(execution, request, override_blockers)
+    if woken is not None:
+        return woken
     store = execution.store
     task = store.agent_task(execution.operation_id)
     refusal = (
@@ -218,7 +223,7 @@ def _schedule_work_experiment_resume(
             override_blockers=override_blockers,
         )
     except EpisodeRefused as exc:
-        return refuse_episode(request, exc)
+        return refuse_episode(request, exc, offer_override=member_spoke(execution))
     request_id = turn_keyed_id(turn_lineage(execution), "resume", request.idempotency_key)
     store.record_agent_task_receipt(
         execution.operation_id,

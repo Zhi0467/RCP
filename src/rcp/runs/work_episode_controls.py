@@ -210,11 +210,40 @@ def _refuse(request: EpisodeCommandRequest, message: str, code: str | None) -> C
     )
 
 
-def refuse_episode(request: EpisodeCommandRequest, exc: EpisodeRefused) -> CommandResponse:
-    """The member control's refusal; one only open Blockers cause names the override flag."""
+OVERRIDE_NEEDS_MEMBER_TURN = "override_needs_member_turn"
+
+
+def member_spoke(execution: AgentTaskExecution) -> bool:
+    """Whether this turn carries the member's own words, not a watcher, mail or Bulletin wake."""
+    from rcp.runs.agent_schedules import member_turn
+
+    task = execution.store.agent_task(execution.operation_id)
+    return task is not None and member_turn(execution.store, task)
+
+
+def refuse_woken_override(
+    execution: AgentTaskExecution, request: EpisodeCommandRequest, override_blockers: bool
+) -> CommandResponse | None:
+    """The Blocker override is the member's word, so a woken turn cannot pass it."""
+
+    if not override_blockers or member_spoke(execution):
+        return None
+    return _refuse(
+        request,
+        f"{EPISODE_OVERRIDE_BLOCKERS[1]} needs a turn the member started. Tell the member; "
+        "they can continue it anyway from Runs or by replying here.",
+        OVERRIDE_NEEDS_MEMBER_TURN,
+    )
+
+
+def refuse_episode(
+    request: EpisodeCommandRequest, exc: EpisodeRefused, *, offer_override: bool = False
+) -> CommandResponse:
+    """The member control's refusal; on a member's turn, one only open Blockers cause
+    names the override flag."""
 
     message = str(exc)
-    if exc.code == CONTINUATION_BLOCKED:
+    if offer_override and exc.code == CONTINUATION_BLOCKED:
         message += (
             f" If the member confirms, run it again with {EPISODE_OVERRIDE_BLOCKERS[1]} "
             "to continue anyway."
@@ -234,11 +263,13 @@ def _attempt(
     request: EpisodeCommandRequest,
     default_code: str,
     action: Callable[[], CommandResponse],
+    *,
+    offer_override: bool = False,
 ) -> CommandResponse:
     try:
         return action()
     except EpisodeRefused as exc:
-        return refuse_episode(request, exc)
+        return refuse_episode(request, exc, offer_override=offer_override)
     except ValueError as exc:
         return _refuse(request, str(exc), default_code)
 
@@ -400,6 +431,9 @@ def handle_work_episode_controls(
     request_id = turn_keyed_id(lineage, arguments.action, request.idempotency_key)
     if arguments.action == "add_turns":
         assert arguments.invocation_limit is not None
+        woken = refuse_woken_override(execution, request, arguments.override_blockers)
+        if woken is not None:
+            return woken
         limit = arguments.invocation_limit
         note = None
         if arguments.body_file is not None:
@@ -431,7 +465,12 @@ def handle_work_episode_controls(
                 invocation_limit=continuation.invocation_ceiling,
             )
 
-        return _attempt(request, "episode_not_continuable", add_turns)
+        return _attempt(
+            request,
+            "episode_not_continuable",
+            add_turns,
+            offer_override=member_spoke(execution),
+        )
     assert arguments.body_file is not None
     if mailbox is None:
         return _unavailable(request, "Episode messages are unavailable for this turn.")

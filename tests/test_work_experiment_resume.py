@@ -13,6 +13,7 @@ from rcp.background import AgentTaskExecution
 from rcp.core.models import Patch
 from rcp.runs.experiment_admission import CONTINUATION_BLOCKED
 from rcp.runs.questions import work_command_handler
+from rcp.runs.work_episode_controls import OVERRIDE_NEEDS_MEMBER_TURN
 from rcp.runs.work_experiment_commands import start_scheduled_experiment_resumes
 from rcp.service import RunRequest, resolve_dispatch_authority
 from rcp.storage import AgentTaskRecord
@@ -61,6 +62,7 @@ def _work_turn(
     operation_id: str,
     chat_id: str | None = None,
     session_id: str | None = "native-session-abc",
+    trigger: str = "human",
 ):
     store = tasks.store
     now = store.now()
@@ -73,6 +75,7 @@ def _work_turn(
         session_id=session_id,
         message="Signed in again; carry on.",
         mode="work",
+        trigger=trigger,
     )
     store.create_agent_task(
         AgentTaskRecord(
@@ -184,6 +187,18 @@ def test_an_open_blocker_refuses_the_resume_unless_the_command_overrides_it(
         loop.project_id, EXPERIMENT_ID, graph_target=continuation.graph_target
     )
     assert runtime.overridden_blocker_ids == [BLOCKER_ID]
+
+
+def test_only_a_turn_the_member_started_may_override_blockers(manifest, tmp_path: Path) -> None:
+    loop, tasks, _stage, _seen = _paused_loop(manifest, tmp_path, open_gate_patch(blocker=True))
+    woken = _work_turn(loop, tasks, "work-woken", trigger="watcher")
+
+    refused = woken(_resume(loop.episode_id, "override", override=True))
+    assert refused.status == "invalid"
+    assert refused.result == {"code": OVERRIDE_NEEDS_MEMBER_TURN}
+    plain = woken(_resume(loop.episode_id, "plain"))
+    assert plain.result == {"code": CONTINUATION_BLOCKED}
+    assert EPISODE_OVERRIDE_BLOCKERS[1] not in (plain.message or "")
 
 
 def test_a_blocker_added_after_the_override_refuses_the_resume_at_settlement(

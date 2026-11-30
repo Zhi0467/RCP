@@ -455,14 +455,15 @@ def _blocker_gates(state: GraphState, experiment_id: str) -> list[tuple[str, str
     return gates
 
 
-def experiment_open_blocker_ids(state: GraphState, experiment_id: str) -> list[str]:
-    """The Blockers this Experiment is ``blocked_by`` that are still open."""
+def blocker_override_offer(control: ExperimentControlState, *, stage_reachable: bool) -> list[str]:
+    """The open Blockers a member's override would carry a continuation past.
 
-    return [
-        blocker_id
-        for _, blocker_id in _blocker_gates(state, experiment_id)
-        if blocker_id is not None
-    ]
+    Empty when the override would not succeed or is not needed: the episode is ready,
+    a Decision or operational gate refuses, or the saved stage is out of reach.
+    """
+    if control.ready or not control.ready_with_override or not stage_reachable:
+        return []
+    return list(control.blocker_ids)
 
 
 def experiment_graph_control(state: GraphState, experiment_id: str) -> ExperimentGraphControl:

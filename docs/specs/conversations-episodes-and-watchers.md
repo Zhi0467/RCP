@@ -962,8 +962,13 @@ with the open Blockers, or the Work chat's `--override-blockers`. The worker is
 often the one that must fix what its own Blocker describes, and without an override
 it could never run. The request names the Blocker ids the member saw
 (`override_blocker_ids`); the backend overrides only those and refuses when any
-other Blocker is open. A missing Blocker, a governing-Decision gate or an
-operational gate is never overridden. Answering a question with turns continues
+other Blocker is open. A missing Blocker, a governing-Decision gate, an
+operational gate or a saved stage out of reach is never overridden, and those
+refusals come first: `continuation_blocked` means open Blockers are the only
+refusal left. The same decision (`blocker_override_offer`) publishes the offer on
+the run's `continue` action as `override_blocker_ids`, and the Experiment
+control's `ready_with_override`; every surface that offers a continue shows
+**Resume anyway** from that action and sends those ids. Answering a question with turns continues
 without an override, so an open Blocker refuses it. The continuation's root request records the overridden ids
 (`control_overridden_blocker_ids`), and the episode's own watcher wakes skip
 exactly those for its whole life. A newly linked or different open Blocker still
@@ -1073,15 +1078,18 @@ wait for its human is also open to the chat the Experiment runs in, as before.
   `--override-blockers`, when only open Blockers refuse it, and
   `episode_not_resumable` otherwise. A graph gate this turn resolves must land in an
   earlier turn, since this turn's Patch lands only at its end. `--override-blockers`
-  is the member's explicit override; the command's check captures the Blocker ids
-  it covers, the receipt keeps them, and settlement refuses if any other Blocker
-  is open by then. An accepted resume starts only after the turn succeeds:
+  is the member's explicit override, so only a turn carrying the member's own
+  words may pass it (`member_turn`); a watcher, mail or Bulletin wake is refused
+  with `override_needs_member_turn` and is never told about the flag. The
+  command's check captures the Blocker ids it covers, the receipt keeps them, and
+  settlement refuses if any other Blocker is open by then. An accepted resume starts only after the turn succeeds:
   the episode usually resumes this chat's own session, and the turn's Patch lands
   at its end. A later failure is recorded on the turn and **Resume** stays offered. A paused Experiment tells its human to reply in its
   chat once the pause is resolved, and an Experiment-node chat's loop status
   carries the episode's ending.
 - `episode --add-turns <id> --invocation-limit <n> [--body-file <note>]
-  [--override-blockers]` is **Add N turns** on an ended episode of either mode. The continuation keeps the
+  [--override-blockers]` is **Add N turns** on an ended episode of either mode, its
+  override under the same member-turn rule. The continuation keeps the
   branch, code worktree and session, so it is how the chat restarts an episode on
   the same branch. The optional note reaches the continued agent first: an
   Experiment reads it in its first continued turn, and an orchestrator receives it
