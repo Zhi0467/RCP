@@ -3,7 +3,7 @@ import test from "node:test";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
-test("a paused Experiment in the dock resumes its unused turns from one compact row", async () => {
+test("a paused Experiment in the dock resumes its unused turns past its Blocker from one compact row", async () => {
   const server = await createServer({
     root: new URL("..", import.meta.url).pathname,
     logLevel: "silent",
@@ -41,6 +41,10 @@ test("a paused Experiment in the dock resumes its unused turns from one compact 
     await page.locator(".episode-run-card .approval-error").waitFor();
     assert.equal(continued.length, 1);
     assert.equal(continued[0].invocation_ceiling, 3);
+    assert.deepEqual(continued[0].override_blocker_ids, ["blk/loader"]);
+    const blocker = page.locator(".episode-run-card .run-blockers a");
+    assert.equal(await blocker.locator(".run-blocker-title").textContent(), "Loader crashes");
+    assert.match(await blocker.getAttribute("href"), /\/node\/blk%2Floader$/);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
     assert.deepEqual(errors, []);
   } finally {

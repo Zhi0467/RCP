@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -122,6 +122,9 @@ class ContinueEpisodeBody(BaseModel):
         min_length=1,
         max_length=EPISODE_TEXT_MAX_LENGTH,
         exclude_if=lambda v: v is None,
+    )
+    override_blocker_ids: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(
+        default_factory=list, max_length=100, exclude_if=lambda v: not v
     )
 
     @field_validator("request_id")

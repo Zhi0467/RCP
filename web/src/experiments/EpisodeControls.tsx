@@ -7,6 +7,7 @@ import type {
   RunPresentation,
 } from "../core/types";
 import { TaskActionButton, taskActionItem } from "../agents/taskActions";
+import { buildNotificationLink } from "../core/notificationLinks";
 import { OverflowMenu, type OverflowMenuItem } from "../ui/OverflowMenu";
 import { episodeCanSwitchProvider } from "./campaigns";
 import { authorizedInvocationCount, pausedResumeTurns } from "./runProjection";
@@ -32,7 +33,11 @@ interface Props {
   /** A surface offers only the controls it handles; an absent handler hides its offer. */
   onOperateTask?: (task: AgentTask, action: EpisodeTaskAction) => Promise<void>;
   onSwitchProvider?: (task: AgentTask) => void;
-  onContinue?: (episodeId: string, invocationCeiling: number) => Promise<void>;
+  onContinue?: (
+    episodeId: string,
+    invocationCeiling: number,
+    overrideBlockerIds?: readonly string[],
+  ) => Promise<void>;
   onStop?: (episodeId: string) => Promise<void>;
   onError?: (message: string | null) => void;
   /** `menu` draws the same offers as rows of one ⋯ menu. */
@@ -86,9 +91,14 @@ export function EpisodeControls({
       ? (actions.find((action) => action.kind === "continue") ?? null)
       : null;
   const stopPending = Boolean(experimentControl?.stop_pending);
+  const blockers = stopPending ? [] : (continueAction?.override_blockers ?? []);
+  const overrideBlockerIds = blockers.map((blocker) => blocker.node_id);
+  const overrideBlockers = blockers.length > 0;
   const continuationReady =
     continueAction !== null &&
-    (!experimentControl || (experimentControl.can_start && !experimentControl.stop_pending));
+    (!experimentControl ||
+      overrideBlockers ||
+      (experimentControl.can_start && !experimentControl.stop_pending));
   const resumeTurns = continueAction ? pausedResumeTurns(episode) : null;
   const canSwitchProvider =
     Boolean(onSwitchProvider && task && turnKind) &&
@@ -122,7 +132,7 @@ export function EpisodeControls({
   const submitContinuation = async () => {
     if (turns === null || continuationBlocked || !onContinue) return;
     await report(async () => {
-      await onContinue(continueId, turns);
+      await onContinue(continueId, turns, overrideBlockerIds);
       onAdditionalTurnsChange("");
     });
   };
@@ -132,10 +142,34 @@ export function EpisodeControls({
       ? "Resuming…"
       : "Adding turns…"
     : resumeTurns !== null
-      ? `Resume · ${resumeTurns} ${resumeTurns === 1 ? "turn" : "turns"}`
-      : parsedAdditionalTurns !== null
-        ? `Add ${parsedAdditionalTurns} turns`
-        : "Add turns";
+      ? overrideBlockers
+        ? "Resume anyway"
+        : `Resume · ${resumeTurns} ${resumeTurns === 1 ? "turn" : "turns"}`
+      : `${
+          parsedAdditionalTurns !== null
+            ? `Add ${parsedAdditionalTurns} ${parsedAdditionalTurns === 1 ? "turn" : "turns"}`
+            : "Add turns"
+        }${overrideBlockers ? " anyway" : ""}`;
+  const blockerLinks = episode && overrideBlockers && (
+    <span className="run-blockers">
+      {blockers.map((blocker) => (
+        <a
+          key={blocker.node_id}
+          className="run-blocker"
+          title={blocker.node_id}
+          href={buildNotificationLink({
+            projectId: episode.project_id,
+            target: episode.graph_target.kind === "main" ? "main" : episode.graph_target.branch_id,
+            kind: "node",
+            itemId: blocker.node_id,
+          })}
+        >
+          <span className="run-blocker-kind">Blocker</span>
+          <span className="run-blocker-title">{blocker.title}</span>
+        </a>
+      ))}
+    </span>
+  );
   const turnsInput = continueAction && resumeTurns === null && (
     <input
       type="number"
@@ -170,6 +204,7 @@ export function EpisodeControls({
       items.push({
         label: continueLabel,
         icon: resumeTurns !== null ? Play : Plus,
+        ...(overrideBlockers ? { title: blockers.map((blocker) => blocker.title).join(", ") } : {}),
         disabled: turns === null || continuationBlocked,
         onSelect: () => void submitContinuation(),
       });
@@ -211,6 +246,7 @@ export function EpisodeControls({
           Switch provider…
         </button>
       )}
+      {blockerLinks}
       {continueAction && (
         <form
           className="campaign-reauthorize"

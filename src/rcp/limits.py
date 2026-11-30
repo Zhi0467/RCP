@@ -216,6 +216,7 @@ CHAT_ARTIFACT_MAX_TOTAL_BYTES = 32 * 1024 * 1024
 # stays well inside the reusable stage mailbox's per-file artifact ceiling.
 AUTO_RESEARCH_MAIL_MAX_MESSAGES = 64
 AUTO_RESEARCH_MAIL_MAX_BYTES = min(1024 * 1024, CHAT_ARTIFACT_MAX_FILE_BYTES)
+AGENT_MAIL_DISPLAY_LIMIT = 200
 # Let settlements that land together coalesce and let a graph-condition wake fired by the
 # same settlement claim the notices first; every lifecycle wake waits at most this long.
 AUTO_RESEARCH_LIFECYCLE_WAKE_GRACE_SECONDS = 5.0
@@ -423,6 +424,7 @@ SERVER_KEEP_ALIVE_TIMEOUT_SECONDS = 75
 # long; then the process ends while it still holds its instance lock.
 SERVER_THREAD_DRAIN_TIMEOUT_SECONDS = 5.0
 BACKGROUND_TASKS_SHUTDOWN_TIMEOUT_SECONDS = 7.0
+PROJECT_SETUP_SHUTDOWN_TIMEOUT_SECONDS = 7.0
 # Project deletion waits this long for stopped task workers to exit; it covers
 # one remote provider stop (REMOTE_PROVIDER_STOP_TIMEOUT_SECONDS) plus SSH setup.
 PROJECT_DELETION_STOP_TIMEOUT_SECONDS = 30.0

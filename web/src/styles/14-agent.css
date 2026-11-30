@@ -497,7 +497,8 @@
   display: flex;
   margin-bottom: 0;
 }
-.chat-turn-trigger.handoff {
+.chat-turn-trigger.handoff,
+.chat-turn-trigger.mail {
   align-items: center;
   background: color-mix(in srgb, var(--cobalt) 10%, transparent);
   border-radius: 999px;
@@ -506,6 +507,15 @@
   font: 700 var(--type-3xs) / 1 var(--mono);
   margin-bottom: 8px;
   padding: 4px 8px;
+}
+.chat-mail-lead {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.chat-mail-lead .chat-turn-trigger {
+  margin: 0;
 }
 /* A handed-off turn's settlement: who ran it and how it ended. */
 .handoff-result {
@@ -634,6 +644,51 @@
 .entity-chip svg {
   color: var(--muted);
   flex: none;
+}
+.run-blockers {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.run-blocker {
+  align-items: baseline;
+  background: color-mix(in srgb, var(--coral) 10%, var(--sheet));
+  border: 1px solid color-mix(in srgb, var(--coral) 40%, transparent);
+  border-radius: 5px;
+  color: var(--ink);
+  display: inline-flex;
+  font-size: var(--type-xs);
+  gap: 5px;
+  line-height: 1.35;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 6px;
+  text-decoration: none;
+}
+.run-blocker:hover {
+  background: color-mix(in srgb, var(--coral) 18%, var(--sheet));
+}
+.run-blocker-kind {
+  color: var(--coral);
+  flex: none;
+  font-size: var(--type-2xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.run-blocker-title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.approval-actions:has(.run-blockers) {
+  flex-wrap: wrap;
+}
+.approval-actions .run-blockers {
+  flex-basis: 100%;
+  order: -1;
 }
 
 /* ---------- Approval card: the question card that carries a protected act ---------- */

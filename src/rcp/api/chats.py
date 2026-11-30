@@ -4,7 +4,7 @@ import heapq
 import uuid
 from collections.abc import Iterable
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import (
     APIRouter,
@@ -586,6 +586,55 @@ def chats(
     )
 
 
+def _with_received_mail(
+    store: AppStore,
+    project_id: str,
+    chat_id: str,
+    summary: dict[str, Any],
+    transcript: ChatTranscript | None,
+) -> ChatTranscript | None:
+    """Interleave the Experiment mail this chat claimed.
+
+    Mail sits just before the first line of the turn that claimed it, or by delivery
+    time when that turn shows no line.
+    """
+    delivered = sorted(
+        store.agent_mail(project_id, chat_id, delivered=True),
+        key=lambda item: item.delivered_at or "",
+    )
+    if not delivered:
+        return transcript
+    lines = transcript.messages if transcript is not None else []
+    shown_operations = {line.operation_id for line in lines if line.operation_id is not None}
+    anchored: dict[str, list[ChatMessage]] = {}
+    timed: list[ChatMessage] = []
+    for item in delivered:
+        message = ChatMessage(
+            message_id=item.message_id,
+            role="user",
+            source="mail",
+            sender_name=item.sender_name,
+            text=item.body,
+            timestamp=item.delivered_at or item.created_at,
+        )
+        claimed_by = item.delivery_operation_id
+        if claimed_by is not None and claimed_by in shown_operations:
+            anchored.setdefault(claimed_by, []).append(message)
+        else:
+            timed.append(message)
+    messages: list[ChatMessage] = []
+    for line in heapq.merge(
+        timed, lines, key=lambda message: datetime.fromisoformat(message.timestamp)
+    ):
+        if line.operation_id is not None:
+            messages.extend(anchored.pop(line.operation_id, []))
+        messages.append(line)
+    update = {"message_count": len(messages), "messages": messages}
+    if transcript is None:
+        return ChatTranscript.model_validate({**summary, **update})
+    return transcript.model_copy(update=update)
+
+
 @router.get(
     "/api/projects/{project_id}/chats/{chat_id}",
     response_model=ChatTranscript,
@@ -626,6 +675,8 @@ def chat(
             transcript = ChatTranscript.model_validate(
                 {**summary, "message_count": len(messages), "messages": messages}
             )
+    if summary is not None and summary["graph_target"] == service.history.graph_target.model_dump():
+        transcript = _with_received_mail(store, project_id, chat_id, summary, transcript)
     if (
         transcript is None
         and summary is not None

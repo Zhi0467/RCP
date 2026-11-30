@@ -292,6 +292,17 @@ const EMPTY_WATCHERS: WatcherRecord[] = [];
 /** A turn whose start failed after its view closed, kept for that view's Resend. */
 const unsentTurns = new Map<string, PendingChatTurn>();
 const EMPTY_HISTORY: ChatMessage[] = [];
+const transcriptLoads = new WeakMap<readonly ChatMessage[], number>();
+let transcriptLoadCount = 0;
+
+/** Numbers each accepted transcript read, so a read that changes no line still moves the strip. */
+function transcriptLoad(messages: readonly ChatMessage[]): number {
+  const known = transcriptLoads.get(messages);
+  if (known !== undefined) return known;
+  transcriptLoadCount += 1;
+  transcriptLoads.set(messages, transcriptLoadCount);
+  return transcriptLoadCount;
+}
 const NO_HEADER_ACTIONS: readonly ChatHeaderAction[] = [];
 
 // macOS dictation stops at 55 s, counting down the last 10; network dictation
@@ -382,7 +393,7 @@ export function AgentChatView({
   );
   const upcoming = useAgentUpcoming(
     !feed && (relatedTasks.length > 0 || historyMessages?.length) ? chatId : null,
-    revision ?? relatedTasks.at(-1)?.updated_at ?? null,
+    `${transcriptLoad(historyMessages)}:${revision ?? relatedTasks.at(-1)?.updated_at ?? ""}`,
   );
   const projectId = project?.id ?? null;
   const chatEndpoints = useMemo(
@@ -700,7 +711,10 @@ export function AgentChatView({
   const queue = feed ? feed.queue : (upcoming.state?.queue ?? null);
   const queueable = Boolean(
     queue &&
-    (relatedActive || queue.some((item) => item.kind === "handoff" || !item.refusal_reason)),
+    (relatedActive ||
+      queue.some(
+        (item) => item.kind === "handoff" || (item.kind === "message" && !item.refusal_reason),
+      )),
   );
   const apiBase = project ? `/api/projects/${encodeURIComponent(project.id)}` : "";
   const watchers = feed ? feed.watchers : hostWatchers;
@@ -1804,7 +1818,7 @@ export function AgentChatView({
     submitting || Boolean(stop) || sendBlocked || !(draftSendable || dictating || dockedCount);
   const stopSends =
     !submitting &&
-    !(queue?.length ?? 0) &&
+    !queue?.some((item) => item.kind !== "mail") &&
     !attachmentsUnready &&
     providerReady &&
     !dictating &&
@@ -2132,6 +2146,12 @@ export function AgentChatView({
             <>
               {line.source === "voice" && (
                 <Mic className="chat-message-source" size={12} aria-label="Said by voice" />
+              )}
+              {line.source === "mail" && (
+                <span className="chat-mail-lead">
+                  <span className="chat-turn-trigger mail">Message</span>
+                  <strong>{line.senderName}</strong>
+                </span>
               )}
               {line.source === "handoff" && (
                 <GitPullRequestArrow

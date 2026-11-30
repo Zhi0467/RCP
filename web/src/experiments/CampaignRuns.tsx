@@ -67,7 +67,11 @@ export function AutoResearchEpisodeCard({
   onInspectTask: (operationId: string) => void;
   onStop: (episodeId: string) => Promise<void>;
   onMerge: (episodeId: string, body: MergeEpisodeBody) => Promise<void>;
-  onContinue: (episodeId: string, invocationCeiling: number) => Promise<void>;
+  onContinue: (
+    episodeId: string,
+    invocationCeiling: number,
+    overrideBlockerIds?: readonly string[],
+  ) => Promise<void>;
   onSendMessage: (
     episodeId: string,
     body: string,

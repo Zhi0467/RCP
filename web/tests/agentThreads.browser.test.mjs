@@ -3294,6 +3294,87 @@ test("Stop with a typed message stops the turn and sends it as the next one", as
   });
 });
 
+test("mail waits in the strip, lands in the transcript, and leaves Steer and Stop and send alone", async () => {
+  await withFixture(async (browser, base) => {
+    for (const width of [1280, 390]) {
+      const page = await browser.newPage({
+        viewport: { width, height: width === 390 ? 844 : 900 },
+      });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await mockApi(page, []);
+      const mail = (id, refusal_reason) => ({
+        kind: "mail",
+        message_id: id,
+        sender_name: "Ada",
+        message: "Also log the gradient norm every 50 steps so we can see the spike",
+        created_at: ago(2),
+        refusal_reason,
+      });
+      await serveQueue(page, {
+        items: [mail("m1", null), mail("m2", "add_turns_to_deliver")],
+        posted: [],
+        deleted: [],
+      });
+      await page.route("**/api/agent-threads/moss/transcript", (route) =>
+        route.fulfill({
+          json: transcript("moss", [
+            ...mossTranscript.messages,
+            message("m0", "user", "Use the 8k baseline for the comparison", null, {
+              source: "mail",
+              sender_name: "Ada",
+              timestamp: ago(0),
+            }),
+          ]),
+        }),
+      );
+      const task = {
+        ...settled("op-moss"),
+        active: true,
+        settled: false,
+        finished: false,
+        attempt: 1,
+        can_pause: true,
+        can_steer: true,
+        steer_visible: true,
+        steer_turn_id: "turn-1",
+        status_message: "Working",
+      };
+      await page.route("**/api/agent-threads/moss/tasks/op-moss", (route) =>
+        route.fulfill({ json: task }),
+      );
+
+      await page.goto(`${base}#/agent/moss`);
+      const moss = page.getByRole("region", { name: "Moss" });
+      const rows = moss.locator(".thread-queue-row");
+      await rows.nth(1).waitFor();
+      assert.equal(await rows.count(), 2);
+      for (const row of await rows.all()) {
+        assert.equal(await row.locator(".chat-turn-trigger.mail").count(), 1);
+        assert.ok((await row.textContent()).includes("Ada"));
+        assert.equal(await row.getByRole("button").count(), 0);
+      }
+      assert.equal(await rows.nth(0).getAttribute("data-refused"), null);
+      assert.equal(await rows.nth(1).getAttribute("data-refused"), "");
+      assert.equal(await rows.nth(1).locator(".thread-queue-mark").count(), 1);
+
+      const line = moss.locator(".chat-human-message", { has: page.locator(".chat-mail-lead") });
+      await line.waitFor();
+      assert.equal(await line.locator(".chat-turn-trigger.mail").count(), 1);
+      assert.ok((await line.locator(".chat-mail-lead").textContent()).includes("Ada"));
+
+      await moss.getByRole("textbox", { name: "Message" }).fill("Answer now");
+      await moss.getByRole("button", { name: "Steer", exact: true }).waitFor();
+      await moss.getByRole("button", { name: "Stop and send", exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      await page.waitForTimeout(300);
+      await shoot(page, `thread-mail-${width}`);
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  });
+});
+
 test("a thread's job watchers show in the chat watcher bar, on a phone too", async () => {
   await withFixture(async (browser, base) => {
     const job = (watcher_id, check, purpose, extra = {}) => ({

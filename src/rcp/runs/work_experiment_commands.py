@@ -12,6 +12,7 @@ from rcp.agents.command_protocol import (
     ExperimentKickoffArguments,
 )
 from rcp.agents.staged_command_client import (
+    EPISODE_OVERRIDE_BLOCKERS,
     EPISODE_RESUME,
     episode_control_usage,
 )
@@ -30,11 +31,16 @@ from rcp.runs.experiment_admission import (
 )
 from rcp.runs.work_episode_controls import (
     _AUTO_RESEARCH_RECEIPT,
+    EpisodeRefused,
+    WorkEpisodeAct,
     chat_started_episode,
     control_own_turn,
     handle_work_episode_controls,
     intent_sha256,
+    member_spoke,
     previous_receipt,
+    refuse_episode,
+    refuse_woken_override,
     stop_own_episode,
     turn_keyed_branch_id,
     turn_keyed_id,
@@ -162,13 +168,17 @@ def handle_work_episode_command(
     episode = None if named is None else _newest_chain_member(execution.store, named)
     if episode is not None and (episode.mode == "auto_research" or episode.ending is None):
         return control_own_turn(execution, request, arguments.episode_id, "resume")
-    return _schedule_work_experiment_resume(execution, request, episode)
+    return _schedule_work_experiment_resume(
+        execution, request, episode, override_blockers=arguments.override_blockers
+    )
 
 
 def _schedule_work_experiment_resume(
     execution: AgentTaskExecution,
     request: EpisodeCommandRequest,
     episode: EpisodeRecord | None,
+    *,
+    override_blockers: bool,
 ) -> CommandResponse:
     """Record the resume of the chain's current episode; it starts once this turn succeeds.
 
@@ -176,6 +186,9 @@ def _schedule_work_experiment_resume(
     and this turn's Patch lands only when the turn ends, so nothing starts now.
     """
 
+    woken = refuse_woken_override(execution, request, override_blockers)
+    if woken is not None:
+        return woken
     store = execution.store
     task = store.agent_task(execution.operation_id)
     refusal = (
@@ -195,11 +208,31 @@ def _schedule_work_experiment_resume(
             message="This chat may control only an episode it started; tell the human to use Runs.",
             result={"code": "episode_not_started_here"},
         )
+    controls = execution.episode_controls
+    if controls is None:
+        return CommandResponse(
+            request_id=request.request_id,
+            status="unavailable",
+            message="Episode controls are unavailable for this turn.",
+        )
+    try:
+        overridden = controls.check_experiment_resume(
+            WorkEpisodeAct(
+                source_operation_id=execution.operation_id, episode_id=episode.episode_id
+            ),
+            override_blockers=override_blockers,
+        )
+    except EpisodeRefused as exc:
+        return refuse_episode(request, exc, offer_override=member_spoke(execution))
     request_id = turn_keyed_id(turn_lineage(execution), "resume", request.idempotency_key)
     store.record_agent_task_receipt(
         execution.operation_id,
         _RESUME_RECEIPT,
-        {"episode_id": episode.episode_id, "request_id": request_id},
+        {
+            "episode_id": episode.episode_id,
+            "request_id": request_id,
+            **({"override_blocker_ids": overridden} if overridden else {}),
+        },
         tier="diagnostic",
     )
     return CommandResponse(
@@ -224,16 +257,25 @@ def start_scheduled_experiment_resumes(
     task = store.agent_task(operation_id)
     if task is None or task.status != "succeeded":
         return
-    scheduled: dict[str, str] = {}
+    scheduled: dict[str, tuple[str, tuple[str, ...]]] = {}
     for receipt in store.agent_task_receipts_by_category(operation_id, _RESUME_RECEIPT):
-        scheduled.setdefault(str(receipt.payload["episode_id"]), str(receipt.payload["request_id"]))
-    for episode_id, request_id in scheduled.items():
+        payload = receipt.payload
+        granted = payload.get("override_blocker_ids")
+        scheduled.setdefault(
+            str(payload["episode_id"]),
+            (
+                str(payload["request_id"]),
+                tuple(str(item) for item in granted) if isinstance(granted, list) else (),
+            ),
+        )
+    for episode_id, (request_id, override_blocker_ids) in scheduled.items():
         try:
             resumer(
                 WorkExperimentResume(
                     source_operation_id=operation_id,
                     episode_id=episode_id,
                     request_id=request_id,
+                    override_blocker_ids=override_blocker_ids,
                 )
             )
         except Exception as exc:
@@ -556,12 +598,13 @@ def work_experiment_command_usage(client: str, profile_choices: str) -> str:
     return (
         'Experiment resume: when this chat\'s loop status shows ending "human_pause", that '
         "episode stopped to wait for its human. If the human's message says what it waited "
-        'for is done ("done" counts) or asks to continue, resolve what it waited for in your '
-        "Patch, then run "
-        f"`{client} {episode_control_usage(EPISODE_RESUME)}` with the loop status's "
-        "episode_id. Never tell the human to press a button for it: the episode resumes its "
-        "own session with its unused turns once this reply ends, after your Patch lands. Say "
-        "so in your reply.\n"
+        'for is done ("done" counts) or asks to continue, run '
+        f"`{client} {episode_control_usage(EPISODE_RESUME, optional=(EPISODE_OVERRIDE_BLOCKERS,))}` "
+        "with the loop status's episode_id. The command checks its gates at once, against the "
+        "graph before this turn's Patch: a Decision to decide or a Blocker to resolve must land "
+        "in an earlier turn's Patch, or pass the override flag for open Blockers. Never tell "
+        "the human to press a button for it: the episode resumes its own session with its "
+        "unused turns once this reply ends. Say so in your reply.\n"
         "Experiment change or continue: when the human wants more turns or a changed design "
         "for an Experiment this chat ran, fix the Experiment in your Patch if the design "
         "changes, then use the episode controls above in a later turn: message it while it "

@@ -7,9 +7,10 @@ and session rules. No surface keeps a second label, tone, or status table.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from rcp.episode_health import (
     EpisodeBlockedReason,
@@ -88,6 +89,15 @@ _DISPLAY: dict[RunState, tuple[str, RunTone]] = {
 _ENDED_STATUSES: frozenset[EpisodeStatus] = frozenset({"completed", "failed", "stopped"})
 
 
+class RunBlocker(BaseModel):
+    """An open Blocker a continue would override, as its card names it."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    node_id: str
+    title: str
+
+
 class RunAction(BaseModel):
     """One control a run offers now, with the exact record it acts on."""
 
@@ -98,6 +108,10 @@ class RunAction(BaseModel):
     operation_id: str | None = None
     report_episode_id: str | None = None
     node_id: str | None = None
+    override_blockers: list[RunBlocker] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
+    """On ``continue``: the open Blockers a member's override would carry it past."""
 
 
 class RunPresentation(BaseModel):
@@ -173,6 +187,7 @@ def run_actions(
     can_continue: bool,
     report_episode_id: str | None,
     start_node_id: str | None = None,
+    override_blockers: Sequence[RunBlocker] = (),
 ) -> list[RunAction]:
     actions: list[RunAction] = []
     if task_control is not None and control_task_id is not None:
@@ -180,7 +195,13 @@ def run_actions(
             RunAction(kind=task_control, episode_id=episode_id, operation_id=control_task_id)
         )
     if can_continue:
-        actions.append(RunAction(kind="continue", episode_id=episode_id))
+        actions.append(
+            RunAction(
+                kind="continue",
+                episode_id=episode_id,
+                override_blockers=list(override_blockers),
+            )
+        )
     if start_node_id is not None:
         actions.append(RunAction(kind="start", node_id=start_node_id))
     if can_stop:

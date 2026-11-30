@@ -57,7 +57,7 @@ from rcp.runs.auto_research_experiments import (
     AutoResearchExperimentLimitInvalid,
     AutoResearchMessageConflict,
 )
-from rcp.runs.experiment_loop import wake_experiment_for_mail
+from rcp.runs.experiment_loop import experiment_mail_wait, wake_experiment_for_mail
 from rcp.service import GraphUpdateResult, RunRequest
 from rcp.storage import (
     AgentTaskRecord,
@@ -642,19 +642,21 @@ def auto_research_command_effects(
             == "now"
         )
         child = store.episode(saved.episode_id)
-        final_turn = (
-            not woken
-            and child is not None
-            and child.control_node_id is not None
-            and child.invocations_used >= child.invocation_ceiling
+        wait = (
+            None
+            if woken or saved.delivered_at is not None or child is None
+            else experiment_mail_wait(store, child)
         )
         return AutoResearchCommandEffectResult(
             message=(
                 "The child Experiment wakes now to read this message."
                 if woken
-                else "The child Experiment is on its final turn, so it reads this message only "
-                "after a human adds turns; you cannot add them."
-                if final_turn
+                else "The child Experiment paused for a human, so it reads this message only "
+                "after a human resumes it."
+                if wait == "after_resume"
+                else "The child Experiment cannot run another turn, so it reads this message "
+                "only after a human adds turns; you cannot add them."
+                if wait == "after_added_turns"
                 else "The message waits for the child Experiment's next turn."
             ),
             result={
@@ -667,9 +669,7 @@ def auto_research_command_effects(
                     if saved.delivered_at is not None
                     else "now"
                     if woken
-                    else "after_added_turns"
-                    if final_turn
-                    else "next_turn"
+                    else wait or "next_turn"
                 ),
             },
         )

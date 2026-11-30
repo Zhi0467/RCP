@@ -334,11 +334,22 @@ export interface ProjectProvisioningRepositoryProjection {
   public_key_fingerprint: string | null;
   checked_at: string | null;
   diagnostic: string | null;
+  deploy_key_grant: ProjectProvisioningDeployKeyGrant | null;
 }
+
+export interface ProjectProvisioningDeployKeyGrant {
+  add_url: string;
+  title: string;
+  key: string;
+  fingerprint: string | null;
+}
+
+export type ProviderCheckNeeds = "install" | "update" | "sign_in" | "settings" | "connection";
 
 export interface ProjectProvisioningProviderProjection {
   profile: AgentExecutionProfile | LegacyAgentTaskKind;
   provider: ProviderId;
+  provider_label: string;
   runtime_id: string;
   model: string;
   reasoning: string;
@@ -346,6 +357,7 @@ export interface ProjectProvisioningProviderProjection {
   status: ProjectProvisioningCheckStatus;
   status_label: string;
   ready: boolean;
+  needs: ProviderCheckNeeds | null;
   binary_path: string | null;
   version: string | null;
   resolved_runtime_id: string | null;
@@ -384,6 +396,10 @@ export interface ProjectProvisioningResponse {
   status_label: string;
   next_action: string | null;
   can_run_setup: boolean;
+  can_start_setup: boolean;
+  /** The current stop is an agent CLI's own need, shown and fixed on its CLI row. */
+  provider_stop: boolean;
+  setup_running: boolean;
   can_review: boolean;
   can_cancel: boolean;
   target_space_id: string;
@@ -403,6 +419,7 @@ export interface ProjectProvisioningResponse {
   operator_action: ServerStep | null;
   operator_argv: string[];
   final_review: ProjectProvisioningFinalReview | null;
+  invitation_failures: { user_id: string; display_name: string | null }[];
   cancellation_disposition: ProjectProvisioningCancellationDisposition | null;
   revision: number;
   created_at: string;
@@ -891,6 +908,13 @@ export interface RunAction {
   report_episode_id: string | null;
   /** The Experiment a new episode starts on. */
   node_id: string | null;
+  /** On `continue`: the open Blockers a member's override would carry it past. */
+  override_blockers?: RunBlocker[];
+}
+
+export interface RunBlocker {
+  node_id: string;
+  title: string;
 }
 
 /** The server-decided display of one run; every surface renders it as published. */
@@ -912,6 +936,8 @@ export interface RunPresentation {
 export interface ExperimentControlState {
   ready: boolean;
   reasons: string[];
+  blocker_ids: string[];
+  ready_with_override: boolean;
   graph_reasons: string[];
   isolated_start_reasons: string[];
   invocations_used: number;
@@ -3159,9 +3185,11 @@ export interface ChatMessage {
   attachments: ChatAttachmentDescriptor[];
   /** Where a member message came from; absent means the composer. */
   source?: ChatMessageSource | null;
+  /** The member who sent mail, when `source` is `mail`. */
+  sender_name?: string | null;
 }
 
-export type ChatMessageSource = "voice" | "handoff" | "slack";
+export type ChatMessageSource = "voice" | "handoff" | "slack" | "mail";
 
 export interface ChatAttachmentDescriptor {
   attachment_id: string;
@@ -4229,6 +4257,14 @@ export type AgentThreadQueueItem =
       attachment_count?: number;
       /** The comment threads the message carries; Edit docks them at the composer again. */
       comment_thread_ids?: string[];
+    }
+  | {
+      kind: "mail";
+      message_id: string;
+      sender_name: string;
+      message: string;
+      created_at: string;
+      refusal_reason: "resume_to_deliver" | "add_turns_to_deliver" | null;
     };
 
 /** `GET /api/agent-threads/{thread_id}/queue`. */

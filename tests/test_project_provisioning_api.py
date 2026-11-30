@@ -394,7 +394,7 @@ def test_started_and_operator_action_requests_publish_backend_controls(tmp_path)
     assert action_projection["can_run_setup"] is True
     assert action_projection["can_review"] is False
     assert action_projection["can_cancel"] is True
-    assert action_projection["diagnostic"] == "The write grant is not ready yet."
+    assert action_projection["diagnostic"] is None
     assert action_projection["operator_action"] == action.model_dump(mode="json")
     projected = action_projection["operator_action"]
     command = next(item for item in projected["actions"] if item["kind"] == "command")

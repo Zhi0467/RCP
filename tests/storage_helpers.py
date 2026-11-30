@@ -113,6 +113,7 @@ def downgrade_resource_watermarks(connection: sqlite3.Connection) -> None:
             "ALTER TABLE projects ADD COLUMN state_remote INTEGER NOT NULL DEFAULT 0"
         )
     if any(row[1] == "agent_id" for row in connection.execute("PRAGMA table_info(episodes)")):
+        connection.execute("DROP INDEX IF EXISTS episodes_chat")
         connection.execute("ALTER TABLE episodes DROP COLUMN agent_id")
     if any(
         row[1] == "relays_question_id" for row in connection.execute("PRAGMA table_info(questions)")

@@ -582,7 +582,6 @@
 .add-repository strong {
   font-size: var(--type-2xs);
 }
-.team-machine-stack,
 .team-repository-stack {
   display: grid;
   gap: 13px;
@@ -718,7 +717,6 @@
   margin: 12px 0 18px;
 }
 .operator-route-card,
-.provisioning-events,
 .provisioning-operator-action,
 .provisioning-final-review {
   background: var(--sheet);
@@ -740,63 +738,17 @@
   gap: 8px;
   grid-template-columns: 1fr auto;
 }
-.provisioning-hint {
-  color: var(--muted);
-  font-size: var(--type-3xs);
-  margin: 8px 0 0;
-}
 .operator-route-card > p[role="alert"] {
   color: var(--red);
   font-size: var(--type-3xs);
   margin: 10px 0 0;
 }
-.provider-role-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.provider-role-chip {
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  font-family: var(--mono);
-  font-size: var(--type-3xs);
-  padding: 4px 10px;
-}
-.provider-role-chip.ready {
-  background: color-mix(in srgb, var(--sheet) 80%, var(--green));
-  border-color: var(--green);
-}
-.provider-role-chip.waiting {
-  background: var(--amber-soft);
-  border-color: var(--amber);
-}
-.provider-role-chip.failed {
-  background: var(--red-soft);
-  border-color: var(--red);
-}
-.provider-role-diagnostic {
-  color: var(--red);
-  font-size: var(--type-3xs);
-  margin: 8px 0 0;
-}
-.provisioning-events {
-  display: grid;
-  gap: 8px;
-}
-.provisioning-events > div {
-  display: grid;
-  font-size: var(--type-3xs);
-  gap: 6px;
-  grid-template-columns: minmax(90px, 0.28fr) minmax(0, 1fr);
-}
-.provisioning-events span,
 .provisioning-operator-action p {
   color: var(--ink-soft);
   line-height: 1.45;
 }
 .provisioning-operator-action h2,
-.provisioning-final-review h2,
-.provisioning-ledger h2 {
+.provisioning-final-review h2 {
   font-family: var(--editorial);
   font-size: var(--type-2xl);
   font-weight: 500;
@@ -808,10 +760,6 @@
   font-size: var(--type-3xs);
   font-weight: 700;
   margin-bottom: 10px;
-}
-.provisioning-ledger code {
-  overflow-wrap: anywhere;
-  white-space: normal;
 }
 
 /* A human stop: an ordered list of single actions. Commands and instructions
@@ -1006,29 +954,6 @@
   font-size: var(--type-3xs);
   margin: 0;
   overflow-wrap: anywhere;
-}
-.provisioning-ledger {
-  display: grid;
-  gap: 8px;
-}
-.provisioning-ledger h2 {
-  border-bottom: 1px solid var(--line);
-  margin-top: 18px;
-  padding-bottom: 8px;
-}
-.provisioning-ledger article {
-  background: var(--sheet);
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  display: grid;
-  font-size: var(--type-3xs);
-  gap: 5px;
-  padding: 10px;
-}
-.provisioning-ledger article > span,
-.provisioning-ledger article > p {
-  color: var(--ink-soft);
-  margin: 0;
 }
 .existing-manifest {
   align-items: flex-start;

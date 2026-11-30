@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable, Collection
+from dataclasses import dataclass
 from functools import partial
-from typing import Annotated
+from typing import Annotated, TypeVar, cast
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import UUID4
@@ -23,7 +25,7 @@ from rcp.api.episodes import _episode_for_http, child_experiment_on_owned_branch
 from rcp.api.graph_changes import require_graph_edit_admission
 from rcp.api.identity import IdentityAccess
 from rcp.background import BackgroundAgentTasks
-from rcp.control import ExperimentControlState, governing_links
+from rcp.control import ExperimentControlState, blocker_override_offer, governing_links
 from rcp.core.models import AuthorizedHuman, Experiment
 from rcp.core.transition_models import GraphTargetRef
 from rcp.history.branches import canonical_branch_id
@@ -34,6 +36,7 @@ from rcp.projects import ProjectCatalog
 from rcp.runs.agent_threads import task_owner
 from rcp.runs.auto_research_admission import require_auto_research_child_profile_pick
 from rcp.runs.experiment_admission import (
+    CONTINUATION_BLOCKED,
     ExperimentNotReady,
     PlanChanged,
     WorkExperimentResume,
@@ -290,37 +293,119 @@ def resume_work_experiment(
     """
 
     store = tasks.store
-    source = store.agent_task(resume.source_operation_id)
-    if source is None or source.authorized_by is None:
-        raise ValueError("The Work turn that asked for this has no human authorizer.")
-    project_id = source.project_id
-    authorizer = source.authorized_by
-    with operation_lock(project_id):
-        episode = store.episode(resume.episode_id)
+    source = _work_resume_source(store, resume.source_operation_id)
+    with operation_lock(source.project_id):
         existing = store.episode_continuation(resume.episode_id)
         if existing is not None and existing.continuation_request_id == resume.request_id:
             return existing
-        refusal = paused_experiment_refusal(project_id, episode, store)
-        if refusal is not None:
-            raise ValueError(refusal)
-        assert episode is not None
-        store.require_project_accepts_new_work(project_id)
-        if not store.is_project_member(project_id, authorizer.user_id):
-            raise ValueError("The human who sent this Work turn is no longer a project member.")
+        episode = _admit_work_resume(catalog, store, source, resume.episode_id)
         try:
-            get_project_writer(catalog, project_id).history.require_writable()
             return continue_experiment_episode(
-                project_id,
+                source.project_id,
                 episode,
                 invocation_ceiling=unused_turns(episode),
                 request_id=resume.request_id,
-                authorized_by=authorizer,
+                authorized_by=_authorizer(source),
                 catalog=catalog,
                 store=store,
                 background_tasks=tasks,
+                override_blocker_ids=resume.override_blocker_ids,
             )
         except HTTPException as exc:
-            raise ValueError(str(exc.detail)) from exc
+            detail: object = exc.detail
+            if isinstance(detail, dict):
+                detail = cast("dict[str, object]", detail).get("message")
+            raise ValueError(str(detail)) from exc
+
+
+def check_work_experiment_resume(
+    catalog: ProjectCatalog,
+    store: AppStore,
+    operation_lock: KeyedLocks,
+    source_operation_id: str,
+    episode_id: str,
+    *,
+    override_blockers: bool,
+) -> list[str]:
+    """Raise now what resuming ``episode_id`` once this Work turn succeeds would raise.
+
+    The turn's own Patch has not landed yet, so a gate it changes is judged as it stands.
+    A graph or session refusal is the continue route's own HTTP refusal. Returns the open
+    Blockers ``override_blockers`` covers, which settlement grants and may not exceed.
+    """
+
+    source = _work_resume_source(store, source_operation_id)
+    with operation_lock(source.project_id):
+        episode = _admit_work_resume(catalog, store, source, episode_id)
+        _, granted = with_blocker_override(
+            lambda blocker_ids: _prepare_experiment_continuation(
+                source.project_id,
+                episode,
+                invocation_ceiling=unused_turns(episode),
+                catalog=catalog,
+                store=store,
+                override_blocker_ids=blocker_ids,
+            ),
+            override=override_blockers,
+        )
+        return list(granted)
+
+
+_T = TypeVar("_T")
+
+
+def with_blocker_override(
+    attempt: Callable[[tuple[str, ...]], _T], *, override: bool
+) -> tuple[_T, tuple[str, ...]]:
+    """Run ``attempt`` granting no Blocker, then, when ``override`` and only open Blockers
+    refused it, once more granting exactly those Blockers. Returns the result and the grant.
+    """
+
+    try:
+        return attempt(()), ()
+    except HTTPException as exc:
+        detail: object = exc.detail
+        if not (override and isinstance(detail, dict)):
+            raise
+        refusal = cast("dict[str, object]", detail)
+        blocker_ids = refusal.get("blocker_ids")
+        if refusal.get("code") != CONTINUATION_BLOCKED or not isinstance(blocker_ids, list):
+            raise
+        granted = tuple(str(item) for item in blocker_ids)
+        return attempt(granted), granted
+
+
+def _work_resume_source(store: AppStore, source_operation_id: str) -> AgentTaskRecord:
+    source = store.agent_task(source_operation_id)
+    if source is None or source.authorized_by is None:
+        raise ValueError("The Work turn that asked for this has no human authorizer.")
+    return source
+
+
+def _authorizer(source: AgentTaskRecord) -> AuthorizedHuman:
+    assert source.authorized_by is not None
+    return source.authorized_by
+
+
+def _admit_work_resume(
+    catalog: ProjectCatalog, store: AppStore, source: AgentTaskRecord, episode_id: str
+) -> EpisodeRecord:
+    """The Work turn's member may resume this paused episode; the caller holds the lock."""
+
+    project_id = source.project_id
+    episode = store.episode(episode_id)
+    refusal = paused_experiment_refusal(project_id, episode, store)
+    if refusal is not None:
+        raise ValueError(refusal)
+    assert episode is not None
+    store.require_project_accepts_new_work(project_id)
+    if not store.is_project_member(project_id, _authorizer(source).user_id):
+        raise ValueError("The human who sent this Work turn is no longer a project member.")
+    try:
+        get_project_writer(catalog, project_id).history.require_writable()
+    except HTTPException as exc:
+        raise ValueError(str(exc.detail)) from exc
+    return episode
 
 
 def stop_bound_experiment_episode(
@@ -410,11 +495,17 @@ def stop_bound_experiment_episode(
         )
 
 
-def _continuation_message(node_id: str, note: str | None) -> str:
+def _continuation_message(node_id: str, note: str | None, open_blockers: list[str]) -> str:
     message = (
         f"Continue the bounded Experiment-loop for {node_id} in this same session "
         "with the additional turns the human authorized."
     )
+    if open_blockers:
+        message += (
+            f" First fix what the open Blockers on {node_id} describe: "
+            f"{', '.join(open_blockers)}. Record the fix as Evidence that `addresses` each one, "
+            "and tell the human to resolve it."
+        )
     if note is None:
         return message
     return (
@@ -434,24 +525,81 @@ def continue_experiment_episode(
     store: AppStore,
     background_tasks: BackgroundAgentTasks,
     note: str | None = None,
+    override_blocker_ids: Collection[str] = (),
 ) -> EpisodeRecord:
     """Add turns to an ended Experiment episode by resuming its bound session.
 
     The continuation is a new episode with its own ceiling, invocation 1 of
-    which resumes the source's native session inside the source's stage. It
-    reuses the Run path: the source's last turn request, re-pinned to the
-    current graph revision and Decision bundle. The session's chat keeps its
-    watchers. The caller holds the Experiment operation lock.
+    which resumes the source's native session inside the source's stage.
+    ``override_blocker_ids`` are the open Blockers ``authorized_by`` explicitly chose to
+    run past; any other open Blocker still refuses.
+    The caller holds the Experiment operation lock.
     """
 
-    node_id = source.control_node_id
-    if source.mode != "experiment_loop" or node_id is None:
-        raise HTTPException(status_code=409, detail="This is not an Experiment-loop episode.")
     existing = store.episode_continuation(source.episode_id)
     if existing is not None:
         if existing.continuation_request_id != request_id:
             raise HTTPException(status_code=409, detail="This episode has already been continued.")
         return existing
+    prepared = _prepare_experiment_continuation(
+        project_id,
+        source,
+        invocation_ceiling=invocation_ceiling,
+        catalog=catalog,
+        store=store,
+        note=note,
+        override_blocker_ids=override_blocker_ids,
+    )
+    try:
+        start_experiment_continuation(
+            background_tasks,
+            project_id,
+            prepared.request,
+            source=source,
+            authorized_by=authorized_by,
+            stage_machine_id=prepared.stage_machine_id,
+            stage_root=prepared.stage_root,
+            continuation_request_id=request_id,
+        )
+    except AgentTaskAdmissionConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    continuation = store.episode(prepared.request.control_episode_id or "")
+    if continuation is None:
+        raise HTTPException(status_code=409, detail="The continuation was not recorded.")
+    return continuation
+
+
+@dataclass(frozen=True)
+class _PreparedContinuation:
+    request: RunRequest
+    stage_machine_id: str | None
+    stage_root: str
+    overridden_blocker_ids: list[str]
+
+
+def _prepare_experiment_continuation(
+    project_id: str,
+    source: EpisodeRecord,
+    *,
+    invocation_ceiling: int,
+    catalog: ProjectCatalog,
+    store: AppStore,
+    note: str | None = None,
+    override_blocker_ids: Collection[str] = (),
+) -> _PreparedContinuation:
+    """Admit a member's continuation of an ended Experiment episode, or raise why not.
+
+    A refusal only open Blockers cause carries the code ``CONTINUATION_BLOCKED`` and
+    their ids, so the member can choose to override them.
+
+    It reuses the Run path: the source's last turn request, re-pinned to the
+    current graph revision and Decision bundle. The session's chat keeps its
+    watchers.
+    """
+
+    node_id = source.control_node_id
+    if source.mode != "experiment_loop" or node_id is None:
+        raise HTTPException(status_code=409, detail="This is not an Experiment-loop episode.")
     experiment = store.experiment_episode(source.episode_id)
     if (
         experiment is None
@@ -491,12 +639,35 @@ def continue_experiment_episode(
         node_id,
         graph_target=source.graph_target,
     )
-    if not control.ready:
+    pinned = RunRequest.model_validate(last_turn.request)
+    # The saved stage is frozen on one card; a turn on another card cannot reach it.
+    if (pinned.run_on or target_service.manifest.base_machine) != experiment.stage_machine_id:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "The saved stage is not on the machine this project's agents run on now, so the "
+                "session cannot be resumed. Start a new episode instead."
+            ),
+        )
+    offer = blocker_override_offer(control, stage_reachable=True)
+    overriding = bool(offer) and set(offer) <= set(override_blocker_ids)
+    open_blockers = offer if overriding else []
+    if not (control.ready or overriding):
+        if offer:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": CONTINUATION_BLOCKED,
+                    "message": " ".join(control.reasons),
+                    "blocker_ids": offer,
+                },
+            )
         raise HTTPException(status_code=409, detail=" ".join(control.reasons))
     episode_id = str(uuid.uuid4())
-    request = RunRequest.model_validate(last_turn.request).model_copy(
+    request = pinned.model_copy(
         update={
-            "message": _continuation_message(node_id, note),
+            "message": _continuation_message(node_id, note, open_blockers),
+            "control_overridden_blocker_ids": open_blockers,
             "browser_requested": source.browser_requested,
             "session_id": experiment.native_session_id,
             "chat_id": experiment.chat_id,
@@ -516,32 +687,12 @@ def continue_experiment_episode(
             "resolved_provider_skills": [],
         }
     )
-    # The saved stage is frozen on one card; a turn on another card cannot reach it.
-    if (request.run_on or target_service.manifest.base_machine) != experiment.stage_machine_id:
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                "The saved stage is not on the machine this project's agents run on now, so the "
-                "session cannot be resumed. Start a new episode instead."
-            ),
-        )
-    try:
-        start_experiment_continuation(
-            background_tasks,
-            project_id,
-            request,
-            source=source,
-            authorized_by=authorized_by,
-            stage_machine_id=experiment.stage_machine_id,
-            stage_root=experiment.stage_root,
-            continuation_request_id=request_id,
-        )
-    except AgentTaskAdmissionConflict as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    continuation = store.episode(episode_id)
-    if continuation is None:
-        raise HTTPException(status_code=409, detail="The continuation was not recorded.")
-    return continuation
+    return _PreparedContinuation(
+        request=request,
+        stage_machine_id=experiment.stage_machine_id,
+        stage_root=experiment.stage_root,
+        overridden_blocker_ids=open_blockers,
+    )
 
 
 @router.post("/api/projects/{project_id}/experiments/{node_id:path}/stop")

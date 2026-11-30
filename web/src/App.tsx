@@ -3661,12 +3661,20 @@ function MemberApp({
     }
   };
 
-  const requestEpisodeContinuation = async (episodeId: string, invocationCeiling: number) => {
+  const requestEpisodeContinuation = async (
+    episodeId: string,
+    invocationCeiling: number,
+    overrideBlockerIds: readonly string[] = [],
+  ) => {
     if (!apiBase || episodeAction) return;
     const finishEpisodeAction = beginEpisodeAction(`continue:${episodeId}`);
     if (!finishEpisodeAction) return;
     try {
-      const nextEpisode = await episodeActions.addTurns(episodeId, invocationCeiling);
+      const nextEpisode = await episodeActions.addTurns(
+        episodeId,
+        invocationCeiling,
+        overrideBlockerIds,
+      );
       replaceEpisode(nextEpisode);
       // Continuing ends one episode and starts its successor, so an exact route
       // pinned to the predecessor follows the run instead of handing off to History.
@@ -4577,7 +4585,7 @@ function MemberApp({
       </>
     );
   }
-  if (loading && !project)
+  if (loading && !project && !setupOpen)
     return (
       <div className="app-loading">
         <LoaderCircle className="spin" />
@@ -6010,8 +6018,10 @@ function MemberApp({
                 message,
               )
             }
-            onResumeExperiment={(episodeId, turns) =>
-              requestEpisodeContinuation(episodeId, turns).catch(() => undefined)
+            onResumeExperiment={(episodeId, turns, overrideBlockerIds) =>
+              requestEpisodeContinuation(episodeId, turns, overrideBlockerIds).catch(
+                () => undefined,
+              )
             }
             inheritedIsolation={
               activeBranchEpisode

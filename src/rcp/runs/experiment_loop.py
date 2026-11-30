@@ -219,6 +219,7 @@ def experiment_watcher_delivery_request(
         control_invocation_ceiling=admission.invocation_ceiling,
         control_decision_bundle=admission.decision_bundle,
         control_completion_criteria=runtime.completion_criteria,
+        control_overridden_blocker_ids=runtime.overridden_blocker_ids,
         workflow_ids=runtime.workflow_ids,
         skill_ids=runtime.skill_ids,
         invoked_workflow_ids=[],
@@ -317,6 +318,7 @@ def deliver_experiment_watchers(
             task_active=runtime.task_active,
             episode_exited=runtime.episode_exited,
             stop_requested=runtime.stop_requested,
+            overridden_blocker_ids=runtime.overridden_blocker_ids,
         )
         if admission is None:
             return
@@ -405,6 +407,34 @@ def _start_experiment_wake(
     return admitted
 
 
+def experiment_accepts_mail(runtime: ExperimentLoopRuntime) -> bool:
+    """Whether the Experiment can take another invocation, which claims waiting mail."""
+    return not (
+        runtime.paused
+        or runtime.episode_exited
+        or runtime.stop_requested
+        or runtime.invocation_ceiling is None
+        or runtime.invocations_used >= runtime.invocation_ceiling
+    )
+
+
+MailWait = Literal["after_resume", "after_added_turns"]
+
+
+def experiment_mail_wait(store: AppStore, episode: EpisodeRecord) -> MailWait | None:
+    """What the member must do before this Experiment's waiting mail is read, if anything."""
+    if episode.ending == "human_pause":
+        return "after_resume"
+    if episode.control_node_id is None:
+        return "after_added_turns"
+    runtime = store.experiment_loop_runtime(
+        episode.project_id, episode.control_node_id, graph_target=episode.graph_target
+    )
+    if runtime.episode_id != episode.episode_id or not experiment_accepts_mail(runtime):
+        return "after_added_turns"
+    return None
+
+
 def wake_experiment_for_mail(
     tasks: BackgroundAgentTasks, episode_id: str, *, cause: Literal["mail", "mention"]
 ) -> Literal["now", "next_turn"]:
@@ -436,12 +466,8 @@ def wake_experiment_for_mail(
     if (
         runtime.episode_id != episode.episode_id
         or runtime.chat_id is None
-        or runtime.paused
+        or not experiment_accepts_mail(runtime)
         or runtime.task_active
-        or runtime.episode_exited
-        or runtime.stop_requested
-        or runtime.invocation_ceiling is None
-        or runtime.invocations_used >= runtime.invocation_ceiling
         or runtime.run_on is None
         or experiment is None
         or experiment.machine_id != runtime.run_on
@@ -475,6 +501,7 @@ def wake_experiment_for_mail(
     if preflight.readiness != "ready":
         return "next_turn"
     assert preflight.session_id is not None
+    assert runtime.invocation_ceiling is not None
     admission = ExperimentInvocationAdmission(
         episode_id=episode.episode_id,
         invocation=runtime.invocations_used + 1,

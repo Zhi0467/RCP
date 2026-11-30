@@ -137,7 +137,9 @@ MENTION_WAKE_RULE = (
 MAIL_SEND_RULE = (
     f"{MAIL_WAKE_RULE} Add `--no-wake` to queue mail for the recipient's next turn without "
     "spending one. The result's `read_at` says which happened: `now` (it woke), `next_turn`, "
+    "`after_resume` (it paused for the member and reads it once they click Resume), "
     "`after_added_turns` (it has no turns left), or `delivered` (already in its hands). "
+    "Only `now` and `delivered` mean it will act without the member; say so plainly. "
     "An ended run takes no mail: continue it with a note instead."
 )
 MESSAGE_AUTHORITY_RULE = (
@@ -972,7 +974,7 @@ _INLINE_CONTINUATION_RULES = {
 # Bumped by hand when the stable policy prose of `discuss_task_contract` changes.
 DISCUSS_POLICY_VERSION = "discuss-v21"
 # Bumped by hand when the stable policy prose of `work_task_contract` changes.
-WORK_POLICY_VERSION = "work-v49"
+WORK_POLICY_VERSION = "work-v51"
 
 
 class PromptFactory:

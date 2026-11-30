@@ -55,7 +55,11 @@ interface Props {
     message?: string,
   ) => void;
   /** Add turns to the ended episode in its own session; absent where no episode can continue. */
-  onContinue?: (episodeId: string, invocationCeiling: number) => void;
+  onContinue?: (
+    episodeId: string,
+    invocationCeiling: number,
+    overrideBlockerIds?: readonly string[],
+  ) => void;
   onStopLoop: () => void;
   onRecover: (action: "resume" | "retry") => void;
   onSwitchProvider: () => void;
@@ -189,6 +193,10 @@ export function ExperimentRunDetail({
   const currentSummary = currentExperimentGuidance(node, "current_summary");
   const currentNextAction = currentExperimentGuidance(node, "next_action");
   const reauthorizing = health === "paused_at_limit" && !canContinue;
+  const overrideOffered = published.actions.some(
+    (action) => action.kind === "continue" && Boolean(action.override_blockers?.length),
+  );
+  const showReasons = !control.node_closed && control.reasons.length > 0 && !overrideOffered;
   const ceilingInput = editedCeiling ?? String(node.invocation_ceiling);
   const authorizedCeiling = authorizedInvocationCount(ceilingInput);
 
@@ -229,8 +237,8 @@ export function ExperimentRunDetail({
             onSwitchProvider={onSwitchProvider}
             onContinue={
               onContinue
-                ? async (id, turns) => {
-                    onContinue(id, turns);
+                ? async (id, turns, overrideBlockerIds) => {
+                    onContinue(id, turns, overrideBlockerIds);
                   }
                 : undefined
             }
@@ -282,7 +290,7 @@ export function ExperimentRunDetail({
                 !launch.ready ||
                 (reauthorizing && authorizedCeiling === null)
               }
-              reasonsId={control.reasons.length ? `${node.id}-run-requirements` : undefined}
+              reasonsId={showReasons ? `${node.id}-run-requirements` : undefined}
               onStart={() =>
                 onRun(
                   reauthorizing ? (authorizedCeiling ?? undefined) : undefined,
@@ -309,10 +317,12 @@ export function ExperimentRunDetail({
         />
       )}
 
-      <div className={`experiment-run-recommendation ${recommendation.step}`}>
-        <span className="eyebrow">Recommended next step</span>
-        <strong>{recommendation.label}</strong>
-      </div>
+      {!overrideOffered && (
+        <div className={`experiment-run-recommendation ${recommendation.step}`}>
+          <span className="eyebrow">Recommended next step</span>
+          <strong>{recommendation.label}</strong>
+        </div>
+      )}
 
       {timelineError && (
         <button
@@ -344,11 +354,12 @@ export function ExperimentRunDetail({
         />
       )}
 
-      {episode?.ending_diagnostic && (
-        <div className="campaign-run-error" role="alert">
-          {episode.ending_diagnostic}
-        </div>
-      )}
+      {episode?.ending_diagnostic &&
+        !(health === "paused_at_limit" && episode.ending === "exhausted") && (
+          <div className="campaign-run-error" role="alert">
+            {episode.ending_diagnostic}
+          </div>
+        )}
 
       {/* An ended episode explains itself through `ending_diagnostic` above. A
           live episode whose latest turn failed had the same explanation folded
@@ -398,7 +409,7 @@ export function ExperimentRunDetail({
         )}
       </p>
 
-      {control && !control.node_closed && control.reasons.length > 0 && (
+      {showReasons && (
         <ul
           id={`${node.id}-run-requirements`}
           className="experiment-gate-reasons"

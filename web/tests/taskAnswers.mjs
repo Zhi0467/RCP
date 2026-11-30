@@ -140,6 +140,7 @@ export function runActions({
   canContinue,
   reportEpisodeId,
   startNodeId = null,
+  overrideBlockers = [],
 }) {
   const action = (kind, fields) => ({
     kind,
@@ -152,7 +153,13 @@ export function runActions({
   const actions = [];
   if (taskControl && controlTaskId)
     actions.push(action(taskControl, { episode_id: episodeId, operation_id: controlTaskId }));
-  if (canContinue) actions.push(action("continue", { episode_id: episodeId }));
+  if (canContinue)
+    actions.push(
+      action("continue", {
+        episode_id: episodeId,
+        ...(overrideBlockers.length ? { override_blockers: overrideBlockers } : {}),
+      }),
+    );
   if (startNodeId) actions.push(action("start", { node_id: startNodeId }));
   if (canStop) actions.push(action("stop", { episode_id: episodeId }));
   if (reportEpisodeId) actions.push(action("open_report", { report_episode_id: reportEpisodeId }));
@@ -214,6 +221,10 @@ function experimentPresentation(control, title) {
       canContinue: Boolean(episode?.can_continue),
       reportEpisodeId: control.report_episode_id,
       startNodeId: control.ready ? (episode?.control_node_id ?? "experiment") : null,
+      overrideBlockers:
+        !control.ready && control.ready_with_override
+          ? (control.blocker_ids ?? []).map((id) => ({ node_id: id, title: id }))
+          : [],
     }),
   });
 }

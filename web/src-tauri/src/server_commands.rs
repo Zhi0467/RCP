@@ -17,6 +17,7 @@ use crate::team_connections::{ServerOperatorMode, ServerOperatorRoute, TeamConne
 const SYSTEM_SSH: &str = "/usr/bin/ssh";
 const INSTALLED_RCP: &str = "/usr/local/bin/rcp";
 const SYSTEM_SUDO: &str = "/usr/bin/sudo";
+const SSH_CONNECTION_FAILED: i32 = 255;
 const PROBE_REQUEST_ID: &str = "00000000-0000-0000-0000-000000000000";
 const PROBE_DIAGNOSTIC: &str = "request id must be a lowercase, hyphenated canonical UUID4";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -28,13 +29,6 @@ const TRANSFER_COPY_BUFFER_BYTES: usize = 1024 * 1024;
 const TRANSFER_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 const PROVISION_COMMAND: &str = "server project provision";
 const TRANSFER_IMPORT_COMMAND: &str = "server project transfer-import";
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ConfigureServerOperatorRouteRequest {
-    pub connection_id: String,
-    pub route: Option<ServerOperatorRoute>,
-}
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct ServerOperatorProbe {
@@ -68,20 +62,24 @@ pub struct TerminalLaunchResult {
     pub command: String,
 }
 
-pub fn configured_route(
-    connection: &TeamConnectionMetadata,
-) -> Result<&ServerOperatorRoute, String> {
+pub fn configured_route(connection: &TeamConnectionMetadata) -> ServerOperatorRoute {
     connection
         .operator_route
-        .as_ref()
-        .ok_or_else(|| "this team space has no saved server operator route".to_string())
+        .clone()
+        .unwrap_or_else(|| ServerOperatorRoute {
+            ssh_target: connection.ssh_target.clone(),
+            mode: match connection.ssh_target.split_once('@') {
+                Some(("rcp", _)) => ServerOperatorMode::DirectRcp,
+                _ => ServerOperatorMode::SudoRcp,
+            },
+        })
 }
 
 pub async fn probe(
     connection: &TeamConnectionMetadata,
     ssh_program: PathBuf,
 ) -> Result<ServerOperatorProbe, String> {
-    let route = configured_route(connection)?.clone();
+    let route = configured_route(connection);
     let argv = ssh_argv(&route, PROBE_REQUEST_ID, true);
     let output = time::timeout(
         PROBE_TIMEOUT,
@@ -94,7 +92,7 @@ pub async fn probe(
         connection_id: connection.connection_id.clone(),
         available,
         route,
-        diagnostic: (!available).then(|| probe_failure_message(output.exit_code)),
+        diagnostic: (!available).then(|| probe_failure_message(output.exit_code, &output.stderr)),
     })
 }
 
@@ -105,8 +103,8 @@ pub async fn run_project_provision(
     ssh_program: PathBuf,
 ) -> Result<(i32, usize), String> {
     validate_uuid4(request_id, "project provisioning request identity")?;
-    let route = configured_route(connection)?;
-    let argv = ssh_argv(route, request_id, true);
+    let route = configured_route(connection);
+    let argv = ssh_argv(&route, request_id, true);
     let mut child = command(&ssh_program, &argv)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -202,8 +200,8 @@ async fn run_project_transfer_import_with_idle_timeout(
         expected_archive_sha256,
         expected_archive_size_bytes,
     )?;
-    let route = configured_route(connection)?;
-    let argv = transfer_import_ssh_argv(route, request_id, true);
+    let route = configured_route(connection);
+    let argv = transfer_import_ssh_argv(&route, request_id, true);
     let mut child = Command::new(&ssh_program)
         .args(&argv)
         .stdin(Stdio::piped())
@@ -331,17 +329,6 @@ async fn run_project_transfer_import_with_idle_timeout(
     Ok((exit_code, events.len()))
 }
 
-pub fn terminal_argv(
-    connection: &TeamConnectionMetadata,
-    request_id: &str,
-) -> Result<Vec<String>, String> {
-    validate_uuid4(request_id, "project provisioning request identity")?;
-    Ok(interactive_ssh_argv(
-        configured_route(connection)?,
-        request_id,
-    ))
-}
-
 pub fn terminal_transfer_argv(
     connection: &TeamConnectionMetadata,
     request_id: &str,
@@ -349,7 +336,7 @@ pub fn terminal_transfer_argv(
 ) -> Result<Vec<String>, String> {
     validate_uuid4(request_id, "project transfer request identity")?;
     validate_terminal_archive_path(archive_path)?;
-    let remote = interactive_transfer_ssh_argv(configured_route(connection)?, request_id);
+    let remote = interactive_transfer_ssh_argv(&configured_route(connection), request_id);
     let path = archive_path
         .to_str()
         .ok_or_else(|| "the local transfer archive path is not valid UTF-8".to_string())?;
@@ -440,12 +427,6 @@ fn fixed_ssh_prefix(route: &ServerOperatorRoute, noninteractive: bool) -> Vec<St
         }
         argv.extend(["-u".into(), "rcp".into(), "-H".into()]);
     }
-    argv
-}
-
-fn interactive_ssh_argv(route: &ServerOperatorRoute, request_id: &str) -> Vec<String> {
-    let mut argv = vec![SYSTEM_SSH.into()];
-    argv.extend(ssh_argv(route, request_id, false));
     argv
 }
 
@@ -705,10 +686,14 @@ fn diagnostic_suffix(value: &str) -> String {
     }
 }
 
-fn probe_failure_message(exit_code: i32) -> String {
-    format!(
-        "The saved SSH operator route could not invoke the fixed RCP command noninteractively (exit {exit_code})."
-    )
+fn probe_failure_message(exit_code: i32, stderr: &str) -> String {
+    if exit_code == SSH_CONNECTION_FAILED {
+        "This login could not connect to the server.".into()
+    } else if stderr.contains("sudo") {
+        "This login needs a password for sudo on the server.".into()
+    } else {
+        format!("This login cannot run server setup (exit {exit_code}).")
+    }
 }
 
 fn shell_join(argv: &[String]) -> String {
@@ -989,14 +974,39 @@ mod tests {
     }
 
     #[test]
-    fn request_identity_and_terminal_text_cannot_be_shell_input() {
+    fn request_identity_cannot_be_shell_input() {
         assert!(validate_uuid4(REQUEST_ID, "request").is_ok());
         assert!(validate_uuid4("$(touch /tmp/no)", "request").is_err());
-        let argv = interactive_ssh_argv(&route(ServerOperatorMode::SudoRcp), REQUEST_ID);
+    }
+
+    #[test]
+    fn saved_operator_route_wins_over_the_login_default() {
+        let saved = connection(ServerOperatorMode::DirectRcp);
         assert_eq!(
-            shell_join(&argv),
-            "/usr/bin/ssh -- alice@lab-server /usr/bin/sudo -u rcp -H /usr/local/bin/rcp server project provision 11111111-1111-4111-8111-111111111111 --machine-readable"
+            configured_route(&saved),
+            route(ServerOperatorMode::DirectRcp)
         );
+    }
+
+    #[test]
+    fn missing_operator_route_defaults_to_the_connection_login() {
+        for (ssh_target, mode) in [
+            ("rcp@lab-server", ServerOperatorMode::DirectRcp),
+            ("alice@lab-server", ServerOperatorMode::SudoRcp),
+            ("rcpadmin@lab-server", ServerOperatorMode::SudoRcp),
+            ("lab-server", ServerOperatorMode::SudoRcp),
+        ] {
+            let mut saved = connection(ServerOperatorMode::DirectRcp);
+            saved.ssh_target = ssh_target.into();
+            saved.operator_route = None;
+            assert_eq!(
+                configured_route(&saved),
+                ServerOperatorRoute {
+                    ssh_target: ssh_target.into(),
+                    mode,
+                }
+            );
+        }
     }
 
     #[tokio::test]
@@ -1092,6 +1102,19 @@ mod tests {
 
         assert!(result.available);
         assert_eq!(result.route.mode, ServerOperatorMode::DirectRcp);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn probe_refuses_a_sudo_password_prompt() {
+        let (_directory, program) =
+            executable_script("printf '%s\\n' 'sudo: a password is required' >&2\nexit 1");
+        let result = probe(&connection(ServerOperatorMode::SudoRcp), program)
+            .await
+            .unwrap();
+
+        assert!(!result.available);
+        assert!(result.diagnostic.is_some());
     }
 
     #[cfg(unix)]

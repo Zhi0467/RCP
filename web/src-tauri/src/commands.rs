@@ -23,10 +23,7 @@ use crate::{
         ProjectTransferExportSelectionResult, ProjectTransferFinishResult,
         ProjectTransferPrepareRequest, ProjectTransferRunResult, TargetProviderSetupProjection,
     },
-    server_commands::{
-        self, ConfigureServerOperatorRouteRequest, ServerCommandRunResult, ServerOperatorProbe,
-        TerminalLaunchResult,
-    },
+    server_commands::{self, ServerCommandRunResult, ServerOperatorProbe, TerminalLaunchResult},
     team_connections::{RemovalResult, TeamConnectionMetadata, TeamConnectionState},
     team_session::{
         EnrollTeamConnectionRequest, EstablishedTeamSession, ExistingTeamConnectionRequest,
@@ -200,27 +197,6 @@ pub fn desktop_list_team_connections(
 }
 
 #[tauri::command]
-pub fn desktop_configure_server_operator_route(
-    window: WebviewWindow,
-    connections: State<'_, TeamConnectionState>,
-    lifecycle: State<'_, BackendState>,
-    request: ConfigureServerOperatorRouteRequest,
-) -> Result<TeamConnectionMetadata, String> {
-    let saved = connections.list()?;
-    let caller = window
-        .url()
-        .map_err(|error| format!("cannot inspect the current desktop origin: {error}"))?;
-    authorize_connection_repair_origin(
-        &caller,
-        &lifecycle.status()?.base_url,
-        &saved,
-        &request.connection_id,
-        cfg!(debug_assertions),
-    )?;
-    connections.set_operator_route(&request.connection_id, request.route)
-}
-
-#[tauri::command]
 pub async fn desktop_probe_server_operator(
     window: WebviewWindow,
     connections: State<'_, TeamConnectionState>,
@@ -239,70 +215,6 @@ pub async fn desktop_probe_server_operator(
     )?;
     let connection = saved_connection(&saved, &connection_id)?;
     server_commands::probe(connection, PathBuf::from("/usr/bin/ssh")).await
-}
-
-#[tauri::command]
-pub async fn desktop_run_project_provision(
-    window: WebviewWindow,
-    connections: State<'_, TeamConnectionState>,
-    sessions: State<'_, TeamSessionState>,
-    lifecycle: State<'_, BackendState>,
-    connection_id: String,
-    request_id: String,
-    on_event: Channel<Value>,
-) -> Result<ServerCommandRunResult, String> {
-    let saved = connections.list()?;
-    authorize_team_tunnel_origin(
-        &window
-            .url()
-            .map_err(|error| format!("cannot inspect the current desktop origin: {error}"))?,
-        &lifecycle.status()?.base_url,
-        &saved,
-        &connection_id,
-        cfg!(debug_assertions),
-    )?;
-    sessions.established(&connection_id)?;
-    let connection = saved_connection(&saved, &connection_id)?;
-    let (exit_code, event_count) = server_commands::run_project_provision(
-        connection,
-        &request_id,
-        &on_event,
-        PathBuf::from("/usr/bin/ssh"),
-    )
-    .await?;
-    let readback = sessions
-        .read_project_provisioning(&connections, &connection_id, &request_id)
-        .await?;
-    Ok(ServerCommandRunResult {
-        connection_id,
-        request_id,
-        exit_code,
-        event_count,
-        readback,
-    })
-}
-
-#[tauri::command]
-pub async fn desktop_open_project_provision_terminal(
-    window: WebviewWindow,
-    connections: State<'_, TeamConnectionState>,
-    lifecycle: State<'_, BackendState>,
-    connection_id: String,
-    request_id: String,
-) -> Result<TerminalLaunchResult, String> {
-    let saved = connections.list()?;
-    authorize_team_tunnel_origin(
-        &window
-            .url()
-            .map_err(|error| format!("cannot inspect the current desktop origin: {error}"))?,
-        &lifecycle.status()?.base_url,
-        &saved,
-        &connection_id,
-        cfg!(debug_assertions),
-    )?;
-    let argv =
-        server_commands::terminal_argv(saved_connection(&saved, &connection_id)?, &request_id)?;
-    server_commands::open_terminal(argv).await
 }
 
 #[tauri::command]

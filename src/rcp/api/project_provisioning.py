@@ -36,15 +36,16 @@ from rcp.policies import provisioning as provisioning_policy
 from rcp.policies import transfer as transfer_policy
 from rcp.project_transfer import capture_project_transfer_source
 from rcp.projects import ProjectCatalog
-from rcp.providers import ProviderId
+from rcp.providers import ProviderId, profile_for
 from rcp.provisioning_repositories import effective_repositories
 from rcp.server_ops.github import GitHubRepositoryRef, parse_github_repository_ref
 from rcp.server_ops.layout import DEFAULT_SERVER_LAYOUT
-from rcp.server_ops.models import ServerStep
+from rcp.server_ops.models import CommandAction, ExternalServiceTarget, ServerStep
 from rcp.server_ops.project_provision import (
     ProjectProvisionCoordinator,
     ProjectProvisionRefused,
 )
+from rcp.server_ops.project_setup_runner import ProjectSetupRunner
 from rcp.service import ProjectService
 from rcp.setup import ProjectSetupManager
 from rcp.storage import (
@@ -69,6 +70,7 @@ from rcp.storage import (
     SpaceKind,
     TeamAuthenticationError,
 )
+from rcp.storage.models import ProviderCheckNeeds
 from rcp.storage.provisioning import project_transfer_source_configuration_sha256
 from rcp.transfer.source import (
     advance_source_project_transfer,
@@ -274,6 +276,12 @@ class ProjectRepositoryConnectRequest(_StrictModel):
 
 class ProjectProvisioningCompleteRequest(_StrictModel):
     final_review_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    invite_user_ids: list[str] = Field(default_factory=list, max_length=256)
+
+
+class ProjectInvitationFailure(_StrictModel):
+    user_id: str
+    display_name: str | None
 
 
 class ProjectTransferRepositorySourceRequest(_StrictModel):
@@ -383,6 +391,13 @@ class ProjectProvisioningMachineProjection(_StrictModel):
     status_label: str
 
 
+class ProjectProvisioningDeployKeyGrant(_StrictModel):
+    add_url: str
+    title: str
+    key: str
+    fingerprint: str | None
+
+
 class ProjectProvisioningRepositoryProjection(_StrictModel):
     alias: str
     repository: GitHubRepositoryRef | None
@@ -404,11 +419,13 @@ class ProjectProvisioningRepositoryProjection(_StrictModel):
     public_key_fingerprint: str | None
     checked_at: str | None
     diagnostic: str | None
+    deploy_key_grant: ProjectProvisioningDeployKeyGrant | None
 
 
 class ProjectProvisioningProviderProjection(_StrictModel):
     profile: RecordedAgentProfile
     provider: ProviderId
+    provider_label: str
     runtime_id: str
     model: str
     reasoning: str
@@ -416,6 +433,7 @@ class ProjectProvisioningProviderProjection(_StrictModel):
     status: ProjectProvisioningCheckStatus
     status_label: str
     ready: bool
+    needs: ProviderCheckNeeds | None
     binary_path: str | None
     version: str | None
     resolved_runtime_id: str | None
@@ -450,6 +468,9 @@ class ProjectProvisioningResponse(_StrictModel):
     status_label: str
     next_action: str | None
     can_run_setup: bool
+    can_start_setup: bool
+    provider_stop: bool
+    setup_running: bool
     can_review: bool
     can_cancel: bool
     target_space_id: str
@@ -469,6 +490,7 @@ class ProjectProvisioningResponse(_StrictModel):
     operator_action: ServerStep | None
     operator_argv: tuple[str, ...]
     final_review: ProjectProvisioningFinalReview | None
+    invitation_failures: list[ProjectInvitationFailure] = Field(default_factory=list)
     cancellation_disposition: ProjectProvisioningCancellationDisposition | None
     revision: int
     created_at: str
@@ -1362,8 +1384,13 @@ def project_provisioning_requests(
 ) -> list[ProjectProvisioningResponse]:
     identity_access.require_team_space()
     viewer = identity_access.acting_user(request)
+    runner: ProjectSetupRunner | None = request.app.state.project_setup_runner
     return [
-        _project_provisioning_response(record, viewer_user_id=viewer.user_id)
+        _project_provisioning_response(
+            record,
+            viewer_user_id=viewer.user_id,
+            runner=runner,
+        )
         for record in store.project_provisioning_requests()
         if record.kind != "incoming_transfer"
         and (
@@ -1392,7 +1419,56 @@ def project_provisioning_request(
         and not store.is_project_member(record.target_project_id, viewer.user_id)
     ):
         raise HTTPException(status_code=404, detail="Provisioning request not found")
-    return _project_provisioning_response(record, viewer_user_id=viewer.user_id)
+    runner: ProjectSetupRunner | None = request.app.state.project_setup_runner
+    return _project_provisioning_response(
+        record,
+        viewer_user_id=viewer.user_id,
+        runner=runner,
+    )
+
+
+@router.post(
+    "/api/project-provisioning/requests/{request_id}/setup",
+    response_model=ProjectProvisioningResponse,
+)
+def start_project_provisioning_setup(
+    request_id: str,
+    request: Request,
+    *,
+    identity_access: IdentityDependency,
+    store: StoreDependency,
+) -> ProjectProvisioningResponse:
+    """Run server setup in the team service for the member who authorized it."""
+
+    identity_access.require_team_space()
+    viewer = identity_access.acting_user(request)
+    record = _request_or_404(store, request_id)
+    if record.kind == "incoming_transfer" or (
+        record.target_project_id is not None
+        and not store.is_project_member(record.target_project_id, viewer.user_id)
+    ):
+        raise HTTPException(status_code=404, detail="Provisioning request not found")
+    if not provisioning_policy.is_requester(record, viewer.user_id):
+        raise HTTPException(
+            status_code=403,
+            detail="Only the member who authorized this preparation may run its setup.",
+        )
+    runner: ProjectSetupRunner | None = request.app.state.project_setup_runner
+    if runner is None:
+        raise HTTPException(
+            status_code=409,
+            detail="This backend cannot run server setup.",
+        )
+    try:
+        runner.start(request_id)
+    except ProjectProvisionRefused as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    current = _request_or_404(store, request_id)
+    return _project_provisioning_response(
+        current,
+        viewer_user_id=viewer.user_id,
+        runner=runner,
+    )
 
 
 @router.post(
@@ -1489,11 +1565,52 @@ def complete_project_provisioning_request(
             if coordinator is not None
             else contextlib.nullcontext()
         ):
-            return _complete_project_provisioning_request(
+            completed = _complete_project_provisioning_request(
                 request_id, body, reviewer, setup, store, catalog, operation_lock
             )
     except ProjectProvisionRefused as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if completed.kind != "create_team_project" or not body.invite_user_ids:
+        return completed
+    return completed.model_copy(
+        update={
+            "invitation_failures": _invite_picked_members(
+                store, completed.proposed_project_id, reviewer, body.invite_user_ids
+            )
+        }
+    )
+
+
+def _invite_picked_members(
+    store: AppStore,
+    project_id: str,
+    reviewer: AuthorizedHuman,
+    user_ids: list[str],
+) -> list[ProjectInvitationFailure]:
+    """Invite the reviewer's picks once; a replayed Confirm finds them already invited."""
+
+    if not store.is_project_member(project_id, reviewer.user_id):
+        return []
+    failures: list[ProjectInvitationFailure] = []
+    for user_id in dict.fromkeys(user_ids):
+        if user_id == reviewer.user_id or store.is_project_member(project_id, user_id):
+            continue
+        if any(
+            invitation.project_id == project_id
+            for invitation in store.pending_project_invitations(user_id)
+        ):
+            continue
+        try:
+            store.invite_to_project(project_id, user_id, invited_by=reviewer.user_id)
+        except (KeyError, ValueError):
+            user = store.space_user(user_id)
+            failures.append(
+                ProjectInvitationFailure(
+                    user_id=user_id,
+                    display_name=user.display_name if user is not None else None,
+                )
+            )
+    return failures
 
 
 def _complete_project_provisioning_request(
@@ -1891,9 +2008,19 @@ def _project_provisioning_response(
     record: ProjectProvisioningRequestRecord,
     *,
     viewer_user_id: str,
+    runner: ProjectSetupRunner | None = None,
 ) -> ProjectProvisioningResponse:
+    setup_running = runner is not None and runner.is_running(record.request_id)
+    setup_stop = (
+        None
+        if runner is None or setup_running
+        else runner.stop_reason(record.request_id, record.revision)
+    )
     machines = [_machine_projection(machine) for machine in record.machines]
-    repositories = [_repository_projection(repository) for repository in record.repositories]
+    repositories = [
+        _repository_projection(repository, _deploy_key_grant(record.operator_action, repository))
+        for repository in record.repositories
+    ]
     providers = [_provider_projection(check) for check in record.provider_checks]
     readiness = ProjectProvisioningReadinessProjection(
         machines_ready=sum(machine.ready for machine in machines),
@@ -1906,15 +2033,24 @@ def _project_provisioning_response(
         and all(repository.ready for repository in repositories)
         and all(provider.ready for provider in providers),
     )
+    can_run_setup = record.cancellation_disposition is None and record.status in {
+        "waiting_for_server_setup",
+        "setup_in_progress",
+        "operator_action_needed",
+    }
     return ProjectProvisioningResponse(
         request_id=record.request_id,
         kind=record.kind,
         status=record.status,
         status_label=_STATUS_LABELS[record.status],
         next_action=_next_action(record),
-        can_run_setup=record.cancellation_disposition is None
-        and record.status
-        in {"waiting_for_server_setup", "setup_in_progress", "operator_action_needed"},
+        can_run_setup=can_run_setup,
+        can_start_setup=can_run_setup
+        and record.kind != "incoming_transfer"
+        and provisioning_policy.is_requester(record, viewer_user_id),
+        setup_running=setup_running,
+        provider_stop=record.operator_action is not None
+        and record.operator_action.phase == "provider_readiness",
         can_review=record.status == "ready_for_review"
         and (
             record.kind not in {"add_repository", "connect_repository"}
@@ -1938,7 +2074,11 @@ def _project_provisioning_response(
         repositories=repositories,
         provider_checks=providers,
         readiness=readiness,
-        diagnostic=record.retryable_diagnostic,
+        diagnostic=(
+            None
+            if record.operator_action is not None
+            else record.retryable_diagnostic or setup_stop
+        ),
         operator_action=record.operator_action,
         # Pasted from the operator's own login on the server, so it enters the
         # service account itself rather than failing as the wrong account.
@@ -1977,7 +2117,7 @@ def _next_action(record: ProjectProvisioningRequestRecord) -> str | None:
     if record.status == "waiting_for_server_setup":
         return "Run server setup."
     if record.status == "setup_in_progress":
-        return "Wait for server setup, or resume the same command after an interruption."
+        return "Wait for server setup, or resume it after an interruption."
     if record.status == "operator_action_needed":
         assert record.operator_action is not None
         return record.operator_action.message
@@ -2001,8 +2141,36 @@ def _machine_projection(
     )
 
 
+def _deploy_key_grant(
+    action: ServerStep | None,
+    repository: ProjectProvisioningRepositoryRecord,
+) -> ProjectProvisioningDeployKeyGrant | None:
+    """The one GitHub step a member can finish alone: add this checkout's key."""
+
+    check = repository.git_check
+    if (
+        action is None
+        or check.status != "operator_action_needed"
+        or check.deploy_key_label is None
+        or not isinstance(action.target, ExternalServiceTarget)
+        or any(isinstance(item, CommandAction) for item in action.actions)
+    ):
+        return None
+    fields = {field.name: field.value for field in action.fields}
+    key = fields.get("key")
+    if fields.get("title") != check.deploy_key_label or not isinstance(key, str):
+        return None
+    return ProjectProvisioningDeployKeyGrant(
+        add_url=action.target.destination_url,
+        title=check.deploy_key_label,
+        key=key,
+        fingerprint=check.public_key_fingerprint,
+    )
+
+
 def _repository_projection(
     repository: ProjectProvisioningRepositoryRecord,
+    deploy_key_grant: ProjectProvisioningDeployKeyGrant | None,
 ) -> ProjectProvisioningRepositoryProjection:
     check = repository.git_check
     return ProjectProvisioningRepositoryProjection(
@@ -2025,7 +2193,8 @@ def _repository_projection(
         deploy_key_label=check.deploy_key_label,
         public_key_fingerprint=check.public_key_fingerprint,
         checked_at=check.checked_at,
-        diagnostic=check.diagnostic,
+        diagnostic=None if deploy_key_grant is not None else check.diagnostic,
+        deploy_key_grant=deploy_key_grant,
     )
 
 
@@ -2035,6 +2204,7 @@ def _provider_projection(
     return ProjectProvisioningProviderProjection(
         profile=check.profile,
         provider=check.provider,
+        provider_label=profile_for(check.provider).label,
         runtime_id=check.runtime_id,
         model=check.model,
         reasoning=check.reasoning,
@@ -2042,6 +2212,7 @@ def _provider_projection(
         status=check.status,
         status_label=_CHECK_LABELS[check.status],
         ready=check.status == "ready",
+        needs=check.needs,
         binary_path=check.binary_path,
         version=check.version,
         resolved_runtime_id=check.resolved_runtime_id,

@@ -9,10 +9,11 @@ from collections.abc import Sequence
 from datetime import timedelta
 from typing import TYPE_CHECKING, Literal, cast
 
-from pydantic import TypeAdapter
+from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from rcp.core.transition_models import GraphTargetRef
 from rcp.limits import (
+    AGENT_MAIL_DISPLAY_LIMIT,
     AUTO_RESEARCH_LIFECYCLE_MAX_NOTICES,
     AUTO_RESEARCH_MAIL_MAX_MESSAGES,
     WATCHER_ERROR_BACKOFF_SECONDS,
@@ -58,6 +59,38 @@ _LEGACY_AUTO_RESEARCH_TABLES: tuple[tuple[str, str], ...] = (
     ("campaign_recoveries", "_legacy_campaign_recoveries_archive"),
     ("campaigns", "_legacy_campaigns_archive"),
 )
+
+_CHAT_EPISODES = (
+    "FROM episodes AS e WHERE e.episode_id IN ("
+    "SELECT episode_id FROM episodes WHERE agent_id=:chat AND project_id=:project "
+    "UNION SELECT continued.episode_id FROM episodes AS chat "
+    "JOIN episodes AS continued ON continued.continues_episode_id=chat.episode_id "
+    "WHERE chat.agent_id=:chat AND chat.project_id=:project AND continued.agent_id IS NULL)"
+)
+
+
+def migrate_agent_mail(connection: sqlite3.Connection) -> None:
+    """Index the episodes a chat runs, and move the chat's watermarks on its mail."""
+    from rcp.storage.resource_versions import migrate_agent_mail_chat_versions
+
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS episodes_chat ON episodes(agent_id, project_id) "
+        "WHERE agent_id IS NOT NULL"
+    )
+    migrate_agent_mail_chat_versions(connection)
+
+
+class AgentMail(BaseModel):
+    """One member's message to the Experiment agent a chat runs, as that chat shows it."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    message_id: str
+    sender_name: str
+    body: str
+    created_at: str
+    delivered_at: str | None = None
+    delivery_operation_id: str | None = None
 
 
 class AutoResearchStoreMixin(StoreMixinBase):
@@ -2398,11 +2431,21 @@ class AutoResearchStoreMixin(StoreMixinBase):
             ).fetchone()
             if episode is None:
                 raise KeyError(record.episode_id)
+            paused_for_human = (
+                episode["ending"] == "human_pause"
+                and record.sender_role == "human"
+                and connection.execute(
+                    "SELECT 1 FROM episodes WHERE continues_episode_id=?", (record.episode_id,)
+                ).fetchone()
+                is None
+            )
             if record.recipient_kind == "episode" and (
-                episode["mode"] != "experiment_loop"
-                or episode["status"] not in {"queued", "running"}
-                or episode["ending"] is not None
+                episode["control_node_id"] is None
                 or episode["stop_requested_at"] is not None
+                or not (
+                    paused_for_human
+                    or (episode["status"] in {"queued", "running"} and episode["ending"] is None)
+                )
             ):
                 raise EpisodeNotRunning("episode_not_running")
             existing = connection.execute(
@@ -2828,6 +2871,53 @@ class AutoResearchStoreMixin(StoreMixinBase):
                 "SELECT * FROM auto_research_messages WHERE message_id = ?", (message_id,)
             ).fetchone()
         return self._auto_research_message_record(row) if row is not None else None
+
+    def agent_mail(self, project_id: str, chat_id: str, *, delivered: bool) -> list[AgentMail]:
+        """Human mail to the Experiment episodes this chat runs, delivered or still waiting,
+        newest window, oldest first.
+
+        Question answers are excluded; they show on their question cards.
+        """
+
+        state = "IS NOT NULL" if delivered else "IS NULL"
+        with self.connection() as connection:
+            rows = connection.execute(
+                f"""
+                SELECT * FROM (
+                    SELECT mail.message_id, mail.authorized_display_name, mail.body,
+                           mail.created_at, mail.delivered_at, mail.delivery_operation_id
+                    FROM auto_research_messages AS mail
+                    WHERE mail.episode_id IN (SELECT e.episode_id {_CHAT_EPISODES})
+                      AND mail.recipient_kind='episode' AND mail.sender_role='human'
+                      AND mail.delivered_at {state}
+                      AND mail.message_id NOT LIKE 'question:%'
+                    ORDER BY mail.created_at DESC, mail.message_id DESC LIMIT :limit
+                ) ORDER BY created_at, message_id
+                """,
+                {"project": project_id, "chat": chat_id, "limit": AGENT_MAIL_DISPLAY_LIMIT},
+            ).fetchall()
+        return [
+            AgentMail(
+                message_id=row["message_id"],
+                sender_name=row["authorized_display_name"] or "Member",
+                body=row["body"],
+                created_at=row["created_at"],
+                delivered_at=row["delivered_at"],
+                delivery_operation_id=row["delivery_operation_id"],
+            )
+            for row in rows
+        ]
+
+    def chat_newest_experiment_episode(self, project_id: str, chat_id: str) -> EpisodeRecord | None:
+        """The newest Experiment episode this chat runs, a continuation included."""
+
+        with self.connection() as connection:
+            row = connection.execute(
+                f"SELECT e.* {_CHAT_EPISODES} AND e.control_node_id IS NOT NULL "
+                "ORDER BY e.created_at DESC, e.episode_id DESC LIMIT 1",
+                {"project": project_id, "chat": chat_id},
+            ).fetchone()
+        return cast("AppStore", self)._episode_record(row) if row is not None else None
 
     def auto_research_messages(
         self, episode_id: str, *, newest: int | None = None

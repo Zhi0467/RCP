@@ -25,6 +25,7 @@ from rcp.api.episodes import (
     StartEpisodeBody,
     serialize_episode,
 )
+from rcp.api.experiments import check_work_experiment_resume, with_blocker_override
 from rcp.api.tasks import pause_task_as, resume_task_as
 from rcp.background import BackgroundAgentTasks
 from rcp.core.models import AuthorizedHuman
@@ -230,6 +231,21 @@ class MemberEpisodeControls:
             except HTTPException as exc:
                 raise _refused(exc, TURN_CONTROL_REFUSALS["resume"]) from exc
 
+    def check_experiment_resume(self, act: WorkEpisodeAct, *, override_blockers: bool) -> list[str]:
+        try:
+            return check_work_experiment_resume(
+                self.catalog,
+                self.tasks().store,
+                self.operation_lock,
+                act.source_operation_id,
+                act.episode_id,
+                override_blockers=override_blockers,
+            )
+        except HTTPException as exc:
+            raise _refused(exc, TURN_CONTROL_REFUSALS["resume"]) from exc
+        except ValueError as exc:
+            raise EpisodeRefused(TURN_CONTROL_REFUSALS["resume"], str(exc)) from exc
+
     def add_turns(
         self,
         act: WorkEpisodeAct,
@@ -237,6 +253,7 @@ class MemberEpisodeControls:
         invocation_ceiling: int,
         request_id: str,
         note: str | None = None,
+        override_blockers: bool = False,
     ) -> EpisodeRecord:
         episode, authorizer = self._episode(act)
         store = self.tasks().store
@@ -254,16 +271,23 @@ class MemberEpisodeControls:
                     raise _refused(exc, "episode_not_continuable") from exc
                 return newer
             episode = newer
+        source = episode
         with self._admitted(episode.project_id, authorizer):
             try:
-                continuation, _ = continue_episode_once(
-                    episode,
-                    ContinueEpisodeBody(
-                        invocation_ceiling=invocation_ceiling, request_id=request_id, note=note
+                (continuation, _), _ = with_blocker_override(
+                    lambda blocker_ids: continue_episode_once(
+                        source,
+                        ContinueEpisodeBody(
+                            invocation_ceiling=invocation_ceiling,
+                            request_id=request_id,
+                            note=note,
+                            override_blocker_ids=list(blocker_ids),
+                        ),
+                        authorized_by=authorizer,
+                        catalog=self.catalog,
+                        background_tasks=self.tasks(),
                     ),
-                    authorized_by=authorizer,
-                    catalog=self.catalog,
-                    background_tasks=self.tasks(),
+                    override=override_blockers,
                 )
             except HTTPException as exc:
                 raise _refused(exc, "episode_not_continuable") from exc

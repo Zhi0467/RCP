@@ -175,6 +175,7 @@ class AppStoreBase:
         (96, "chat_dock_run_indexes_v1"),
         (97, "provider_login_signed_in_by_v1"),
         (98, "provider_limit_resume_v1"),
+        (99, "agent_mail_chat_versions_v1"),
     )
     _SCHEMA_NORMALIZED_TABLES: ClassVar[frozenset[str]] = frozenset(
         {
@@ -1247,6 +1248,14 @@ class AppStoreBase:
             version=98,
             name="provider_limit_resume_v1",
             migration=self._migrate_provider_limit_resume,
+        )
+        from rcp.storage.auto_research import migrate_agent_mail
+
+        self._run_storage_schema_migration(
+            connection,
+            version=99,
+            name="agent_mail_chat_versions_v1",
+            migration=migrate_agent_mail,
         )
         if schema_capture is not None:
             schema_capture.extend(self._storage_schema(connection))

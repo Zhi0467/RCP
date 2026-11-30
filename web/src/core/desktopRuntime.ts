@@ -287,52 +287,12 @@ export async function listDesktopTeamConnections(): Promise<TeamConnectionMetada
   return invokeDesktop<TeamConnectionMetadata[]>("desktop_list_team_connections");
 }
 
-export async function configureDesktopServerOperatorRoute(
-  connectionId: string,
-  route: ServerOperatorRoute | null,
-): Promise<TeamConnectionMetadata> {
-  if (!isDesktopRuntime())
-    throw new Error("Server operator routes are available in the source-built desktop app.");
-  return invokeDesktop<TeamConnectionMetadata>("desktop_configure_server_operator_route", {
-    request: { connection_id: connectionId, route },
-  });
-}
-
 export async function probeDesktopServerOperator(
   connectionId: string,
 ): Promise<ServerOperatorProbe> {
   if (!isDesktopRuntime())
     throw new Error("Server operator routes are available in the source-built desktop app.");
   return invokeDesktop<ServerOperatorProbe>("desktop_probe_server_operator", { connectionId });
-}
-
-export async function runDesktopProjectProvision(
-  connectionId: string,
-  requestId: string,
-  onEvent: (event: ServerCommandEvent) => void,
-): Promise<ServerCommandRunResult> {
-  if (!isDesktopRuntime())
-    throw new Error("Server setup can run only in the source-built desktop app.");
-  const { Channel } = await import("@tauri-apps/api/core");
-  const channel = new Channel<ServerCommandEvent>();
-  channel.onmessage = onEvent;
-  return invokeDesktop<ServerCommandRunResult>("desktop_run_project_provision", {
-    connectionId,
-    requestId,
-    onEvent: channel,
-  });
-}
-
-export async function openDesktopProjectProvisionTerminal(
-  connectionId: string,
-  requestId: string,
-): Promise<TerminalLaunchResult> {
-  if (!isDesktopRuntime())
-    throw new Error("Terminal setup is available only in the source-built desktop app.");
-  return invokeDesktop<TerminalLaunchResult>("desktop_open_project_provision_terminal", {
-    connectionId,
-    requestId,
-  });
 }
 
 export interface ProjectTransferPlanEvent {

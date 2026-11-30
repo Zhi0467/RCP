@@ -116,6 +116,7 @@ from rcp.background import (
     AgentTaskExecution,
     AgentTaskRequest,
     BackgroundAgentTasks,
+    StartupEffectBlocked,
     StartupEffectFence,
 )
 from rcp.build_identity import build_identity
@@ -270,6 +271,7 @@ from rcp.server_ops.maintenance import (
 from rcp.server_ops.members import MemberRemovalCoordinator
 from rcp.server_ops.paper_lifecycle import register_paper_live, unregister_paper_live
 from rcp.server_ops.project_provision import ProjectProvisionCoordinator
+from rcp.server_ops.project_setup_runner import ProjectSetupRunner
 from rcp.server_ops.provider_readiness import ProviderReadinessCoordinator
 from rcp.server_ops.provider_update import run_provider_process_as_self
 from rcp.server_runtime import ServerMetadata, data_dir_identity, remove_server_metadata
@@ -433,6 +435,7 @@ def create_app(
     control_server: ServerControlServer | None = None
     provider_readiness_coordinator: ProviderReadinessCoordinator | None = None
     project_provision_coordinator: ProjectProvisionCoordinator | None = None
+    project_setup_runner: ProjectSetupRunner | None = None
     target_transfer_upload_coordinator: TargetTransferUploadCoordinator | None = None
     target_transfer_activation_coordinator: TargetTransferActivationCoordinator | None = None
     backup_capture_coordinator: BackupCaptureCoordinator | None = None
@@ -767,6 +770,21 @@ def create_app(
             store,
             identity,
             provider_readiness_coordinator,
+        )
+
+        @contextmanager
+        def admit_project_setup(effect: str) -> Iterator[None]:
+            if startup_effect_fence is not None and startup_effect_fence.active:
+                try:
+                    startup_effect_fence.require_open(effect)
+                except StartupEffectBlocked as exc:
+                    raise MaintenanceAdmissionClosed(str(exc)) from exc
+            with background_admission_gate.mutation(effect):
+                yield
+
+        project_setup_runner = ProjectSetupRunner(
+            project_provision_coordinator,
+            admit=admit_project_setup,
         )
         target_transfer_upload_coordinator = TargetTransferUploadCoordinator(
             store,
@@ -2535,6 +2553,8 @@ def create_app(
             fence_canonical_lock_waits()
             if control_started and control_server is not None:
                 control_server.stop()
+            if project_setup_runner is not None:
+                await asyncio.to_thread(project_setup_runner.stop)
             for task in startup_maintenance:
                 task.cancel()
             for task in startup_maintenance:
@@ -2606,6 +2626,7 @@ def create_app(
     app.state.instance_metadata = identity
     app.state.server_control = control_server
     app.state.project_provision_coordinator = project_provision_coordinator
+    app.state.project_setup_runner = project_setup_runner
     app.state.space_id = space_id
     app.state.space_kind = space_kind
     app.state.launcher = launcher

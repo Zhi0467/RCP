@@ -65,11 +65,21 @@ export function useEpisodeActions(projectId: string | null) {
   );
 
   const addTurns = useCallback(
-    async (episodeId: string, invocationCeiling: number): Promise<Episode> => {
+    async (
+      episodeId: string,
+      invocationCeiling: number,
+      overrideBlockerIds: readonly string[] = [],
+    ): Promise<Episode> => {
       if (!apiBase) throw new Error("No RCP project is open.");
       const requestId = continuationRequestIds.current.get(episodeId) ?? crypto.randomUUID();
       continuationRequestIds.current.set(episodeId, requestId);
-      const next = await continueEpisode(apiBase, episodeId, invocationCeiling, requestId);
+      const next = await continueEpisode(
+        apiBase,
+        episodeId,
+        invocationCeiling,
+        requestId,
+        overrideBlockerIds,
+      );
       continuationRequestIds.current.delete(episodeId);
       scheduler.now();
       return next;

@@ -5,13 +5,19 @@ from typing import Literal
 from pydantic import ConfigDict
 
 from rcp.api.episodes import EpisodeResponse, EpisodeTaskResponse
-from rcp.control import ExperimentControlState
+from rcp.control import ExperimentControlState, blocker_override_offer
 from rcp.core.models import (
     CLOSED_EXPERIMENT_STATUSES,
     Experiment,
     GraphState,
 )
-from rcp.run_presentation import RunPresentation, RunState, present_run, run_actions
+from rcp.run_presentation import (
+    RunBlocker,
+    RunPresentation,
+    RunState,
+    present_run,
+    run_actions,
+)
 from rcp.runs.experiment_admission import experiment_control_from_runtime
 from rcp.storage import ExperimentLoopRuntime
 
@@ -188,6 +194,10 @@ def _experiment_control_response(
     # change before it consults the old session, so another provider is the one
     # recovery that still works without the human repairing that sign-in first.
     can_switch_provider = bool(task_control is not None and task is not None and task.can_retry)
+    override_offer = blocker_override_offer(
+        control,
+        stage_reachable=runtime.run_on is not None and runtime.run_on == runtime.stage_machine_id,
+    )
     presentation = (
         present_run(
             state=_RUN_STATES[health],
@@ -207,6 +217,13 @@ def _experiment_control_response(
                 can_continue=episode is not None and episode.can_continue,
                 report_episode_id=report_episode_id,
                 start_node_id=experiment_id if control.ready else None,
+                override_blockers=[
+                    RunBlocker(
+                        node_id=blocker_id,
+                        title=getattr(state.nodes.get(blocker_id), "title", None) or blocker_id,
+                    )
+                    for blocker_id in override_offer
+                ],
             ),
         )
         if control.episode_id is not None
@@ -222,6 +239,7 @@ def _experiment_control_response(
             "recommendation": recommendation,
             "run_section": run_section,
             "live": live,
+            "ready_with_override": bool(override_offer),
             "can_start": control.ready,
             "can_stop": can_stop,
             "stop_pending": stop_pending,

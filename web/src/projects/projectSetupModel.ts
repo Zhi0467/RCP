@@ -3,7 +3,10 @@ import type {
   ProjectCreationControl,
   ProjectCreationIntent,
   ProjectProvisioningCreateRequest,
+  ProjectProvisioningProviderProjection,
   ProjectProvisioningResponse,
+  ProviderCheckNeeds,
+  ProviderId,
 } from "../core/types";
 
 const UUID4_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -329,25 +332,14 @@ export function buildTeamProvisioningRequest({
   };
 }
 
-/**
- * Whether a probe proves the route the panel is about to draw.
- *
- * A probe carries the connection and route it actually ran against. Comparing
- * those with what is on screen keeps proof bound to one route through the
- * render where a selection or a saved route has already changed but the effect
- * that refreshes the probe has not run yet.
- */
-export function routeProvedBy(
+/** The route a successful probe proved, while it is for the connection on screen. */
+export function provedRoute(
   probe: ServerOperatorProbe | null | undefined,
   connectionId: string | null | undefined,
-  route: ServerOperatorRoute | null | undefined,
-): boolean {
-  if (!probe?.available || !connectionId || !route) return false;
-  return (
-    probe.connection_id === connectionId &&
-    probe.route.ssh_target === route.ssh_target &&
-    probe.route.mode === route.mode
-  );
+): ServerOperatorRoute | null {
+  return probe?.available && connectionId && probe.connection_id === connectionId
+    ? probe.route
+    : null;
 }
 
 /** A machine card's name, or its id when the card is not in the list. */
@@ -356,6 +348,19 @@ export function machineCardName(
   machineId: string,
 ): string {
   return machines.find((machine) => machine.machine_id === machineId)?.name ?? machineId;
+}
+
+/**
+ * A poll replaces the view only when no Set up click started or settled while
+ * it was in flight, and never with an older revision, so an answer that
+ * overlapped a click cannot put an older state back.
+ */
+export function provisioningPollReplaces(
+  current: Pick<ProjectProvisioningResponse, "revision"> | null,
+  next: Pick<ProjectProvisioningResponse, "revision">,
+  issuedAfterLastClick: boolean,
+): boolean {
+  return issuedAfterLastClick && (!current || next.revision >= current.revision);
 }
 
 /** Open requests, plus cancelled ones whose GitHub deploy keys still need removing. */
@@ -368,4 +373,118 @@ export function listedSetupRequests(
       (request.cancelled_at === null ||
         request.cancellation_disposition === "prepared_state_preserved"),
   );
+}
+
+export type AgentCliTone = "ready" | "needs" | "failed" | "checking" | "waiting";
+
+const CLI_TONE_ORDER: AgentCliTone[] = ["needs", "failed", "checking", "waiting", "ready"];
+
+/** The fold's summary tone: a human action outranks a CLI still being checked. */
+export function agentCliFoldTone(rows: ReadonlyArray<Pick<AgentCliRow, "tone">>): AgentCliTone {
+  return CLI_TONE_ORDER.find((tone) => rows.some((row) => row.tone === tone)) ?? "ready";
+}
+
+export interface AgentCliRow {
+  key: string;
+  provider: ProviderId;
+  machineId: string;
+  need: ProviderCheckNeeds | null;
+  label: string;
+  version: string | null;
+  tone: AgentCliTone;
+  state: string;
+  detail: string | null;
+  facts: string;
+}
+
+const CLI_NEEDS_ORDER: ProviderCheckNeeds[] = [
+  "connection",
+  "install",
+  "update",
+  "sign_in",
+  "settings",
+];
+
+const CLI_NEED_TITLES: Record<ProviderCheckNeeds, (label: string) => string> = {
+  connection: (label) => `Reach ${label}`,
+  install: (label) => `Install ${label}`,
+  update: (label) => `Update ${label}`,
+  sign_in: (label) => `Sign ${label} in`,
+  settings: (label) => `Check ${label} settings`,
+};
+
+/** The status line for a stop on an agent CLI: what to do, named by the CLI. */
+export function agentCliStopTitle(rows: ReadonlyArray<AgentCliRow>): string | null {
+  const row = rows.find((item) => item.need !== null);
+  return row?.need ? CLI_NEED_TITLES[row.need](row.label) : null;
+}
+
+const CLI_NEEDS_LABELS: Record<ProviderCheckNeeds, string> = {
+  connection: "Can't connect",
+  install: "Needs install",
+  update: "Needs update",
+  sign_in: "Needs sign-in",
+  settings: "Check settings",
+};
+
+/**
+ * One row per agent CLI on each machine, however many roles share it. A CLI is
+ * ready only when every role using it is; otherwise it shows its most basic need
+ * first, since signing in cannot help a CLI that is not installed.
+ */
+export function agentCliRows(
+  checks: ReadonlyArray<
+    Pick<
+      ProjectProvisioningProviderProjection,
+      | "provider"
+      | "provider_label"
+      | "machine_id"
+      | "ready"
+      | "needs"
+      | "version"
+      | "diagnostic"
+      | "binary_path"
+      | "execution_account"
+    >
+  >,
+  machineName: (machineId: string) => string,
+  setupRunning: boolean,
+): AgentCliRow[] {
+  const groups = new Map<string, typeof checks>();
+  for (const check of checks) {
+    const key = `${check.machine_id}\u0000${check.provider}`;
+    groups.set(key, [...(groups.get(key) ?? []), check]);
+  }
+  const machineCount = new Set(checks.map((check) => check.machine_id)).size;
+  return [...groups].map(([key, group]) => {
+    const first = group[0]!;
+    const label =
+      machineCount > 1
+        ? `${first.provider_label} · ${machineName(first.machine_id)}`
+        : first.provider_label;
+    const version = group.find((check) => check.version)?.version ?? null;
+    const proof = group.find((check) => check.binary_path);
+    const facts = [proof?.binary_path, proof?.execution_account].filter(Boolean).join("\n");
+    const row = {
+      key,
+      provider: first.provider,
+      machineId: first.machine_id,
+      label,
+      version,
+      facts,
+      need: null,
+    };
+    const need = CLI_NEEDS_ORDER.find((item) => group.some((check) => check.needs === item));
+    if (group.every((check) => check.ready))
+      return { ...row, tone: "ready", state: "Ready", detail: null };
+    if (need) {
+      const detail = group.find((check) => check.needs === need)?.diagnostic ?? null;
+      return { ...row, need, tone: "needs", state: CLI_NEEDS_LABELS[need], detail };
+    }
+    const detail = group.find((check) => check.diagnostic)?.diagnostic ?? null;
+    if (detail) return { ...row, tone: "failed", state: "Needs attention", detail };
+    return setupRunning
+      ? { ...row, tone: "checking", state: "Checking", detail: null }
+      : { ...row, tone: "waiting", state: "Waiting for setup", detail: null };
+  });
 }

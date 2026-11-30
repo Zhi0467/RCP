@@ -76,7 +76,7 @@
   "storage/agent_tasks.py": 79,
   "storage/agent_threads.py": 4,
   "storage/artifact_replies.py": 3,
-  "storage/auto_research.py": 13,
+  "storage/auto_research.py": 12,
   "storage/auto_research_children.py": 4,
   "storage/base.py": 17,
   "storage/branch_names.py": 1,

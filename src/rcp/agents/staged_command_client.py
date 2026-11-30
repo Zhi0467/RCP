@@ -97,6 +97,7 @@ EPISODE_ANSWER = ("answer", "--answer", "<question-id>")
 EPISODE_ANSWER_FILE = ("answer_file", "--answer-file", "<filename>")
 EPISODE_BODY = ("body_file", "--body-file", "<filename>")
 EPISODE_NO_WAKE = ("no_wake", "--no-wake", "")
+EPISODE_OVERRIDE_BLOCKERS = ("override_blockers", "--override-blockers", "")
 EPISODE_CONTROLS = (
     EPISODE_STOP,
     EPISODE_RESUME,
@@ -477,7 +478,8 @@ def _parser():
     for dest, flag, value in (EPISODE_BODY, EPISODE_ANSWER_FILE):
         episode.add_argument(flag, dest=dest, metavar=value)
     episode.add_argument("--choice", action="append", default=[])
-    episode.add_argument(EPISODE_NO_WAKE[1], dest=EPISODE_NO_WAKE[0], action="store_true")
+    for dest, flag, _ in (EPISODE_NO_WAKE, EPISODE_OVERRIDE_BLOCKERS):
+        episode.add_argument(flag, dest=dest, action="store_true")
     _add_profile_pick_arguments(episode)
     _add_child_target_arguments(episode)
 
@@ -757,6 +759,10 @@ def _request_arguments(namespace, workspace):
             raise ClientInputError("invocation limit must be a positive integer")
         if namespace.kick_off_experiment and namespace.body_file is not None:
             raise ClientInputError("--body-file is available only for --message")
+        if namespace.kick_off_experiment and namespace.override_blockers:
+            raise ClientInputError(
+                f"{EPISODE_OVERRIDE_BLOCKERS[1]} goes with --resume or --add-turns"
+            )
         if not namespace.answer and (namespace.answer_file is not None or namespace.choice):
             raise ClientInputError("--answer-file and --choice require --answer")
         if namespace.kick_off_experiment:
@@ -808,6 +814,10 @@ def _request_arguments(namespace, workspace):
                 raise ClientInputError("--body-file goes with --message or --add-turns")
             if namespace.no_wake and action != "message":
                 raise ClientInputError("--no-wake goes with --message")
+            if namespace.override_blockers and action not in ("resume", "add_turns"):
+                raise ClientInputError(
+                    f"{EPISODE_OVERRIDE_BLOCKERS[1]} goes with --resume or --add-turns"
+                )
             if action == "answer":
                 if namespace.answer_file is None:
                     raise ClientInputError("--answer requires --answer-file")
@@ -825,6 +835,7 @@ def _request_arguments(namespace, workspace):
                     "episode_id": _nonblank(getattr(namespace, action), "episode id"),
                     **({} if invocation_limit is None else {"invocation_limit": invocation_limit}),
                     **({"no_wake": True} if namespace.no_wake else {}),
+                    **({"override_blockers": True} if namespace.override_blockers else {}),
                     **(
                         {}
                         if body_file is None

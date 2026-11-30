@@ -6,6 +6,7 @@ import pytest
 
 from rcp.control import (
     ExperimentOperationalState,
+    admit_experiment_watcher_invocation,
     derive_experiment_control_state,
     governing_decision_bundle,
 )
@@ -184,6 +185,50 @@ def test_readiness_is_derived_from_decisions_proposals_blockers_and_ceiling() ->
     assert len(gated.reasons) == 3
     assert gated.invocations_used == 0
     assert gated.invocation_ceiling == 1
+
+
+def test_only_an_open_blocker_is_overridable_and_only_for_the_episode_that_overrode_it() -> None:
+    state = _state()
+    blocker = state.nodes["blk/capacity"]
+    state.nodes[blocker.id] = blocker.model_copy(update={"status": "open"})
+
+    blocked = derive_experiment_control_state(state, EXPERIMENT_ID)
+    assert not blocked.ready
+    assert blocked.ready_with_override
+    assert blocked.blocker_ids == ["blk/capacity"]
+    overridden = derive_experiment_control_state(
+        state, EXPERIMENT_ID, overridden_blocker_ids=["blk/capacity"]
+    )
+    assert overridden.ready
+    assert overridden.isolated_start_reasons == blocked.reasons
+
+    def wake(overridden: tuple[str, ...]):
+        return admit_experiment_watcher_invocation(
+            state,
+            EXPERIMENT_ID,
+            episode_id="episode",
+            invocations_used=1,
+            invocation_ceiling=3,
+            decision_bundle=[PIN],
+            overridden_blocker_ids=overridden,
+        )
+
+    assert wake(()) is None
+    assert wake(("blk/capacity",)) is not None
+    assert wake(("blk/other",)) is None
+
+    del state.nodes[blocker.id]
+    dangling = derive_experiment_control_state(state, EXPERIMENT_ID)
+    assert not dangling.ready_with_override
+    assert dangling.blocker_ids == []
+    assert wake(("blk/capacity",)) is None
+
+    state.nodes[blocker.id] = blocker.model_copy(update={"status": "open"})
+    state.nodes[DECISION_ID] = state.nodes[DECISION_ID].model_copy(
+        update={"status": "open", "selected_option": None}
+    )
+    undecided = derive_experiment_control_state(state, EXPERIMENT_ID)
+    assert not undecided.ready_with_override
 
 
 @pytest.mark.parametrize("source", ["hyp/target", EXPERIMENT_ID])

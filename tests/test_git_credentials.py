@@ -346,6 +346,30 @@ def test_shipped_helper_creates_and_removes_only_its_request_probe_directory(
     assert not path.exists()
 
 
+def test_shipped_helper_pins_github_host_keys_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from rcp.server_ops import remote_git_credentials as helper
+
+    account = pwd.getpwuid(os.getuid())
+    monkeypatch.setattr(helper, "_account", lambda _expected: (account, tmp_path))
+    (tmp_path / ".ssh").mkdir(mode=0o700)
+    known_hosts = tmp_path / ".ssh" / "known_hosts"
+    known_hosts.write_text(f"example.org ssh-ed25519 AAAA\n{helper.GITHUB_HOST_KEYS[0]}\n")
+    known_hosts.chmod(0o644)
+
+    assert helper._trust_github(account.pw_name) == {"added": len(helper.GITHUB_HOST_KEYS) - 1}
+    assert helper._trust_github(account.pw_name) == {"added": 0}
+    lines = known_hosts.read_text().splitlines()
+    assert lines[0] == "example.org ssh-ed25519 AAAA"
+    assert sorted(lines[1:]) == sorted(helper.GITHUB_HOST_KEYS)
+
+    known_hosts.chmod(0o666)
+    with pytest.raises(ValueError):
+        helper._trust_github(account.pw_name)
+
+
 class QueueRunner:
     def __init__(self, *results: subprocess.CompletedProcess[str]) -> None:
         self.results = list(results)
@@ -1029,6 +1053,8 @@ def test_probe_directory_cleanup_runs_even_when_ref_parsing_is_refused(
         arguments: tuple[str, ...],
     ) -> dict[str, object]:
         helper_calls.append(arguments)
+        if arguments[0] == "trust-github":
+            return {"added": 0}
         if arguments[0] == "probe-prepare":
             return {"probe_directory": "/tmp/rcp-git-probe.test"}
         return {"removed": True}
@@ -1043,7 +1069,7 @@ def test_probe_directory_cleanup_runs_even_when_ref_parsing_is_refused(
     with pytest.raises(GitCredentialRefused):
         manager.probe_write(_local_machine(layout), material, request_id=REQUEST_ID)
 
-    assert [call[0] for call in helper_calls] == ["probe-prepare", "probe-cleanup"]
+    assert [call[0] for call in helper_calls] == ["trust-github", "probe-prepare", "probe-cleanup"]
 
 
 def test_probe_directory_cleanup_failure_does_not_hide_the_original_failure(
@@ -1060,6 +1086,8 @@ def test_probe_directory_cleanup_failure_does_not_hide_the_original_failure(
         _machine: MachineRoute,
         arguments: tuple[str, ...],
     ) -> dict[str, object]:
+        if arguments[0] == "trust-github":
+            return {"added": 0}
         if arguments[0] == "probe-prepare":
             return {"probe_directory": probe_directory}
         raise GitCredentialRefused("cleanup refused")

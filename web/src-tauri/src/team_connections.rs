@@ -231,29 +231,6 @@ impl TeamConnectionState {
         Ok(RemovalResult { removed })
     }
 
-    pub fn set_operator_route(
-        &self,
-        connection_id: &str,
-        route: Option<ServerOperatorRoute>,
-    ) -> Result<TeamConnectionMetadata, String> {
-        validate_uuid4(connection_id, "team connection identity")?;
-        if let Some(route) = &route {
-            route.validate()?;
-        }
-        let _guard = self.acquire()?;
-        let mut registry = self.read_registry()?;
-        let connection = registry
-            .connections
-            .iter_mut()
-            .find(|connection| connection.connection_id == connection_id)
-            .ok_or_else(|| "the team connection is not saved on this desktop".to_string())?;
-        connection.operator_route = route;
-        let updated = connection.clone();
-        registry.validate()?;
-        self.write_registry(&registry)?;
-        Ok(updated)
-    }
-
     pub fn store_member_token(&self, connection_id: &str, token: String) -> Result<(), String> {
         let token = Zeroizing::new(token);
         validate_member_token(&token)?;
@@ -1058,39 +1035,6 @@ mod tests {
             credential_reference(CONNECTION_ID).unwrap().account,
             format!("team-connection/{CONNECTION_ID}")
         );
-    }
-
-    #[test]
-    fn operator_route_is_explicit_nonsecret_metadata_and_can_be_cleared() {
-        let directory = tempfile::tempdir().unwrap();
-        let state = state(directory.path());
-        state.save_metadata(sample_connection()).unwrap();
-        let route = ServerOperatorRoute {
-            ssh_target: "alice@lab-server".into(),
-            mode: ServerOperatorMode::SudoRcp,
-        };
-
-        let configured = state
-            .set_operator_route(CONNECTION_ID, Some(route.clone()))
-            .unwrap();
-        assert_eq!(configured.operator_route, Some(route));
-        let serialized = fs::read_to_string(&state.registry_path).unwrap();
-        assert!(serialized.contains("sudo_rcp"));
-        assert!(!serialized.contains("password"));
-        assert!(!serialized.contains("private_key"));
-
-        let cleared = state.set_operator_route(CONNECTION_ID, None).unwrap();
-        assert_eq!(cleared.operator_route, None);
-
-        assert!(state
-            .set_operator_route(
-                CONNECTION_ID,
-                Some(ServerOperatorRoute {
-                    ssh_target: "alice@lab-server".into(),
-                    mode: ServerOperatorMode::DirectRcp,
-                }),
-            )
-            .is_err());
     }
 
     #[test]

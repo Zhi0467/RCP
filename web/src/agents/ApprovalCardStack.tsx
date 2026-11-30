@@ -66,7 +66,7 @@ const EMPTY_RUN: RunState = {
   busyAction: null,
   taskActionId: null,
   error: null,
-  additionalTurns: "",
+  additionalTurns: "1",
 };
 
 type Decision = "approved" | "rejected";
@@ -311,8 +311,10 @@ export function ApprovalCardStack({
         run={card.run}
         onLater={onLater}
         {...runHandlers(card.run)}
-        onContinue={(id, turns) =>
-          perform(card.run, "busyAction", `continue:${id}`, () => actions.addTurns(id, turns))
+        onContinue={(id, turns, overrideBlockerIds) =>
+          perform(card.run, "busyAction", `continue:${id}`, () =>
+            actions.addTurns(id, turns, overrideBlockerIds),
+          )
         }
       />
     ) : card.kind === "question" ? (

@@ -20,6 +20,7 @@ import type {
 
 export interface TaskTranscriptLine {
   source?: ChatMessage["source"];
+  senderName?: string | null;
   questionId?: string | null;
   browserStatus?: BrowserTurnStatus | null;
   lineId: string;
@@ -292,6 +293,7 @@ export function chatMessageTranscriptLine(message: ChatMessage): TaskTranscriptL
   return {
     lineId: `message:${message.message_id}`,
     source: message.source,
+    senderName: message.sender_name,
     questionId: message.question_id,
     role: message.role === "user" && message.trigger !== "watcher" ? "human" : "agent",
     text: message.text,

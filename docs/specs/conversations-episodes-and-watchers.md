@@ -955,6 +955,29 @@ An episode that paused for its human (`human_pause`) instead offers
 **Resume · N turns**, on its Runs card on any graph target and in the node's
 drawer: the same continuation, with the turns it left unused.
 
+An open Blocker refuses a continuation like any other start, with the code
+`continuation_blocked` and the open Blocker ids. A member may override it
+explicitly: the card's **Resume anyway** or **Add N turns anyway**, shown on hover
+with the open Blockers, or the Work chat's `--override-blockers`. The worker is
+often the one that must fix what its own Blocker describes, and without an override
+it could never run. The request names the Blocker ids the member saw
+(`override_blocker_ids`); the backend overrides only those and refuses when any
+other Blocker is open. A missing Blocker, a governing-Decision gate, an
+operational gate or a saved stage out of reach is never overridden, and those
+refusals come first: `continuation_blocked` means open Blockers are the only
+refusal left. The same decision (`blocker_override_offer`) publishes the offer on
+the run's `continue` action as `override_blockers` (id and title), and the
+Experiment control's `ready_with_override`; every surface that offers a continue
+names those Blockers as node links beside **Resume anyway** and sends their ids. Answering a question with turns continues
+without an override, so an open Blocker refuses it. The continuation's root request records the overridden ids
+(`control_overridden_blocker_ids`), and the episode's own watcher wakes skip
+exactly those for its whole life. A newly linked or different open Blocker still
+stops it. Other episodes and fresh starts are unaffected. Its first continued turn
+names the overridden Blockers and asks it to fix them first. Readiness publishes
+`blocker_ids` and `ready_with_override`, whether an override would make it
+ready. `isolated_start_reasons` ignores the override: a fresh start honors every
+Blocker.
+
 Fresh human Run may pick provider/model/reasoning, defaulting to node_chat;
 machine stays with that profile. Continuations keep the source binding. Children
 use the orchestrator's explicit pick, otherwise Settings. Starts and
@@ -1049,14 +1072,24 @@ wait for its human is also open to the chat the Experiment runs in, as before.
   turn continues in its saved session.
 - `episode --resume <id>` on an Experiment that ended to wait for its human
   continues it with its unused turns, when the member says what it waited for is
-  done or asks to resume it. That resume starts only after the turn succeeds:
-  the episode usually resumes this chat's own session, and the turn's Patch, such
-  as a resolved Blocker, lands at its end. A failure is recorded on the turn and
-  **Resume** stays offered. A paused Experiment tells its human to reply in its
+  done or asks to resume it. The command checks the continuation's admission at
+  once, judging the graph as it stands before this turn's Patch, and exits non-zero
+  with the reason when it would be refused: `continuation_blocked`, naming
+  `--override-blockers`, when only open Blockers refuse it, and
+  `episode_not_resumable` otherwise. A graph gate this turn resolves must land in an
+  earlier turn, since this turn's Patch lands only at its end. `--override-blockers`
+  is the member's explicit override, so only a turn carrying the member's own
+  words may pass it (`member_turn`); a watcher, mail or Bulletin wake is refused
+  with `override_needs_member_turn` and is never told about the flag. The
+  command's check captures the Blocker ids it covers, the receipt keeps them, and
+  settlement refuses if any other Blocker is open by then. An accepted resume starts only after the turn succeeds:
+  the episode usually resumes this chat's own session, and the turn's Patch lands
+  at its end. A later failure is recorded on the turn and **Resume** stays offered. A paused Experiment tells its human to reply in its
   chat once the pause is resolved, and an Experiment-node chat's loop status
   carries the episode's ending.
-- `episode --add-turns <id> --invocation-limit <n> [--body-file <note>]` is
-  **Add N turns** on an ended episode of either mode. The continuation keeps the
+- `episode --add-turns <id> --invocation-limit <n> [--body-file <note>]
+  [--override-blockers]` is **Add N turns** on an ended episode of either mode, its
+  override under the same member-turn rule. The continuation keeps the
   branch, code worktree and session, so it is how the chat restarts an episode on
   the same branch. The optional note reaches the continued agent first: an
   Experiment reads it in its first continued turn, and an orchestrator receives it
@@ -1064,9 +1097,11 @@ wait for its human is also open to the chat the Experiment runs in, as before.
 - `episode --message <id> --body-file <file> [--no-wake]` mails a running episode.
   An idle episode with turns left wakes once to read it, spending one turn; a busy
   one reads it at its next turn; `--no-wake` always waits for the next turn. The
-  result's `read_at` is `now` when it woke, `next_turn`, `after_added_turns` when
-  the episode is on its final turn, so the chat adds turns with a note instead, or
-  `delivered` once the mail was claimed. An older form that continued an ended
+  result's `read_at` is `now` when it woke, `next_turn`, `after_resume` when the
+  Experiment paused for its human (`ending="human_pause"`), `after_added_turns` when
+  it cannot run another invocation, or `delivered` once the mail was claimed. The
+  shared [experiment_mail_wait](../../src/rcp/runs/experiment_loop.py) decides the two
+  waits, for Work, the orchestrator, and the queue strip alike. An older form that continued an ended
   orchestrator with `--invocation-limit` is still accepted but no longer offered.
 
 The chat picks the control from the episode's state: message, pause or stop a
@@ -1152,7 +1187,26 @@ a mail or mention woke never wakes it, and wakes share the chat wake cooldown;
 mention wakes also keep the Bulletin cooldown. The invocation claims the mail in
 the episode's saved session and stage under the Stop fence. Mail never steers an
 active provider invocation. An ended or stopping Experiment refuses with `episode_not_running`
-and points to adding turns with a note.
+and points to adding turns with a note. An Experiment paused for its human
+(`ending="human_pause"`, not yet continued) accepts human mail; its resumed turn
+claims it.
+
+**Experiment mail is visible.** The Experiment's chat (`episodes.agent_id`, inherited by
+continuations) shows the human mail sent to its episodes. Question answers are excluded,
+because they show on their cards.
+- Undelivered mail is a `Message` row in the thread's queue strip, with the sender's
+  name. The sender is the member who sent it, or "Member" when unknown.
+- The row is marked "resume to deliver" when the chat's newest episode paused for
+  its human, and "add turns to deliver" when it cannot run another invocation
+  (`experiment_mail_wait`). The invocation check, `experiment_accepts_mail`, is shared
+  with the mail wake path.
+- Claimed mail leaves the strip and becomes a transcript line stamped `delivered_at`,
+  just before the first line of the turn that claimed it (`delivery_operation_id`),
+  or by delivery time when that turn shows no line.
+- Mail rows never affect Steer, queueing or Stop and send.
+- Mail insert and claim bump the chat's `chat:<id>` watermark and the thread owner's
+  `agent_threads` watermark, so open views refresh during a running turn. A shared
+  agent has no owner, so its thread feed refreshes with its turns only. The strip reloads with the transcript.
 
 Add-turns and message requests derive their request ids from the turn and key,
 so a replay returns the same continuation or message. Pause and resume record a

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Collection
 from functools import partial
 from typing import Annotated, Any, Literal, NamedTuple, cast
 from urllib.parse import quote
@@ -952,6 +953,7 @@ def continue_episode_once(
         store=store,
         background_tasks=background_tasks,
         note=body.note,
+        override_blocker_ids=body.override_blocker_ids,
     )
     return continuation, False
 
@@ -998,11 +1000,13 @@ def continue_ended_episode(
     store: AppStore,
     background_tasks: BackgroundAgentTasks,
     note: str | None = None,
+    override_blocker_ids: Collection[str] = (),
 ) -> EpisodeRecord:
     """Create one continuation of an ended episode, in either mode.
 
     The caller holds the project's write admission, which is also the
-    Experiment operation lock this request needs.
+    Experiment operation lock this request needs. Only an Experiment has
+    Blocker gates for ``override_blocker_ids`` to skip.
     """
 
     try:
@@ -1037,6 +1041,7 @@ def continue_ended_episode(
             store=store,
             background_tasks=background_tasks,
             note=note,
+            override_blocker_ids=override_blocker_ids,
         )
     except (EpisodeNotRunning, StateUnavailable, ValueError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc

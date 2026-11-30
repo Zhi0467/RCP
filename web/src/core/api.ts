@@ -348,6 +348,15 @@ export function loadProjectProvisioningRequest(
   );
 }
 
+export function startProjectProvisioningSetup(
+  requestId: string,
+): Promise<ProjectProvisioningResponse> {
+  return api<ProjectProvisioningResponse>(
+    `/api/project-provisioning/requests/${encodeURIComponent(requestId)}/setup`,
+    { method: "POST", body: JSON.stringify({}) },
+  );
+}
+
 export function cancelProjectProvisioningRequest(
   requestId: string,
 ): Promise<ProjectProvisioningResponse> {
@@ -360,12 +369,16 @@ export function cancelProjectProvisioningRequest(
 export function completeProjectProvisioningRequest(
   requestId: string,
   finalReviewDigest: string,
+  inviteUserIds: string[] = [],
 ): Promise<ProjectProvisioningResponse> {
   return api<ProjectProvisioningResponse>(
     `/api/project-provisioning/requests/${encodeURIComponent(requestId)}/complete`,
     {
       method: "POST",
-      body: JSON.stringify({ final_review_digest: finalReviewDigest }),
+      body: JSON.stringify({
+        final_review_digest: finalReviewDigest,
+        invite_user_ids: inviteUserIds,
+      }),
     },
   );
 }
@@ -796,10 +809,15 @@ export function continueEpisode(
   episodeId: string,
   invocationCeiling: number,
   requestId: string,
+  overrideBlockerIds: readonly string[] = [],
 ): Promise<Episode> {
   return api<Episode>(`${apiBase}/episodes/${encodeURIComponent(episodeId)}/continue`, {
     method: "POST",
-    body: JSON.stringify({ invocation_ceiling: invocationCeiling, request_id: requestId }),
+    body: JSON.stringify({
+      invocation_ceiling: invocationCeiling,
+      request_id: requestId,
+      ...(overrideBlockerIds.length ? { override_blocker_ids: overrideBlockerIds } : {}),
+    }),
   });
 }
 

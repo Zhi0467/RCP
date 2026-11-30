@@ -342,6 +342,7 @@ ProjectProvisioningCheckStatus = Literal[
     "operator_action_needed",
     "ready",
 ]
+ProviderCheckNeeds = Literal["install", "update", "sign_in", "settings", "connection"]
 ProjectProvisioningCancellationDisposition = Literal[
     "nothing_to_remove",
     "request_owned_state_removed",
@@ -625,6 +626,7 @@ class ProjectProvisioningProviderIntent(_StrictProvisioningModel):
 
 class ProjectProvisioningProviderCheckRecord(ProjectProvisioningProviderIntent):
     status: ProjectProvisioningCheckStatus = "pending"
+    needs: ProviderCheckNeeds | None = Field(default=None, exclude_if=lambda value: value is None)
     binary_path: str | None = None
     version: str | None = Field(default=None, max_length=240)
     resolved_runtime_id: str | None = None
@@ -3085,6 +3087,7 @@ class ExperimentLoopRuntime(BaseModel):
     episode_exited: bool = False
     decision_bundle: list[dict[str, object]] = Field(default_factory=list)
     completion_criteria: list[str] = Field(default_factory=list)
+    overridden_blocker_ids: list[str] = Field(default_factory=list)
     stop_requested: bool = False
     stop_settled: bool = False
     session_bound: bool = False
@@ -3095,6 +3098,7 @@ class ExperimentLoopRuntime(BaseModel):
     model: str | None = None
     reasoning: str | None = None
     run_on: str | None = None
+    stage_machine_id: str | None = None
     run_truth_scope: list[str] | None = None
     workflow_ids: list[str] = Field(default_factory=list)
     skill_ids: list[str] = Field(default_factory=list)
@@ -3418,6 +3422,7 @@ _EXPERIMENT_EPISODE_PINNED_FIELDS = (
     "control_invocation_ceiling",
     "control_decision_bundle",
     "control_completion_criteria",
+    "control_overridden_blocker_ids",
 )
 
 
@@ -3427,6 +3432,8 @@ def _experiment_pinned_value(request: dict[str, object], field: str) -> object:
         return bool(value)
     if field == "run_truth_scope" and isinstance(value, list):
         return sorted({str(item) for item in value})
+    if field == "control_overridden_blocker_ids":
+        return sorted(str(item) for item in value) if isinstance(value, list) else []
     return value
 
 

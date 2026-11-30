@@ -58,9 +58,9 @@ function useRunControls(run: DockEpisode | null, onChanged: () => void | Promise
       setTaskActionId(task.operation_id);
       return settle(() => actions.operateTask(task, action));
     },
-    onContinue: (episodeId, turns) => {
+    onContinue: (episodeId, turns, overrideBlockerIds) => {
       setBusyAction(`continue:${episodeId}`);
-      return settle(() => actions.addTurns(episodeId, turns));
+      return settle(() => actions.addTurns(episodeId, turns, overrideBlockerIds));
     },
     onStop: (episodeId) => {
       setBusyAction(`stop:${episodeId}`);

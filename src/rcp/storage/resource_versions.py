@@ -292,12 +292,15 @@ def _human_mail_chat_bumps(
     return [_bump(scope, "chats", predicate=delivered), _bump(scope, "chat", root, delivered)]
 
 
-def migrate_graph_branch_versions(connection: sqlite3.Connection) -> None:
-    for table in ("graph_runs", "graph_runs_status", "auto_research_messages"):
-        for event in ("insert", "update", "delete"):
-            connection.execute(f"DROP TRIGGER resource_{table}_{event}")
-    _install_task_status(connection, _BRANCH_TASK_CHAT)
-    _install_task_progress(connection, _BRANCH_TASK_CHAT)
+_WORKER_CHAT = (
+    "(SELECT coalesce(e.agent_id, p.agent_id) FROM episodes e "
+    "LEFT JOIN episodes p ON p.episode_id=e.continues_episode_id WHERE e.episode_id=ROW.episode_id)"
+)
+
+
+def _install_auto_research_message_versions(
+    connection: sqlite3.Connection, *, worker_chat: bool = False
+) -> None:
     scope = "(SELECT project_id FROM episodes WHERE episode_id=ROW.episode_id)"
     _install(
         connection,
@@ -310,8 +313,51 @@ def migrate_graph_branch_versions(connection: sqlite3.Connection) -> None:
                 "(SELECT b.owner_episode_id FROM graph_branches b JOIN episodes e ON e.project_id=b.project_id "
                 "AND b.branch_id=json_extract(e.graph_target_json,'$.branch_id') WHERE e.episode_id=ROW.episode_id)",
             ),
+            *(
+                [
+                    _bump(
+                        scope,
+                        "chat",
+                        _WORKER_CHAT,
+                        f"ROW.recipient_kind='episode' AND {_WORKER_CHAT} IS NOT NULL",
+                    )
+                ]
+                if worker_chat
+                else []
+            ),
         ],
     )
+
+
+def migrate_agent_mail_chat_versions(connection: sqlite3.Connection) -> None:
+    """A worker chat's watermark moves when mail to its Experiment is stored or claimed.
+
+    The member who owns that chat's thread or private agent also sees their thread
+    rail move, which is what an open thread feed reloads on.
+    """
+    for event in ("insert", "update", "delete"):
+        connection.execute(f"DROP TRIGGER resource_auto_research_messages_{event}")
+        connection.execute(
+            f"DROP TRIGGER IF EXISTS resource_auto_research_messages_agent_threads_{event}"
+        )
+    _install_auto_research_message_versions(connection, worker_chat=True)
+    install_agent_thread_version(
+        connection,
+        "auto_research_messages",
+        "SELECT coalesce("
+        f"(SELECT t.user_id FROM agent_threads t WHERE t.thread_id={_WORKER_CHAT}), "
+        f"(SELECT a.owner_user_id FROM agents a WHERE a.agent_id={_WORKER_CHAT})) "
+        "WHERE ROW.recipient_kind='episode'",
+    )
+
+
+def migrate_graph_branch_versions(connection: sqlite3.Connection) -> None:
+    for table in ("graph_runs", "graph_runs_status", "auto_research_messages"):
+        for event in ("insert", "update", "delete"):
+            connection.execute(f"DROP TRIGGER resource_{table}_{event}")
+    _install_task_status(connection, _BRANCH_TASK_CHAT)
+    _install_task_progress(connection, _BRANCH_TASK_CHAT)
+    _install_auto_research_message_versions(connection)
     _install(
         connection,
         "graph_branches",

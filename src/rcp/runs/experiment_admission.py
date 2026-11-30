@@ -76,6 +76,7 @@ def experiment_control_from_runtime(
         detached_work_active=runtime.detached_work_active,
         episode_decision_bundle=pins if runtime.episode_id is not None else None,
         operational=experiment_operational_state(runtime),
+        overridden_blocker_ids=() if runtime.episode_exited else runtime.overridden_blocker_ids,
     )
 
 
@@ -224,13 +225,18 @@ WorkExperimentCardRaiser = Callable[["AgentTaskExecution"], None]
 
 @dataclass(frozen=True)
 class WorkExperimentResume:
-    """A paused Experiment episode a finished Work turn resumes for its human."""
+    """A paused Experiment episode a finished Work turn resumes for its human.
+
+    ``override_blocker_ids`` are the open Blockers the member overrode when the
+    command ran; settlement refuses if any other Blocker is open.
+    """
 
     #: The Work task that scheduled it; it supplies the authorizer.
     source_operation_id: str
     episode_id: str
     #: Derived from the turn and the command key, so a replay names the same continuation.
     request_id: str
+    override_blocker_ids: tuple[str, ...] = ()
 
 
 WorkExperimentResumer = Callable[[WorkExperimentResume], EpisodeRecord]
@@ -253,6 +259,9 @@ def run_here_message(node: Experiment, handoff: str) -> str:
         f"Design:\n{node.design.strip()}\n\n"
         f"Done when:\n{done_when}"
     )
+
+
+CONTINUATION_BLOCKED = "continuation_blocked"
 
 
 class ExperimentNotReady(ValueError):

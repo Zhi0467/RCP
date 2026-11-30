@@ -228,7 +228,13 @@ function render(run, props = {}) {
     }),
   );
   const step = run.control.recommendation;
-  if (step !== "start_episode" || (!props.startDisabled && props.allowStart !== false)) {
+  const overrideOffered = (run.control.presentation?.actions ?? []).some(
+    (action) => action.override_blockers?.length,
+  );
+  if (
+    !overrideOffered &&
+    (step !== "start_episode" || (!props.startDisabled && props.allowStart !== false))
+  ) {
     assert.ok(html.includes(`class="experiment-run-recommendation ${step}"`));
   }
   return html;
@@ -1499,6 +1505,44 @@ test("a pause for the human resumes with its unused turns, even on a branch card
   assert.doesNotMatch(html, /experiment-run-recommendation review/);
   assert.doesNotMatch(html, /class="experiment-reauthorize-count"/);
   assert.doesNotMatch(html, /experiment-run-button/);
+});
+
+test("an open Blocker disables Resume unless the continue action offers an override", () => {
+  const paused = episode({ status: "needs_action", ending: "human_pause", can_continue: true });
+  const blocked = (readyWithOverride) =>
+    render(
+      {
+        node: node(),
+        control: control({
+          ready: false,
+          reasons: ["Blocker blk/loader is open."],
+          graph_reasons: ["Blocker blk/loader is open."],
+          blocker_ids: ["blk/loader"],
+          ready_with_override: readyWithOverride,
+          episode: paused,
+          health: "needs_action",
+          recommendation: "resolve_requirements",
+          can_start: false,
+        }),
+        taskGroup: null,
+        currentTask: null,
+        watchers: [],
+        currentWatchers: [],
+        health: "needs_action",
+      },
+      { onContinue() {} },
+    );
+
+  assert.match(blocked(false), /experiment-continue-button"[^>]*disabled=""/);
+  const overridable = blocked(true);
+  assert.doesNotMatch(overridable, /experiment-continue-button"[^>]*disabled=""/);
+  assert.match(
+    overridable,
+    /class="run-blockers"><a class="run-blocker"[^>]*href="[^"]*blk%2Floader"/,
+  );
+  assert.doesNotMatch(overridable, /experiment-gate-reasons|experiment-run-recommendation/);
+  assert.doesNotMatch(blocked(false), /run-blockers/);
+  assert.match(blocked(false), /experiment-gate-reasons/);
 });
 
 test("without a continuation callback an ended episode only starts fresh", () => {

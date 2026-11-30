@@ -42,7 +42,7 @@ from rcp.storage import (
     ProjectProvisioningProviderCheckRecord,
     ProjectProvisioningRequestRecord,
 )
-from rcp.storage.models import MACHINE_LOGIN_ID
+from rcp.storage.models import MACHINE_LOGIN_ID, ProviderCheckNeeds
 
 ProviderSelectorKind = Literal["request", "project"]
 _PROFILE_CAPABILITY: dict[RecordedAgentProfile, AgentCapability] = {
@@ -189,7 +189,7 @@ class _ProviderBoundary:
 
 @dataclass(frozen=True)
 class _ReadinessProblem:
-    kind: Literal["install", "login", "configuration", "transport"]
+    kind: ProviderCheckNeeds
     message: str
 
 
@@ -262,9 +262,9 @@ class ProviderReadinessCoordinator:
             raise ProviderReadinessRefused(
                 "The provider target changed after the plan was shown; rerun the command."
             )
-        step, ready_proof = self._check_target(target, selector_kind, selector_id)
+        step, ready_proof, needs = self._check_target(target, selector_kind, selector_id)
         if boundary.request is not None:
-            self._persist_request_result(boundary.request, target, step, ready_proof)
+            self._persist_request_result(boundary.request, target, step, ready_proof, needs)
         next_boundary = self._resolve(selector_kind, selector_id)
         return ServerControlProviderCheckResult(
             **self._identity_fields(),
@@ -296,7 +296,7 @@ class ProviderReadinessCoordinator:
             )
         if pending.state != "pending" or pending.phase != "provider_readiness":
             raise ValueError("project provisioning supplied an invalid provider step")
-        step, ready_proof = self._check_target(
+        step, ready_proof, needs = self._check_target(
             target,
             "request",
             request_id,
@@ -304,7 +304,7 @@ class ProviderReadinessCoordinator:
             resume_argv=self._project_resume_argv(request_id),
         )
         assert boundary.request is not None
-        self._persist_request_result(boundary.request, target, step, ready_proof)
+        self._persist_request_result(boundary.request, target, step, ready_proof, needs)
         return step
 
     def _resolve(
@@ -454,7 +454,7 @@ class ProviderReadinessCoordinator:
         *,
         pending: ServerStep | None = None,
         resume_argv: tuple[str, ...] | None = None,
-    ) -> tuple[ServerStep, dict[str, str] | None]:
+    ) -> tuple[ServerStep, dict[str, str] | None, ProviderCheckNeeds | None]:
         pending = pending or self._pending_step(target)
         account = self.launcher.execution_account(host=target.host)
         if not account.reachable or account.os_account is None:
@@ -469,6 +469,7 @@ class ProviderReadinessCoordinator:
                     resume_argv=resume_argv,
                 ),
                 None,
+                "connection",
             )
         if account.os_account != target.os_account:
             return (
@@ -486,6 +487,7 @@ class ProviderReadinessCoordinator:
                     resume_argv=resume_argv,
                 ),
                 None,
+                "connection",
             )
         readiness = self.launcher.readiness(
             LoginKey(target.provider, target.machine_id, MACHINE_LOGIN_ID),
@@ -506,6 +508,7 @@ class ProviderReadinessCoordinator:
                     resume_argv=resume_argv,
                 ),
                 None,
+                problem.kind,
             )
         assert readiness.binary_path is not None
         assert readiness.version is not None
@@ -528,6 +531,7 @@ class ProviderReadinessCoordinator:
                 }
             ),
             proof,
+            None,
         )
 
     def _readiness_problem(
@@ -538,13 +542,13 @@ class ProviderReadinessCoordinator:
         label = profile_for(target.provider).label
         if readiness.path_state == "unreachable":
             return _ReadinessProblem(
-                "transport",
+                "connection",
                 readiness.reason or f"The configured route to {label} became unavailable.",
             )
         if not readiness.installed or readiness.binary_path is None:
             if target.binary_path is not None:
                 return _ReadinessProblem(
-                    "configuration",
+                    "settings",
                     readiness.reason or f"The saved {label} executable is unavailable.",
                 )
             return _ReadinessProblem(
@@ -567,34 +571,34 @@ class ProviderReadinessCoordinator:
                 capability=_PROFILE_CAPABILITY[target.profile],
             )
         except ValueError as exc:
-            return _ReadinessProblem("configuration", str(exc))
+            return _ReadinessProblem("update", str(exc))
         if not readiness.authenticated:
             return _ReadinessProblem(
-                "login",
+                "sign_in",
                 readiness.reason or f"{label} is not authenticated on the selected account.",
             )
         if _PROFILE_CAPABILITY[target.profile] in {"work_auto", "orchestrate"}:
             work_problem = work_like_launch_problem(readiness)
             if work_problem is not None:
-                return _ReadinessProblem("configuration", work_problem)
+                return _ReadinessProblem("settings", work_problem)
         try:
             _resolved_runtime_id(target.provider, target.runtime_id)
         except ValueError:
             return _ReadinessProblem(
-                "configuration",
+                "settings",
                 f"The saved runtime {target.runtime_id!r} is not supported by this {label} build.",
             )
         if target.model:
             if not readiness.models:
                 return _ReadinessProblem(
-                    "configuration",
+                    "settings",
                     f"{label} did not return a model catalog, so RCP could not verify the "
                     f"saved model {target.model!r}.",
                 )
             selected = next((model for model in readiness.models if model.id == target.model), None)
             if selected is None and readiness.models:
                 return _ReadinessProblem(
-                    "configuration",
+                    "settings",
                     f"The saved model {target.model!r} is not offered by this {label} build.",
                 )
             if (
@@ -603,7 +607,7 @@ class ProviderReadinessCoordinator:
                 and target.reasoning not in selected.reasoning
             ):
                 return _ReadinessProblem(
-                    "configuration",
+                    "settings",
                     f"The saved reasoning effort {target.reasoning!r} is not offered by model "
                     f"{target.model!r}.",
                 )
@@ -611,7 +615,7 @@ class ProviderReadinessCoordinator:
             not model.reasoning or target.reasoning in model.reasoning for model in readiness.models
         ):
             return _ReadinessProblem(
-                "configuration",
+                "settings",
                 f"The saved reasoning effort {target.reasoning!r} is not offered for the "
                 f"{label} provider default.",
             )
@@ -621,12 +625,12 @@ class ProviderReadinessCoordinator:
         self,
         target: _ProviderTarget,
         readiness: ProviderReadiness,
-        problem_kind: Literal["install", "login", "configuration", "transport"],
+        problem_kind: ProviderCheckNeeds,
     ) -> tuple[CommandAction | ExternalAction, ...]:
         label = profile_for(target.provider).label
-        if problem_kind == "transport":
+        if problem_kind == "connection":
             return self._transport_actions(target)
-        if problem_kind == "login":
+        if problem_kind == "sign_in":
             # The durable login state and RCP's own authenticated probe are the
             # verdict; a provider status command is a presence check and is
             # never cited as proof. Any member signs in from the product.
@@ -640,7 +644,16 @@ class ProviderReadinessCoordinator:
                     )
                 ),
             )
-        if problem_kind == "configuration":
+        if problem_kind == "update":
+            return (
+                ExternalAction(
+                    instruction=(
+                        f"Bring {label} up to date for OS account {target.os_account} through the "
+                        "provider's ordinary update workflow, then resume setup."
+                    )
+                ),
+            )
+        if problem_kind == "settings":
             return (
                 ExternalAction(
                     instruction=(
@@ -727,6 +740,7 @@ class ProviderReadinessCoordinator:
         target: _ProviderTarget,
         step: ServerStep,
         ready_proof: dict[str, str] | None,
+        needs: ProviderCheckNeeds | None,
     ) -> None:
         assert target.provider_index is not None
         current = request.provider_checks[target.provider_index]
@@ -734,6 +748,7 @@ class ProviderReadinessCoordinator:
         values.update(
             {
                 "status": "ready" if ready_proof is not None else "operator_action_needed",
+                "needs": needs,
                 "binary_path": None,
                 "version": None,
                 "resolved_runtime_id": None,

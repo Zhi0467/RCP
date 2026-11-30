@@ -19,11 +19,14 @@ import {
   projectProvisioningRequestId,
   repositoryFolderName,
   repositoryPickerPresentation,
-  routeProvedBy,
+  provedRoute,
   selectedProjectCreationIntent,
   stateRepositoryAfterRemoval,
   stateRepositoryAfterRename,
   withDefaultRepositoryName,
+  agentCliFoldTone,
+  agentCliRows,
+  agentCliStopTitle,
 } from "../src/projects/projectSetupModel.ts";
 import { appStylesheet, withResolvedTypeScale } from "./appStylesheet.mjs";
 
@@ -53,15 +56,12 @@ const {
   transferRelayFailure,
   transferTargetIsReady,
 } = await server.ssrLoadModule("/src/projects/TransferProjectSetup.tsx");
-const {
-  ProvisioningStatus,
-  gitWriteFact,
-  projectProvisioningCreateModeAvailable,
-  providerChipTone,
-  serverOperatorModeFor,
-  serverOperatorProbeMatchesDraft,
-  TeamProjectSetup,
-} = await server.ssrLoadModule("/src/projects/TeamProjectSetup.tsx");
+const { projectProvisioningCreateModeAvailable, TeamProjectSetup } = await server.ssrLoadModule(
+  "/src/projects/TeamProjectSetup.tsx",
+);
+const { ProvisioningStatus, gitWriteFact } = await server.ssrLoadModule(
+  "/src/projects/ProvisioningStatus.tsx",
+);
 
 after(() => server.close());
 
@@ -484,15 +484,15 @@ test("move active-work counts use backend active and live booleans", () => {
   );
 });
 
-test("move target readiness requires a saved origin and operator route", () => {
+test("move target readiness requires a saved origin, not a saved operator route", () => {
   const ready = {
     connection_id: "team-1",
     expected_space_id: "space-team-1",
     local_origin: "https://rcp-team-1.localhost:9001",
-    operator_route: { ssh_target: "rcp@example.org", mode: "direct_rcp" },
+    operator_route: null,
   };
   assert.equal(transferTargetIsReady(ready), true);
-  assert.equal(transferTargetIsReady({ ...ready, operator_route: null }), false);
+  assert.equal(transferTargetIsReady({ ...ready, local_origin: null }), false);
   assert.equal(transferTargetIsReady(null), false);
 });
 
@@ -594,31 +594,66 @@ test("copyable server argv preserves exact token boundaries", () => {
   );
 });
 
-test("a provider chip is ready, failed with a diagnostic, or still waiting", () => {
-  assert.equal(providerChipTone({ ready: true, diagnostic: null }), "ready");
-  assert.equal(providerChipTone({ ready: false, diagnostic: "missing login" }), "failed");
-  assert.equal(providerChipTone({ ready: false, diagnostic: null }), "waiting");
-});
-
-test("an operator probe is valid only for the exact displayed route", () => {
-  const probe = {
-    connection_id: "team-1",
-    available: true,
-    route: { ssh_target: "operator@server", mode: "sudo_rcp" },
+test("agent CLIs fold every role onto one row per CLI and machine, most basic need first", () => {
+  const check = (overrides) => ({
+    provider: "codex",
+    provider_label: "Codex",
+    machine_id: "m1",
+    ready: false,
+    needs: null,
+    version: null,
     diagnostic: null,
-  };
-  assert.equal(serverOperatorProbeMatchesDraft(probe, " operator@server "), true);
-  assert.equal(serverOperatorProbeMatchesDraft(probe, "rcp@server"), false);
-  // A route saved before the mode followed the target is no longer proved.
-  const stale = { ...probe, route: { ssh_target: "rcp@server", mode: "sudo_rcp" } };
-  assert.equal(serverOperatorProbeMatchesDraft(stale, "rcp@server"), false);
-});
+    ...overrides,
+  });
+  const name = (id) => ({ m1: "Server", m2: "GPU" })[id];
 
-test("the operator route mode follows the account the target signs in as", () => {
-  assert.equal(serverOperatorModeFor(" rcp@server "), "direct_rcp");
-  assert.equal(serverOperatorModeFor("operator@server"), "sudo_rcp");
-  assert.equal(serverOperatorModeFor("rcpadmin@server"), "sudo_rcp");
-  assert.equal(serverOperatorModeFor("server"), "sudo_rcp");
+  const ready = agentCliRows(
+    [check({ ready: true, version: "1.2.3" }), check({ ready: true, version: "1.2.3" })],
+    name,
+    false,
+  );
+  assert.deepEqual(
+    ready.map((row) => [row.label, row.version, row.tone]),
+    [["Codex", "1.2.3", "ready"]],
+  );
+
+  const mixed = agentCliRows(
+    [
+      check({ ready: true }),
+      check({ needs: "sign_in", diagnostic: "not signed in" }),
+      check({ needs: "install" }),
+      check({ provider: "claude", provider_label: "Claude", machine_id: "m2" }),
+    ],
+    name,
+    true,
+  );
+  assert.deepEqual(
+    mixed.map((row) => [row.label, row.tone]),
+    [
+      ["Codex · Server", "needs"],
+      ["Claude · GPU", "checking"],
+    ],
+  );
+  assert.equal(mixed[0].detail, null);
+  const signIn = agentCliRows(
+    [
+      check({ needs: "settings", diagnostic: "model" }),
+      check({ needs: "sign_in", diagnostic: "login" }),
+    ],
+    name,
+    false,
+  );
+  assert.equal(signIn[0].detail, "login");
+  assert.deepEqual(
+    [signIn[0].need, signIn[0].provider, signIn[0].machineId],
+    ["sign_in", "codex", "m1"],
+  );
+  assert.notEqual(agentCliStopTitle(mixed), null);
+  assert.equal(agentCliStopTitle(ready), null);
+  assert.equal(agentCliFoldTone([{ tone: "checking" }, { tone: "needs" }]), "needs");
+  assert.equal(agentCliFoldTone([{ tone: "ready" }, { tone: "ready" }]), "ready");
+  assert.equal(agentCliRows([check({ diagnostic: "old record" })], name, false)[0].tone, "failed");
+  assert.equal(agentCliRows([check({})], name, false)[0].tone, "waiting");
 });
 
 test("a deep-linked request blocks the blank create form before its durable read", () => {
@@ -706,7 +741,7 @@ test("a machine shows by its card name and by its id only when the card is unkno
   assert.equal(machineCardName(cards, "card-gone"), "card-gone");
 });
 
-test("the provisioning view renders backend answers and hides native actions in a browser", async () => {
+test("the provisioning view renders backend answers and offers Set up only to its authorizer", async () => {
   const request = {
     request_id: "11111111-1111-4111-8111-111111111111",
     kind: "create_team_project",
@@ -714,6 +749,8 @@ test("the provisioning view renders backend answers and hides native actions in 
     status_label: "Operator action needed",
     next_action: "Grant repository write access, then resume setup.",
     can_run_setup: true,
+    can_start_setup: false,
+    setup_running: false,
     can_review: false,
     can_cancel: false,
     target_space_id: "space-1",
@@ -818,17 +855,8 @@ test("the provisioning view renders backend answers and hides native actions in 
   const operatorHtml = renderMarkup(
     React.createElement(ProvisioningStatus, {
       request,
-      events: [],
-      desktop: false,
-      connection: null,
-      operatorTarget: "",
-      probe: null,
       busy: null,
-      onOperatorTarget: noop,
-      onSaveAndProbe: noop,
-      onCopy: noop,
-      onRun: noop,
-      onTerminal: noop,
+      onSetup: noop,
       onCancel: noop,
       onComplete: noop,
     }),
@@ -840,6 +868,48 @@ test("the provisioning view renders backend answers and hides native actions in 
 
   assert.doesNotMatch(operatorHtml, /deploy_key|operator_action_needed/);
   assert.match(operatorHtml, /card-server/);
+  assert.doesNotMatch(operatorHtml, /provisioning-setup-button|operator-route-card/);
+  assert.match(operatorHtml, /provisioning-operator-action/);
+  assert.doesNotMatch(operatorHtml, /request with space/);
+  assert.doesNotMatch(operatorHtml, /provisioning-grant/);
+
+  const grant = {
+    add_url: "https://github.com/openai/rcp/settings/keys",
+    title: "rcp:space-1:project-1:paper",
+    key: "ssh-ed25519 public",
+    fingerprint: "SHA256:key",
+  };
+  const grantHtml = renderMarkup(
+    React.createElement(ProvisioningStatus, {
+      request: {
+        ...request,
+        repositories: request.repositories.map((repository) => ({
+          ...repository,
+          deploy_key_grant: grant,
+        })),
+      },
+      busy: null,
+      onSetup: noop,
+      onCancel: noop,
+      onComplete: noop,
+    }),
+  );
+  assert.equal(grantHtml.match(/class="provisioning-grant"/g)?.length, 1);
+  assert.match(grantHtml, /href="https:\/\/github.com\/openai\/rcp\/settings\/keys"/);
+  assert.match(grantHtml, /rcp:space-1:project-1:paper/);
+  assert.doesNotMatch(grantHtml, /provisioning-operator-action/);
+
+  const authorizerHtml = renderMarkup(
+    React.createElement(ProvisioningStatus, {
+      request: { ...request, can_start_setup: true, setup_running: true },
+      busy: null,
+      onSetup: noop,
+      onCancel: noop,
+      onComplete: noop,
+    }),
+  );
+  assert.equal(authorizerHtml.match(/provisioning-setup-button/g)?.length, 1);
+  assert.match(authorizerHtml, /provisioning-setup-button"[^>]*disabled/);
 
   const namedHtml = renderMarkup(
     React.createElement(ProvisioningStatus, {
@@ -847,22 +917,13 @@ test("the provisioning view renders backend answers and hides native actions in 
       spaceMachines: [
         { machine_id: "card-server", name: "Lab server", host: "", os_account: "rcp" },
       ],
-      events: [],
-      desktop: false,
-      connection: null,
-      operatorTarget: "",
-      probe: null,
       busy: null,
-      onOperatorTarget: noop,
-      onSaveAndProbe: noop,
-      onCopy: noop,
-      onRun: noop,
-      onTerminal: noop,
+      onSetup: noop,
       onCancel: noop,
       onComplete: noop,
     }),
   );
-  const namedLedger = namedHtml.slice(namedHtml.indexOf('class="provisioning-ledger"'));
+  const namedLedger = namedHtml.slice(namedHtml.indexOf('class="provisioning-checklist"'));
   assert.match(namedLedger, /Lab server/);
   assert.doesNotMatch(namedLedger, /card-server/);
 
@@ -897,17 +958,8 @@ test("the provisioning view renders backend answers and hides native actions in 
   const readyHtml = renderMarkup(
     React.createElement(ProvisioningStatus, {
       request: readyRequest,
-      events: [],
-      desktop: false,
-      connection: null,
-      operatorTarget: "",
-      probe: null,
       busy: null,
-      onOperatorTarget: noop,
-      onSaveAndProbe: noop,
-      onCopy: noop,
-      onRun: noop,
-      onTerminal: noop,
+      onSetup: noop,
       onCancel: noop,
       onComplete: noop,
     }),
@@ -921,37 +973,23 @@ test("the provisioning view renders backend answers and hides native actions in 
 
   assert.match(finalReviewHtml, /Alice/);
 
-  const source = await readFile(
-    new URL("../src/projects/TeamProjectSetup.tsx", import.meta.url),
-    "utf8",
-  );
-  assert.doesNotMatch(source, /request\.status\b/);
+  for (const file of ["TeamProjectSetup.tsx", "ProvisioningStatus.tsx"]) {
+    const source = await readFile(new URL(`../src/projects/${file}`, import.meta.url), "utf8");
+    assert.doesNotMatch(source, /request\.status\b/);
+  }
 
   assert.doesNotMatch(operatorHtml, /provisioning-final-review/);
   assert.match(readyHtml, /class="provisioning-final-review"/);
 });
 
-test("route proof describes one connection and one route, not whichever is on screen", () => {
+test("route proof belongs to the probed connection and only a successful probe", () => {
   const route = { ssh_target: "operator@server.example", mode: "sudo_rcp" };
   const proved = { connection_id: "c1", available: true, route, diagnostic: null };
 
-  assert.equal(routeProvedBy(proved, "c1", route), true);
-
-  // Switching connection re-renders the new route before the effect that
-  // refreshes the probe runs. The old proof must not carry over for that frame.
-  assert.equal(
-    routeProvedBy(proved, "c2", { ssh_target: "operator@other.example", mode: "sudo_rcp" }),
-    false,
-  );
-  // Same connection, a route just saved over the probed one.
-  assert.equal(
-    routeProvedBy(proved, "c1", { ssh_target: "rcp@server.example", mode: "direct_rcp" }),
-    false,
-  );
-  // A probe that ran and failed proves nothing, and neither does no probe.
-  assert.equal(routeProvedBy({ ...proved, available: false }, "c1", route), false);
-  assert.equal(routeProvedBy(null, "c1", route), false);
-  assert.equal(routeProvedBy(proved, "c1", null), false);
+  assert.deepEqual(provedRoute(proved, "c1"), route);
+  assert.equal(provedRoute(proved, "c2"), null);
+  assert.equal(provedRoute({ ...proved, available: false }, "c1"), null);
+  assert.equal(provedRoute(null, "c1"), null);
 });
 
 test("an invalid deep link fails visibly without exposing the create form", () => {
