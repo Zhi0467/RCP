@@ -1177,7 +1177,7 @@ interface ExecutionProps {
   onContinueEpisode: (
     episodeId: string,
     invocationCeiling: number,
-    overrideBlockers?: boolean,
+    overrideBlockerIds?: readonly string[],
   ) => Promise<void>;
   onSendEpisodeMessage: (
     episodeId: string,
@@ -1781,7 +1781,7 @@ function ExperimentEpisodeCard({
   onContinueEpisode: (
     episodeId: string,
     invocationCeiling: number,
-    overrideBlockers?: boolean,
+    overrideBlockerIds?: readonly string[],
   ) => Promise<void>;
   episodeReportHref: (episodeId: string) => string;
 }) {
@@ -1870,8 +1870,8 @@ function ExperimentEpisodeCard({
             onRun={(invocationCeiling, browserRequested, launchConfig, message) =>
               onRunExperiment(run.node, invocationCeiling, browserRequested, launchConfig, message)
             }
-            onContinue={(episodeId, invocationCeiling, overrideBlockers) =>
-              void onContinueEpisode(episodeId, invocationCeiling, overrideBlockers)
+            onContinue={(episodeId, invocationCeiling, overrideBlockerIds) =>
+              void onContinueEpisode(episodeId, invocationCeiling, overrideBlockerIds)
             }
             onStopLoop={() => onStopExperiment(run.node.id, episode.episode_id)}
             onStopWatcher={onStopExperimentWatcher}

@@ -1249,13 +1249,13 @@ class AppStoreBase:
             name="provider_limit_resume_v1",
             migration=self._migrate_provider_limit_resume,
         )
-        from rcp.storage.resource_versions import migrate_agent_mail_chat_versions
+        from rcp.storage.auto_research import migrate_agent_mail
 
         self._run_storage_schema_migration(
             connection,
             version=99,
             name="agent_mail_chat_versions_v1",
-            migration=migrate_agent_mail_chat_versions,
+            migration=migrate_agent_mail,
         )
         if schema_capture is not None:
             schema_capture.extend(self._storage_schema(connection))

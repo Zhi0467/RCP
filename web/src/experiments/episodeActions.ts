@@ -68,7 +68,7 @@ export function useEpisodeActions(projectId: string | null) {
     async (
       episodeId: string,
       invocationCeiling: number,
-      overrideBlockers = false,
+      overrideBlockerIds: readonly string[] = [],
     ): Promise<Episode> => {
       if (!apiBase) throw new Error("No RCP project is open.");
       const requestId = continuationRequestIds.current.get(episodeId) ?? crypto.randomUUID();
@@ -78,7 +78,7 @@ export function useEpisodeActions(projectId: string | null) {
         episodeId,
         invocationCeiling,
         requestId,
-        overrideBlockers,
+        overrideBlockerIds,
       );
       continuationRequestIds.current.delete(episodeId);
       scheduler.now();

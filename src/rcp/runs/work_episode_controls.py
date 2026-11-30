@@ -456,9 +456,6 @@ def handle_work_episode_controls(
             if recipient is None or recipient.control_node_id is None
             else experiment_mail_wait(execution.store, recipient)
         )
-        last_turn = (
-            recipient is not None and recipient.invocations_used >= recipient.invocation_ceiling
-        )
         return _ok(
             request,
             disposition="sent",
@@ -470,11 +467,7 @@ def handle_work_episode_controls(
                 if woke
                 else "delivered"
                 if sent.delivered_at is not None
-                else wait
-                if wait is not None
-                else "after_added_turns"
-                if last_turn
-                else "next_turn"
+                else wait or "next_turn"
             ),
         )
 
@@ -536,8 +529,8 @@ def work_episode_control_usage(client: str) -> str:
         f"An open Blocker refuses both. Pass `{EPISODE_OVERRIDE_BLOCKERS[1]}` only when the "
         "member asked to continue past that Blocker, or confirms after the refusal.\n"
         "Every correction says what changed and which node to re-read. A graph change lands "
-        "with your Patch, so message or add turns in a later turn, once it has landed; "
-        "`--resume` may share the Patch's turn because it waits for the Patch to land. If the "
+        "with your Patch, so message, resume or add turns in a later turn, once it has "
+        "landed. If the "
         "run must not start another turn on the old design, stop it; once it has ended, add "
         "turns with a note. The Bulletin is for everyone on the branch, never for steering one "
         "run. The same key replays the same action after a Resume or Retry."

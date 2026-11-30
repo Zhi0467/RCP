@@ -227,8 +227,8 @@ WorkExperimentCardRaiser = Callable[["AgentTaskExecution"], None]
 class WorkExperimentResume:
     """A paused Experiment episode a finished Work turn resumes for its human.
 
-    ``overridden_blocker_ids`` are the open Blockers the member overrode when the
-    command ran, None when they did not override.
+    ``override_blocker_ids`` are the open Blockers the member overrode when the
+    command ran; settlement refuses if any other Blocker is open.
     """
 
     #: The Work task that scheduled it; it supplies the authorizer.
@@ -236,7 +236,7 @@ class WorkExperimentResume:
     episode_id: str
     #: Derived from the turn and the command key, so a replay names the same continuation.
     request_id: str
-    overridden_blocker_ids: tuple[str, ...] | None = None
+    override_blocker_ids: tuple[str, ...] = ()
 
 
 WorkExperimentResumer = Callable[[WorkExperimentResume], EpisodeRecord]

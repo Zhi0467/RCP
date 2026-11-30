@@ -914,7 +914,7 @@ export interface RunPresentation {
 export interface ExperimentControlState {
   ready: boolean;
   reasons: string[];
-  blocker_reasons: string[];
+  blocker_ids: string[];
   ready_with_override: boolean;
   graph_reasons: string[];
   isolated_start_reasons: string[];

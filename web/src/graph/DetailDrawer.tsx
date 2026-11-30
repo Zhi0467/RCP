@@ -119,7 +119,7 @@ interface Props {
   onResumeExperiment?: (
     episodeId: string,
     turns: number,
-    overrideBlockers?: boolean,
+    overrideBlockerIds?: readonly string[],
   ) => void | Promise<void>;
   /** The server's branch-name refusal code from the last Experiment start, if any. */
   experimentBranchNameRefusal?: string | null;
@@ -845,10 +845,10 @@ export function DetailDrawer({
                           resumeBusy ? `continue:${experimentControl.episode.episode_id}` : null
                         }
                         taskActionId={null}
-                        onContinue={async (episodeId, turns, overrideBlockers) => {
+                        onContinue={async (episodeId, turns, overrideBlockerIds) => {
                           setResumeBusy(true);
                           try {
-                            await onResumeExperiment(episodeId, turns, overrideBlockers);
+                            await onResumeExperiment(episodeId, turns, overrideBlockerIds);
                           } finally {
                             setResumeBusy(false);
                           }

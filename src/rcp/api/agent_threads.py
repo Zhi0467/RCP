@@ -1193,11 +1193,14 @@ _MAIL_REFUSALS = {"after_resume": "resume_to_deliver", "after_added_turns": "add
 
 
 def _waiting_mail(store: AppStore, project_id: str, chat_id: str) -> list[dict[str, object]]:
-    waiting = [mail for mail in store.agent_mail(project_id, chat_id) if mail.delivered_at is None]
+    waiting = store.agent_mail(project_id, chat_id, delivered=False)
     if not waiting:
         return []
     episode = store.chat_newest_experiment_episode(project_id, chat_id)
-    wait = "after_added_turns" if episode is None else experiment_mail_wait(store, episode)
+    try:
+        wait = "after_added_turns" if episode is None else experiment_mail_wait(store, episode)
+    except ValueError:
+        wait = "after_added_turns"
     refusal = None if wait is None else _MAIL_REFUSALS[wait]
     return [
         {

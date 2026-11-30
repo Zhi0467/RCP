@@ -141,16 +141,16 @@ class ExperimentOperationalState(BaseModel):
 class ExperimentControlState(BaseModel):
     """Whether an episode may start or continue, and whether a member's override would let it.
 
-    ``blocker_reasons`` is the open-Blocker part of ``reasons``. ``ready_with_override`` is
-    ``ready`` without it: a member's continuation that overrides Blockers may run, never
-    past a Decision or operational gate.
+    ``blocker_ids`` are the open Blockers among ``reasons``. ``ready_with_override`` is
+    ``ready`` without them: a member's continuation that overrides those Blockers may run,
+    never past a Decision or operational gate.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     ready: bool
     reasons: list[str] = Field(default_factory=list)
-    blocker_reasons: list[str] = Field(default_factory=list)
+    blocker_ids: list[str] = Field(default_factory=list)
     ready_with_override: bool = False
     # The subset of `reasons` a human resolves in the graph, published so no
     # reader has to tell graph gates from operational ones by matching prose.
@@ -323,7 +323,7 @@ def derive_experiment_control_state(
         *experiment_decision_reasons(state, experiment_id),
         *(reason for reason, blocker_id in gates if blocker_id is None),
     ]
-    blocker_reasons = [reason for reason, blocker_id in gates if blocker_id is not None]
+    blocker_ids = [blocker_id for _, blocker_id in gates if blocker_id is not None]
     graph_reasons = experiment_graph_precondition_reasons(
         state, experiment_id, overridden_blocker_ids=overridden
     )
@@ -382,10 +382,13 @@ def derive_experiment_control_state(
     return ExperimentControlState(
         ready=not reasons,
         reasons=reasons,
-        blocker_reasons=blocker_reasons,
+        blocker_ids=blocker_ids,
         ready_with_override=not (fixed_graph_reasons or fresh_start_reasons or operational_reasons),
         graph_reasons=graph_reasons,
-        isolated_start_reasons=[*graph_reasons, *fresh_start_reasons],
+        isolated_start_reasons=[
+            *experiment_graph_precondition_reasons(state, experiment_id),
+            *fresh_start_reasons,
+        ],
         invocations_used=invocations_used,
         invocation_ceiling=ceiling,
         invocations_remaining=max(ceiling - invocations_used, 0),

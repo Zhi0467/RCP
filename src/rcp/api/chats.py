@@ -593,15 +593,23 @@ def _with_received_mail(
     summary: dict[str, Any],
     transcript: ChatTranscript | None,
 ) -> ChatTranscript | None:
-    """Interleave the Experiment mail this chat claimed, by delivery time."""
+    """Interleave the Experiment mail this chat claimed.
+
+    Mail sits just before the first line of the turn that claimed it, or by delivery
+    time when that turn shows no line.
+    """
     delivered = sorted(
-        (item for item in store.agent_mail(project_id, chat_id) if item.delivered_at),
+        store.agent_mail(project_id, chat_id, delivered=True),
         key=lambda item: item.delivered_at or "",
     )
     if not delivered:
         return transcript
-    mail = [
-        ChatMessage(
+    lines = transcript.messages if transcript is not None else []
+    shown_operations = {line.operation_id for line in lines if line.operation_id is not None}
+    anchored: dict[str, list[ChatMessage]] = {}
+    timed: list[ChatMessage] = []
+    for item in delivered:
+        message = ChatMessage(
             message_id=item.message_id,
             role="user",
             source="mail",
@@ -609,15 +617,18 @@ def _with_received_mail(
             text=item.body,
             timestamp=item.delivered_at or item.created_at,
         )
-        for item in delivered
-    ]
-    messages = list(
-        heapq.merge(
-            mail,
-            transcript.messages if transcript is not None else [],
-            key=lambda message: datetime.fromisoformat(message.timestamp),
-        )
-    )
+        claimed_by = item.delivery_operation_id
+        if claimed_by is not None and claimed_by in shown_operations:
+            anchored.setdefault(claimed_by, []).append(message)
+        else:
+            timed.append(message)
+    messages: list[ChatMessage] = []
+    for line in heapq.merge(
+        timed, lines, key=lambda message: datetime.fromisoformat(message.timestamp)
+    ):
+        if line.operation_id is not None:
+            messages.extend(anchored.pop(line.operation_id, []))
+        messages.append(line)
     update = {"message_count": len(messages), "messages": messages}
     if transcript is None:
         return ChatTranscript.model_validate({**summary, **update})

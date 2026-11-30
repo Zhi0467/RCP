@@ -195,7 +195,12 @@ def test_only_an_open_blocker_is_overridable_and_only_for_the_episode_that_overr
     blocked = derive_experiment_control_state(state, EXPERIMENT_ID)
     assert not blocked.ready
     assert blocked.ready_with_override
-    assert blocked.blocker_reasons == blocked.reasons
+    assert blocked.blocker_ids == ["blk/capacity"]
+    overridden = derive_experiment_control_state(
+        state, EXPERIMENT_ID, overridden_blocker_ids=["blk/capacity"]
+    )
+    assert overridden.ready
+    assert overridden.isolated_start_reasons == blocked.reasons
 
     def wake(overridden: tuple[str, ...]):
         return admit_experiment_watcher_invocation(
@@ -215,7 +220,7 @@ def test_only_an_open_blocker_is_overridable_and_only_for_the_episode_that_overr
     del state.nodes[blocker.id]
     dangling = derive_experiment_control_state(state, EXPERIMENT_ID)
     assert not dangling.ready_with_override
-    assert dangling.blocker_reasons == []
+    assert dangling.blocker_ids == []
     assert wake(("blk/capacity",)) is None
 
     state.nodes[blocker.id] = blocker.model_copy(update={"status": "open"})

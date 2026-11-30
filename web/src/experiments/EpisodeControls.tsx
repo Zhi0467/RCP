@@ -35,7 +35,7 @@ interface Props {
   onContinue?: (
     episodeId: string,
     invocationCeiling: number,
-    overrideBlockers?: boolean,
+    overrideBlockerIds?: readonly string[],
   ) => Promise<void>;
   onStop?: (episodeId: string) => Promise<void>;
   onError?: (message: string | null) => void;
@@ -135,7 +135,11 @@ export function EpisodeControls({
   const submitContinuation = async () => {
     if (turns === null || continuationBlocked || !onContinue) return;
     await report(async () => {
-      await onContinue(continueId, turns, overrideBlockers);
+      await onContinue(
+        continueId,
+        turns,
+        overrideBlockers ? (experimentControl?.blocker_ids ?? []) : [],
+      );
       onAdditionalTurnsChange("");
     });
   };
@@ -151,7 +155,7 @@ export function EpisodeControls({
       : `${parsedAdditionalTurns !== null ? `Add ${parsedAdditionalTurns} turns` : "Add turns"}${
           overrideBlockers ? " anyway" : ""
         }`;
-  const continueTitle = overrideBlockers ? experimentControl?.blocker_reasons.join(" ") : undefined;
+  const continueTitle = overrideBlockers ? experimentControl?.blocker_ids.join(", ") : undefined;
   const turnsInput = continueAction && resumeTurns === null && (
     <input
       type="number"

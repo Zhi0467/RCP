@@ -805,14 +805,14 @@ export function continueEpisode(
   episodeId: string,
   invocationCeiling: number,
   requestId: string,
-  overrideBlockers = false,
+  overrideBlockerIds: readonly string[] = [],
 ): Promise<Episode> {
   return api<Episode>(`${apiBase}/episodes/${encodeURIComponent(episodeId)}/continue`, {
     method: "POST",
     body: JSON.stringify({
       invocation_ceiling: invocationCeiling,
       request_id: requestId,
-      ...(overrideBlockers ? { override_blockers: true } : {}),
+      ...(overrideBlockerIds.length ? { override_blocker_ids: overrideBlockerIds } : {}),
     }),
   });
 }

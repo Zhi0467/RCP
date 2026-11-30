@@ -219,6 +219,7 @@ def experiment_watcher_delivery_request(
         control_invocation_ceiling=admission.invocation_ceiling,
         control_decision_bundle=admission.decision_bundle,
         control_completion_criteria=runtime.completion_criteria,
+        control_overridden_blocker_ids=runtime.overridden_blocker_ids,
         workflow_ids=runtime.workflow_ids,
         skill_ids=runtime.skill_ids,
         invoked_workflow_ids=[],
@@ -424,11 +425,12 @@ def experiment_mail_wait(store: AppStore, episode: EpisodeRecord) -> MailWait | 
     """What the member must do before this Experiment's waiting mail is read, if anything."""
     if episode.ending == "human_pause":
         return "after_resume"
-    if episode.control_node_id is None or not experiment_accepts_mail(
-        store.experiment_loop_runtime(
-            episode.project_id, episode.control_node_id, graph_target=episode.graph_target
-        )
-    ):
+    if episode.control_node_id is None:
+        return "after_added_turns"
+    runtime = store.experiment_loop_runtime(
+        episode.project_id, episode.control_node_id, graph_target=episode.graph_target
+    )
+    if runtime.episode_id != episode.episode_id or not experiment_accepts_mail(runtime):
         return "after_added_turns"
     return None
 

@@ -1511,7 +1511,7 @@ test("an open Blocker disables Resume unless the member may override it", () => 
           ready: false,
           reasons: ["Blocker blk/loader is open."],
           graph_reasons: ["Blocker blk/loader is open."],
-          blocker_reasons: ["Blocker blk/loader is open."],
+          blocker_ids: ["blk/loader"],
           ready_with_override: readyWithOverride,
           episode: paused,
           health: "needs_action",

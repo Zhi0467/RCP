@@ -3646,7 +3646,7 @@ function MemberApp({
   const requestEpisodeContinuation = async (
     episodeId: string,
     invocationCeiling: number,
-    overrideBlockers = false,
+    overrideBlockerIds: readonly string[] = [],
   ) => {
     if (!apiBase || episodeAction) return;
     const finishEpisodeAction = beginEpisodeAction(`continue:${episodeId}`);
@@ -3655,7 +3655,7 @@ function MemberApp({
       const nextEpisode = await episodeActions.addTurns(
         episodeId,
         invocationCeiling,
-        overrideBlockers,
+        overrideBlockerIds,
       );
       replaceEpisode(nextEpisode);
       // Continuing ends one episode and starts its successor, so an exact route
@@ -5999,8 +5999,10 @@ function MemberApp({
                 message,
               )
             }
-            onResumeExperiment={(episodeId, turns, overrideBlockers) =>
-              requestEpisodeContinuation(episodeId, turns, overrideBlockers).catch(() => undefined)
+            onResumeExperiment={(episodeId, turns, overrideBlockerIds) =>
+              requestEpisodeContinuation(episodeId, turns, overrideBlockerIds).catch(
+                () => undefined,
+              )
             }
             inheritedIsolation={
               activeBranchEpisode

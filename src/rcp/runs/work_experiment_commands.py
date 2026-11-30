@@ -226,7 +226,7 @@ def _schedule_work_experiment_resume(
         {
             "episode_id": episode.episode_id,
             "request_id": request_id,
-            **({"override_blockers": True, "blocker_ids": overridden} if override_blockers else {}),
+            **({"override_blocker_ids": overridden} if overridden else {}),
         },
         tier="diagnostic",
     )
@@ -252,27 +252,25 @@ def start_scheduled_experiment_resumes(
     task = store.agent_task(operation_id)
     if task is None or task.status != "succeeded":
         return
-    scheduled: dict[str, tuple[str, tuple[str, ...] | None]] = {}
+    scheduled: dict[str, tuple[str, tuple[str, ...]]] = {}
     for receipt in store.agent_task_receipts_by_category(operation_id, _RESUME_RECEIPT):
         payload = receipt.payload
-        granted = payload.get("blocker_ids")
+        granted = payload.get("override_blocker_ids")
         scheduled.setdefault(
             str(payload["episode_id"]),
             (
                 str(payload["request_id"]),
-                tuple(str(item) for item in granted)
-                if payload.get("override_blockers") is True and isinstance(granted, list)
-                else None,
+                tuple(str(item) for item in granted) if isinstance(granted, list) else (),
             ),
         )
-    for episode_id, (request_id, overridden_blocker_ids) in scheduled.items():
+    for episode_id, (request_id, override_blocker_ids) in scheduled.items():
         try:
             resumer(
                 WorkExperimentResume(
                     source_operation_id=operation_id,
                     episode_id=episode_id,
                     request_id=request_id,
-                    overridden_blocker_ids=overridden_blocker_ids,
+                    override_blocker_ids=override_blocker_ids,
                 )
             )
         except Exception as exc:
@@ -595,13 +593,13 @@ def work_experiment_command_usage(client: str, profile_choices: str) -> str:
     return (
         'Experiment resume: when this chat\'s loop status shows ending "human_pause", that '
         "episode stopped to wait for its human. If the human's message says what it waited "
-        'for is done ("done" counts) or asks to continue, resolve what it waited for in your '
-        "Patch, then run "
+        'for is done ("done" counts) or asks to continue, run '
         f"`{client} {episode_control_usage(EPISODE_RESUME, optional=(EPISODE_OVERRIDE_BLOCKERS,))}` "
-        "with the loop status's "
-        "episode_id. Never tell the human to press a button for it: the episode resumes its "
-        "own session with its unused turns once this reply ends, after your Patch lands. Say "
-        "so in your reply.\n"
+        "with the loop status's episode_id. The command checks its gates at once, against the "
+        "graph before this turn's Patch: a Decision to decide or a Blocker to resolve must land "
+        "in an earlier turn's Patch, or pass the override flag for open Blockers. Never tell "
+        "the human to press a button for it: the episode resumes its own session with its "
+        "unused turns once this reply ends. Say so in your reply.\n"
         "Experiment change or continue: when the human wants more turns or a changed design "
         "for an Experiment this chat ran, fix the Experiment in your Patch if the design "
         "changes, then use the episode controls above in a later turn: message it while it "

@@ -330,10 +330,22 @@ def _install_auto_research_message_versions(
 
 
 def migrate_agent_mail_chat_versions(connection: sqlite3.Connection) -> None:
-    """A worker chat's watermark moves when mail to its Experiment is stored or claimed."""
+    """A worker chat's watermark moves when mail to its Experiment is stored or claimed.
+
+    The member who owns that chat's thread or private agent also sees their thread
+    rail move, which is what an open thread feed reloads on.
+    """
     for event in ("insert", "update", "delete"):
         connection.execute(f"DROP TRIGGER resource_auto_research_messages_{event}")
     _install_auto_research_message_versions(connection, worker_chat=True)
+    install_agent_thread_version(
+        connection,
+        "auto_research_messages",
+        "SELECT coalesce("
+        f"(SELECT t.user_id FROM agent_threads t WHERE t.thread_id={_WORKER_CHAT}), "
+        f"(SELECT a.owner_user_id FROM agents a WHERE a.agent_id={_WORKER_CHAT})) "
+        "WHERE ROW.recipient_kind='episode'",
+    )
 
 
 def migrate_graph_branch_versions(connection: sqlite3.Connection) -> None:

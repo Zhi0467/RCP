@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from functools import partial
-from typing import Annotated, cast
+from typing import Annotated, TypeVar, cast
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import UUID4
@@ -309,8 +309,7 @@ def resume_work_experiment(
                 catalog=catalog,
                 store=store,
                 background_tasks=tasks,
-                override_blockers=resume.overridden_blocker_ids is not None,
-                granted_blocker_ids=resume.overridden_blocker_ids,
+                override_blocker_ids=resume.override_blocker_ids,
             )
         except HTTPException as exc:
             detail: object = exc.detail
@@ -331,21 +330,49 @@ def check_work_experiment_resume(
     """Raise now what resuming ``episode_id`` once this Work turn succeeds would raise.
 
     The turn's own Patch has not landed yet, so a gate it changes is judged as it stands.
-    A graph or session refusal is the continue route's own HTTP refusal. Returns the
-    open Blockers an override covers, which settlement may not exceed.
+    A graph or session refusal is the continue route's own HTTP refusal. Returns the open
+    Blockers ``override_blockers`` covers, which settlement grants and may not exceed.
     """
 
     source = _work_resume_source(store, source_operation_id)
     with operation_lock(source.project_id):
         episode = _admit_work_resume(catalog, store, source, episode_id)
-        return _prepare_experiment_continuation(
-            source.project_id,
-            episode,
-            invocation_ceiling=unused_turns(episode),
-            catalog=catalog,
-            store=store,
-            override_blockers=override_blockers,
-        ).overridden_blocker_ids
+        _, granted = with_blocker_override(
+            lambda blocker_ids: _prepare_experiment_continuation(
+                source.project_id,
+                episode,
+                invocation_ceiling=unused_turns(episode),
+                catalog=catalog,
+                store=store,
+                override_blocker_ids=blocker_ids,
+            ),
+            override=override_blockers,
+        )
+        return list(granted)
+
+
+_T = TypeVar("_T")
+
+
+def with_blocker_override(
+    attempt: Callable[[tuple[str, ...]], _T], *, override: bool
+) -> tuple[_T, tuple[str, ...]]:
+    """Run ``attempt`` granting no Blocker, then, when ``override`` and only open Blockers
+    refused it, once more granting exactly those Blockers. Returns the result and the grant.
+    """
+
+    try:
+        return attempt(()), ()
+    except HTTPException as exc:
+        detail: object = exc.detail
+        if not (override and isinstance(detail, dict)):
+            raise
+        refusal = cast("dict[str, object]", detail)
+        blocker_ids = refusal.get("blocker_ids")
+        if refusal.get("code") != CONTINUATION_BLOCKED or not isinstance(blocker_ids, list):
+            raise
+        granted = tuple(str(item) for item in blocker_ids)
+        return attempt(granted), granted
 
 
 def _work_resume_source(store: AppStore, source_operation_id: str) -> AgentTaskRecord:
@@ -498,15 +525,14 @@ def continue_experiment_episode(
     store: AppStore,
     background_tasks: BackgroundAgentTasks,
     note: str | None = None,
-    override_blockers: bool = False,
-    granted_blocker_ids: Collection[str] | None = None,
+    override_blocker_ids: Collection[str] = (),
 ) -> EpisodeRecord:
     """Add turns to an ended Experiment episode by resuming its bound session.
 
     The continuation is a new episode with its own ceiling, invocation 1 of
     which resumes the source's native session inside the source's stage.
-    ``override_blockers`` is ``authorized_by``'s explicit choice to run past the open
-    Blockers, limited to ``granted_blocker_ids`` when the choice was made earlier.
+    ``override_blocker_ids`` are the open Blockers ``authorized_by`` explicitly chose to
+    run past; any other open Blocker still refuses.
     The caller holds the Experiment operation lock.
     """
 
@@ -522,8 +548,7 @@ def continue_experiment_episode(
         catalog=catalog,
         store=store,
         note=note,
-        override_blockers=override_blockers,
-        granted_blocker_ids=granted_blocker_ids,
+        override_blocker_ids=override_blocker_ids,
     )
     try:
         start_experiment_continuation(
@@ -560,8 +585,7 @@ def _prepare_experiment_continuation(
     catalog: ProjectCatalog,
     store: AppStore,
     note: str | None = None,
-    override_blockers: bool = False,
-    granted_blocker_ids: Collection[str] | None = None,
+    override_blocker_ids: Collection[str] = (),
 ) -> _PreparedContinuation:
     """Admit a member's continuation of an ended Experiment episode, or raise why not.
 
@@ -617,9 +641,9 @@ def _prepare_experiment_continuation(
     )
     open_blockers = experiment_open_blocker_ids(state, node_id)
     overriding = (
-        override_blockers
-        and control.ready_with_override
-        and (granted_blocker_ids is None or set(open_blockers) <= set(granted_blocker_ids))
+        control.ready_with_override
+        and bool(open_blockers)
+        and set(open_blockers) <= set(override_blocker_ids)
     )
     if not (control.ready or overriding):
         if control.ready_with_override:

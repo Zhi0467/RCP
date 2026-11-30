@@ -960,15 +960,18 @@ An open Blocker refuses a continuation like any other start, with the code
 explicitly: the card's **Resume anyway** or **Add N turns anyway**, shown on hover
 with the open Blockers, or the Work chat's `--override-blockers`. The worker is
 often the one that must fix what its own Blocker describes, and without an override
-it could never run. The override skips exactly the Blockers open at that moment.
-A missing Blocker, a governing-Decision gate or an operational gate is never
-overridden. The continuation's root request records the overridden ids
+it could never run. The request names the Blocker ids the member saw
+(`override_blocker_ids`); the backend overrides only those and refuses when any
+other Blocker is open. A missing Blocker, a governing-Decision gate or an
+operational gate is never overridden. Answering a question with turns continues
+without an override, so an open Blocker refuses it. The continuation's root request records the overridden ids
 (`control_overridden_blocker_ids`), and the episode's own watcher wakes skip
 exactly those for its whole life. A newly linked or different open Blocker still
 stops it. Other episodes and fresh starts are unaffected. Its first continued turn
 names the overridden Blockers and asks it to fix them first. Readiness publishes
-`blocker_reasons` and `ready_with_override`, whether an override would make it
-ready.
+`blocker_ids` and `ready_with_override`, whether an override would make it
+ready. `isolated_start_reasons` ignores the override: a fresh start honors every
+Blocker.
 
 Fresh human Run may pick provider/model/reasoning, defaulting to node_chat;
 machine stays with that profile. Continuations keep the source binding. Children
@@ -1068,9 +1071,11 @@ wait for its human is also open to the chat the Experiment runs in, as before.
   once, judging the graph as it stands before this turn's Patch, and exits non-zero
   with the reason when it would be refused: `continuation_blocked`, naming
   `--override-blockers`, when only open Blockers refuse it, and
-  `episode_not_resumable` otherwise. `--override-blockers` is the member's explicit
-  override; the receipt keeps the Blockers it covered, and settlement refuses if
-  any other Blocker is open by then. An accepted resume starts only after the turn succeeds:
+  `episode_not_resumable` otherwise. A graph gate this turn resolves must land in an
+  earlier turn, since this turn's Patch lands only at its end. `--override-blockers`
+  is the member's explicit override; the command's check captures the Blocker ids
+  it covers, the receipt keeps them, and settlement refuses if any other Blocker
+  is open by then. An accepted resume starts only after the turn succeeds:
   the episode usually resumes this chat's own session, and the turn's Patch lands
   at its end. A later failure is recorded on the turn and **Resume** stays offered. A paused Experiment tells its human to reply in its
   chat once the pause is resolved, and an Experiment-node chat's loop status
@@ -1174,7 +1179,9 @@ a mail or mention woke never wakes it, and wakes share the chat wake cooldown;
 mention wakes also keep the Bulletin cooldown. The invocation claims the mail in
 the episode's saved session and stage under the Stop fence. Mail never steers an
 active provider invocation. An ended or stopping Experiment refuses with `episode_not_running`
-and points to adding turns with a note.
+and points to adding turns with a note. An Experiment paused for its human
+(`ending="human_pause"`, not yet continued) accepts human mail; its resumed turn
+claims it.
 
 **Experiment mail is visible.** The Experiment's chat (`episodes.agent_id`, inherited by
 continuations) shows the human mail sent to its episodes. Question answers are excluded,
@@ -1185,11 +1192,13 @@ because they show on their cards.
   its human, and "add turns to deliver" when it cannot run another invocation
   (`experiment_mail_wait`). The invocation check, `experiment_accepts_mail`, is shared
   with the mail wake path.
-- Claimed mail leaves the strip and becomes a transcript line stamped `delivered_at`.
-  Claims happen at invocation start, so time order puts it before that turn's output.
+- Claimed mail leaves the strip and becomes a transcript line stamped `delivered_at`,
+  just before the first line of the turn that claimed it (`delivery_operation_id`),
+  or by delivery time when that turn shows no line.
 - Mail rows never affect Steer, queueing or Stop and send.
-- Mail insert and claim bump the chat's `chat:<id>` watermark, so open views refresh
-  during a running turn. The strip reloads with the transcript.
+- Mail insert and claim bump the chat's `chat:<id>` watermark and the thread owner's
+  `agent_threads` watermark, so open views refresh during a running turn. A shared
+  agent has no owner, so its thread feed refreshes with its turns only. The strip reloads with the transcript.
 
 Add-turns and message requests derive their request ids from the turn and key,
 so a replay returns the same continuation or message. Pause and resume record a

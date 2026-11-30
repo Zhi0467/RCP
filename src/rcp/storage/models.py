@@ -3419,6 +3419,7 @@ _EXPERIMENT_EPISODE_PINNED_FIELDS = (
     "control_invocation_ceiling",
     "control_decision_bundle",
     "control_completion_criteria",
+    "control_overridden_blocker_ids",
 )
 
 
@@ -3428,6 +3429,8 @@ def _experiment_pinned_value(request: dict[str, object], field: str) -> object:
         return bool(value)
     if field == "run_truth_scope" and isinstance(value, list):
         return sorted({str(item) for item in value})
+    if field == "control_overridden_blocker_ids":
+        return sorted(str(item) for item in value) if isinstance(value, list) else []
     return value
 
 

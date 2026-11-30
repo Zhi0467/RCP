@@ -585,7 +585,7 @@ def test_resume_refuses_an_open_blocker_unless_the_member_overrides_it(
     assert (paused["ready"], paused["ready_with_override"]) == (False, True)
     assert paused["recommendation"] == "resolve_requirements"
     url = f"/api/projects/{loop.project_id}/episodes/{loop.episode_id}/continue"
-    body = {"invocation_ceiling": 2, "request_id": str(uuid.uuid4())}
+    body = {"invocation_ceiling": 3, "request_id": str(uuid.uuid4())}
 
     refused = loop.client.post(url, json=body)
     assert refused.status_code == 409, refused.text
@@ -593,10 +593,25 @@ def test_resume_refuses_an_open_blocker_unless_the_member_overrides_it(
     assert refused.json()["detail"]["blocker_ids"] == [BLOCKER_ID]
     assert tasks.store.episode_continuation(loop.episode_id) is None
 
-    response = loop.client.post(url, json={**body, "override_blockers": True})
+    other = loop.client.post(url, json={**body, "override_blocker_ids": ["blk/other"]})
+    assert other.status_code == 409, other.text
+    assert other.json()["detail"]["blocker_ids"] == [BLOCKER_ID]
+    response = loop.client.post(url, json={**body, "override_blocker_ids": [BLOCKER_ID]})
     assert response.status_code == 202, response.text
     root = wait_for_task(tasks.store, response.json()["root_operation_id"], expect="succeeded")
     assert RunRequest.model_validate(root.request).control_overridden_blocker_ids == [BLOCKER_ID]
+
+    loop.episode_id = response.json()["episode_id"]
+    loop.bind_session(stage, operation_id=root.operation_id)
+    for wake in ("first-wake", "second-wake"):
+        before = loop.loop_task_ids()
+        loop.arm_watcher(wake, status="completed", origin_operation_id=root.operation_id)
+        loop.deliver(wake)
+        [woken] = loop.loop_task_ids() - before
+        task = wait_for_task(tasks.store, woken, expect="succeeded")
+        assert RunRequest.model_validate(task.request).control_overridden_blocker_ids == [
+            BLOCKER_ID
+        ]
 
 
 def test_a_note_on_continuing_an_ended_experiment_reaches_its_first_turn(
