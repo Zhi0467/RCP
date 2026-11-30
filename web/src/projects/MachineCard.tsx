@@ -35,6 +35,7 @@ import {
 import type {
   MachineLoginFailureCode,
   ProviderId,
+  ProviderReadiness,
   SpaceMachine,
   SpaceMachineCreateRequest,
   SpaceMachineUpdateRequest,
@@ -45,7 +46,7 @@ import { MachineDependenciesRow } from "./MachineDependenciesRow";
 import { PathPicker } from "./PathPicker";
 import { Fold } from "../core/Fold";
 import { computeProbePresentation } from "../experiments/compute";
-import { providerPathPresentation } from "./providerPaths";
+import { offeredUpdate, providerPathPresentation } from "./providerPaths";
 import { OverflowMenu } from "../ui/OverflowMenu";
 
 interface Props {
@@ -543,6 +544,31 @@ function useProviderUpdateWatch(watching: boolean, onPoll: () => Promise<boolean
   return error;
 }
 
+function UpdateOffer({
+  version,
+  readiness,
+  disabled,
+  onClick,
+}: {
+  version: string;
+  readiness: ProviderReadiness | undefined;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  const hover = [`Installed ${readiness?.version ?? ""}`, readiness?.update_warning];
+  return (
+    <button
+      type="button"
+      className="provider-path-state available"
+      title={hover.filter(Boolean).join(" · ")}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      Update to {version}
+    </button>
+  );
+}
+
 function ProviderPathRow({
   record,
   provider,
@@ -590,14 +616,10 @@ function ProviderPathRow({
     ...presented,
     note: updating ? (pollError ?? undefined) : (updateFailure ?? resolveFailure ?? presented.note),
   };
-  const offered =
-    readiness?.update_available &&
-    !updating &&
-    !updateFailure &&
-    path.draft.trim() === recorded &&
-    presented.kind !== "error"
-      ? readiness.update_available
-      : null;
+  const offered = offeredUpdate(readiness, path.draft.trim(), recorded, {
+    updating,
+    failure: updateFailure,
+  });
   const startUpdate = () => {
     setStarting(true);
     void onUpdate().then((accepted) => {
@@ -621,17 +643,12 @@ function ProviderPathRow({
         disabled={writesDisabled || path.saving}
       />
       {offered ? (
-        <button
-          type="button"
-          className="provider-path-state available"
-          title={[`Installed ${readiness?.version ?? ""}`, readiness?.update_warning]
-            .filter(Boolean)
-            .join(" · ")}
+        <UpdateOffer
+          version={offered}
+          readiness={readiness}
           disabled={writesDisabled || resolving !== null}
           onClick={startUpdate}
-        >
-          Update to {offered}
-        </button>
+        />
       ) : (
         <span className={`provider-path-state ${state.kind}`} title={state.note}>
           {state.label}
