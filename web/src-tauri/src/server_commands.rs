@@ -17,6 +17,7 @@ use crate::team_connections::{ServerOperatorMode, ServerOperatorRoute, TeamConne
 const SYSTEM_SSH: &str = "/usr/bin/ssh";
 const INSTALLED_RCP: &str = "/usr/local/bin/rcp";
 const SYSTEM_SUDO: &str = "/usr/bin/sudo";
+const SSH_CONNECTION_FAILED: i32 = 255;
 const PROBE_REQUEST_ID: &str = "00000000-0000-0000-0000-000000000000";
 const PROBE_DIAGNOSTIC: &str = "request id must be a lowercase, hyphenated canonical UUID4";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -444,7 +445,7 @@ fn fixed_ssh_prefix(route: &ServerOperatorRoute, noninteractive: bool) -> Vec<St
 }
 
 fn interactive_ssh_argv(route: &ServerOperatorRoute, request_id: &str) -> Vec<String> {
-    let mut argv = vec![SYSTEM_SSH.into()];
+    let mut argv = vec![SYSTEM_SSH.into(), "-t".into()];
     argv.extend(ssh_argv(route, request_id, false));
     argv
 }
@@ -706,9 +707,11 @@ fn diagnostic_suffix(value: &str) -> String {
 }
 
 fn probe_failure_message(exit_code: i32) -> String {
-    format!(
-        "The saved SSH operator route could not invoke the fixed RCP command noninteractively (exit {exit_code})."
-    )
+    if exit_code == SSH_CONNECTION_FAILED {
+        "This login could not connect to the server. Use Open in Terminal.".into()
+    } else {
+        "This login needs a password on the server. Use Open in Terminal.".into()
+    }
 }
 
 fn shell_join(argv: &[String]) -> String {
@@ -995,7 +998,7 @@ mod tests {
         let argv = interactive_ssh_argv(&route(ServerOperatorMode::SudoRcp), REQUEST_ID);
         assert_eq!(
             shell_join(&argv),
-            "/usr/bin/ssh -- alice@lab-server /usr/bin/sudo -u rcp -H /usr/local/bin/rcp server project provision 11111111-1111-4111-8111-111111111111 --machine-readable"
+            "/usr/bin/ssh -t -- alice@lab-server /usr/bin/sudo -u rcp -H /usr/local/bin/rcp server project provision 11111111-1111-4111-8111-111111111111 --machine-readable"
         );
     }
 
@@ -1092,6 +1095,20 @@ mod tests {
 
         assert!(result.available);
         assert_eq!(result.route.mode, ServerOperatorMode::DirectRcp);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn probe_refuses_a_sudo_password_prompt() {
+        let (_directory, program) = executable_script(
+            "printf '%s\\n' 'sudo: a password is required' >&2\nexit 1",
+        );
+        let result = probe(&connection(ServerOperatorMode::SudoRcp), program)
+            .await
+            .unwrap();
+
+        assert!(!result.available);
+        assert!(result.diagnostic.is_some());
     }
 
     #[cfg(unix)]
