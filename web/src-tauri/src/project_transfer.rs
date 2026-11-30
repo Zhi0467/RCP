@@ -1219,6 +1219,13 @@ pub async fn advance(
         source_request_id,
     )
     .await?;
+    // Release must not begin unless the relay route can reach the target.
+    let route = server_commands::probe(&target, ssh_program.clone()).await?;
+    if !route.available {
+        return Err(route
+            .diagnostic
+            .unwrap_or_else(|| "The team login cannot run server setup.".into()));
+    }
 
     // This repairs an interrupted prepare using the exact native coordinator
     // record before any final-review mutation is considered.

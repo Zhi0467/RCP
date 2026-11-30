@@ -50,7 +50,7 @@ import {
   formatCommandArgv,
   machineCardName,
   projectMoveSetupHash,
-  routeProvedBy,
+  provedRoute,
   type ProjectSetupRoute,
 } from "./projectSetupModel";
 import { OperatorActionPanel } from "./OperatorActionPanel";
@@ -103,14 +103,11 @@ export function transferActiveWorkSummary(
 export function transferTargetIsReady(
   connection: Pick<
     TeamConnectionMetadata,
-    "connection_id" | "expected_space_id" | "local_origin" | "operator_route"
+    "connection_id" | "expected_space_id" | "local_origin"
   > | null,
 ): boolean {
   return Boolean(
-    connection?.connection_id &&
-    connection.expected_space_id &&
-    connection.local_origin &&
-    connection.operator_route?.ssh_target.trim(),
+    connection?.connection_id && connection.expected_space_id && connection.local_origin,
   );
 }
 
@@ -398,25 +395,13 @@ export function TransferProjectSetup({
   );
   const targetReady = transferTargetIsReady(selectedConnection);
 
-  // A saved route is stored before anything proves it can run these commands,
-  // and the panel only offers one it trusts. Probe the selected connection the
-  // same way the team setup view does; `routeProvedBy` decides whether the
-  // answer still describes what is on screen, so this effect never has to win
-  // a race with the render that changed the selection.
-  //
-  // Only when a stop is actually waiting: the probe is an SSH round trip, and
-  // selecting a connection is not by itself a reason to reach the server.
-  //
-  // Refresh counts as a reason to ask again. A probe that failed while the
-  // server was briefly unreachable leaves nothing for the panel to offer, and
-  // the stop it belongs to does not change when connectivity comes back, so
-  // without this the sign-in line would stay hidden until a page reload.
-  const operatorTarget = selectedConnection?.operator_route?.ssh_target ?? null;
-  const operatorMode = selectedConnection?.operator_route?.mode ?? null;
+  // The panel offers only a route a probe proved for the connection on screen.
+  // Probe only while a stop waits (an SSH round trip), and again on Refresh,
+  // since a failed probe does not retry when connectivity returns.
   const awaitingOperator = bundle?.incoming_provisioning.operator_action != null;
   useEffect(() => {
     const connectionId = selectedConnection?.connection_id;
-    if (!connectionId || !operatorTarget || !awaitingOperator) return;
+    if (!connectionId || !awaitingOperator) return;
     let stopped = false;
     probeDesktopServerOperator(connectionId)
       .then((checked) => {
@@ -428,13 +413,8 @@ export function TransferProjectSetup({
     return () => {
       stopped = true;
     };
-  }, [
-    selectedConnection?.connection_id,
-    operatorTarget,
-    operatorMode,
-    awaitingOperator,
-    probeAttempt,
-  ]);
+  }, [selectedConnection?.connection_id, awaitingOperator, probeAttempt]);
+  const operatorRoute = provedRoute(operatorProbe, selectedConnection?.connection_id);
   const activeWork = source ? transferActiveWorkSummary(source.tasks, source.episodes) : null;
   const stateMachineId = source ? (placements[source.project.state_repository] ?? "") : "";
   const placedMachines = targetMachines.filter((card) =>
@@ -1169,12 +1149,8 @@ export function TransferProjectSetup({
             {bundle.incoming_provisioning.operator_action && (
               <OperatorActionPanel
                 step={bundle.incoming_provisioning.operator_action}
-                route={selectedConnection?.operator_route ?? null}
-                routeProved={routeProvedBy(
-                  operatorProbe,
-                  selectedConnection?.connection_id,
-                  selectedConnection?.operator_route,
-                )}
+                route={operatorRoute}
+                routeProved={operatorRoute !== null}
                 onRefresh={() => void refreshTransfer()}
               />
             )}

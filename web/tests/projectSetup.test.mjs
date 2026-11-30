@@ -19,7 +19,7 @@ import {
   projectProvisioningRequestId,
   repositoryFolderName,
   repositoryPickerPresentation,
-  routeProvedBy,
+  provedRoute,
   selectedProjectCreationIntent,
   stateRepositoryAfterRemoval,
   stateRepositoryAfterRename,
@@ -482,15 +482,15 @@ test("move active-work counts use backend active and live booleans", () => {
   );
 });
 
-test("move target readiness requires a saved origin and operator route", () => {
+test("move target readiness requires a saved origin, not a saved operator route", () => {
   const ready = {
     connection_id: "team-1",
     expected_space_id: "space-team-1",
     local_origin: "https://rcp-team-1.localhost:9001",
-    operator_route: { ssh_target: "rcp@example.org", mode: "direct_rcp" },
+    operator_route: null,
   };
   assert.equal(transferTargetIsReady(ready), true);
-  assert.equal(transferTargetIsReady({ ...ready, operator_route: null }), false);
+  assert.equal(transferTargetIsReady({ ...ready, local_origin: null }), false);
   assert.equal(transferTargetIsReady(null), false);
 });
 
@@ -925,27 +925,14 @@ test("the provisioning view renders backend answers and offers Set up only to it
   assert.match(readyHtml, /class="provisioning-final-review"/);
 });
 
-test("route proof describes one connection and one route, not whichever is on screen", () => {
+test("route proof belongs to the probed connection and only a successful probe", () => {
   const route = { ssh_target: "operator@server.example", mode: "sudo_rcp" };
   const proved = { connection_id: "c1", available: true, route, diagnostic: null };
 
-  assert.equal(routeProvedBy(proved, "c1", route), true);
-
-  // Switching connection re-renders the new route before the effect that
-  // refreshes the probe runs. The old proof must not carry over for that frame.
-  assert.equal(
-    routeProvedBy(proved, "c2", { ssh_target: "operator@other.example", mode: "sudo_rcp" }),
-    false,
-  );
-  // Same connection, a route just saved over the probed one.
-  assert.equal(
-    routeProvedBy(proved, "c1", { ssh_target: "rcp@server.example", mode: "direct_rcp" }),
-    false,
-  );
-  // A probe that ran and failed proves nothing, and neither does no probe.
-  assert.equal(routeProvedBy({ ...proved, available: false }, "c1", route), false);
-  assert.equal(routeProvedBy(null, "c1", route), false);
-  assert.equal(routeProvedBy(proved, "c1", null), false);
+  assert.deepEqual(provedRoute(proved, "c1"), route);
+  assert.equal(provedRoute(proved, "c2"), null);
+  assert.equal(provedRoute({ ...proved, available: false }, "c1"), null);
+  assert.equal(provedRoute(null, "c1"), null);
 });
 
 test("an invalid deep link fails visibly without exposing the create form", () => {

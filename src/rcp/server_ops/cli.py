@@ -658,7 +658,7 @@ def _dispatch_server_command(
         case "server project provision":
             from rcp.server_ops.project_provision import prepare_project_provision_command
 
-            return prepare_project_provision_command(request, identity)
+            return prepare_project_provision_command(request)
         case "server project transfer-import":
             from rcp.transfer.target import prepare_transfer_import_command
 

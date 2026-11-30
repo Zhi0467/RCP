@@ -714,8 +714,9 @@ member needs an SSH login or sudo. `ProjectSetupRunner` walks
 `prepare_project_provision_command` against the in-process coordinator. It plans
 synchronously and refuses in the request, keeps one daemon-thread run per
 request, and admits each plan and step through the maintenance gate. A stopped
-run leaves its reason in the durable request; the next Set up resumes. Runs are
-abandoned at shutdown because every step is durable. The CLI command stays as
+run's reason is the request's diagnostic until the request revision moves; the
+next Set up resumes. Shutdown closes admission and waits, bounded, for the
+current step before the store closes; every step is durable. The CLI command stays as
 the admin path and shares the per-request lock. Incoming transfer still runs
 target setup over the desktop's SSH route, which defaults to the team login.
 

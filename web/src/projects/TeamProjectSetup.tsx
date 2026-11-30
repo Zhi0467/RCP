@@ -1,12 +1,14 @@
 import {
   ArrowLeft,
   ArrowRight,
+  Bot,
   Check,
   ExternalLink,
   FolderGit2,
   LoaderCircle,
   Play,
   Plus,
+  Server,
   ShieldCheck,
   Trash2,
   TriangleAlert,
@@ -247,6 +249,7 @@ export function TeamProjectSetup({ intentChooser, onCancel, onCreated }: Props) 
   const watchedRequestId = request?.can_run_setup ? request.request_id : null;
   const watchedRequest = useRef(request);
   watchedRequest.current = request;
+  const setupClicks = useRef(0);
   useEffect(() => {
     if (watchedRequestId === null) return;
     let active = true;
@@ -254,10 +257,14 @@ export function TeamProjectSetup({ intentChooser, onCancel, onCreated }: Props) 
     let failures = 0;
     const poll = async () => {
       try {
+        const clicks = setupClicks.current;
         const next = await loadProjectProvisioningRequest(watchedRequestId);
         if (failures >= 3 && active) setError(null);
         failures = 0;
-        if (active && provisioningPollReplaces(watchedRequest.current, next)) {
+        if (
+          active &&
+          provisioningPollReplaces(watchedRequest.current, next, clicks === setupClicks.current)
+        ) {
           setCurrentRequest(next);
         }
       } catch (caught) {
@@ -488,11 +495,13 @@ export function TeamProjectSetup({ intentChooser, onCancel, onCreated }: Props) 
     if (!request) return;
     setBusy("setup");
     setError(null);
+    setupClicks.current += 1;
     try {
       setCurrentRequest(await startProjectProvisioningSetup(request.request_id));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
+      setupClicks.current += 1;
       setBusy(null);
     }
   };
@@ -1079,15 +1088,14 @@ function DeployKeyGrant({ grant }: { grant: ProjectProvisioningDeployKeyGrant })
       </div>
       {(
         [
-          ["Title", grant.title],
-          ["Key", grant.key],
+          ["Copy title", grant.title],
+          ["Copy key", grant.key],
         ] as const
       ).map(([label, value]) => (
         <div className="provisioning-grant-field" key={label}>
-          <small>{label}</small>
           <code>{value}</code>
           <CopyButton className="button secondary tiny" text={value}>
-            {copiedOr("Copy")}
+            {copiedOr(label)}
           </CopyButton>
         </div>
       ))}
@@ -1167,22 +1175,23 @@ export function checkMark(
 }
 
 export function provisioningTone(
-  request: Pick<ProjectProvisioningResponse, "can_review" | "diagnostic">,
-): "ready" | "failed" | "waiting" {
+  request: Pick<ProjectProvisioningResponse, "can_review" | "diagnostic" | "setup_running">,
+): "ready" | "failed" | "running" | "waiting" {
   if (request.can_review) return "ready";
+  if (request.setup_running) return "running";
   return request.diagnostic ? "failed" : "waiting";
 }
 
 function CheckRow({
   mark,
-  kind,
+  icon,
   name,
   state,
   title,
   children,
 }: {
   mark: CheckMark;
-  kind: string;
+  icon: ReactNode;
   name: ReactNode;
   state: string;
   title?: string;
@@ -1192,7 +1201,7 @@ function CheckRow({
     <div className="provisioning-check" title={title}>
       <span className={`provisioning-mark ${mark}`} />
       <span className="provisioning-check-name">
-        <small>{kind}</small>
+        {icon}
         {name}
       </span>
       <span className={`provisioning-check-state ${mark}`}>{state}</span>
@@ -1290,7 +1299,7 @@ export function ProvisioningStatus({
             <CheckRow
               key={machine.machine_id}
               mark={checkMark(machine, request.setup_running)}
-              kind="Machine"
+              icon={<Server size={14} aria-hidden />}
               name={card?.name ?? machine.machine_id}
               state={machine.status_label}
               title={[
@@ -1307,11 +1316,11 @@ export function ProvisioningStatus({
           <CheckRow
             key={repository.alias}
             mark={checkMark(repository, request.setup_running)}
-            kind="Repository"
+            icon={<FolderGit2 size={14} aria-hidden />}
             name={repository.alias}
             state={repository.status_label}
             title={[
-              repository.repository?.identity ?? "Server only. Its code is not backed up.",
+              repository.repository?.identity,
               request.kind === "add_repository" &&
                 (repository.count_as_project_truth
                   ? "Counts as project truth"
@@ -1322,6 +1331,9 @@ export function ProvisioningStatus({
               .filter(Boolean)
               .join("\n")}
           >
+            {repository.source_kind === "server_only" && (
+              <p className="provisioning-check-note">Server only. Its code is not backed up.</p>
+            )}
             {repository.deploy_key_grant && <DeployKeyGrant grant={repository.deploy_key_grant} />}
             {repository.diagnostic && (
               <p className="provisioning-check-diagnostic">{repository.diagnostic}</p>
@@ -1342,7 +1354,7 @@ export function ProvisioningStatus({
         {request.provider_checks.length > 0 && (
           <CheckRow
             mark={providerMark}
-            kind="Agents"
+            icon={<Bot size={14} aria-hidden />}
             name={
               <span className="provider-role-chips">
                 {request.provider_checks.map((provider) => (

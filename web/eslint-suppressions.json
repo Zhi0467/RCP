@@ -686,7 +686,7 @@
   },
   "src/projects/TransferProjectSetup.tsx": {
     "rcp/no-comments": {
-      "count": 13
+      "count": 3
     }
   },
   "src/projects/consolidation.ts": {
@@ -1356,7 +1356,7 @@
   },
   "tests/projectSetup.test.mjs": {
     "rcp/no-comments": {
-      "count": 8
+      "count": 4
     }
   },
   "tests/projectTransfer.browser.test.mjs": {

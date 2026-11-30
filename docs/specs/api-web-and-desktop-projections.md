@@ -1069,7 +1069,8 @@ idempotent. An unseated confirmer sends none. Failures come back as
 `invitation_failures` and never undo the project; the page then stays, names
 them, and offers **Open project**. Incoming transfer keeps
 a native operator route: a saved route, else the team login, as direct
-service-account SSH for `rcp@…` or noninteractive sudo. Native execution takes
+service-account SSH for `rcp@…` or noninteractive sudo. Every advance probes
+that route before its first transition, so release never starts without it. Native execution takes
 only a validated request id, bounds/screens structured events, and verifies
 durable readback from the expected team space. No arbitrary server-returned command is executed.
 

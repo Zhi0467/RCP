@@ -1385,7 +1385,7 @@ def project_provisioning_requests(
         _project_provisioning_response(
             record,
             viewer_user_id=viewer.user_id,
-            setup_running=runner is not None and runner.is_running(record.request_id),
+            runner=runner,
         )
         for record in store.project_provisioning_requests()
         if record.kind != "incoming_transfer"
@@ -1419,7 +1419,7 @@ def project_provisioning_request(
     return _project_provisioning_response(
         record,
         viewer_user_id=viewer.user_id,
-        setup_running=runner is not None and runner.is_running(request_id),
+        runner=runner,
     )
 
 
@@ -1463,7 +1463,7 @@ def start_project_provisioning_setup(
     return _project_provisioning_response(
         current,
         viewer_user_id=viewer.user_id,
-        setup_running=runner.is_running(request_id),
+        runner=runner,
     )
 
 
@@ -2004,8 +2004,14 @@ def _project_provisioning_response(
     record: ProjectProvisioningRequestRecord,
     *,
     viewer_user_id: str,
-    setup_running: bool = False,
+    runner: ProjectSetupRunner | None = None,
 ) -> ProjectProvisioningResponse:
+    setup_running = runner is not None and runner.is_running(record.request_id)
+    setup_stop = (
+        None
+        if runner is None or setup_running
+        else runner.stop_reason(record.request_id, record.revision)
+    )
     machines = [_machine_projection(machine) for machine in record.machines]
     repositories = [
         _repository_projection(repository, _deploy_key_grant(record.operator_action, repository))
@@ -2062,7 +2068,11 @@ def _project_provisioning_response(
         repositories=repositories,
         provider_checks=providers,
         readiness=readiness,
-        diagnostic=None if record.operator_action is not None else record.retryable_diagnostic,
+        diagnostic=(
+            None
+            if record.operator_action is not None
+            else record.retryable_diagnostic or setup_stop
+        ),
         operator_action=record.operator_action,
         # Pasted from the operator's own login on the server, so it enters the
         # service account itself rather than failing as the wrong account.

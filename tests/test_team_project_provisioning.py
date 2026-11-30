@@ -418,9 +418,8 @@ def test_cli_returns_zero_only_after_ready_for_review_readback(tmp_path: Path) -
     exit_code = run_server_command(
         args,
         identity=CallerIdentity(uid=501, username="rcp", host="lab.example"),
-        handler=lambda command, identity: prepare_project_provision_command(
+        handler=lambda command, _identity: prepare_project_provision_command(
             command,
-            identity,
             control=coordinator,
         ),
         stream=output,
@@ -466,9 +465,8 @@ def test_cli_refuses_zero_exit_when_final_ready_readback_is_missing(tmp_path: Pa
     exit_code = run_server_command(
         args,
         identity=CallerIdentity(uid=501, username="rcp", host="lab.example"),
-        handler=lambda command, identity: prepare_project_provision_command(
+        handler=lambda command, _identity: prepare_project_provision_command(
             command,
-            identity,
             control=_MissingReadyReadback(),
         ),
         stream=output,
@@ -650,9 +648,8 @@ def test_missing_github_grant_persists_exact_project_resume_then_completes(
     exit_code = run_server_command(
         args,
         identity=CallerIdentity(uid=501, username="rcp", host="lab.example"),
-        handler=lambda command, identity: prepare_project_provision_command(
+        handler=lambda command, _identity: prepare_project_provision_command(
             command,
-            identity,
             control=coordinator,
         ),
         stream=output,
@@ -1603,7 +1600,6 @@ def _setup_runner(coordinator, *, admit=None, start_thread=None):
     return ProjectSetupRunner(
         coordinator,
         admit=admit or open_gate,
-        identity=CallerIdentity(uid=501, username="rcp", host="lab.example"),
         **({"start_thread": start_thread} if start_thread else {}),
     )
 
@@ -1660,9 +1656,33 @@ def test_backend_setup_refuses_at_start_and_stops_mid_walk_when_admission_closes
     assert not runner.is_running(request.request_id)
     stored = store.project_provisioning_request(request.request_id)
     assert stored is not None and stored.status == "setup_in_progress"
+    view = _project_provisioning_response(
+        stored, viewer_user_id=request.authorized_by.user_id, runner=runner
+    )
+    assert view.diagnostic is not None and not view.setup_running
     _setup_runner(coordinator, start_thread=lambda _name, run: run()).start(request.request_id)
     stored = store.project_provisioning_request(request.request_id)
     assert stored is not None and stored.status == "ready_for_review"
+    assert runner.stop_reason(request.request_id, stored.revision) is None
+
+
+def test_backend_setup_shutdown_refuses_new_steps_and_waits_for_the_current_one(
+    tmp_path: Path,
+) -> None:
+    store, request = _store_and_request(tmp_path)
+    coordinator, _, _ = _coordinator(store, tmp_path)
+    started: list = []
+    runner = _setup_runner(coordinator, start_thread=lambda _name, run: started.append(run))
+    runner.start(request.request_id)
+
+    assert runner.stop(timeout=0) is False
+    started[0]()
+    assert runner.stop(timeout=0) is True
+    with pytest.raises(ProjectProvisionRefused):
+        runner.start(request.request_id)
+    stored = store.project_provisioning_request(request.request_id)
+    assert stored is not None and stored.status == "waiting_for_server_setup"
+    assert runner.stop_reason(request.request_id, stored.revision) is not None
 
 
 def test_setup_endpoint_is_the_authorizers_and_needs_the_team_service(tmp_path: Path) -> None:

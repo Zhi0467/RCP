@@ -210,11 +210,11 @@ test("existing setup requests list open ones and cancelled ones with keys left o
   );
 });
 
-test("a poll replaces the view only with newer state or a finished run", () => {
-  const running = { revision: 4, setup_running: true };
-  assert.equal(provisioningPollReplaces(null, running), true);
-  assert.equal(provisioningPollReplaces(running, { revision: 5, setup_running: true }), true);
-  assert.equal(provisioningPollReplaces(running, { revision: 4, setup_running: false }), true);
-  assert.equal(provisioningPollReplaces(running, { revision: 3, setup_running: false }), false);
-  assert.equal(provisioningPollReplaces({ revision: 4, setup_running: false }, running), false);
+test("a poll never restores an older revision or a state from before a Set up click", () => {
+  const current = { revision: 4 };
+  assert.equal(provisioningPollReplaces(null, current, true), true);
+  assert.equal(provisioningPollReplaces(current, { revision: 4 }, true), true);
+  assert.equal(provisioningPollReplaces(current, { revision: 5 }, true), true);
+  assert.equal(provisioningPollReplaces(current, { revision: 3 }, true), false);
+  assert.equal(provisioningPollReplaces(current, { revision: 5 }, false), false);
 });

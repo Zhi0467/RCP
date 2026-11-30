@@ -329,25 +329,14 @@ export function buildTeamProvisioningRequest({
   };
 }
 
-/**
- * Whether a probe proves the route the panel is about to draw.
- *
- * A probe carries the connection and route it actually ran against. Comparing
- * those with what is on screen keeps proof bound to one route through the
- * render where a selection or a saved route has already changed but the effect
- * that refreshes the probe has not run yet.
- */
-export function routeProvedBy(
+/** The route a successful probe proved, while it is for the connection on screen. */
+export function provedRoute(
   probe: ServerOperatorProbe | null | undefined,
   connectionId: string | null | undefined,
-  route: ServerOperatorRoute | null | undefined,
-): boolean {
-  if (!probe?.available || !connectionId || !route) return false;
-  return (
-    probe.connection_id === connectionId &&
-    probe.route.ssh_target === route.ssh_target &&
-    probe.route.mode === route.mode
-  );
+): ServerOperatorRoute | null {
+  return probe?.available && connectionId && probe.connection_id === connectionId
+    ? probe.route
+    : null;
 }
 
 /** A machine card's name, or its id when the card is not in the list. */
@@ -359,19 +348,16 @@ export function machineCardName(
 }
 
 /**
- * A poll replaces the view only with a newer revision, or with the same
- * revision once the backend run that produced it has finished, so an answer
- * that overlapped a click cannot put an older state back.
+ * A poll replaces the view only when no Set up click started or settled while
+ * it was in flight, and never with an older revision, so an answer that
+ * overlapped a click cannot put an older state back.
  */
 export function provisioningPollReplaces(
-  current: Pick<ProjectProvisioningResponse, "revision" | "setup_running"> | null,
-  next: Pick<ProjectProvisioningResponse, "revision" | "setup_running">,
+  current: Pick<ProjectProvisioningResponse, "revision"> | null,
+  next: Pick<ProjectProvisioningResponse, "revision">,
+  issuedAfterLastClick: boolean,
 ): boolean {
-  if (!current) return true;
-  return (
-    next.revision > current.revision ||
-    (next.revision === current.revision && current.setup_running && !next.setup_running)
-  );
+  return issuedAfterLastClick && (!current || next.revision >= current.revision);
 }
 
 /** Open requests, plus cancelled ones whose GitHub deploy keys still need removing. */
