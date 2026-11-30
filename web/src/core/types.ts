@@ -3159,9 +3159,11 @@ export interface ChatMessage {
   attachments: ChatAttachmentDescriptor[];
   /** Where a member message came from; absent means the composer. */
   source?: ChatMessageSource | null;
+  /** The member who sent mail, when `source` is `mail`. */
+  sender_name?: string | null;
 }
 
-export type ChatMessageSource = "voice" | "handoff" | "slack";
+export type ChatMessageSource = "voice" | "handoff" | "slack" | "mail";
 
 export interface ChatAttachmentDescriptor {
   attachment_id: string;
@@ -4227,6 +4229,14 @@ export type AgentThreadQueueItem =
       attachment_count?: number;
       /** The comment threads the message carries; Edit docks them at the composer again. */
       comment_thread_ids?: string[];
+    }
+  | {
+      kind: "mail";
+      message_id: string;
+      sender_name: string;
+      message: string;
+      created_at: string;
+      refusal_reason: "resume_to_deliver" | "add_turns_to_deliver" | null;
     };
 
 /** `GET /api/agent-threads/{thread_id}/queue`. */

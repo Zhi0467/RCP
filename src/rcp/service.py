@@ -173,8 +173,8 @@ class _ProjectSnapshotDraft:
 
 ConversationMode = Literal["discuss", "work"]
 TaskTrigger = Literal["human", "orchestrator", "experiment_run", "watcher", "schedule"]
-#: Who wrote a member-side message; `handoff_report` is RCP's settled-handoff report.
-ChatMessageSource = Literal["voice", "handoff", "slack", "handoff_report"]
+#: Who wrote a member-side message; `handoff_report` is RCP's report, `mail` is received mail.
+ChatMessageSource = Literal["voice", "handoff", "slack", "handoff_report", "mail"]
 
 
 class HandoffReport(BaseModel):
@@ -336,6 +336,7 @@ class ChatMessage(BaseModel):
 
     message_id: str
     source: ChatMessageSource | None = Field(default=None, exclude_if=lambda value: value is None)
+    sender_name: str | None = Field(default=None, exclude_if=lambda value: value is None)
     operation_id: str | None = None
     #: The question whose answer this member message delivers, when applicable.
     question_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
