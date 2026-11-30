@@ -34,6 +34,7 @@ import type {
 } from "../core/types";
 import { OperatorActionPanel } from "./OperatorActionPanel";
 import { SectionHeading } from "./TeamProjectSetup";
+import "./provisioning-status.css";
 
 /** One line naming who the project is for and what the ledger above proved. */
 export function finalReviewSummary(request: ProjectProvisioningResponse): string {
