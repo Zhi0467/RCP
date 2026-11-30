@@ -1064,9 +1064,11 @@ wait for its human is also open to the chat the Experiment runs in, as before.
 - `episode --message <id> --body-file <file> [--no-wake]` mails a running episode.
   An idle episode with turns left wakes once to read it, spending one turn; a busy
   one reads it at its next turn; `--no-wake` always waits for the next turn. The
-  result's `read_at` is `now` when it woke, `next_turn`, `after_added_turns` when
-  the episode is on its final turn, so the chat adds turns with a note instead, or
-  `delivered` once the mail was claimed. An older form that continued an ended
+  result's `read_at` is `now` when it woke, `next_turn`, `after_resume` when the
+  Experiment paused for its human (`ending="human_pause"`), `after_added_turns` when
+  it cannot run another invocation, or `delivered` once the mail was claimed. The
+  shared [experiment_mail_wait](../../src/rcp/runs/experiment_loop.py) decides the two
+  waits, for Work, the orchestrator, and the queue strip alike. An older form that continued an ended
   orchestrator with `--invocation-limit` is still accepted but no longer offered.
 
 The chat picks the control from the episode's state: message, pause or stop a
@@ -1159,10 +1161,10 @@ continuations) shows the human mail sent to its episodes. Question answers are e
 because they show on their cards.
 - Undelivered mail is a `Message` row in the thread's queue strip, with the sender's
   name. The sender is the member who sent it, or "Member" when unknown.
-- The row is marked "add turns to deliver" when
-  [experiment_accepts_mail](../../src/rcp/runs/experiment_loop.py) is false for the
-  chat's newest episode: it is paused at its limit, exited, stopping, or out of turns.
-  That predicate is shared with the mail wake path.
+- The row is marked "resume to deliver" when the chat's newest episode paused for
+  its human, and "add turns to deliver" when it cannot run another invocation
+  (`experiment_mail_wait`). The invocation check, `experiment_accepts_mail`, is shared
+  with the mail wake path.
 - Claimed mail leaves the strip and becomes a transcript line stamped `delivered_at`.
   Claims happen at invocation start, so time order puts it before that turn's output.
 - Mail rows never affect Steer, queueing or Stop and send.

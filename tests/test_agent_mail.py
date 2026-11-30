@@ -9,7 +9,7 @@ import pytest
 from rcp.background import AgentProcessControl, AgentTaskExecution
 from rcp.machine_cards import BACKEND_MACHINE_ID
 from rcp.runs.chat import _append_chat_exchange
-from rcp.runs.experiment_loop import experiment_accepts_mail
+from rcp.runs.experiment_loop import experiment_accepts_mail, experiment_mail_wait
 from rcp.service import RunRequest
 from rcp.storage import AppStore, AutoResearchMessageRecord, EpisodeRecord
 from rcp.storage.models import ExperimentLoopRuntime
@@ -181,6 +181,23 @@ def test_waiting_mail_shows_in_the_queue_with_the_members_action(manifest, tmp_p
     assert [item["refusal_reason"] for item in _queue(client)] == ["add_turns_to_deliver"]
     store.claim_episode_mail("episode", episode_id, [root.operation_id])
     assert _queue(client) == []
+
+
+def test_mail_to_an_experiment_paused_for_its_human_waits_for_resume(manifest, tmp_path):
+    app, store, episode_id, root = _experiment_app(manifest, tmp_path, ceiling=12)
+    client = signed_in_client(app)
+    _send(store, episode_id)
+    store.complete_agent_task(root.operation_id, applied_revision=None, result={})
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE episodes SET ending='human_pause', status='needs_action' WHERE episode_id=?",
+            (episode_id,),
+        )
+
+    assert [item["refusal_reason"] for item in _queue(client)] == ["resume_to_deliver"]
+    episode = store.episode(episode_id)
+    assert episode is not None
+    assert experiment_mail_wait(store, episode) == "after_resume"
 
 
 def test_delivered_mail_precedes_the_claiming_turns_reply(manifest, tmp_path):

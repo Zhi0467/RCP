@@ -112,7 +112,7 @@ from rcp.runs.agent_threads import (
 )
 from rcp.runs.approval_cards import ProposalCardView, draws_proposal_cards, proposal_cards
 from rcp.runs.artifact_edit_admission import admit_space_artifact_comment
-from rcp.runs.experiment_loop import experiment_accepts_mail
+from rcp.runs.experiment_loop import experiment_mail_wait
 from rcp.runs.space_chat import admit_space_invocations, space_transcript_lock
 from rcp.runs.turn_attachments import claim_turn_attachments
 from rcp.service import (
@@ -1189,21 +1189,16 @@ def remove_queued_message(
     return {"queue_id": queue_id}
 
 
+_MAIL_REFUSALS = {"after_resume": "resume_to_deliver", "after_added_turns": "add_turns_to_deliver"}
+
+
 def _waiting_mail(store: AppStore, project_id: str, chat_id: str) -> list[dict[str, object]]:
     waiting = [mail for mail in store.agent_mail(project_id, chat_id) if mail.delivered_at is None]
     if not waiting:
         return []
     episode = store.chat_newest_experiment_episode(project_id, chat_id)
-    deliverable = (
-        episode is not None
-        and episode.control_node_id is not None
-        and experiment_accepts_mail(
-            store.experiment_loop_runtime(
-                project_id, episode.control_node_id, graph_target=episode.graph_target
-            )
-        )
-    )
-    refusal = None if deliverable else "add_turns_to_deliver"
+    wait = "after_added_turns" if episode is None else experiment_mail_wait(store, episode)
+    refusal = None if wait is None else _MAIL_REFUSALS[wait]
     return [
         {
             "kind": "mail",

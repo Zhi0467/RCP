@@ -4,7 +4,7 @@ import heapq
 import uuid
 from collections.abc import Iterable
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import (
     APIRouter,
@@ -586,6 +586,44 @@ def chats(
     )
 
 
+def _with_received_mail(
+    store: AppStore,
+    project_id: str,
+    chat_id: str,
+    summary: dict[str, Any],
+    transcript: ChatTranscript | None,
+) -> ChatTranscript | None:
+    """Interleave the Experiment mail this chat claimed, by delivery time."""
+    delivered = sorted(
+        (item for item in store.agent_mail(project_id, chat_id) if item.delivered_at),
+        key=lambda item: item.delivered_at or "",
+    )
+    if not delivered:
+        return transcript
+    mail = [
+        ChatMessage(
+            message_id=item.message_id,
+            role="user",
+            source="mail",
+            sender_name=item.sender_name,
+            text=item.body,
+            timestamp=item.delivered_at or item.created_at,
+        )
+        for item in delivered
+    ]
+    messages = list(
+        heapq.merge(
+            mail,
+            transcript.messages if transcript is not None else [],
+            key=lambda message: datetime.fromisoformat(message.timestamp),
+        )
+    )
+    update = {"message_count": len(messages), "messages": messages}
+    if transcript is None:
+        return ChatTranscript.model_validate({**summary, **update})
+    return transcript.model_copy(update=update)
+
+
 @router.get(
     "/api/projects/{project_id}/chats/{chat_id}",
     response_model=ChatTranscript,
@@ -627,37 +665,7 @@ def chat(
                 {**summary, "message_count": len(messages), "messages": messages}
             )
     if summary is not None and summary["graph_target"] == service.history.graph_target.model_dump():
-        mail = [
-            ChatMessage(
-                message_id=item.message_id,
-                role="user",
-                source="mail",
-                sender_name=item.sender_name,
-                text=item.body,
-                timestamp=item.delivered_at,
-            )
-            for item in sorted(
-                store.agent_mail(project_id, chat_id), key=lambda item: item.delivered_at or ""
-            )
-            if item.delivered_at is not None
-        ]
-        if mail:
-            messages = list(
-                heapq.merge(
-                    mail,
-                    transcript.messages if transcript is not None else [],
-                    key=lambda message: datetime.fromisoformat(message.timestamp),
-                )
-            )
-            transcript = (
-                ChatTranscript.model_validate(
-                    {**summary, "message_count": len(messages), "messages": messages}
-                )
-                if transcript is None
-                else transcript.model_copy(
-                    update={"message_count": len(messages), "messages": messages}
-                )
-            )
+        transcript = _with_received_mail(store, project_id, chat_id, summary, transcript)
     if (
         transcript is None
         and summary is not None

@@ -418,6 +418,8 @@ def handle_work_episode_controls(
         return _refuse(request, str(exc), None)
 
     def message() -> CommandResponse:
+        from rcp.runs.experiment_loop import experiment_mail_wait
+
         sent, woke = controls.message(
             act,
             body=body,
@@ -426,6 +428,11 @@ def handle_work_episode_controls(
             wake=not arguments.no_wake,
         )
         recipient = execution.store.episode(sent.episode_id)
+        wait = (
+            None
+            if recipient is None or recipient.mode != "experiment_loop"
+            else experiment_mail_wait(execution.store, recipient)
+        )
         last_turn = (
             recipient is not None and recipient.invocations_used >= recipient.invocation_ceiling
         )
@@ -440,6 +447,8 @@ def handle_work_episode_controls(
                 if woke
                 else "delivered"
                 if sent.delivered_at is not None
+                else wait
+                if wait is not None
                 else "after_added_turns"
                 if last_turn
                 else "next_turn"

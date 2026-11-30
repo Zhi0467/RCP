@@ -64,6 +64,24 @@ export type QueuedMessage = Extract<AgentThreadQueueItem, { kind: "message" }>;
  * What waits for the thread, one line each, above the composer. A removed or
  * dismissed line collapses first, then deletes; a failed delete brings it back.
  */
+function MailQueueRow({ item }: { item: Extract<AgentThreadQueueItem, { kind: "mail" }> }) {
+  const reason = item.refusal_reason?.replaceAll("_", " ");
+  return (
+    <li className="thread-queue-row" data-refused={reason ? "" : undefined}>
+      {reason && <TriangleAlert className="thread-queue-mark" size={13} aria-hidden="true" />}
+      <span className="chat-turn-trigger mail">Message</span>
+      <strong>{item.sender_name}</strong>
+      <span
+        className="thread-queue-text"
+        title={reason ? `${reason}\n${item.message}` : item.message}
+      >
+        {reason && <span className="thread-queue-reason">{reason}</span>}
+        {item.message}
+      </span>
+    </li>
+  );
+}
+
 export function ThreadQueue({
   items,
   onRemove,
@@ -99,26 +117,7 @@ export function ThreadQueue({
           );
         const reason = item.refusal_reason?.replaceAll("_", " ");
         if (item.kind === "mail")
-          return (
-            <li
-              className="thread-queue-row"
-              key={`mail:${item.message_id}`}
-              data-refused={reason ? "" : undefined}
-            >
-              {reason && (
-                <TriangleAlert className="thread-queue-mark" size={13} aria-hidden="true" />
-              )}
-              <span className="chat-turn-trigger mail">Message</span>
-              <strong>{item.sender_name}</strong>
-              <span
-                className="thread-queue-text"
-                title={reason ? `${reason}\n${item.message}` : item.message}
-              >
-                {reason && <span className="thread-queue-reason">{reason}</span>}
-                {item.message}
-              </span>
-            </li>
-          );
+          return <MailQueueRow key={`mail:${item.message_id}`} item={item} />;
         const files = item.attachment_count ?? 0;
         const comments = item.comment_thread_ids?.length ?? 0;
         return (

@@ -416,6 +416,22 @@ def experiment_accepts_mail(runtime: ExperimentLoopRuntime) -> bool:
     )
 
 
+MailWait = Literal["after_resume", "after_added_turns"]
+
+
+def experiment_mail_wait(store: AppStore, episode: EpisodeRecord) -> MailWait | None:
+    """What the member must do before this Experiment's waiting mail is read, if anything."""
+    if episode.ending == "human_pause":
+        return "after_resume"
+    if episode.control_node_id is None or not experiment_accepts_mail(
+        store.experiment_loop_runtime(
+            episode.project_id, episode.control_node_id, graph_target=episode.graph_target
+        )
+    ):
+        return "after_added_turns"
+    return None
+
+
 def wake_experiment_for_mail(
     tasks: BackgroundAgentTasks, episode_id: str, *, cause: Literal["mail", "mention"]
 ) -> Literal["now", "next_turn"]:
