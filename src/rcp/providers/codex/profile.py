@@ -280,6 +280,10 @@ class CodexProfile(ProviderProfile):
                     label=entry.get("display_name") or slug,
                     reasoning=levels,
                     default_reasoning=entry.get("default_reasoning_level") or "",
+                    fast=any(
+                        isinstance(tier, dict) and tier.get("id") == "priority"
+                        for tier in entry.get("service_tiers") or []
+                    ),
                 )
             )
         # Codex orders its own catalog by `priority`; preserve that rather than
@@ -371,6 +375,7 @@ class CodexProfile(ProviderProfile):
         hidden_read_scope: HiddenReadScope | None = None,
         autocompact: str = "",
         fork_session_id: str | None = None,
+        fast: bool = False,
     ) -> list[str]:
         del prompt, read_dirs
         continued_session = fork_session_id or session_id
@@ -381,6 +386,7 @@ class CodexProfile(ProviderProfile):
             ["--json", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules"]
         )
         command.extend(_DISABLED_FEATURES)
+        command.extend(["-c", f'service_tier="{"priority" if fast else "default"}"'])
         command.extend(["--config", 'web_search="live"'])
         command.extend(_codex_environment_config(hidden_read_scope))
         command.extend(_codex_autocompact_config(autocompact))
@@ -518,6 +524,7 @@ class _CodexExecRuntime(_JsonlProviderRuntime):
                 cwd=request.cwd,
                 model=request.model,
                 reasoning=request.reasoning,
+                fast=request.fast,
                 session_id=request.session_id,
                 fork_session_id=request.fork_session_id,
                 read_dirs=request.read_dirs,

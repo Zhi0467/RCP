@@ -681,6 +681,7 @@ def _pinned_to_profile(
             "provider": profile.provider,
             "model": profile.model,
             "reasoning": profile.reasoning,
+            "fast": profile.fast,
             "run_on": machine_id,
         }
     )
@@ -1095,6 +1096,7 @@ async def _stream_agent_events(
             cwd=workspace,
             model=request.model,
             reasoning=request.reasoning,
+            fast=request.fast,
             session_id=session_id,
             **fork,
             read_dirs=read_dirs,

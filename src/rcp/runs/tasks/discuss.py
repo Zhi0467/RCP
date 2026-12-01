@@ -782,6 +782,7 @@ async def stream_discuss_run(
             provider=request.provider,
             model=request.model,
             reasoning=request.reasoning,
+            fast=request.fast,
             run_on=request.run_on,
         )
         if request.artifact_edit is None or not request.artifact_edit.origin_bound:

@@ -185,3 +185,25 @@ def test_the_newest_messages_are_kept_and_a_long_one_is_cut() -> None:
     assert len(status.messages) == AGENT_STATUS_MESSAGE_LIMIT
     assert status.messages[0].text == "m3"
     assert len(status.messages[-1].text) == AGENT_STATUS_MESSAGE_MAX_CHARS
+
+
+def test_fast_outcome_crosses_event_bridge_and_task_projection(manifest, tmp_path) -> None:
+    app, request = _running_turn(manifest, tmp_path)
+    tasks = app.state.background_tasks
+    store = tasks.store
+    project_id = app.state.default_project_id
+
+    async def frames():
+        for delta in (
+            AgentStatusDelta(fast_mode_state="on"),
+            AgentStatusDelta(
+                fast_mode_state="off", fast_mode_disabled_reason="extra_usage_disabled"
+            ),
+        ):
+            yield _sse(AgentEvent(event="raw", status=delta))
+
+    execution = AgentTaskExecution(operation_id="turn", store=store, control=AgentProcessControl())
+    asyncio.run(tasks._consume(project_id, "project_chat", request, execution, source=frames()))
+    payload = signed_in_client(app).get(f"/api/projects/{project_id}/tasks/turn").json()
+    assert payload["agent_status"]["fast_mode_state"] == "off"
+    assert payload["agent_status"]["fast_mode_disabled_reason"] == "extra_usage_disabled"

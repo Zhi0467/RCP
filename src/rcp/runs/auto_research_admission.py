@@ -1403,7 +1403,7 @@ def resume_auto_research_child_work(
     )
 
 
-_CHILD_PROFILE_PICK_FIELDS = ("provider", "model", "reasoning")
+_CHILD_PROFILE_PICK_FIELDS = ("provider", "model", "reasoning", "fast")
 
 
 def _request_keeps_child_profile_pick(
@@ -1726,6 +1726,7 @@ def retry_auto_research_task(
     provider: str | None,
     model: str | None,
     reasoning: str | None,
+    fast: bool | None = None,
     run_on: str | None,
     skills: SkillSelection | None,
     service: ProjectService | None = None,
@@ -1736,6 +1737,7 @@ def retry_auto_research_task(
         "provider": provider,
         "model": model,
         "reasoning": reasoning,
+        "fast": fast,
         "run_on": run_on,
     }
     # A rebound recovery cannot resume the session the old binding owns, so it

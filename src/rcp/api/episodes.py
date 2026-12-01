@@ -101,6 +101,7 @@ class StartEpisodeBody(BaseModel):
     provider: ProviderId | None = None
     model: str | None = None
     reasoning: str | None = None
+    fast: bool = False
 
     @field_validator("starting_instruction", mode="before")
     @classmethod

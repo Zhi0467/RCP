@@ -249,7 +249,7 @@ def _completed_graph_status_message(graph_update: object) -> str:
 
 
 # The chat's agent a wake continues, taken from its current turn.
-_WAKE_FOLLOWS_CHAT = ("provider", "model", "reasoning")
+_WAKE_FOLLOWS_CHAT = ("provider", "model", "reasoning", "fast")
 
 
 @dataclass(frozen=True)
@@ -2210,7 +2210,10 @@ class AgentTaskStoreMixin(StoreMixinBase):
         if row is None:
             return None
         request = json.loads(row["request_json"])
-        return {key: request.get(key) for key in ("run_on", *_WAKE_FOLLOWS_CHAT)}
+        return {
+            key: request.get(key, False if key == "fast" else None)
+            for key in ("run_on", *_WAKE_FOLLOWS_CHAT)
+        }
 
     def _dropped_chat_session_reason(
         self, connection: sqlite3.Connection, row: sqlite3.Row
@@ -2355,7 +2358,9 @@ class AgentTaskStoreMixin(StoreMixinBase):
             if fork is None or fork.detached:
                 return none, None, None
             if any(
-                record.request.get(field) != carried.get(field) for field in FORK_PROFILE_FIELDS
+                record.request.get(field, False if field == "fast" else None)
+                != carried.get(field, False if field == "fast" else None)
+                for field in FORK_PROFILE_FIELDS
             ):
                 raise ValueError("A branched turn must use its source launch profile.")
             return (
@@ -2375,7 +2380,9 @@ class AgentTaskStoreMixin(StoreMixinBase):
         ):
             raise ValueError("The branched conversation must keep its graph target and scope.")
         if any(
-            record.request.get(field) != source_request.get(field) for field in FORK_PROFILE_FIELDS
+            record.request.get(field, False if field == "fast" else None)
+            != source_request.get(field, False if field == "fast" else None)
+            for field in FORK_PROFILE_FIELDS
         ):
             raise ValueError("A branched turn must use its source launch profile.")
         return (
@@ -2590,7 +2597,10 @@ class AgentTaskStoreMixin(StoreMixinBase):
                             "runtime_id": current["runtime_id"],
                             "request": {
                                 **record.request,
-                                **{key: previous.get(key) for key in _WAKE_FOLLOWS_CHAT},
+                                **{
+                                    key: previous.get(key, False if key == "fast" else None)
+                                    for key in _WAKE_FOLLOWS_CHAT
+                                },
                             },
                         }
                     )

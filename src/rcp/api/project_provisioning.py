@@ -429,6 +429,7 @@ class ProjectProvisioningProviderProjection(_StrictModel):
     runtime_id: str
     model: str
     reasoning: str
+    fast: bool = False
     machine_id: str
     status: ProjectProvisioningCheckStatus
     status_label: str
@@ -2208,6 +2209,7 @@ def _provider_projection(
         runtime_id=check.runtime_id,
         model=check.model,
         reasoning=check.reasoning,
+        fast=check.fast,
         machine_id=check.machine_id,
         status=check.status,
         status_label=_CHECK_LABELS[check.status],

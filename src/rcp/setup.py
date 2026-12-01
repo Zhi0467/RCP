@@ -318,6 +318,7 @@ class SetupAgentProfile(_StrictSetupModel):
     runtime: str = ""
     model: str = ""
     reasoning: str = "medium"
+    fast: bool = False
     location: Literal["local", "ssh"] = "local"
     host: str = ""
 
@@ -1320,6 +1321,7 @@ def render_prepared_team_manifest(request: ProjectProvisioningRequestRecord) -> 
         profile.add("runtime", configured_runtime(check.provider, configured))
         profile.add("model", check.model)
         profile.add("reasoning", check.reasoning)
+        profile.add("fast", check.fast)
         permissions = tomlkit.table()
         for key, value in permissions_for(surface).model_dump(mode="json").items():
             permissions.add(key, value)
@@ -1382,6 +1384,7 @@ def render_manifest(request: ProjectSetupRequest, machine_ids: dict[str, str]) -
         profile.add("runtime", setup_profile.runtime)
         profile.add("model", setup_profile.model)
         profile.add("reasoning", setup_profile.reasoning)
+        profile.add("fast", setup_profile.fast)
         permissions = tomlkit.table()
         for key, value in permissions_for(surface).model_dump(mode="json").items():
             permissions.add(key, value)

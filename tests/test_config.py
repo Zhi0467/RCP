@@ -420,3 +420,13 @@ def test_manifest_write_fsyncs_the_file_and_its_directory(manifest, monkeypatch)
     config_module._atomic_write(manifest.path, manifest.path.read_text())
 
     assert len(synced) == 2, "one fsync for the temporary file, one for the directory rename"
+
+
+def test_fast_profile_defaults_off_and_survives_manifest_write(manifest) -> None:
+    assert manifest.agent_profile("node_chat").fast is False
+    profile = manifest.agent_profile("node_chat").model_copy(update={"fast": True})
+    updated = write_agent_settings(
+        manifest, list(manifest.agent.default_run_truth_scope), {"node_chat": profile}
+    )
+    assert updated.agent_profile("node_chat").fast is True
+    assert load_manifest(manifest.path).agent_profile("node_chat").fast is True

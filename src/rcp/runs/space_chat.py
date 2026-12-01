@@ -114,10 +114,16 @@ class SpaceThreadOwner:
         provider: ProviderId | None = None,
         model: str | None = None,
         reasoning: str | None = None,
+        fast: bool | None = None,
         run_on: str | None = None,
     ) -> AgentSurfaceConfig:
         return space_agent_profile(
-            self.store, provider=provider, model=model, reasoning=reasoning, run_on=run_on
+            self.store,
+            provider=provider,
+            model=model,
+            reasoning=reasoning,
+            fast=fast,
+            run_on=run_on,
         )
 
 
@@ -127,6 +133,7 @@ def space_agent_profile(
     provider: ProviderId | None = None,
     model: str | None = None,
     reasoning: str | None = None,
+    fast: bool | None = None,
     run_on: str | None = None,
 ) -> AgentSurfaceConfig:
     """The Space thread's agent: the named pick, else the backend default.
@@ -138,6 +145,7 @@ def space_agent_profile(
         provider=provider or "codex",
         model=model or "",
         reasoning=reasoning or "medium",
+        fast=fast or False,
     )
 
 
@@ -264,6 +272,7 @@ def append_space_message(
         "provider": request.provider,
         "model": request.model,
         "reasoning": request.reasoning,
+        "fast": request.fast,
         "executionMachine": "local",
         "nativeSessionId": session_id,
     }
@@ -300,13 +309,17 @@ async def stream_space_chat_run(
 
     _require_space_binding(owner, request, execution)
     profile = owner.resolve_agent_profile(
-        provider=request.provider, model=request.model, reasoning=request.reasoning
+        provider=request.provider,
+        model=request.model,
+        reasoning=request.reasoning,
+        fast=request.fast,
     )
     request = request.model_copy(
         update={
             "provider": profile.provider,
             "model": profile.model,
             "reasoning": profile.reasoning,
+            "fast": profile.fast,
             "run_on": BACKEND_MACHINE_ID,
         }
     )

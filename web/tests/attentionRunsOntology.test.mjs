@@ -37,7 +37,12 @@ test("a retry rebinds everything but an episode's own execution machine", () => 
     reasoning: "high",
     run_on: "cluster",
   };
-  const rebound = { provider: "claude", model: "claude-sonnet-4-5", reasoning: "high" };
+  const rebound = {
+    provider: "claude",
+    model: "claude-sonnet-4-5",
+    reasoning: "high",
+    fast: false,
+  };
 
   for (const task of [
     { kind: "node_chat", episode_id: "exp-1", request: { patch_kind: "experiment_loop" } },

@@ -2856,6 +2856,7 @@ class ProjectProvisioningStoreMixin(StoreMixinBase):
                             "runtime_id",
                             "model",
                             "reasoning",
+                            "fast",
                             "machine_id",
                         }
                     )
@@ -3279,6 +3280,7 @@ class ProjectProvisioningStoreMixin(StoreMixinBase):
                         "runtime_id",
                         "model",
                         "reasoning",
+                        "fast",
                         "machine_id",
                     },
                 )

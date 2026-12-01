@@ -89,6 +89,7 @@ export function profileRunConfig(profile: AgentProfile, baseMachine: string): Ag
     provider: profile.provider,
     model: profile.model,
     reasoning: profile.reasoning,
+    fast: profile.fast ?? false,
     run_on: baseMachine,
   };
 }
@@ -242,6 +243,7 @@ export function AgentConfigControls({
   // What the select shows is what runs: the chosen model, else the backend's
   // exported effective model. An empty value with no known head shows blank.
   const shownModel = value.model || effectiveModel;
+  const supportsFast = models.find((model) => model.id === shownModel)?.fast ?? false;
   const modelChoices = modelOptions(models, shownModel);
   const reasoningChoices = reasoningOptions(models, shownModel, value.reasoning);
   const runtimeChoices = runtimeOptions(readiness, runtime?.value ?? "");
@@ -261,6 +263,7 @@ export function AgentConfigControls({
                   providerModels(project, value.run_on, event.target.value),
                   event.target.value,
                   value.reasoning,
+                  value.fast ?? false,
                 ),
               );
               // The runtime belongs to the provider, so it moves with it. Only
@@ -301,7 +304,9 @@ export function AgentConfigControls({
           <select
             value={shownModel}
             disabled={locked}
-            onChange={(event) => update(modelChange(models, event.target.value, value.reasoning))}
+            onChange={(event) =>
+              update(modelChange(models, event.target.value, value.reasoning, value.fast ?? false))
+            }
           >
             {!shownModel && <option value="" disabled />}
             {modelChoices.map(({ id, label }) => (
@@ -311,21 +316,36 @@ export function AgentConfigControls({
             ))}
           </select>
         </label>
-        {reasoningChoices.length > 0 && (
-          <label>
-            <span>Reasoning</span>
-            <select
-              value={value.reasoning}
-              disabled={locked}
-              onChange={(event) => update({ reasoning: event.target.value })}
-            >
-              {reasoningChoices.map(({ id, label }) => (
-                <option value={id} key={id}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
+        {(reasoningChoices.length > 0 || supportsFast) && (
+          <div className="agent-config-effort">
+            {reasoningChoices.length > 0 && (
+              <label>
+                <span>Reasoning</span>
+                <select
+                  value={value.reasoning}
+                  disabled={locked}
+                  onChange={(event) => update({ reasoning: event.target.value })}
+                >
+                  {reasoningChoices.map(({ id, label }) => (
+                    <option value={id} key={id}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {supportsFast && (
+              <label className="agent-fast-mode">
+                <input
+                  type="checkbox"
+                  checked={value.fast ?? false}
+                  disabled={locked}
+                  onChange={(event) => update({ fast: event.target.checked })}
+                />
+                <span>Fast</span>
+              </label>
+            )}
+          </div>
         )}
       </div>
       {!compact && (

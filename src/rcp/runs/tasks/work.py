@@ -472,6 +472,7 @@ def _resolve_work_execution(
         provider=request.provider,
         model=request.model,
         reasoning=request.reasoning,
+        fast=request.fast,
         run_on=request.run_on,
     )
     # Every launch, including Resume, Retry, recovery, and wakes, tells the agent
@@ -2747,6 +2748,7 @@ async def _stream_work_graph_repair(
             provider=request.provider,
             model=request.model,
             reasoning=request.reasoning,
+            fast=request.fast,
             run_on=request.run_on,
         )
         request = _pinned_to_profile(request, profile, service.manifest.base_machine)

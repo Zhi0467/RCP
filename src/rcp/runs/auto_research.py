@@ -104,6 +104,7 @@ class AutoResearchStartRequest(BaseModel):
     run_truth_scope: list[str] | None = None
     model: str | None = None
     reasoning: str | None = None
+    fast: bool = False
     run_on: str | None = None
     workflow_ids: list[str] | None = None
     skill_ids: list[str] | None = None
@@ -152,6 +153,7 @@ class AutoResearchRunRequest(BaseModel):
     run_truth_scope: list[str] | None = None
     model: str | None = None
     reasoning: str | None = None
+    fast: bool = False
     run_on: str | None = None
     session_id: str | None = None
     actor_operation_id: str | None = None

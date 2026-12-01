@@ -696,6 +696,7 @@ def _render_overlay_manifest(
         profile.add("runtime", item.runtime)
         profile.add("model", item.model)
         profile.add("reasoning", item.reasoning)
+        profile.add("fast", item.fast)
         permissions = tomlkit.table()
         for key, value in item.permissions.model_dump(mode="json").items():
             permissions.add(key, value)

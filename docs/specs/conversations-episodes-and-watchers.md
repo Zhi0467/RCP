@@ -216,7 +216,7 @@ The admission owner seeds names from `DEFAULT_AGENT_NAMES`, choosing the first
 unused name and then numbered suffixes. These seeded names cannot be changed by
 the agent; member renaming uses the ordinary name rules. Browser starts on.
 
-Each thread stores its agent pick (provider, model, reasoning, machine), set by
+Each thread stores its agent pick (provider, model, reasoning, fast mode, machine), set by
 `POST /api/agent-threads/{thread_id}/agent`, by a member send that carries a
 pick, or by `handoff --provider/--model/--effort`. A handoff pick must be
 runnable on the project thread's machine now. The route keeps a project-thread
@@ -561,10 +561,10 @@ chat had in another native session since that session's last turn.
   longer offers Resume or Retry. Wakes additionally defer queued, pausing or
   interrupted current turns; a human may continue after interruption.
 - Human model changes keep the session. Provider or machine changes start fresh
-  with a recorded reason. The composer offers provider/model/reasoning, defaulting
+  with a recorded reason. The composer offers provider/model/reasoning/fast mode, defaulting
   to the last turn then Settings, but not machine selection.
 - A wake continues the chat's current agent: it takes the provider, model,
-  reasoning and runtime of the chat's latest session, so a human's provider or
+  reasoning, fast mode and runtime of the chat's latest session, so a human's provider or
   model switch after arming does not strand it. An Experiment loop's automatic
   turns follow the same rule: a member's later turn in the loop's own session and
   provider sets the model and effort they run with. Only a recorded machine that
@@ -612,7 +612,7 @@ is refused with the code `chat_session_expired`; a new conversation on the branc
 is the way forward.
 
 Its first human message forks the source chat's latest session as it stands when
-that message is admitted, with that turn's provider, model, reasoning and machine;
+that message is admitted, with that turn's provider, model, reasoning, fast mode and machine;
 the same usability rules apply again then. Admission records the source session,
 its cwd, its execution machine id and the source chat's latest turn on the
 turn. From then on the new chat never takes newer source state: Retry and later
@@ -1005,8 +1005,10 @@ is refused with `episode_action_not_granted`.
 of its run workspace. At turn start RCP writes every open or parked plan card of
 the chat there as `<card id>.json`, from the card as it stands, and keeps that
 view as the turn's baseline. The file holds `kind`, `node`, `goal`,
-`invocation_limit`, and optional `provider`, `model`, `reasoning`, and the
-Auto-research `code_worktree`, `worktree_repository` and `branch_name`. `state`
+`invocation_limit`, and optional `provider`, `model`, `reasoning`, `fast`, and the
+Auto-research `code_worktree`, `worktree_repository` and `branch_name`. A new plan
+without `fast` inherits its proposing turn; an explicit false keeps it off. Existing
+cards without the field stay off. `state`
 (`waiting` or `parked`) and `version` (the card's hash) are RCP's. When the turn
 ends, a new file asks for a new card and a changed file revises its card, only
 while the card still carries the staged `version`; a member's edit during the

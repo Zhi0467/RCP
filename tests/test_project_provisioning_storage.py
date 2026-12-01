@@ -1095,3 +1095,48 @@ def test_provider_needs_leaves_old_review_digests_and_rows_unchanged(
 
     loaded = store.project_provisioning_request(terminal.request_id)
     assert loaded is not None and loaded.status == terminal_status
+
+
+def test_provisioning_identity_binds_fast_selection(tmp_path: Path) -> None:
+    store, authorizer = _team_store(tmp_path)
+    project_id = str(uuid.uuid4())
+    request_id = str(uuid.uuid4())
+
+    def create(fast: bool):
+        return store.create_project_provisioning_request(
+            kind="incoming_transfer",
+            authorized_by=authorizer,
+            machines=[_machine()],
+            repositories=[_repository()],
+            source_project_id=project_id,
+            request_id=request_id,
+            provider_checks=[_provider().model_copy(update={"fast": fast})],
+        )
+
+    first = create(True)
+    assert create(True) == first
+    with pytest.raises(ValueError, match="another project intent"):
+        create(False)
+
+
+@pytest.mark.parametrize("fast", [False, True])
+def test_restored_provisioning_preserves_fast_selection(tmp_path: Path, fast: bool) -> None:
+    store, authorizer = _team_store(tmp_path)
+    request = store.create_project_provisioning_request(
+        kind="create_team_project",
+        authorized_by=authorizer,
+        machines=[_machine()],
+        repositories=[_repository()],
+        provider_checks=[_provider().model_copy(update={"fast": fast})],
+    )
+    with store.connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        store.detach_project_provisioning_for_restore(
+            connection, diagnostic="Recheck restored execution machines.", now=store.now()
+        )
+    restored = store.project_provisioning_request(request.request_id)
+    assert restored is not None
+    assert restored.status == "operator_action_needed"
+    assert restored.provider_checks[0].fast is fast
+    if not fast:
+        assert "fast" not in restored.provider_checks[0].model_dump(mode="json")

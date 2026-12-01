@@ -636,6 +636,7 @@ async def _summarize_thread_session(
                 cwd=Path(summary_cwd),
                 model=request.model,
                 reasoning=request.reasoning,
+                fast=request.fast,
                 session_id=None if fork_session_id else source.native_session_id,
                 fork_session_id=fork_session_id,
                 fork_source_cwd=str(workspace) if fork_session_id else None,

@@ -522,6 +522,7 @@ def auto_research_command_effects(
                     provider=arguments.provider,
                     model=arguments.model,
                     reasoning=arguments.reasoning,
+                    fast=context.request.fast,
                 )
             except AutoResearchChildProfileInvalid as exc:
                 return exc.refusal()

@@ -336,8 +336,20 @@ test("a turn is unread when it ended after the viewer's marker for its chat", ()
 });
 
 test("chat provider configuration follows the persisted conversation over the project fallback", () => {
-  const fallback = { provider: "codex", model: "", reasoning: "medium", run_on: "local" };
-  const claude = { provider: "claude", model: "opus", reasoning: "high", run_on: "local" };
+  const fallback = {
+    provider: "codex",
+    model: "",
+    reasoning: "medium",
+    fast: false,
+    run_on: "local",
+  };
+  const claude = {
+    provider: "claude",
+    model: "opus",
+    reasoning: "high",
+    fast: false,
+    run_on: "local",
+  };
   assert.deepEqual(latestPersistedChatConfig([], [], fallback), fallback);
   assert.deepEqual(
     latestPersistedChatConfig(
@@ -358,12 +370,24 @@ test("chat provider configuration follows the persisted conversation over the pr
 });
 
 test("an agent's setup is its newest turn, loaded or only in the chat summary", () => {
-  const profile = { provider: "claude", model: "", reasoning: "medium", run_on: "local" };
-  const astra = { provider: "codex", model: "gpt-6-astra", reasoning: "high", run_on: "gpu" };
+  const profile = {
+    provider: "claude",
+    model: "",
+    reasoning: "medium",
+    fast: false,
+    run_on: "local",
+  };
+  const astra = {
+    provider: "codex",
+    model: "gpt-6-astra",
+    reasoning: "high",
+    fast: false,
+    run_on: "gpu",
+  };
   const summary = { ...astra, selected_at: "2026-10-25T02:00:00Z" };
   const turn = (request, created_at, kind = "project_chat") =>
     task({ operation_id: created_at, kind, created_at, request });
-  const opus = { provider: "claude", model: "opus", reasoning: "low", run_on: "gpu" };
+  const opus = { provider: "claude", model: "opus", reasoning: "low", fast: false, run_on: "gpu" };
   const agent = (tasks, agentSetup = summary, origin = null) =>
     conversationAgentConfig({ tasks, agentSetup, origin }, profile);
   // No loaded turn: the summary's newest turn, not the project default.
@@ -385,8 +409,20 @@ test("an agent's setup is its newest turn, loaded or only in the chat summary", 
 });
 
 test("an explicit empty effort survives persisted chat config while an omitted one inherits", () => {
-  const fallback = { provider: "codex", model: "old-model", reasoning: "high", run_on: "local" };
-  const selected = { provider: "codex", model: "no-effort-model", reasoning: "", run_on: "local" };
+  const fallback = {
+    provider: "codex",
+    model: "old-model",
+    reasoning: "high",
+    fast: false,
+    run_on: "local",
+  };
+  const selected = {
+    provider: "codex",
+    model: "no-effort-model",
+    reasoning: "",
+    fast: false,
+    run_on: "local",
+  };
   const at = "2026-11-06T00:00:00Z";
   assert.deepEqual(
     latestPersistedChatConfig([], [task({ request: selected, created_at: at })], fallback),
@@ -422,7 +458,13 @@ test("only a provider switch away from the session's holder starts a fresh sessi
 test("continuing a chat translates the stored provider-default sentinel back to a real default", () => {
   // The transcript writes "provider-default" where a request writes "". Sending
   // the sentinel onward makes the provider reject it as an unknown model name.
-  const fallback = { provider: "codex", model: "", reasoning: "medium", run_on: "local" };
+  const fallback = {
+    provider: "codex",
+    model: "",
+    reasoning: "medium",
+    fast: false,
+    run_on: "local",
+  };
   assert.deepEqual(
     latestPersistedChatConfig(
       [

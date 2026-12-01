@@ -83,6 +83,7 @@ class _OpenCodeRunTurn(_JsonlProviderTurn):
                 cwd=request.cwd,
                 model=request.model,
                 reasoning=request.reasoning,
+                fast=request.fast,
                 session_id=request.session_id,
                 fork_session_id=request.fork_session_id,
                 read_dirs=request.read_dirs,
@@ -289,8 +290,11 @@ class OpenCodeProfile(ProviderProfile):
         hidden_read_scope: HiddenReadScope | None = None,
         autocompact: str = "",
         fork_session_id: str | None = None,
+        fast: bool = False,
     ) -> list[str]:
         del prompt, read_dirs, autocompact
+        if fast:
+            raise ValueError("OpenCode does not support fast mode")
         if capability == "session_summary":
             raise ValueError("OpenCode does not support read-only session summaries")
         work_like = capability in {"work_auto", "orchestrate"}

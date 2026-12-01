@@ -15,6 +15,7 @@ from fastapi.responses import Response
 from pydantic import UUID4, BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 from rcp.agents.agent_owner import (
+    RetryProfileOverrides,
     limit_resume_eligible,
     resolve_agent_task,
     task_retry_overrides,
@@ -126,6 +127,7 @@ class RetryAgentTaskRequest(BaseModel):
     provider: str | None = None
     model: str | None = None
     reasoning: str | None = None
+    fast: bool | None = None
     run_on: str | None = None
 
 
@@ -1346,7 +1348,7 @@ def resume_task(
 def retry_task_as(
     previous: AgentTaskRecord,
     authorized_by: AuthorizedHuman,
-    overrides: dict[str, str],
+    overrides: RetryProfileOverrides,
     *,
     catalog: ProjectCatalog,
     background_tasks: BackgroundAgentTasks,
@@ -1555,7 +1557,11 @@ def retry_agent_task(
                 previous,
                 authorized_by,
                 task_retry_overrides(
-                    previous, body.model_dump(exclude_none=True) if body is not None else {}, store
+                    previous,
+                    cast(RetryProfileOverrides, body.model_dump(exclude_none=True))
+                    if body is not None
+                    else {},
+                    store,
                 ),
                 catalog=catalog,
                 background_tasks=background_tasks,

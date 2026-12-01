@@ -666,3 +666,39 @@ def test_recorded_provider_decision_survives_age_pruning(tmp_path: Path) -> None
 
     assert store.agent_task_receipts_by_category(record.operation_id, "provider_terminal_error")
     assert store.failure_classification(record.operation_id, error) == "provider_error"
+
+
+def test_fast_pick_persists_and_invalidates_thread_resource(tmp_path: Path) -> None:
+    from rcp.runs.agent_thread_commands import thread_agent
+    from rcp.service import AgentProfileSettings, RunRequest
+
+    assert RunRequest().fast is False
+    assert AgentProfileSettings(provider="codex").fast is False
+    store = AppStore(tmp_path / "rcp.sqlite3")
+    thread = store.ensure_agent_threads("member", [], default_names=("Pip",))[0]
+    store.set_agent_thread_pick(
+        thread.thread_id, provider="codex", model="test", reasoning="medium", run_on=None
+    )
+    with store.connection() as connection:
+        before = connection.execute(
+            "SELECT generation FROM resource_versions WHERE resource='agent_threads' AND entity='member:member'"
+        ).fetchone()[0]
+    store.set_agent_thread_pick(
+        thread.thread_id, provider="codex", model="test", reasoning="medium", run_on=None, fast=True
+    )
+    current = store.agent_thread(thread.thread_id)
+    assert current is not None
+    assert current.agent is not None
+    assert current.agent.get("fast") is True
+    assert thread_agent(store, current).get("fast") is True
+    with store.connection() as connection:
+        assert (
+            connection.execute(
+                "SELECT generation FROM resource_versions WHERE resource='agent_threads' AND entity='member:member'"
+            ).fetchone()[0]
+            > before
+        )
+    store.close()
+    reopened = AppStore(store.path).agent_thread(thread.thread_id)
+    assert reopened is not None
+    assert reopened.agent_fast is True

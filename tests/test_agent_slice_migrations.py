@@ -80,3 +80,45 @@ def test_pre_thread_database_upgrades_without_rewriting_old_tables(tmp_path: Pat
     upgraded.close()
     assert {"approval_cards", "agent_schedules"} <= TRANSFER_GLOBAL_TABLES
     assert "agent_threads" in TRANSFER_EXCLUDED_PROJECT_TABLES
+
+
+def test_pre_fast_mode_pick_upgrades_as_off(tmp_path: Path, monkeypatch):
+    from rcp.service import RunRequest
+
+    path = tmp_path / "old-fast.sqlite3"
+    migrations = AppStoreBase._STORAGE_SCHEMA_MIGRATIONS
+    run_migration = AppStoreBase._run_storage_schema_migration
+
+    def old_migration(self, connection, *, version, name, migration):
+        if version < 102:
+            run_migration(self, connection, version=version, name=name, migration=migration)
+
+    with monkeypatch.context() as legacy:
+        legacy.setattr(AppStore, "_baseline_storage_schema_cache", None)
+        legacy.setattr(AppStore, "_baseline_storage_sql", ())
+        legacy.setattr(AppStoreBase, "_run_storage_schema_migration", old_migration)
+        legacy.setattr(
+            AppStoreBase,
+            "_STORAGE_SCHEMA_MIGRATIONS",
+            tuple(item for item in migrations if item[0] < 102),
+        )
+        old = AppStore(path)
+        with old.connection() as connection:
+            connection.execute(
+                "INSERT INTO agent_threads(thread_id,user_id,kind,created_at,agent_provider) "
+                "VALUES('old-thread','member','space',?,'codex')",
+                (old.now(),),
+            )
+        old.close()
+    upgraded = AppStore(path)
+    thread = upgraded.agent_thread("old-thread")
+    assert thread is not None
+    assert thread.agent == {
+        "provider": "codex",
+        "model": None,
+        "reasoning": None,
+        "fast": False,
+        "run_on": None,
+    }
+    assert RunRequest.model_validate(thread.agent).fast is False
+    upgraded.close()

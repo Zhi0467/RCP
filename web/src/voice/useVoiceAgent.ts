@@ -79,6 +79,7 @@ function runProfile(profile: AgentProfile | undefined): Record<string, unknown> 
     provider: profile.provider,
     model: profile.model,
     reasoning: profile.reasoning,
+    fast: profile.fast ?? false,
   };
 }
 

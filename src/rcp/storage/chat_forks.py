@@ -28,6 +28,7 @@ class ChatForkOrigin(BaseModel):
     provider: str
     model: str | None
     reasoning: str | None
+    fast: bool = False
     run_on: str
 
 
@@ -61,7 +62,7 @@ class ChatForkRefused(ValueError):
 
 
 # The source turn's launch profile a fork's first turn keeps.
-FORK_PROFILE_FIELDS = ("provider", "model", "reasoning", "run_on")
+FORK_PROFILE_FIELDS = ("provider", "model", "reasoning", "fast", "run_on")
 
 
 def migrate_chat_forks(connection: sqlite3.Connection) -> None:
@@ -189,7 +190,10 @@ class ChatForkStoreMixin(StoreMixinBase):
         fork, source = pending
         request = json.loads(source["request_json"])
         return {
-            **{field: request.get(field) for field in FORK_PROFILE_FIELDS},
+            **{
+                field: request.get(field, False if field == "fast" else None)
+                for field in FORK_PROFILE_FIELDS
+            },
             "node_id": fork.node_id,
             "chat_scope": "node" if fork.kind == "node_chat" else "project",
         }
@@ -288,6 +292,7 @@ class ChatForkStoreMixin(StoreMixinBase):
                     provider=request["provider"],
                     model=request.get("model"),
                     reasoning=request.get("reasoning"),
+                    fast=request.get("fast", False),
                     run_on=request["run_on"],
                 ),
             )
@@ -301,8 +306,19 @@ class ChatForkStoreMixin(StoreMixinBase):
             if owner is not None:
                 connection.execute(
                     "INSERT INTO agent_threads(thread_id,user_id,kind,project_id,created_at,"
-                    "is_default) VALUES(?,?,'project',?,?,0)",
-                    (record.chat_id, owner[0], project_id, record.created_at),
+                    "is_default,agent_provider,agent_model,agent_reasoning,agent_fast,agent_run_on) "
+                    "VALUES(?,?,'project',?,?,0,?,?,?,?,?)",
+                    (
+                        record.chat_id,
+                        owner[0],
+                        project_id,
+                        record.created_at,
+                        request["provider"],
+                        request.get("model"),
+                        request.get("reasoning"),
+                        request.get("fast", False),
+                        request["run_on"],
+                    ),
                 )
             ensure_agent(
                 connection,

@@ -99,6 +99,7 @@ def start_work_auto_research(
                 "provider": start.provider,
                 "model": start.model,
                 "reasoning": start.reasoning,
+                "fast": start.fast if start.fast is not None else source.request.get("fast", False),
             }
         )
         resolved = _resolved_auto_research_start_request(

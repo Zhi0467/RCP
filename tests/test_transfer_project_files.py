@@ -608,6 +608,7 @@ def test_private_thread_export_keeps_patch_provenance_without_text_or_artifacts(
                     "chat_id": thread.thread_id,
                     "message": secret,
                     "provider": "codex",
+                    "fast": True,
                     "chat_scope": "project",
                     "mode": "work",
                     "control_completion_criteria": [secret],
@@ -656,6 +657,7 @@ def test_private_thread_export_keeps_patch_provenance_without_text_or_artifacts(
     assert secret not in records.model_dump_json()
     assert question.question not in records.model_dump_json()
     assert exported.kind == task.kind and exported.applied_revision == 1
+    assert exported.request.fast is True
     assert (
         exported.authorized_by_attribution_id
         == public_records.tasks[0].authorized_by_attribution_id

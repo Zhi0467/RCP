@@ -44,6 +44,7 @@ class ModelChoice(BaseModel):
     label: str
     reasoning: list[str] = []
     default_reasoning: str = ""
+    fast: bool = False
 
 
 class ProviderRuntimeChoice(BaseModel):
@@ -156,6 +157,8 @@ class AgentStatusDelta(BaseModel):
     compaction: AgentCompaction | None = None
     subagent: AgentSubagent | None = None
     message: str | None = None
+    fast_mode_state: Literal["on", "off"] | None = None
+    fast_mode_disabled_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -204,6 +207,7 @@ class ProviderTurnRequest:
     shell_timeout_seconds: int | None = None
     fork_session_id: str | None = None
     compact_first: bool = False
+    fast: bool = False
 
     def __post_init__(self) -> None:
         if self.capability == "session_summary" and (
@@ -327,6 +331,7 @@ class _JsonlProviderTurn(ProviderTurn):
             cwd=request.cwd,
             model=request.model,
             reasoning=request.reasoning,
+            fast=request.fast,
             session_id=request.session_id,
             fork_session_id=request.fork_session_id,
             read_dirs=request.read_dirs,
@@ -650,6 +655,7 @@ class ProviderProfile:
         hidden_read_scope: HiddenReadScope | None = None,
         autocompact: str = "",
         fork_session_id: str | None = None,
+        fast: bool = False,
     ) -> list[str]:
         """The argv that runs one turn. `prompt` arrives on stdin."""
         raise NotImplementedError

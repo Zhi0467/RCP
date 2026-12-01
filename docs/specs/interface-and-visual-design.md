@@ -314,6 +314,11 @@ hover. The Coach's Browser use sits at the bottom of its agent picker, starts on
 and is remembered per paper in this browser, since checking its own figures is
 part of coaching.
 
+The agent picker shows Fast beside reasoning effort only when the selected model
+supports it. Switching to an unsupported model clears Fast. Turn details show
+“Fast mode unavailable” and the provider's reason only when the turn requested fast
+mode and the provider reported it off; successful or unreported states add no notice.
+
 Episode options sit inside the agent picker below the provider fields.
 An Experiment's picker starts at its latest episode's agent, else the Node chat profile.
 The chip matches Start's height and counts enabled options.

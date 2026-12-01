@@ -281,7 +281,13 @@ class _CodexAppServerTurn(ProviderTurn):
             if enforcement_problem is not None:
                 return self._protocol_error(enforcement_problem)
             self._thread_id = thread_id
-            session = ProviderStreamEvent(event="session", session_id=thread_id)
+            session = ProviderStreamEvent(
+                event="session",
+                session_id=thread_id,
+                status=AgentStatusDelta(
+                    fast_mode_state="on" if result.get("serviceTier") == "priority" else "off"
+                ),
+            )
             if self._request.compact_first:
                 self._phase = "compacting"
                 compact = {
@@ -328,6 +334,7 @@ class _CodexAppServerTurn(ProviderTurn):
             "model": self._request.model,
             "sandbox": "danger-full-access",
             "serviceName": "rcp",
+            "serviceTier": "priority" if self._request.fast else "default",
             "threadSource": "rcp",
         }
         if self._request.fork_session_id or self._request.session_id:

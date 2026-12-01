@@ -105,6 +105,7 @@ class AutoResearchExperimentCoordinator:
         provider: str | None = None,
         model: str | None = None,
         reasoning: str | None = None,
+        fast: bool = False,
     ) -> AutoResearchExperimentAction:
         parent = self._parent(auto_research_episode_id, parent_operation_id)
         allowance = self.store.auto_research_experiment_allowance(auto_research_episode_id)
@@ -130,7 +131,12 @@ class AutoResearchExperimentCoordinator:
         now = self.store.now()
         pick = {
             field: value
-            for field, value in (("provider", provider), ("model", model), ("reasoning", reasoning))
+            for field, value in (
+                ("provider", provider),
+                ("model", model),
+                ("reasoning", reasoning),
+                ("fast", True if fast else None),
+            )
             if value is not None
         }
         # The pick joins the intent only when named, so a route admitted before
@@ -222,6 +228,7 @@ class AutoResearchExperimentCoordinator:
                     provider=provider,
                     model=model,
                     reasoning=launch_reasoning,
+                    fast=fast,
                 )
                 route = AutoResearchChildExperimentRecord(
                     child_episode_id=child_episode_id,
@@ -389,6 +396,7 @@ class AutoResearchExperimentCoordinator:
         provider: str | None,
         model: str | None,
         reasoning: str | None,
+        fast: bool = False,
     ) -> RunRequest:
         state = service.history.state()
         node = state.nodes.get(node_id)
@@ -413,6 +421,7 @@ class AutoResearchExperimentCoordinator:
             provider=provider,
             model=model,
             reasoning=reasoning,
+            fast=fast,
         )
         return fresh_experiment_run_request(
             service,
