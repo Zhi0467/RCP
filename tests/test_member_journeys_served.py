@@ -165,6 +165,7 @@ def test_parent_question_handover_refreshes_two_served_clients(manifest, monkeyp
                     episode = store.episode(episode_id)
                     assert episode is not None and episode.root_operation_id is not None
                     wait_for_task(store, episode.root_operation_id, expect="succeeded")
+                    act = member.turn("served-parent")
                     question = _orchestrator_question(
                         member, episode_id, episode.root_operation_id, "served"
                     )
@@ -187,7 +188,6 @@ def test_parent_question_handover_refreshes_two_served_clients(manifest, monkeyp
                     hidden = [projection(client) for client in (first, second)]
                     for client in (first, second):
                         assert client.get(route).json() == []
-                    act = member.turn("served-parent")
                     escalated = act(
                         "escalate",
                         {
