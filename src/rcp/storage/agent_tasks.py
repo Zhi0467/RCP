@@ -2476,7 +2476,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
             continuation_cause == "handoff"
             and record.request.get("session_id") is None
             and record.parent_operation_id is not None
-            and not record.request.get("fork_session_id")
+            and not record.request.get("fork_source_operation_id")
             and connection.execute(
                 "SELECT 1 FROM graph_run_receipts WHERE operation_id = ? AND category = ?",
                 (record.parent_operation_id, "codex_resume_refused"),
