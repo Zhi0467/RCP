@@ -364,6 +364,7 @@ def test_thread_list_reads_a_fixed_number_of_statements_and_writes_nothing(
     assert by_project["project-1"]["latest_operation_id"] == "turn"
     assert by_project["project-2"]["live_state"] == "idle"
     assert by_project["project-2"]["project_name"] == "project-2"
+    assert by_project["project-2"]["last_activity_at"] == threads["project-2"].created_at
     assert by_project[None]["project_name"] is None
     assert all(row["agent_name"] and row["browser_requested"] for row in rows)
 

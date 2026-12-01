@@ -184,7 +184,7 @@ def thread_projections(
                 "unread": bool(finished and (not read_through or finished > read_through)),
                 # Mark read sends this back: message times precede their turn's finish.
                 "last_finished_at": finished,
-                "last_activity_at": task["updated_at"],
+                "last_activity_at": task["updated_at"] or thread.created_at,
                 "live_state": state,
                 "live_label": _live_label(store, state, task, watchers),
                 "watching": watchers,
