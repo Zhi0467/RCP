@@ -91,6 +91,7 @@ async function mockBranches(page, writes) {
   await page.route("**/api/agent-threads/space/branch", (route) => {
     const request = route.request();
     writes.push({ path: new URL(request.url()).pathname, body: request.postDataJSON() });
+    listed.push({ ...spaceBranch, thread_id: "space-new", agent_name: "Fresh branch" });
     return route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({ ...transcript("space-new", []), origin: null }),
@@ -213,6 +214,7 @@ for (const width of [1440, 390]) {
       await pip.getByRole("button", { name: "Branch from here" }).click();
       await page.getByRole("menuitem").click();
       await page.waitForFunction(() => window.location.hash === "#/agent/space-new");
+      await page.getByRole("region", { name: "Fresh branch" }).waitFor({ timeout: 1000 });
       const branched = writes.find((write) => write.path === "/api/agent-threads/space/branch");
       assert.equal(branched.body.operation_id, "op-space");
       assert.equal(typeof branched.body.request_id, "string");

@@ -26,7 +26,7 @@ import { ChatHeaderMenu, type ChatHeaderAction } from "./ChatHeaderMenu";
 import { LimitTaskRow } from "../agents/LimitTaskRow";
 import { LimitResumeToggle } from "./LimitResumeToggle";
 import { AgentHeader, AgentPickRow } from "./AgentHeader";
-import type { ChatAgentSetup, ChatOrigin, ChatTranscript } from "../core/types";
+import type { ChatAgentSetup, ChatOrigin } from "../core/types";
 import { MAIN_GRAPH, projectViewHash, sameGraphTarget } from "../core/graphTarget";
 import { EpisodePlanDraftProvider } from "../agents/EpisodePlanCard";
 import { isPlanCardQuestion, planCardAction, planGraphTarget } from "../agents/experimentPlanModel";
@@ -259,8 +259,8 @@ interface Props {
   headerTools?: ReactNode;
   /** The space voice agent; it takes the mic in place of dictation. */
   voice?: VoiceAgent | null;
-  /** Opens a chat branched from one of this chat's turns; by default its project or agent link. */
-  onBranched?: (transcript: ChatTranscript) => void;
+  /** Reloads the member's thread list, so a new branch is listed before it opens. */
+  reloadThreads?: () => Promise<unknown>;
 }
 
 export { pendingTurnShownByHistory } from "../agentWindow/useAgentWindowLines";
@@ -374,7 +374,7 @@ export function AgentChatView({
   leading,
   headerTools,
   voice = null,
-  onBranched,
+  reloadThreads,
 }: Props) {
   const chatLinesRef = useRef<HTMLDivElement | null>(null);
   const scroll = useRef<AgentWindowScroll>(null);
@@ -1647,13 +1647,12 @@ export function AgentChatView({
   };
   const branchTurn = async (operationId: string, requestId: string) => {
     const branched = await branchChat(chatId, operationId, requestId);
-    if (onBranched) onBranched(branched);
-    else
-      window.location.hash = project
-        ? projectViewHash(project.id, branched.graph_target, "chats", {
-            chatId: branched.chat_id,
-          })
-        : agentThreadHash(branched.chat_id);
+    await reloadThreads?.();
+    window.location.hash = project
+      ? projectViewHash(project.id, branched.graph_target, "chats", {
+          chatId: branched.chat_id,
+        })
+      : agentThreadHash(branched.chat_id);
   };
 
   const headerChips = (

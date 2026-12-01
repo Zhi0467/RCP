@@ -5862,6 +5862,7 @@ function MemberApp({
                           revision: agentThreads.revision,
                           voice,
                           onThreadChanged: agentThreads.patch,
+                          reload: agentThreads.reload,
                         }
                       : null
                   }

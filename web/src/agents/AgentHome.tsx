@@ -96,7 +96,7 @@ export function AgentHome({
   voice: VoiceAgent;
 }) {
   const narrow = useNarrowViewport();
-  const { threads, revision, error, patch } = useAgentThreads();
+  const { threads, revision, error, reload, patch } = useAgentThreads();
   const [folded, setFolded] = useState(() => readPref(RAIL_FOLDED_KEY) === "true");
   useEffect(() => writePref(RAIL_FOLDED_KEY, String(folded)), [folded]);
   useEffect(() => {
@@ -211,9 +211,7 @@ export function AgentHome({
             voice={voice}
             onThreadChanged={patch}
             headerTools={isSpace(open) && open.is_default && <RunningPopover />}
-            onBranched={(transcript) =>
-              (window.location.hash = agentThreadHash(transcript.chat_id))
-            }
+            reloadThreads={reload}
             leading={
               narrow ? (
                 <button

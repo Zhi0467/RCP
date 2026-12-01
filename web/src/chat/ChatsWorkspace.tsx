@@ -142,6 +142,7 @@ export interface OwnThread {
   revision: string | null;
   voice: VoiceAgent | null;
   onThreadChanged: (thread: AgentThread) => void;
+  reload: () => Promise<unknown>;
 }
 
 const chatListCollapsedStorageKey = (projectId: string) => `rcp:chat-list-collapsed:${projectId}`;
@@ -1285,6 +1286,7 @@ export function ChatsWorkspace({
             revision={ownThread.revision}
             voice={ownThread.voice}
             onThreadChanged={ownThread.onThreadChanged}
+            reloadThreads={ownThread.reload}
             leading={
               narrow ? (
                 <button
