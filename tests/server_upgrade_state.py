@@ -475,4 +475,8 @@ def seed_pending_chat_fork(store, project_id: str, chat_id: str, operation_id: s
             "INSERT INTO chat_forks(project_id,chat_id,record_json) VALUES(?,?,?)",
             (project_id, fork_id, json.dumps(record)),
         )
+        connection.execute(
+            "INSERT INTO chat_display(project_id,chat_id,title) VALUES(?,?,?)",
+            (project_id, fork_id, "Upgrade source turn"),
+        )
         return fork_id

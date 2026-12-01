@@ -879,6 +879,10 @@ def test_upgrade_seed_writes_pending_no_cut_fork(manifest, tmp_path):
     pending = store.pending_chat_fork_profile(app.state.default_project_id, seeded)
     assert pending is not None
     assert pending["provider"] == "codex"
+    read = signed_in_client(app).get(f"/api/projects/{app.state.default_project_id}/chats/{seeded}")
+    assert read.status_code == 200, read.text
+    assert read.json()["origin"]["source_operation_id"] == "source-turn"
+    assert read.json()["messages"] == []
 
 
 def test_old_carried_fork_retries_its_admission_pin(manifest, tmp_path):
