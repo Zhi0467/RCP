@@ -154,9 +154,12 @@ profile's runtime covers all its capabilities, including Discuss and Work.
 
 Fast mode is a launch-profile boolean, defaulting to off. Thread picks persist it;
 forks retain the source turn's value, wakes follow the current chat pick, and child
-episodes inherit their initiating agent. Retry and continuation requests carry the
-resolved value. Missing values in saved profiles, old picks and old requests mean
-off, including fork-profile comparisons.
+episodes inherit their initiating agent. A request that names no Fast pick follows
+its Settings profile. Profile resolution turns Fast off when the cached catalog lists
+the resolved model without fast support, so a child on such a provider still runs.
+Retry and continuation requests carry the resolved value. Missing values in saved
+profiles, old picks and old stored requests mean off, including fork-profile
+comparisons.
 
 Codex model choices advertise fast support only when their catalog lists the
 `priority` service tier. App-server start, resume and fork requests explicitly send
