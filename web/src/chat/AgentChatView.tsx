@@ -259,6 +259,8 @@ interface Props {
   voice?: VoiceAgent | null;
   /** Reloads the member's thread list, so a new branch is listed before it opens. */
   reloadThreads?: () => Promise<unknown>;
+  /** Archives or restores this branch thread; the host's list owns where the view goes. */
+  onArchive?: (archived: boolean) => Promise<void>;
 }
 
 export { pendingTurnShownByHistory } from "../agentWindow/useAgentWindowLines";
@@ -378,6 +380,7 @@ export function AgentChatView({
   headerTools,
   voice = null,
   reloadThreads,
+  onArchive,
 }: Props) {
   const chatLinesRef = useRef<HTMLDivElement | null>(null);
   const scroll = useRef<AgentWindowScroll>(null);
@@ -1648,10 +1651,12 @@ export function AgentChatView({
     else setConfigOverride({ chatId, config: next });
   };
 
-  const archiveThread = async (value: boolean) => {
-    await setThreadArchived(chatId, value);
-    if (feed) onThreadChanged?.({ ...feed.thread, archived: value });
-  };
+  const archiveThread =
+    onArchive ??
+    (async (value: boolean) => {
+      await setThreadArchived(chatId, value);
+      if (feed) onThreadChanged?.({ ...feed.thread, archived: value });
+    });
   const branchTurn = async (operationId: string, requestId: string) => {
     const branched = await branchChat(chatId, operationId, requestId);
     await reloadThreads?.();

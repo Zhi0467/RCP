@@ -580,14 +580,17 @@ export function ChatsWorkspace({
     );
   };
   const archiveBranch = async (branch: AgentThread, archived: boolean) => {
+    const response = await setThreadArchived(branch.thread_id, archived);
+    setDisplay(response);
+    ownThread?.onThreadChanged({ ...branch, archived });
+    if (archived && ownThread && shownOwnThread?.thread_id === branch.thread_id)
+      onSelect(ownThread.thread.thread_id);
+  };
+  const archiveBranchRow = async (branch: AgentThread, archived: boolean) => {
     setMenuChatId(null);
     setArchiveError(null);
     try {
-      const response = await setThreadArchived(branch.thread_id, archived);
-      setDisplay(response);
-      ownThread?.onThreadChanged({ ...branch, archived });
-      if (archived && ownThread && shownOwnThread?.thread_id === branch.thread_id)
-        onSelect(ownThread.thread.thread_id);
+      await archiveBranch(branch, archived);
     } catch (failure) {
       setArchiveError(errorMessage(failure));
     }
@@ -1169,7 +1172,7 @@ export function ChatsWorkspace({
                       setMenuChatId(null);
                       setRenamingChatId(branch.thread_id);
                     }}
-                    onArchive={() => void archiveBranch(branch, !branch.archived)}
+                    onArchive={() => void archiveBranchRow(branch, !branch.archived)}
                   />
                 )}
               </div>
@@ -1293,6 +1296,7 @@ export function ChatsWorkspace({
             voice={ownThread.voice}
             onThreadChanged={ownThread.onThreadChanged}
             reloadThreads={ownThread.reload}
+            onArchive={(archived) => archiveBranch(shownOwnThread, archived)}
             leading={
               narrow ? (
                 <button

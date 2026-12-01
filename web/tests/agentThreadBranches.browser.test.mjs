@@ -225,7 +225,7 @@ for (const width of [1440, 390]) {
 }
 
 for (const width of [1440, 390]) {
-  test(`inside a project, the member's branches follow the You row with Rename and Archive at ${width}px`, async () => {
+  test(`inside a project, the member's branches follow the You row, and Archive returns to the original at ${width}px`, async () => {
     await withFixture(async (browser, base) => {
       const writes = [];
       const page = await browser.newPage({ viewport: { width, height: 900 } });
@@ -263,9 +263,10 @@ for (const width of [1440, 390]) {
       await branch.locator(".agent-chat-view-lines").waitFor();
       assert.equal((await menuItems(page, branch)).length, 2);
 
+      await branch.getByRole("button", { name: "Chat menu" }).click();
+      await page.getByRole("menuitem").nth(1).click();
+      await page.getByRole("region", { name: "Moss" }).waitFor();
       if (width === 390) await page.getByRole("button", { name: "Team agents" }).click();
-      await branchRow.getByRole("button", { name: "More actions for LR ablation" }).click();
-      await branchRow.getByRole("menuitem").nth(1).click();
       await options.nth(0).and(page.locator('[aria-selected="true"]')).waitFor();
       const archive = writes.find((write) => write.path === "/api/agent-threads/moss-lr/archive");
       assert.deepEqual(archive?.body, { archived: true });
