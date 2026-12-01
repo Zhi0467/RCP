@@ -621,12 +621,11 @@ export function AgentChatView({
     isPlanCardQuestion(question) && taskCardView(question.card).open ? [question.question_id] : [],
   );
   const relayed = feed?.cardsRelayed ?? false;
+  const readsOwnQuestions = feed?.thread.kind !== "space";
   const chatCards = [
-    ...cards.proposals
-      .filter((view) => !view.stale)
-      .map((view) => proposalChatCard(view, cards.decisionOf(view), relayed)),
+    ...cards.proposals.filter((view) => !view.stale).map((view) => proposalChatCard(view, relayed)),
     ...cards.asked
-      .filter((question) => !ownQuestionIds.has(question.question_id))
+      .filter((question) => !readsOwnQuestions || question.owner_id !== chatId)
       .map((question) => askedChatCard(question, relayed ? question.project_name : null)),
     ...relayedChatCards(relayedPlans, cards.episodes, cards.questions),
   ];
@@ -634,7 +633,7 @@ export function AgentChatView({
     cards.unread,
     ...chatCards.map(
       (card) =>
-        `${card.key}:${card.kind === "proposal" ? card.decided : card.kind === "run" ? card.run.episode.presentation.phase : card.question.state}`,
+        `${card.key}:${card.kind === "proposal" ? "" : card.kind === "run" ? card.run.episode.presentation.phase : card.question.state}`,
     ),
   ].join("\n");
   const pane = agentPaneContent(cards.episodes, questionState.questions, chatArtifacts);
@@ -2080,7 +2079,7 @@ export function AgentChatView({
                 question={question}
                 card={question.card}
                 projectName={feed?.thread.project_name ?? null}
-                onResolved={() => void cardsChanged()}
+                onResolved={cardsChanged}
               />
             ) : questionApiBase ? (
               <QuestionCard
@@ -2101,9 +2100,7 @@ export function AgentChatView({
             node: (
               <ChatCardView
                 card={card}
-                onDecided={cards.markDecided}
-                onResolved={cards.markResolved}
-                onAnswered={cards.markAnswered}
+                onSettled={cards.settle}
                 onChanged={cardsChanged}
                 renderPlanCard={renderPlanCard}
               />

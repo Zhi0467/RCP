@@ -215,7 +215,7 @@ export function AskedApprovalCard({
   question: AgentQuestion;
   card: ApprovalCard;
   projectName: string | null;
-  onResolved: (result: ApprovalCardResult | null) => void;
+  onResolved: (result: ApprovalCardResult | null) => void | Promise<unknown>;
 }) {
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
@@ -233,9 +233,11 @@ export function AskedApprovalCard({
       // Another tap took the card; its outcome arrives with the refresh.
       if (!(failure instanceof ApiError && failure.code === "card_taken"))
         setError(errorMessage(failure));
+    }
+    try {
+      await onResolved(result);
     } finally {
       setBusy(null);
-      onResolved(result);
     }
   };
   return (
@@ -281,22 +283,20 @@ const PROPOSAL_DETAILS: Array<[keyof ProposalCardView["proposal"]["card"], strin
  */
 export function ProposalApprovalCard({
   view,
-  decided,
   showProject,
   onDecided,
   onChanged,
 }: {
   view: ProposalCardView;
-  decided: "approved" | "rejected" | null;
   showProject: boolean;
-  onDecided: (status: "approved" | "rejected") => void;
+  onDecided: () => void;
   onChanged: () => void;
 }) {
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
   const title = `Approve Proposal: ${view.proposal.title}?`;
-  if (gone && !decided)
+  if (gone)
     return (
       <div className="approval-quiet" role="status" title={title} tabIndex={-1}>
         <span>Out of date</span>
@@ -312,7 +312,7 @@ export function ProposalApprovalCard({
       decision === "approve" ? "approved" : "rejected",
     );
     setBusy(null);
-    if (result.outcome === "decided") onDecided(result.status);
+    if (result.outcome === "decided") onDecided();
     else if (result.outcome === "gone") setGone(true);
     else if (result.outcome === "retry") setError("Try again");
     else if (result.outcome === "refused") setError(result.reason);
@@ -322,8 +322,8 @@ export function ProposalApprovalCard({
     <ApprovalCardShell
       icon={Lightbulb}
       title={title}
-      state={decided ?? "pending"}
-      stateLabel={decided ?? "Needs you"}
+      state="pending"
+      stateLabel="Needs you"
       project={showProject ? { id: view.project_id, name: view.project_name } : null}
       askedAt={view.turn_created_at}
       details={

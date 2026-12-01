@@ -727,15 +727,16 @@ that followed it; a derived Proposal card sits after its raising turn's lines.
 Without a shown line of the turn, either takes its time position, then the
 end. Running
 retries and wakes may have no shown line, so a slot after a turn's last line
-would lose their cards. An own card stays in its turn once resolved, in its
-resolved form; an answered plain question stays at its time. A relayed card,
+would lose their cards. An own asked card stays in its turn once resolved, in
+its resolved form, and its tap stays busy until the refresh shows that form;
+an answered plain question stays at its time. The Space thread reads its own
+asked cards from its open cards, so they leave once resolved. A relayed card,
 from another chat, a child run or a node run, sits at the time it became the
 member's ([placement](conversations-episodes-and-watchers.md#private-agent-threads)) and
 leaves this scroll once resolved. Each card decides only itself.
-A tapped card shows its result, including a failure reason, through the
-open-card change its own tap causes; a card the chat does not own then drops
-at a fetch after a later change that no longer lists it, or when the member
-leaves the thread. The turn keeps its "sent to Inbox" chip. A stale Proposal
+A tap that decides a Proposal card or a card the chat does not own removes it at
+once, and a later read that still lists it does not bring it back. A refused
+tap keeps the card with its reason. The turn keeps its "sent to Inbox" chip. A stale Proposal
 stays out of the chat; the Inbox still lists it. A card whose Proposal was
 decided elsewhere shows "Out of date" with an Open Inbox link. A failed card
 fetch hides the relayed cards and leaves the transcript as it is; an amber
