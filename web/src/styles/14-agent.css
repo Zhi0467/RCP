@@ -394,11 +394,20 @@
 .chat-dock.workspace .agent-chat-view-line:has(.chat-turn-details) {
   position: relative;
 }
-.chat-dock.workspace .chat-answer-annotations:has(> .chat-turn-details) {
+.chat-dock.workspace .chat-answer-annotations:has(> .chat-turn-details),
+.chat-dock.workspace .chat-answer-annotations:has(> .chat-turn-branch-anchor) {
+  gap: 6px;
   margin: 0;
   position: absolute;
   right: 3px;
   top: calc(100% + 1px);
+}
+.chat-dock.workspace .chat-answer-annotation-button.chat-turn-branch {
+  clip-path: none;
+  height: auto;
+  padding: 2px;
+  position: static;
+  width: auto;
 }
 .chat-dock.workspace .chat-answer-annotation-button.chat-turn-details {
   clip-path: none;
@@ -412,6 +421,19 @@
 .chat-dock.workspace .chat-answer-annotation-button.chat-turn-details:focus-visible {
   opacity: 1;
   pointer-events: auto;
+}
+@media (hover: hover) and (min-width: 561px) {
+  .chat-dock.workspace .chat-answer-annotation-button.chat-turn-branch {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.16s ease;
+  }
+  .chat-dock.workspace .agent-chat-view-line:hover .chat-turn-branch,
+  .chat-dock.workspace .agent-chat-view-line:focus-within .chat-turn-branch,
+  .chat-dock.workspace .chat-turn-branch[aria-expanded="true"] {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 @media (hover: hover) {
   .chat-dock.workspace .agent-chat-view-line:hover .chat-turn-details,
@@ -1386,6 +1408,44 @@ button.approval-head {
   background: var(--forest);
   border-color: var(--forest);
   color: var(--accent-ink);
+}
+
+/* A finished turn's branch icon opens a one-item card under it, like a row menu. */
+.chat-turn-branch-anchor {
+  display: inline-flex;
+  position: relative;
+}
+.chat-answer-annotation-button.chat-turn-branch[aria-expanded="true"] {
+  color: var(--ink);
+}
+.turn-branch-menu {
+  animation: agent-pop-in 0.16s ease-out;
+  right: -3px;
+  white-space: nowrap;
+  z-index: 20;
+}
+.turn-branch-error {
+  color: var(--coral);
+  font-size: var(--type-2xs);
+  margin: 2px 10px 4px;
+  max-width: min(260px, calc(100vw - 64px));
+  white-space: normal;
+}
+
+/* A place's branch threads sit indented under its original. */
+.thread-row.is-branch {
+  padding-left: 18px;
+}
+.thread-row .graph-branch {
+  align-items: center;
+  display: inline-flex;
+  font-family: var(--mono);
+  font-size: var(--type-3xs);
+  gap: 3px;
+  max-width: 100%;
+  overflow: hidden;
+  vertical-align: bottom;
+  white-space: nowrap;
 }
 
 /* ---------- Inside a project: your thread, roomy, with the team list one press away ---------- */

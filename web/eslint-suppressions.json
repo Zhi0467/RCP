@@ -159,11 +159,6 @@
       "count": 31
     }
   },
-  "src/chat/ChatBranchPicker.tsx": {
-    "rcp/no-comments": {
-      "count": 3
-    }
-  },
   "src/chat/ChatComposer.tsx": {
     "rcp/no-comments": {
       "count": 1
@@ -171,7 +166,7 @@
   },
   "src/chat/ChatsWorkspace.tsx": {
     "rcp/no-comments": {
-      "count": 40
+      "count": 39
     }
   },
   "src/chat/OrchestratorComposer.tsx": {
@@ -972,11 +967,6 @@
   "tests/chatAnnotations.browser.test.mjs": {
     "rcp/no-comments": {
       "count": 8
-    }
-  },
-  "tests/chatBranch.browser.test.mjs": {
-    "rcp/no-comments": {
-      "count": 10
     }
   },
   "tests/chatInput.test.mjs": {

@@ -53,6 +53,7 @@ import type { AgentWindowEndpoints } from "./agentWindowEndpoints";
 import type { useAgentWindowArtifacts } from "./useAgentWindowArtifacts";
 import type { PendingAgentWindowTurn } from "./useAgentWindowLines";
 import { AgentWindowResend } from "./AgentWindowResend";
+import { TurnBranchButton } from "../chat/TurnBranchButton";
 
 interface Props {
   transcript: TaskTranscriptLine[];
@@ -103,6 +104,8 @@ interface Props {
   onRetryTask?: (task: AgentTask) => void;
   onDeclineLimitResume?: (task: AgentTask) => Promise<void>;
   onInspectTask?: (taskId: string) => void;
+  /** Opens a new chat cut at a finished turn the backend marks `can_branch`. */
+  onBranchTurn?: (operationId: string, requestId: string) => Promise<void>;
   onOpenInbox?: () => void;
   onRepairGraphUpdate?: (taskId: string, action?: GraphUpdateRecovery) => Promise<void>;
 }
@@ -153,6 +156,7 @@ export function AgentWindowTranscript({
   onRetryTask,
   onDeclineLimitResume,
   onInspectTask,
+  onBranchTurn,
   onOpenInbox,
   onRepairGraphUpdate,
 }: Props) {
@@ -516,6 +520,9 @@ export function AgentWindowTranscript({
                       operationId={line.taskId}
                     />
                   )}
+                {onBranchTurn && !readOnly && task?.can_branch && turnEnds.has(line.lineId) && (
+                  <TurnBranchButton operationId={task.operation_id} onBranch={onBranchTurn} />
+                )}
                 {onInspectTask && task && turnEnds.has(line.lineId) && (
                   <button
                     type="button"
@@ -586,7 +593,7 @@ export function timeDividers(entries: ReturnType<typeof agentWindowEntries>): Ma
 }
 
 const TAP_IGNORED =
-  'a, button, input, textarea, select, summary, label, [role="button"], [class*="chip"], .chat-input-reference, .approval-card';
+  'a, button, input, textarea, select, summary, label, [role="button"], [role="menu"], [class*="chip"], .chat-input-reference, .approval-card';
 
 /** A tap on a line shows its time, unless it lands on a link, control or chip, or selects text. */
 export function lineTapShowsTime(

@@ -36,6 +36,7 @@ export interface ChatConversation {
   /** The newest recorded turn's setup, from the stored summary. */
   agentSetup?: ChatSummary["agent_setup"];
   graphTarget?: GraphTargetRef;
+  graphTitle?: string;
   origin?: ChatSummary["origin"];
   conversationKind?: ChatSummary["conversation_kind"];
   orchestratorEpisodeId?: string | null;
@@ -291,6 +292,7 @@ export function groupChatConversations(
       preview: summary.last_message_preview,
       agentSetup: summary.agent_setup,
       graphTarget: summary.graph_target,
+      graphTitle: summary.graph_title,
       origin: summary.origin,
       conversationKind: summary.conversation_kind,
       orchestratorEpisodeId: summary.orchestrator_episode_id,

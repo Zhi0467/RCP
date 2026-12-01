@@ -1,0 +1,250 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  capabilities,
+  message,
+  mockApi,
+  settled,
+  threads,
+  transcript,
+  withFixture,
+} from "./fixtures/agentThreadsApi.mjs";
+
+const spaceBranch = {
+  ...threads[0],
+  thread_id: "space-grant",
+  is_default: false,
+  agent_name: "Grant planning",
+};
+const mossBranch = {
+  ...threads[1],
+  thread_id: "moss-lr",
+  is_default: false,
+  agent_name: "LR ablation",
+  unread: false,
+  live_state: "idle",
+};
+
+/** The member's threads with one branch per place, and the archive and branch routes. */
+async function mockBranches(page, writes) {
+  await mockApi(page, writes);
+  const listed = [threads[0], spaceBranch, ...threads.slice(1, 2), mossBranch, ...threads.slice(2)];
+  await page.route("**/api/agent-threads", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        threads: listed.map((thread) => ({
+          ...thread,
+          agent: null,
+          capabilities: capabilities[thread.kind],
+          archived: false,
+        })),
+      }),
+    }),
+  );
+  await page.route("**/api/agent-threads/running", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ rows: [], needs: 0, total: 1 }),
+    }),
+  );
+  await page.route("**/api/agent-threads/*/archive", (route) => {
+    const request = route.request();
+    writes.push({ path: new URL(request.url()).pathname, body: request.postDataJSON() });
+    return route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ archived: [], titles: {}, pinned: [] }),
+    });
+  });
+  await page.route("**/api/agent-threads/space-grant/transcript", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        ...transcript("space-grant", [
+          message("g1", "user", "Draft the grant aims", "op-grant"),
+          message("g2", "assistant", "Three aims, drafted.", "op-grant"),
+        ]),
+        origin: {
+          source_chat_id: "space",
+          source_operation_id: "op-space",
+          source_graph_target: { kind: "main" },
+          source_title: "Pip",
+          provider: "claude",
+          model: null,
+          reasoning: null,
+          run_on: "local",
+          pending: false,
+        },
+      }),
+    }),
+  );
+  await page.route("**/api/agent-threads/space/tasks/op-space", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ ...settled("op-space"), can_branch: true }),
+    }),
+  );
+  await page.route("**/api/agent-threads/space/branch", (route) => {
+    const request = route.request();
+    writes.push({ path: new URL(request.url()).pathname, body: request.postDataJSON() });
+    return route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ ...transcript("space-new", []), origin: null }),
+    });
+  });
+}
+
+const menuItems = async (page, region) => {
+  await region.getByRole("button", { name: "Chat menu" }).click();
+  const names = await page
+    .getByRole("menuitem")
+    .evaluateAll((items) => items.map((item) => item.textContent.trim()));
+  await page.keyboard.press("Escape");
+  return names;
+};
+
+for (const width of [1440, 390]) {
+  test(`the Space rail nests each place's branches under its original at ${width}px`, async () => {
+    await withFixture(async (browser, base) => {
+      const writes = [];
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      const errors = [];
+      const cardReads = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      page.on("request", (request) => {
+        const url = new URL(request.url());
+        if (url.pathname === "/api/agent-threads/cards") cardReads.push(url.search);
+      });
+      await mockBranches(page, writes);
+      await page.goto(`${base}#/agent${width === 1440 ? "" : "/space-grant"}`);
+      if (width === 390) {
+        const thread = page.getByRole("region", { name: "Grant planning" });
+        await thread.locator(".chat-origin-link").waitFor();
+        assert.equal(
+          await thread.locator(".chat-origin-link").getAttribute("href"),
+          "#/agent/space",
+        );
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+        await thread.getByRole("button", { name: "Threads" }).click();
+      }
+      const rail = page.getByRole("listbox", { name: "Threads" });
+      await rail.getByRole("option").first().waitFor();
+      const rows = rail.locator(".thread-row");
+      assert.deepEqual(
+        await rows.evaluateAll((items) =>
+          items.map((item) => [
+            item.querySelector(".agent-row-title").textContent,
+            item.classList.contains("is-branch"),
+          ]),
+        ),
+        [
+          ["Pip", false],
+          ["Grant planning", true],
+          ["Moss", false],
+          ["LR ablation", true],
+          ["Biscuit", false],
+          ["Juniper", false],
+        ],
+      );
+      if (process.env.RCP_AGENT_SHOTS)
+        await page.screenshot({ path: `${process.env.RCP_AGENT_SHOTS}/rail-${width}.png` });
+      const originalLeft = (await rows.nth(0).locator("[role=option]").boundingBox()).x;
+      const branchLeft = (await rows.nth(1).locator("[role=option]").boundingBox()).x;
+      assert.ok(branchLeft > originalLeft);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      if (width === 390) {
+        assert.deepEqual(errors, []);
+        await page.close();
+        return;
+      }
+
+      const pip = page.getByRole("region", { name: "Pip" });
+      const spaceTurn = pip.locator('.agent-chat-view-line.agent[data-task-id="op-space"]').last();
+      await spaceTurn.waitFor();
+      assert.equal(await pip.locator(".running-button").count(), 1);
+      assert.equal((await menuItems(page, pip)).length, 1);
+
+      await rows.nth(1).locator("[role=option]").click();
+      const grant = page.getByRole("region", { name: "Grant planning" });
+      await grant.locator(".chat-origin-link").waitFor();
+      assert.equal(await grant.locator(".running-button").count(), 0);
+      assert.ok(cardReads.includes("?thread_id=space-grant"));
+      assert.ok(cardReads.includes(""));
+      assert.equal((await menuItems(page, grant)).length, 2);
+      await grant.getByRole("button", { name: "Chat menu" }).click();
+      await Promise.all([
+        page.waitForRequest((request) => request.url().endsWith("/space-grant/archive")),
+        page.getByRole("menuitem").nth(1).click(),
+      ]);
+      const archive = writes.find(
+        (write) => write.path === "/api/agent-threads/space-grant/archive",
+      );
+      assert.deepEqual(archive?.body, { archived: true });
+
+      await rows.nth(0).locator("[role=option]").click();
+      await spaceTurn.hover();
+      await pip.getByRole("button", { name: "Branch from here" }).click();
+      await page.getByRole("menuitem").click();
+      await page.waitForFunction(() => window.location.hash === "#/agent/space-new");
+      const branched = writes.find((write) => write.path === "/api/agent-threads/space/branch");
+      assert.equal(branched.body.operation_id, "op-space");
+      assert.equal(typeof branched.body.request_id, "string");
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+  });
+}
+
+for (const width of [1440, 390]) {
+  test(`inside a project, the member's branches follow the You row with Rename and Archive at ${width}px`, async () => {
+    await withFixture(async (browser, base) => {
+      const writes = [];
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await mockBranches(page, writes);
+      await page.goto(`${base}?view=project&branches`);
+      const moss = page.getByRole("region", { name: "Moss" });
+      await moss.getByRole("button", { name: "Approve" }).waitFor();
+      assert.equal((await menuItems(page, moss)).length, 1);
+      const list = page.getByRole("complementary", { name: "Project conversations" });
+      await page
+        .getByRole("button", { name: width === 390 ? "Team agents" : "Expand conversation list" })
+        .click();
+      const options = list.getByRole("option");
+      await options.first().waitFor();
+      assert.equal(await options.count(), 4);
+      assert.match(await options.nth(0).getAttribute("aria-label"), /^Moss,/);
+      assert.match(await options.nth(1).getAttribute("aria-label"), /^LR ablation,/);
+      const branchRow = list.locator(".your-thread-row.is-branch");
+      assert.equal(await branchRow.locator(".graph-branch").textContent(), "ablation-lr");
+      assert.equal(
+        await list.locator(".your-thread-row:not(.is-branch) .agent-row-menu").count(),
+        0,
+      );
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+
+      await branchRow.getByRole("button", { name: "More actions for LR ablation" }).click();
+      assert.equal(await branchRow.getByRole("menuitem").count(), 2);
+      if (process.env.RCP_AGENT_SHOTS)
+        await page.screenshot({ path: `${process.env.RCP_AGENT_SHOTS}/project-${width}.png` });
+      await page.keyboard.press("Escape");
+      await options.nth(1).click();
+      const branch = page.getByRole("region", { name: "LR ablation" });
+      await branch.locator(".agent-chat-view-lines").waitFor();
+      assert.equal((await menuItems(page, branch)).length, 2);
+
+      if (width === 390) await page.getByRole("button", { name: "Team agents" }).click();
+      await branchRow.getByRole("button", { name: "More actions for LR ablation" }).click();
+      await branchRow.getByRole("menuitem").nth(1).click();
+      await options.nth(0).and(page.locator('[aria-selected="true"]')).waitFor();
+      const archive = writes.find((write) => write.path === "/api/agent-threads/moss-lr/archive");
+      assert.deepEqual(archive?.body, { archived: true });
+      assert.equal(await list.locator(".your-thread-row.is-branch").count(), 0);
+      await list.locator('.agent-list-filters [data-filter="archived"]').click();
+      await list.locator(".your-thread-row.is-branch").waitFor();
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+  });
+}

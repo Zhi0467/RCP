@@ -2638,6 +2638,7 @@ export interface AgentTask {
   limit_reset?: LimitReset | null;
   /** The backend's decision that this task's unavailable graph update may be applied again. */
   can_apply_again?: boolean;
+  /** Whether a new chat may branch from this finished turn. */
   can_branch?: boolean;
   steer_visible: boolean;
   can_steer: boolean;
@@ -4205,9 +4206,10 @@ export type AgentThreadLiveState =
 /** One of the member's private agent threads; the Space thread lists first. */
 export interface AgentThread {
   archived: boolean;
-  is_default: boolean;
   thread_id: string;
   kind: AgentThreadKind;
+  /** The place's fixed original thread; every other thread of the place is a branch. */
+  is_default: boolean;
   project_id: string | null;
   project_name: string | null;
   agent_name: string;

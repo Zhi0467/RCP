@@ -19,6 +19,3 @@
 .chat-origin-link svg {
   flex: none;
 }
-.chat-branch-picker[data-failed="true"] .branch-picker-trigger {
-  box-shadow: inset 2px 0 0 var(--red);
-}

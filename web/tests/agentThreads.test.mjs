@@ -46,6 +46,7 @@ import { ApiError } from "../src/core/api.ts";
 const thread = (overrides) => ({
   thread_id: "t",
   kind: "project",
+  is_default: true,
   project_id: "p",
   project_name: "Project",
   agent_name: "Moss",
@@ -64,8 +65,8 @@ test("the rail leads with the Space thread and leaves closed threads out", () =>
     thread({ thread_id: "a" }),
     space,
     thread({ thread_id: "gone", live_state: "closed" }),
-    thread({ thread_id: "b" }),
-  ]);
+    thread({ thread_id: "b", project_id: "q" }),
+  ]).map((row) => row.thread);
   assert.deepEqual(
     rows.map((row) => row.thread_id),
     ["space", "a", "b"],
@@ -73,6 +74,30 @@ test("the rail leads with the Space thread and leaves closed threads out", () =>
   assert.equal(chosenThread(rows, null).thread_id, "space");
   assert.equal(chosenThread(rows, "b").thread_id, "b");
   assert.equal(chosenThread(rows, "missing").thread_id, "space");
+});
+
+test("each place's branches nest under its original, and the default is the original Space thread", () => {
+  const spaceBranch = { ...space, thread_id: "space-branch", is_default: false };
+  const rows = railThreads([
+    thread({ thread_id: "a-branch", is_default: false }),
+    spaceBranch,
+    thread({ thread_id: "b", project_id: "q" }),
+    thread({ thread_id: "a" }),
+    space,
+    thread({ thread_id: "b-branch", project_id: "q", is_default: false }),
+  ]);
+  assert.deepEqual(
+    rows.map((row) => [row.thread.thread_id, row.branch]),
+    [
+      ["space", false],
+      ["space-branch", true],
+      ["b", false],
+      ["b-branch", true],
+      ["a", false],
+      ["a-branch", true],
+    ],
+  );
+  assert.equal(chosenThread([spaceBranch, space], null).thread_id, "space");
 });
 
 test("a handoff wake reads as its report; any other line is not one", () => {

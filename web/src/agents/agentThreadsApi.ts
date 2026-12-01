@@ -2,6 +2,7 @@ import { threadPath } from "./agentRoutes.ts";
 export { threadPath } from "./agentRoutes.ts";
 import { api, ApiError } from "../core/api.ts";
 import type {
+  ChatDisplay,
   AgentCardList,
   AgentQuestion,
   AgentRunConfig,
@@ -247,6 +248,18 @@ export function renameThread(
   return request(`${threadPath(threadId)}/title`, {
     method: "POST",
     body: JSON.stringify({ title }),
+  });
+}
+
+/** A branch archives; the place's original thread refuses. */
+export function setThreadArchived(
+  threadId: string,
+  archived: boolean,
+  request: Request = api,
+): Promise<ChatDisplay> {
+  return request(`${threadPath(threadId)}/archive`, {
+    method: "POST",
+    body: JSON.stringify({ archived }),
   });
 }
 

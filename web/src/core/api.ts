@@ -408,10 +408,13 @@ export const TURN_REFUSAL_REASONS: Readonly<Record<string, string>> = {
   auto_research_child_episode_owned:
     "This turn belongs to its Auto-research episode. Message the orchestrator or use Add N turns.",
   chat_fork_source_moved:
-    "The source conversation moved on after this branch was made. Branch it again to continue.",
+    "The source conversation moved on after this branch was made. Branch from a newer turn to continue.",
   chat_fork_source_unavailable:
     "The source conversation's session is no longer available. Branch it again or start a new conversation.",
   chat_session_expired: "This chat's agent session was cleared. Start a new session to continue.",
+  chat_turn_not_branchable: "This turn cannot be branched. Try the newest finished turn.",
+  chat_branch_request_reused: "This branch request already opened another chat. Try again.",
+  default_thread_cannot_be_archived: "Your original agent cannot be archived.",
   graph_branch_archived: "This graph branch is archived. Unarchive it to continue here.",
   chat_archived: "This chat is archived. Restore it to continue.",
   chat_has_live_work:
@@ -663,20 +666,15 @@ export function removeComposerAttachment(
   });
 }
 
-/** Refuses a chat that cannot branch, before a new graph branch is created for it. */
-export function requireChatBranchable(_projectId: string, chatId: string): Promise<void> {
-  return api<void>(`${threadPath(chatId)}/branch`);
-}
-
+/** Opens a new chat whose history ends at one finished turn of this chat. */
 export function branchChat(
-  _projectId: string,
   chatId: string,
-  graphTarget: GraphTargetRef,
+  operationId: string,
   requestId: string,
 ): Promise<ChatTranscript> {
   return api<ChatTranscript>(`${threadPath(chatId)}/branch`, {
     method: "POST",
-    body: JSON.stringify({ graph_target: graphTarget, request_id: requestId }),
+    body: JSON.stringify({ operation_id: operationId, request_id: requestId }),
   });
 }
 

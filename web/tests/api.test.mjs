@@ -908,14 +908,11 @@ test("an expired branch source reads as its shared reason", async () => {
       headers: { "Content-Type": "application/json" },
     });
   try {
-    await assert.rejects(
-      branchChat("p", "chat", { kind: "main", branch_id: null }, "r"),
-      (error) => {
-        assert.equal(error.code, "chat_session_expired");
-        assert.equal(error.message, TURN_REFUSAL_REASONS.chat_session_expired);
-        return true;
-      },
-    );
+    await assert.rejects(branchChat("chat", "turn", "r"), (error) => {
+      assert.equal(error.code, "chat_session_expired");
+      assert.equal(error.message, TURN_REFUSAL_REASONS.chat_session_expired);
+      return true;
+    });
   } finally {
     globalThis.fetch = originalFetch;
   }

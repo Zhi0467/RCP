@@ -333,9 +333,8 @@ Failure leaves Check again. Readiness meanings and continuation grants follow
 Chat, the Coach included, is forest. The composer has no mode control.
 Each human turn keeps its recorded label; a historical Discuss turn reads Discuss
 in plum. The Agents header is the one agent header described under
-[agent view](#agent-view). Its menu holds Rename, Archive, New session,
-and Branch this chat before the shared rows. The worktree repository choice sits
-in the + menu.
+[agent view](#agent-view). Its menu holds Rename, Archive, and New session
+before the shared rows. The worktree repository choice sits in the + menu.
 Runtime information stays in the inspector. The list has search and fold controls
 and a hairline divider. It has no title band or row for metadata or mode.
 
@@ -498,6 +497,17 @@ Each turn's last line that is not the member's carries a Turn details icon in
 its annotation row. In the Agents workspace it appears with the line's time:
 on hover, keyboard focus, or tap.
 
+A finished turn whose task view sets `can_branch` also carries a git-branch
+icon, Branch from here, just before Turn details. Above phone width it appears
+on hover or keyboard focus; at phone width it always shows. It opens a one-item
+card styled like a row menu. Escape or a press outside closes it. The item opens
+a new chat whose history ends at that turn, through
+[branch any turn](conversations-episodes-and-watchers.md#branch-this-chat), and
+a refusal shows in the card. A retry for the same turn reuses its request. The
+new chat starts with a link back to its source: the project chat, or
+`#/agent/<thread>` for a Space thread. Archived and read-only chats show no
+icon.
+
 Project history lists owners, not turns, newest activity first. A conversation
 Agents lists is one agent row and opens there, whatever started its turns. An
 episode is one Experiment or Auto-research row. Each other chat or attempt
@@ -513,19 +523,23 @@ Agent on the first visit. Explicit Projects, Agent thread, project, and
 project-group links take precedence. The Projects tab opens `#/cards` in every
 space, so it stays an explicit link that never collides with `#/projects/<id>`.
 Agent has a left rail with the member's Space thread first, then each project
-thread. Rows show the agent name,
-the project or Space, and a mark. The Space row always shows the Space icon; a
-project row shows a spinner while live, a needs-you mark, an unread dot, or at
-rest the chat icon. Every row ends with live or the time since it last moved,
+thread. Each place's branch threads sit indented under its original, in the
+server's order; an archived branch leaves the rail unless it is open. Rows show
+the agent name, the project or Space (originals only), and a mark. The original
+Space row always shows the Space icon; every other row shows a spinner while
+live, a needs-you mark, an unread dot, or at rest the chat icon. Every row ends with live or the time since it last moved,
 which advances each minute; an unread row puts that time in a filled teal badge
 and bolds its name, so unread threads read at a glance. The rail folds like
 the Agents conversation list and remembers its fold per device. At phone width
 the rail is the list, and a chosen thread fills the screen.
 
-Inside a project, Agents opens the member's own project thread, which leads the
-conversation list and counts in its filters. Its mark leads its meta line, where
-team rows show their provider, so every title starts in one column. The team's
-board conversations stay in that list.
+Inside a project, Agents opens the member's original project thread, which
+leads the conversation list and counts in its filters. Its mark leads its meta
+line, where team rows show their provider, so every title starts in one column.
+The member's branch threads follow it, indented, each with a menu of Rename and
+Archive; an archived branch moves to the Archived filter. A branch's meta line
+names its graph branch when that is not main. The team's board conversations
+stay in that list.
 
 Every agent placement renders one agent view: board and node chats, the
 Auto-research root, the Paper chat, Experiment chats, project threads and the
@@ -536,15 +550,15 @@ the API module chooses. Every agent shows its queue.
 
 Every agent view, the floating node chat included, uses one header row: the
 title on the left, then icon chips that each carry a count, in this order: on
-the Space thread the Running button, then schedules, running subagents,
+the original Space thread the Running button, then schedules, running subagents,
 compactions, the context ring (`141k / 258k`), watchers, and comments. A chip
 shows only when it has something. The Tasks and artifacts pane button follows
 them and always shows, with its count. A ⋯ menu ends the row; a floating window adds
 Minimize after it. The menu starts with Rename wherever the agent's name can be
 stored: a thread, or a project chat with history whose host does not title it.
 In a team space Copy link follows the first item. The host's actions follow,
-then Archive or Restore for a project thread, New session, Branch this chat for
-an unarchived project thread, Browser use, and last a
+then Archive or Restore for a branch thread (an original thread never
+archives), New session, Browser use, and last a
 collapsible `provider · model · effort` row that opens the provider, model and
 effort selects. For a model that takes no effort, the row omits effort and has no
 effort select. The agent pick is never a header button. A thread's pick is
