@@ -4,6 +4,11 @@ export function questionIsOpen(question: AgentQuestion): boolean {
   return question.state === "pending" || question.state === "parked";
 }
 
+/** Open, current, and the member's to resolve rather than the parent agent's. */
+export function questionNeedsHuman(question: AgentQuestion): boolean {
+  return questionIsOpen(question) && !question.withdrawn_readonly && question.held_by !== "parent";
+}
+
 export function canSubmitQuestion(
   question: AgentQuestion,
   text: string,

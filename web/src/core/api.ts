@@ -1216,6 +1216,13 @@ export function dismissQuestion(apiBase: string, questionId: string) {
   });
 }
 
+export function sendBackQuestion(apiBase: string, questionId: string) {
+  return api<AgentQuestion>(`${apiBase}/questions/${encodeURIComponent(questionId)}/send-back`, {
+    method: "POST",
+    body: "{}",
+  });
+}
+
 export function loadChatBrowser(apiBase: string, chatId: string): Promise<ChatBrowserPreference> {
   return api(projectAgentPath(apiBase, chatId, "browser"));
 }

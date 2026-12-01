@@ -748,6 +748,16 @@ Revision history names an attributed member as "<member>, via <agent name>" when
 the change came through their thread. The name stays plain text when the view
 cannot establish that the viewer owns the private thread.
 
+One question card draws every plain question, wherever it renders. It shows the
+question's projected wording; when a parent agent reworded a child's question, the
+child's original and its details sit in a Details fold under it, closed by default,
+after the parent's own details. The fold's body scrolls past a short height. A
+question the time bound handed over says "Not reviewed by the agent" under the
+question, with why on hover. Send back sits beside Dismiss while the projection
+offers it; the route decides, and a refusal shows on the card. A sent-back question
+reads "With the agent" and offers no answer form. An answer the parent agent gave
+names the agent where a member's name would be.
+
 ## Terminals
 
 [Terminal API](api-web-and-desktop-projections.md#member-terminal-api) owns
