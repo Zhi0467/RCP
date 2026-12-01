@@ -1027,3 +1027,35 @@ def test_fork_carries_fast_and_old_request_defaults_off(manifest, tmp_path, fast
     current = store.current_chat_agent(app.state.default_project_id, "project_chat", fork.chat_id)
     assert current is not None
     assert current["fast"] is fast
+
+
+def test_branch_is_named_for_its_source_turns_message(manifest, tmp_path):
+    from rcp.service import RunRequest
+    from tests.test_api import _chat_task_execution
+
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    store = app.state.catalog.store
+    client = signed_in_client(app)
+    project_id = app.state.default_project_id
+    profile = {"provider": "codex", "model": "", "reasoning": "medium", "run_on": "backend"}
+    source_id = str(uuid4())
+    message = "Second question about warmup " + "detail " * 20
+    for operation_id, text in (("first", "First question"), ("second", message)):
+        turn = _chat_task_execution(
+            app,
+            RunRequest(chat_id=source_id, chat_scope="project", message=text, **profile),
+            operation_id,
+        )
+        turn.checkpoint_stage("backend", str(tmp_path / operation_id))
+        store.checkpoint_agent_task(operation_id, native_session_id="source-session")
+        store.complete_agent_task(operation_id, applied_revision=None, result={})
+    response = client.post(
+        f"/api/projects/{project_id}/chats/{source_id}/branch",
+        json={"operation_id": "second", "request_id": str(uuid4())},
+    )
+    assert response.status_code == 200, response.text
+    source_title = store.chat_name(project_id, source_id, "")
+    title = store.chat_name(project_id, response.json()["chat_id"], "")
+    assert title != source_title
+    assert title.startswith("Second question about warmup")
+    assert len(title) < len(message)
