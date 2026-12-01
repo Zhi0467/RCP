@@ -519,7 +519,8 @@ Project members read shared questions; private-thread questions are visible only
 to their owner. Reads use
 `GET /api/projects/{project_id}/chats/{chat_id}/questions` and
 `GET /api/projects/{project_id}/episodes/{episode_id}/questions`. Episode lists
-include predecessor questions without changing their origin. Each question
+include predecessor questions without changing their origin, excluding pending
+parent-held questions. Each question
 publishes its id, owner and asking operation, origin capability, text, choices,
 multiple-selection flag, state, answer, chosen choices, human resolver and time,
 creation time, `withdrawn_readonly`, `relays_question_id` (the child question a
@@ -531,6 +532,23 @@ pending ask round arrived less than 10 seconds ago, using the server's monotonic
 clock. This process-local freshness tolerates the remote mailbox polling cadence.
 Open questions whose asking turn has settled, and orchestrator questions, project
 as `parked`.
+
+The response exposes `held_by`, `held_at`, `handed_by`, `answered_by` and
+`can_send_back`. Display `question` and `details` use the parent's replacements
+when present; `asked_question` and `asked_details` preserve replaced originals.
+`can_answer` requires human holding. Open-card watermarks include holder-change
+time; resource versions track holder and time. Parent-held rows are absent from
+dock reads, episode questions, Needs you, Runs health, Bulletin, digest and push.
+Notification observation and delivery verify the current holder and hand-over
+occurrence. Legacy null holder times retain the original outbox identity.
+
+`POST .../questions/{question_id}/send-back` accepts an empty body and uses answer
+access gates. It refuses nonchildren (`question_not_child`), non-human holds
+(`question_with_agent`), closed/archived parents (`thread_closed`, `chat_archived`)
+and required continuation (`question_needs_continuation`). The transition removes
+the card from all member surfaces and invalidates its notification occurrence.
+The [parent mailbox contract](conversations-episodes-and-watchers.md) owns the
+hold bound, escalation and answer provenance.
 
 `POST /api/projects/{project_id}/questions/{question_id}/answer` accepts
 `answer` text and `choices`, plus `invocation_ceiling` and a `request_id` that a

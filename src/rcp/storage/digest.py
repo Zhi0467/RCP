@@ -244,6 +244,7 @@ PARKED_CARD_SQL = (
 
 
 def append_question_attention(connection, row, created_at):
+    columns = set(row.keys())
     if (
         row["owner_kind"] == "chat"
         and connection.execute(
@@ -257,6 +258,7 @@ def append_question_attention(connection, row, created_at):
     active = (
         row["state"] == "pending"
         and not row["withdrawn_readonly"]
+        and ("held_by" not in columns or row["held_by"] == "human")
         and connection.execute(
             f"SELECT 1 FROM questions WHERE question_id=? AND {PARKED_CARD_SQL}",
             (row["question_id"],),
@@ -267,7 +269,7 @@ def append_question_attention(connection, row, created_at):
         "SELECT payload_json FROM digest_events WHERE project_id=? AND kind='question_attention' AND item_id=? ORDER BY seq DESC LIMIT 1",
         (row["project_id"], row["question_id"]),
     ).fetchone()
-    if previous and json.loads(previous[0])["active"] == active:
+    if (not previous and not active) or (previous and json.loads(previous[0])["active"] == active):
         return
     project_link = f"#/projects/{quote(row['project_id'], safe='')}"
     link = (
@@ -282,7 +284,12 @@ def append_question_attention(connection, row, created_at):
         item_id=row["question_id"],
         target=target,
         created_at=created_at,
-        payload={"active": active, "title": row["question"], "deep_link": link},
+        payload={
+            "active": active,
+            "title": (row["shown_question"] if "shown_question" in columns else None)
+            or row["question"],
+            "deep_link": link,
+        },
     )
 
 

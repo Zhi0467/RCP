@@ -278,24 +278,31 @@ class NotificationStoreMixin(StoreMixinBase):
                 for row in connection.execute(
                     "SELECT q.question_id FROM questions q LEFT JOIN notification_question_events e "
                     "ON e.question_id=q.question_id WHERE q.project_id=? AND e.question_id IS NULL "
+                    "AND NOT (q.state='pending' AND q.held_by='parent') "
                     "ORDER BY q.created_at,q.question_id",
                     (project_id,),
                 )
             ]
 
     def observe_notification_question(
-        self, question_id: str, notification: dict[str, Any] | None
+        self, question_id: str, notification: dict[str, Any] | None, *, held_at: str | None = None
     ) -> bool:
-        """Consume creation once, even without subscribers or after receipt expiry."""
+        """Consume the current hand-over once, atomically with its notification."""
         with self.connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            question = connection.execute(
+                "SELECT * FROM questions WHERE question_id=?", (question_id,)
+            ).fetchone()
+            if (
+                question is None
+                or question["held_at"] != held_at
+                or (question["state"] == "pending" and question["held_by"] != "human")
+            ):
+                return False
             inserted = connection.execute(
                 "INSERT OR IGNORE INTO notification_question_events VALUES (?,?)",
                 (question_id, self.now()),
             ).rowcount
-            question = connection.execute(
-                "SELECT * FROM questions WHERE question_id=?", (question_id,)
-            ).fetchone()
             if inserted and notification is not None and question is not None:
                 self.enqueue_notification(
                     connection,

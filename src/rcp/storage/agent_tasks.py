@@ -533,19 +533,25 @@ class AgentTaskStoreMixin(StoreMixinBase):
     ) -> dict[str, str]:
         """Why each item cannot wake its chat; an item absent from the result may.
 
-        A wake-caused sender, the recipient chat's own turn, a child chain that used
-        its wake budget, and an already resolved question never wake the chat; the
-        item still rides along in the chat's next ordinary turn.
+        Parent-held questions may wake the parent even from wake-caused senders.
+        The recipient's own turns, spent chain budgets and non-parent-held questions
+        remain suppressed; their mail rides along in the next ordinary turn.
         """
         senders = sorted({row["sender_task_id"] for row in rows} - {None})
         caused = {
             found[0]
             for found in connection.execute(
                 "SELECT operation_id FROM graph_runs WHERE operation_id IN "
-                f"({','.join('?' for _ in senders)}) AND ({wake_caused_sql('graph_runs')} "
-                "OR (project_id=? AND episode_id IS NULL "
-                "AND kind IN ('node_chat','project_chat') "
-                "AND json_extract(request_json,'$.chat_id')=?))",
+                f"({','.join('?' for _ in senders)}) AND {wake_caused_sql('graph_runs')}",
+                (*senders,),
+            )
+        }
+        own_turns = {
+            found[0]
+            for found in connection.execute(
+                "SELECT operation_id FROM graph_runs WHERE operation_id IN "
+                f"({','.join('?' for _ in senders)}) AND project_id=? AND episode_id IS NULL "
+                "AND kind IN ('node_chat','project_chat') AND json_extract(request_json,'$.chat_id')=?",
                 (*senders, project_id, chat_id),
             )
         }
@@ -554,7 +560,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
             found[0]
             for found in connection.execute(
                 f"SELECT question_id FROM questions WHERE question_id IN "
-                f"({','.join('?' for _ in refs)}) AND state='pending' AND withdrawn_readonly=0",
+                f"({','.join('?' for _ in refs)}) AND state='pending' AND withdrawn_readonly=0 AND held_by='parent'",
                 tuple(refs),
             )
         }
@@ -576,7 +582,10 @@ class AgentTaskStoreMixin(StoreMixinBase):
                     (project_id, chat_id, chain_id),
                 ).fetchone()[0]
                 spent[chain_id] = used >= ceiling
-            if row["sender_task_id"] in caused:
+            if row["sender_task_id"] in own_turns or (
+                row["sender_task_id"] in caused
+                and not (row["item_kind"] == "question" and row["source_ref"] in open_questions)
+            ):
                 reasons[row["message_id"]] = "chat_wake_self_caused"
             elif spent[chain_id]:
                 reasons[row["message_id"]] = "chat_wake_chain_limit"

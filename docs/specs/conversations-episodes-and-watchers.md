@@ -384,8 +384,10 @@ or not-yet-terminally-observed episodes, using the API's batched health logic.
 silently; new episodes notify on their first eligible observation, even if they
 ended between passes or during downtime.
 
-Each question creation produces one durable **Needs you** event, linked to its
-chat or episode. `question_recipients` names who a question asks: a private
+Each hand-over to the human produces one durable **Needs you** event, linked to
+its chat or episode. Parent-held questions produce none. Legacy questions keep
+the creation occurrence; other occurrences use the holder-change time. Send back
+invalidates the previous occurrence. `question_recipients` names who a question asks: a private
 thread's owner, otherwise every live project member. The event reaches those
 members' devices under their device and preference filters, and the Space dock
 relays by the same function. Delivery is independent of episode health; a health change
@@ -1121,19 +1123,21 @@ The mailbox reuses the Auto-research mail table, addressed to an orchestrator
 actor, a chat or an Experiment chain, so it keeps one id space and claim rule.
 Project transfer refuses while any mail is undelivered and imports it delivered.
 
-The parent's prompt (Work and orchestrator) says the runs it started report
-here, so it needs no watcher for them. It answers a child question itself when
-the human is not needed. Experiment design, upstream decisions and starting
-runs that use significant compute go to the human, through the parent's reply;
-the parent never invents a human answer. The human may answer any time.
+The parent decides by default. `ESCALATION_REASONS` in
+`runs/work_episode_controls.py` owns the shared Work and orchestrator rule:
+escalate when the decision exceeds approved turns, compute or money; changes an
+existing protected belief or approved goal, hypothesis or success measure; is
+irreversible or leaves the project; or depends on a human preference absent from
+the chat, handoff, memory and graph. Its answer is its own decision, never
+presented as the human's. Protected changes still require a Proposal.
 
 An idle parent receives one ordinary Work wake for a bounded mail batch. Storage
 atomically selects the latest settled usable chat session and stage, inserts the
 wake and claims the items. An occupied chat claims pending mail during its next
 turn's staging. Wakes use a deterministic operation id, a cooldown and a per-chain cap
 equal to the chain root's invocation ceiling. An item never wakes the chat
-when its question is already resolved or withdrawn, when a wake-caused turn
-wrote it (a chat wake or an Auto-research wake), or when any turn of the
+when its question is not pending with the parent, when a wake-caused turn
+wrote it (except a pending parent-held question), or when any turn of the
 recipient chat sent it, such as an ending whose sender is the parent turn that
 sent `episode --stop`. Such items, and
 items held back by the cap, wait for the chat's next ordinary turn; wake
@@ -1166,17 +1170,38 @@ each child chain's state, ending and open questions.
 A wake that fails or is interrupted gives its claimed mail back, at settlement and at
 startup, so the next turn or wake delivers it; delivery is at least once.
 
-`episode --answer <question_id> --answer-file <file> [--choice <choice>]` answers
-only a question from a child started here, using the human route's first-answer
-arbitration. A later answer is `question_already_answered`. Approval and plan
-cards require the human (`question_needs_human`). If answering the chain's last
-open question would need continuation turns, or the episode is still ending,
-the parent receives `question_needs_continuation`; it does not allocate a new child budget. The human
-can answer and add turns through the existing question controls.
-A child question that needs the human is already the member's card in the chat's
-dock, so the parent never asks it again; it answers what it can and advises in its
-reply. A copy an older parent linked with `relays_question_id` still becomes
-withdrawn and read-only when anyone resolves the child question.
+A child question has one row and one holder. Creation that writes parent mail
+sets `held_by=parent`; every member surface hides it. Other questions begin with
+the human. Migration 101 leaves old rows human-held and retires pending legacy
+relay copies as withdrawn history. The chain root's starting chat is the parent,
+including when that chat is a branch thread. Parent read context includes the
+choices, multiple selection, details, holder, Send back status and shown wording.
+
+`episode --answer <question_id> --answer-file <file> [--choice <choice>]` resolves
+only a parent-held question from a child started here. `episode --escalate
+<question_id> [--question <text>] [--details-file <file>]` hands that row to the
+human, optionally writing display wording once. Choices and original wording
+never change. A late parent answer receives `question_with_human`; a human answer
+while the parent holds it receives `question_with_agent`. Resolutions retain
+first-answer arbitration and parent provenance. Approval and plan cards require
+the human. Continuation checks count every unresolved question, regardless of
+holder; the parent cannot allocate continuation turns.
+
+**Send back** means the parent must decide. It requires a child question held by
+the human, an open unarchived parent chat and no required continuation turns.
+It hides the card, sends fresh question mail and permanently refuses further
+parent escalation with `question_sent_back`. Display wording survives Send back.
+Every hold lasts at most `PARENT_QUESTION_HOLD_SECONDS` (600), then RCP hands it
+to the human as not reviewed by the agent. Busy, closed or unavailable parents
+still wait for this bound. Reconciliation runs after creation, Send back,
+continuation and at startup, and arms the earliest durable deadline. Restored
+expired holds hand over before continuation returns. Each holder transition is
+a compare-and-set against pending, non-withdrawn state and the previous holder.
+
+Every answer delivery reports `answered_by` and, when reworded,
+`answered_question`. Parent answers send no member notification; their transcript
+projection is attributed to the agent. Session, stage and target bindings remain
+those of the original question.
 
 `episode --message <id> --body-file <file>` also accepts a running Experiment
 chain. An idle Experiment wakes once for new mail or a Bulletin mention through

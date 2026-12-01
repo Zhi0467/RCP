@@ -250,3 +250,139 @@ def test_origin_write_scope_matches_capability(origin, capability):
         values.pop("write_scope_fingerprint")
         with pytest.raises(ValidationError):
             QuestionOrigin.model_validate(values)
+
+
+def test_parent_holder_resolution_and_bound_preserve_wording(store, origin, human):
+    question = store.create_or_get_question(origin=origin, key="held", question="Which?")
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE questions SET held_by='parent',held_at=? WHERE question_id=?",
+            ("2026-01-01T00:00:00+00:00", question.question_id),
+        )
+    assert store.list_questions(open_only=True) == []
+    with pytest.raises(QuestionStateConflict, match="question_with_agent"):
+        store.answer_question(question.question_id, answer="Human", resolved_by=human)
+    escalated = store.escalate_question(question.question_id, shown_question="Which dataset?")
+    assert escalated.held_by == "human"
+    assert escalated.shown_question == "Which dataset?"
+    with pytest.raises(QuestionStateConflict, match="question_with_human"):
+        store.answer_question(question.question_id, answer="Agent", resolved_by=human, via="parent")
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE questions SET held_by='parent',sent_back=1,held_at=? WHERE question_id=?",
+            ("2026-01-01T00:00:00+00:00", question.question_id),
+        )
+    with pytest.raises(QuestionStateConflict, match="question_sent_back"):
+        store.escalate_question(question.question_id)
+    [expired] = store.hand_over_expired("2026-01-01T00:10:00+00:00")
+    assert expired.shown_question == "Which dataset?"
+    assert expired.handed_by == "rcp"
+    assert expired.sent_back
+    assert store.hand_over_expired("2026-01-01T00:10:00+00:00") == []
+
+
+def test_parent_answer_records_provenance(store, origin, human):
+    question = store.create_or_get_question(origin=origin, key="held", question="Which?")
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE questions SET held_by='parent' WHERE question_id=?", (question.question_id,)
+        )
+    answered = store.answer_question(
+        question.question_id, answer="Use A", resolved_by=human, via="parent"
+    )
+    assert answered.resolved_via == "parent"
+    assert answered.held_by == "parent"
+
+
+def test_parent_first_migration_keeps_legacy_long_rows_and_retires_copies(store, origin, human):
+    from unittest.mock import Mock
+
+    from rcp.notifications import NotificationSender, _notification
+    from rcp.server_ops.maintenance import RuntimeAdmissionGate
+
+    from .test_storage import _project
+
+    project = _project(origin.project_id)
+    store.upsert_project(project)
+    store.seat_project_member(project.project_id, store.local_owner.user_id)
+    device = store.register_notification_device(store.local_owner.user_id)
+    child_origin = origin.model_copy(update={"owner_kind": "episode", "owner_id": "episode"})
+    question = store.create_or_get_question(
+        origin=child_origin, key="old", question="Q" * 1500, choices=["C" * 600]
+    )
+    copy = store.create_or_get_question(origin=origin, key="relay", question="Relay?")
+    notification = _notification(
+        project,
+        target=question.origin.graph_target.key,
+        kind="episode_needs_action",
+        item_id=question.question_id,
+        occurrence="question_created",
+        reason="episode_needs_action",
+        created_at=question.created_at,
+    )
+    notification["observed_blocked_reason"] = "question"
+    assert store.observe_notification_question(question.question_id, notification)
+    [pending] = store.notification_outbox()
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE questions SET relays_question_id=? WHERE question_id=?",
+            (question.question_id, copy.question_id),
+        )
+        columns = (
+            "held_by",
+            "held_at",
+            "sent_back",
+            "handed_by",
+            "shown_question",
+            "shown_details",
+            "details",
+            "resolved_via",
+        )
+        triggers = connection.execute(
+            "SELECT name,sql FROM sqlite_master WHERE type='trigger' AND tbl_name='questions'"
+        ).fetchall()
+        for trigger in triggers:
+            connection.execute(f'DROP TRIGGER "{trigger[0]}"')
+        for name in columns:
+            connection.execute(f'ALTER TABLE questions DROP COLUMN "{name}"')
+        for trigger in triggers:
+            sql = trigger[1]
+            for name in columns:
+                sql = sql.replace(f' OR OLD."{name}" IS NOT NEW."{name}"', "")
+            connection.execute(sql)
+        connection.execute("DELETE FROM storage_schema_migrations WHERE migration_version=101")
+    reopened = AppStore(store.path)
+    loaded = reopened.get_question(question.question_id)
+    assert loaded is not None
+    assert loaded.held_by == "human"
+    assert loaded.held_at is None
+    sender = NotificationSender(reopened, Mock(), admission=RuntimeAdmissionGate())
+    [delivered] = sender.pending_desktop(device["device_id"])
+    assert delivered["notification_id"] == pending["notification_id"]
+    assert reopened.acknowledge_notification(
+        device["device_id"], pending["notification_id"], posted=True
+    )
+    restarted_sender = NotificationSender(
+        AppStore(store.path), Mock(), admission=RuntimeAdmissionGate()
+    )
+    assert restarted_sender.pending_desktop(device["device_id"]) == []
+    assert loaded.question == "Q" * 1500
+    assert loaded.choices == ["C" * 600]
+    retired = reopened.get_question(copy.question_id)
+    assert retired is not None and retired.withdrawn_readonly
+    assert reopened.list_questions(open_only=True) == [loaded]
+    assert (
+        reopened.create_or_get_question(
+            origin=child_origin, key="old", question="Q" * 1500, choices=["C" * 600]
+        )
+        == loaded
+    )
+    answer = reopened.answer_question(loaded.question_id, answer="Use it", resolved_by=human)
+    assert reopened.record_question_receipt(
+        loaded.question_id,
+        answer_revision=answer.answer_revision,
+        operation_id=origin.operation_id,
+        request_id="old-client",
+    )
+    received = AppStore(store.path).get_question(loaded.question_id)
+    assert received is not None and received.client_receipt_revision == 1

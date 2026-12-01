@@ -226,10 +226,10 @@ def _agent_cards_counters(connection: sqlite3.Connection, user_id: str) -> list[
     ).fetchall()
     questions = connection.execute(
         "SELECT question.project_id, question.question_id, question.withdrawn_readonly, "
-        "question.owner_kind, question.owner_id FROM questions AS question "
+        "question.owner_kind, question.owner_id, question.held_at FROM questions AS question "
         f"WHERE question.project_id IN ({members} "
         "UNION SELECT space_id FROM space_identity WHERE singleton = 1) "
-        "AND question.state = 'pending' AND NOT EXISTS ("
+        "AND question.state = 'pending' AND question.held_by = 'human' AND NOT EXISTS ("
         "SELECT 1 FROM agent_threads AS thread WHERE question.owner_kind = 'chat' "
         "AND thread.thread_id = question.owner_id AND thread.user_id != :user) "
         "ORDER BY question.question_id",
@@ -243,10 +243,11 @@ def _agent_cards_counters(connection: sqlite3.Connection, user_id: str) -> list[
                 project_id,
                 question_id,
                 withdrawn,
+                held_at,
                 owner_kind == "chat"
                 and AppStore.chat_turn_refusal_in(connection, project_id, owner_id),
             ]
-            for project_id, question_id, withdrawn, owner_kind, owner_id in questions
+            for project_id, question_id, withdrawn, owner_kind, owner_id, held_at in questions
         ],
     ]
 

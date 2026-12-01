@@ -1095,6 +1095,7 @@ async def stream_discuss_run(
             instructions = ""
             if eligible:
                 assert patch_inputs is not None
+                handler = replace(handler, mailbox=patch_inputs.validator_staged.mailbox)
                 mailbox_lifecycle = start_work_validator_mailbox(
                     patch_inputs.validator_staged,
                     execution=execution,

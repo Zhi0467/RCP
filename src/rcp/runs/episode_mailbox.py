@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from rcp.limits import CHAT_WAKE_MIN_SECONDS
@@ -13,6 +14,23 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _RETRIED_LATER = {"chat_wake_busy", "chat_wake_cooldown", "bulletin_wake_cooldown"}
+
+
+def reconcile_parent_holds(background: BackgroundAgentTasks) -> None:
+    """Hand expired questions to the human and rearm the earliest durable hold."""
+    store = background.store
+    now = store.now()
+    store.hand_over_expired(now)
+    deadline = store.next_parent_question_deadline()
+    if deadline is not None:
+        delay = max(
+            0.0, (datetime.fromisoformat(deadline) - datetime.fromisoformat(now)).total_seconds()
+        )
+        background.schedule_deferred_pass(
+            f"parent_question_holds:{deadline}",
+            delay,
+            lambda: reconcile_parent_holds(background),
+        )
 
 
 def _refusal_code(exc: Exception) -> str:

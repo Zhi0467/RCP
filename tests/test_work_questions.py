@@ -662,3 +662,29 @@ def test_a_resumed_shared_turn_without_a_graph_scope_keeps_projects(tmp_path):
     assert handler is not None and "projects" in handler.allowed_verbs
     assert handler.service is None and handler.open_service is not None
     assert handler.open_service() is service
+
+
+@pytest.mark.parametrize("mode", ["work", "discuss"])
+def test_details_use_turn_mailbox_once(tmp_path, mode):
+    from rcp.transport.workspace_mailbox import RunStageMailbox
+
+    execution, _ = work_execution(tmp_path, mode=mode)
+    details = tmp_path / "details.md"
+    details.write_text("Background for this decision")
+    mailbox = RunStageMailbox.for_stage(local_stage=tmp_path, remote_stage=None)
+    handler = (
+        discuss_command_handler(execution, mailbox=mailbox)
+        if mode == "discuss"
+        else work_command_handler(execution, None, mailbox=mailbox)
+    )
+    request = ask_request(arguments={"question": "Which?", "details_file": "details.md"})
+    first = handler(request, identity())
+    assert first.status == "ok", first.message
+    details.unlink()
+    polled = handler(request, identity())
+    assert polled.status == "ok", polled.message
+    assert polled.result["question_id"] == first.result["question_id"]
+    question_id = first.result["question_id"]
+    assert isinstance(question_id, str)
+    question = execution.store.get_question(question_id)
+    assert question is not None and question.details == "Background for this decision"

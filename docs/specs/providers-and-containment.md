@@ -1045,10 +1045,19 @@ and bound to their filename.
 (which requires choices). It binds immutable origin and arguments; identical
 keys reuse a question, changed arguments fail. Its result carries `question_id`
 and `pending`, `answered`, `dismissed`, `parked` or `withdrawn`; answered includes
-text and choices, and `withdrawn` means the human answered the run's question
-that an older relay copy repeated. Fresh transport ids poll the same key under one deadline. Once any round
+text, choices, `answered_by` and any `answered_question` wording; `withdrawn`
+means the question is read-only, including retired legacy relay copies. Fresh transport ids poll the same key under one deadline. Once any round
 delivered, later transport failure stays `unknown`. At deadline the agent may
 repeat exactly or end its turn.
+
+New plain asks accept at most 300 characters in the decision and 80 per choice.
+`--details-file` reads at most 16 KiB of nonblank Markdown once through the turn's
+mailbox, including Discuss. A turn without a mailbox refuses details. Approval
+cards retain their own bodies and reject the flag. Stored/schema limits remain
+8,000 and 1,000 characters; existing keyed polls bypass creation-only checks and
+file reads. A filename joins the argument hash only when supplied. Readability
+refusals give their code, measured length and limit, directing background to the
+details file. `limits.py` owns these limits.
 
 Human chat turns, human Experiment episodes and the orchestrator may ask;
 viewer edits, workers and child Work/Experiments may not. The handler's resolved
@@ -1063,8 +1072,7 @@ and [Auto-research](auto-research-and-branch-merge.md).
 
 **Why:** The command channel already owns authentication, idempotency, events
 and delivery. Provider ask tools differ or are unavailable in unattended modes;
-a separate ask MCP server would duplicate those mechanisms. Answers are human
-input, never authority to change scope, budget or protected beliefs.
+a separate ask MCP server would duplicate those mechanisms. Answers retain human or parent provenance, never authority to change scope, budget or protected beliefs.
 
 Work and Experiment, including correction, bind their broker to the live provider
 process tree on the execution host. Prior turns cannot gain new authority;

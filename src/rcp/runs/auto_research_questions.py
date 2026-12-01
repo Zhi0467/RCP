@@ -50,6 +50,8 @@ def question_answer_mail(
     question: QuestionRecord, *, episode_id: str, recipient_task_id: str, created_at: str
 ) -> AutoResearchMessageRecord:
     """One answer as hearsay mail from its human resolver, under its stable id."""
+    from rcp.runs.questions import answer_provenance
+
     return AutoResearchMessageRecord(
         message_id=_answer_mail_id(question.question_id, question.answer_revision),
         episode_id=episode_id,
@@ -60,6 +62,7 @@ def question_answer_mail(
             {
                 "question_id": question.question_id,
                 "answer_revision": question.answer_revision,
+                **answer_provenance(question),
                 "answer": question.answer,
                 "chosen_choices": question.chosen_choices,
                 "graph_authority": "none",
@@ -190,10 +193,13 @@ def auto_research_question_snapshot(
         )
         if mail is not None and mail.delivery_operation_id == operation_id:
             answers.append(question)
+    from rcp.runs.questions import answer_provenance
+
     records = [
         {
             "question_id": question.question_id,
             "state": question.state,
+            **answer_provenance(question),
             "question": question.question,
             "choices": question.choices,
             "multiple": question.multiple,

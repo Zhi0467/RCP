@@ -16,17 +16,17 @@ from rcp.limits import (
     AGENT_SCHEDULE_NOTE_MAX_CHARS,
     ASK_ANSWER_MAX_LENGTH,
     ASK_CHOICE_MAX_COUNT,
-    ASK_CHOICE_MAX_LENGTH,
-    ASK_QUESTION_MAX_LENGTH,
     BULLETIN_CURSOR_MAX_CHARS,
     BULLETIN_KEY_MAX_CHARS,
     BULLETIN_REPLY_MAX_CHARS,
     BULLETIN_TEXT_MAX_CHARS,
+    CHOICE_STORED_MAX_LENGTH,
     COMMAND_ASK_POLL_SECONDS,
     EVIDENCE_FLAG_FINDING_MAX_CHARS,
     EVIDENCE_FLAG_SOURCE_MAX_CHARS,
     GRAPH_HISTORY_COMMAND_CURSOR_MAX_LENGTH,
     GRAPH_HISTORY_COMMAND_IDS_MAX_COUNT,
+    QUESTION_STORED_MAX_LENGTH,
 )
 from rcp.providers import ProviderId
 
@@ -468,11 +468,23 @@ class EpisodeAnswerArguments(BaseModel):
     choices: list[str] = Field(default_factory=list)
 
 
+class EpisodeEscalateArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    action: Literal["escalate"]
+    question_id: str = Field(min_length=1)
+    question: str | None = Field(default=None, min_length=1, max_length=QUESTION_STORED_MAX_LENGTH)
+    details_file: str | None = Field(
+        default=None, min_length=1, max_length=255, pattern=_SAFE_WORKSPACE_FILENAME
+    )
+
+
 EpisodeArguments: TypeAlias = Annotated[
     ExperimentKickoffArguments
     | EpisodeControlArguments
     | WorkEpisodeControlArguments
-    | EpisodeAnswerArguments,
+    | EpisodeAnswerArguments
+    | EpisodeEscalateArguments,
     Field(discriminator="action"),
 ]
 
@@ -508,17 +520,24 @@ class AskArguments(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    question: str = Field(min_length=1, max_length=ASK_QUESTION_MAX_LENGTH)
-    choices: list[Annotated[str, Field(min_length=1, max_length=ASK_CHOICE_MAX_LENGTH)]] = Field(
+    question: str = Field(min_length=1, max_length=QUESTION_STORED_MAX_LENGTH)
+    choices: list[Annotated[str, Field(min_length=1, max_length=CHOICE_STORED_MAX_LENGTH)]] = Field(
         default_factory=list, max_length=ASK_CHOICE_MAX_COUNT
     )
     multiple: bool = False
     action: ApprovalAction | None = None
+    details_file: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255,
+        pattern=_SAFE_WORKSPACE_FILENAME,
+        exclude_if=lambda value: value is None,
+    )
 
     @model_validator(mode="after")
     def valid_choices(self) -> AskArguments:
-        if self.action is not None and (self.choices or self.multiple):
-            raise ValueError("approval actions cannot supply choices or multiple")
+        if self.action is not None and (self.choices or self.multiple or self.details_file):
+            raise ValueError("approval actions cannot supply choices, multiple, or a details file")
         if not self.question.strip() or any(not choice.strip() for choice in self.choices):
             raise ValueError("question and choices must not be blank")
         if len(set(self.choices)) != len(self.choices):
@@ -614,13 +633,15 @@ class AskResult(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
+    answered_by: Literal["human", "parent"] | None = None
+    answered_question: str | None = None
     receipt_token: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     attempt: int | None = Field(default=None, ge=1)
     max_attempts: int | None = Field(default=None, ge=1)
     state: Literal["pending", "answered", "dismissed", "parked", "withdrawn"]
     question_id: str = Field(min_length=1)
     answer: str | None = Field(default=None, max_length=ASK_ANSWER_MAX_LENGTH)
-    choices: list[Annotated[str, Field(min_length=1, max_length=ASK_CHOICE_MAX_LENGTH)]] = Field(
+    choices: list[Annotated[str, Field(min_length=1, max_length=CHOICE_STORED_MAX_LENGTH)]] = Field(
         default_factory=list, max_length=ASK_CHOICE_MAX_COUNT
     )
 

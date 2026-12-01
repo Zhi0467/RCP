@@ -34,7 +34,12 @@ from rcp.agents.command_protocol import (
 )
 from rcp.agents.graph_read_scope import GraphReadScope
 from rcp.core.models import AuthorizedHuman
-from rcp.limits import ASK_MAX_ATTEMPTS
+from rcp.limits import (
+    ASK_CHOICE_MAX_LENGTH,
+    ASK_DETAILS_MAX_BYTES,
+    ASK_MAX_ATTEMPTS,
+    ASK_QUESTION_MAX_LENGTH,
+)
 from rcp.runs.evidence_flag_commands import handle_flag
 from rcp.runs.graph_history_queries import handle_graph_history_command
 from rcp.runs.work_experiment_commands import (
@@ -63,6 +68,7 @@ def handle_ask(
     origin: QuestionOrigin,
     *,
     parked: bool = False,
+    mailbox: RunStageMailbox | None = None,
     service: ProjectService | None = None,
     approval_card_member: AuthorizedHuman | None = None,
 ) -> CommandResponse:
@@ -75,6 +81,40 @@ def handle_ask(
     """
     try:
         arguments = request.arguments.model_dump(exclude={"action"})
+        previous = next(
+            (
+                item
+                for item in store.list_questions(
+                    owner_kind=origin.owner_kind,
+                    owner_id=origin.owner_id,
+                    project_id=origin.project_id,
+                )
+                if item.key == request.idempotency_key
+            ),
+            None,
+        )
+        details = None
+        if previous is None:
+            refusal = readable_question_refusal(
+                request.arguments.question, request.arguments.choices
+            )
+            if refusal is not None:
+                return CommandResponse(
+                    request_id=request.request_id,
+                    status="invalid",
+                    message="Ask only the decision; move background to --details-file.",
+                    result=refusal,
+                )
+            if request.arguments.details_file is not None:
+                try:
+                    details = read_question_details(mailbox, request.arguments.details_file)
+                except QuestionDetailsError as exc:
+                    return CommandResponse(
+                        request_id=request.request_id,
+                        status="invalid",
+                        message=str(exc),
+                        result={"code": exc.code, "limit": ASK_DETAILS_MAX_BYTES},
+                    )
         card = None
         if request.arguments.action is not None:
             from rcp.runs.approval_cards import approval_card_for_ask
@@ -86,8 +126,9 @@ def handle_ask(
             key=request.idempotency_key,
             **arguments,
             card=card,
+            details=details,
         )
-    except (QuestionArgumentConflict, ValueError) as exc:
+    except (QuestionArgumentConflict, ValueError, FileNotFoundError) as exc:
         return CommandResponse(
             request_id=request.request_id,
             status="invalid",
@@ -98,6 +139,59 @@ def handle_ask(
         status="ok",
         result=_ask_result(store, request, question, parked).model_dump(exclude_none=True),
     )
+
+
+class QuestionDetailsError(ValueError):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def readable_question_refusal(question: str, choices: list[str]) -> dict[str, object] | None:
+    if len(question) > ASK_QUESTION_MAX_LENGTH:
+        return {
+            "code": "ask_question_too_long",
+            "length": len(question),
+            "limit": ASK_QUESTION_MAX_LENGTH,
+        }
+    for index, choice in enumerate(choices):
+        if len(choice) > ASK_CHOICE_MAX_LENGTH:
+            return {
+                "code": "ask_choice_too_long",
+                "choice_index": index,
+                "length": len(choice),
+                "limit": ASK_CHOICE_MAX_LENGTH,
+            }
+    return None
+
+
+def read_question_details(mailbox: RunStageMailbox | None, filename: str) -> str:
+    if mailbox is None:
+        raise QuestionDetailsError(
+            "ask_details_unavailable", "Details files are unavailable for this turn."
+        )
+    try:
+        details = mailbox.read_text(filename, max_bytes=ASK_DETAILS_MAX_BYTES)
+    except FileNotFoundError as exc:
+        raise ValueError(
+            f"Details file {filename!r} does not exist in this turn workspace."
+        ) from exc
+    except ValueError as exc:
+        if "exceeds" in str(exc):
+            raise QuestionDetailsError("ask_details_too_large", str(exc)) from exc
+        raise
+    if not details.strip():
+        raise QuestionDetailsError("ask_details_blank", "Details must not be blank.")
+    return details
+
+
+def answer_provenance(question: QuestionRecord) -> dict[str, Any]:
+    if question.state != "answered":
+        return {}
+    return {
+        "answered_by": "parent" if question.resolved_via == "parent" else "human",
+        "answered_question": question.shown_question,
+    }
 
 
 def _ask_result(
@@ -128,6 +222,7 @@ def _ask_result(
         else question.state,
         answer=question.answer if answered else None,
         choices=question.chosen_choices if answered else [],
+        **answer_provenance(question),
     )
 
 
@@ -205,6 +300,7 @@ def discuss_command_handler(
     service: ProjectService | None = None,
     graph_read_scope: GraphReadScope | None = None,
     ask_allowed: bool = True,
+    mailbox: RunStageMailbox | None = None,
 ) -> WorkCommandHandler:
     """Discuss resolves questions and explicitly granted history reads."""
     from rcp.runs.agent_names import resolve_agent_name_state
@@ -218,6 +314,7 @@ def discuss_command_handler(
         execution,
         None,
         resolve_agent_profile(_placement(execution), "discuss", turn),
+        mailbox=mailbox,
         service=service,
         graph_read_scope=graph_read_scope,
     )
@@ -554,6 +651,7 @@ class WorkCommandHandler:
             request,
             origin,
             parked=maintenance,
+            mailbox=self.mailbox,
             service=self.service,
             approval_card_member=self.approval_card_member,
         )

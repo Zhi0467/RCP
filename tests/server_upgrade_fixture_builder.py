@@ -403,7 +403,36 @@ def _create_local_question_fixture(
     stage_root = "project/.research/local-question-stage"
     Path(stage_root).mkdir()
     (Path(stage_root) / "context.txt").write_text("Sanitized question stage.\n", encoding="utf-8")
+    parent_operation_id = str(uuid.uuid4())
+    parent_request = RunRequest(
+        provider="codex",
+        model="gpt-5",
+        reasoning="medium",
+        run_on="backend",
+        run_truth_scope=["repo"],
+        chat_id="local-question-parent",
+        chat_scope="project",
+        message="Run the evaluation.",
+        mode="work",
+    )
+    store.create_agent_task(
+        AgentTaskRecord(
+            operation_id=parent_operation_id,
+            project_id=project_id,
+            kind="project_chat",
+            status="queued",
+            request=parent_request.model_dump(mode="json"),
+            created_at=store.now(),
+            updated_at=store.now(),
+            status_message="Fixture parent was queued.",
+            authorized_by=authorized_by,
+            dispatch_authority=resolve_dispatch_authority("project_chat", parent_request),
+            write_scope_fingerprint="a" * 64,
+        )
+    )
+    store.complete_agent_task(parent_operation_id, applied_revision=None, result={})
     request = RunRequest(
+        started_from_operation_id=parent_operation_id,
         provider="codex",
         model="gpt-5",
         reasoning="medium",
@@ -477,13 +506,78 @@ def _create_local_question_fixture(
             graph_target=GraphTargetRef(),
         ),
         key="evaluation-metric",
-        question="Which evaluation metric?",
-        choices=["Accuracy", "Recall"],
+        question="Which evaluation metric?".ljust(1500, "?"),
+        choices=["Accuracy".ljust(600, "!"), "Recall"],
     )
+    from datetime import datetime, timedelta
+
+    from rcp.limits import TEAM_SESSION_IDLE_DAYS
+    from rcp.notifications import _notification
+
+    with store.connection() as connection:
+        session = connection.execute(
+            "SELECT session_id FROM team_sessions WHERE user_id=? LIMIT 1", (authorized_by.user_id,)
+        ).fetchone()
+        if session is not None:
+            connection.execute(
+                "UPDATE team_sessions SET expires_at=? WHERE session_id=?",
+                (
+                    (
+                        datetime.fromisoformat(store.now()) + timedelta(days=TEAM_SESSION_IDLE_DAYS)
+                    ).isoformat(),
+                    session[0],
+                ),
+            )
+    device = store.register_notification_device(
+        authorized_by.user_id, session[0] if session else None
+    )
+    project = store.project(project_id)
+    assert project is not None
+    notification = _notification(
+        project,
+        target="main",
+        kind="episode_needs_action",
+        item_id=question.question_id,
+        occurrence="question_created",
+        reason="episode_needs_action",
+        created_at=question.created_at,
+    )
+    with store.connection() as connection:
+        store.enqueue_notification(
+            connection,
+            notification_id=str(notification["notification_id"]),
+            project_id=project_id,
+            target="main",
+            kind="episode_needs_action",
+            item_id=question.question_id,
+            reason="episode_needs_action",
+            project_name=str(notification["project_name"]),
+            deep_link=str(notification["deep_link"]),
+            created_at=question.created_at,
+            observed_blocked_reason="question",
+        )
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(questions)")}
+    relay_id = ""
+    if "relays_question_id" in columns:
+        relay = store.create_or_get_question(
+            origin=question.origin.model_copy(
+                update={"owner_kind": "chat", "owner_id": "local-question-parent"}
+            ),
+            key="legacy-relay",
+            question="Which evaluation metric?",
+        )
+        relay_id = relay.question_id
+        with store.connection() as connection:
+            connection.execute(
+                "UPDATE questions SET relays_question_id=? WHERE question_id=?",
+                (question.question_id, relay_id),
+            )
     assert question.state == "pending" and question.origin.stage_machine_id is None
     assert store.episode(episode_id).invocations_used == 1
     return {
         "local_question_id": question.question_id,
+        "local_question_relay_id": relay_id,
+        "local_question_device_id": device["device_id"],
         "local_question_operation_id": operation_id,
         "local_question_episode_id": episode_id,
     }

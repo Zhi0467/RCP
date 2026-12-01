@@ -132,3 +132,88 @@ def test_question_delivery_checks_resolution_and_needs_you_preference(tmp_path):
     )
     sender.observe_episodes()
     assert store.notification_outbox() == []
+
+
+def test_parent_hold_hides_health_and_notification_until_handover(tmp_path):
+    store, episode, root, sender, device = _setup(tmp_path)
+    question = _question(store, episode, root)
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE questions SET held_by='parent', held_at=? WHERE question_id=?",
+            (store.now(), question.question_id),
+        )
+    sender.observe_episodes()
+    assert store.notification_outbox() == []
+    assert episode is not None
+    assert load_episode_health(store, [episode])[episode.episode_id][0] == "active"
+    assert question.question_id not in store.unobserved_notification_questions("project")
+    store.escalate_question(question.question_id)
+    sender.observe_episodes()
+    assert len(sender.pending_desktop(device["device_id"])) == 1
+
+
+def test_stale_notification_observation_does_not_consume_new_hold(tmp_path):
+    store, episode, root, sender, _ = _setup(tmp_path)
+    question = _question(store, episode, root)
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE questions SET held_at=? WHERE question_id=?",
+            (store.now(), question.question_id),
+        )
+    store.observe_notification_question(question.question_id, None, held_at=None)
+    assert question.question_id in store.unobserved_notification_questions("project")
+    sender.observe_episodes()
+    assert len(store.notification_outbox()) == 1
+
+
+def test_handover_notification_replaces_old_occurrence_and_uses_new_time(tmp_path):
+    from datetime import datetime, timedelta
+
+    from rcp.limits import NOTIFICATION_TTL_SECONDS
+
+    store, episode, root, sender, device = _setup(tmp_path)
+    question = _question(store, episode, root)
+    sender.observe_episodes()
+    [old] = store.notification_outbox()
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE questions SET held_by='parent', held_at=?, created_at=? WHERE question_id=?",
+            (
+                store.now(),
+                (
+                    datetime.fromisoformat(store.now())
+                    - timedelta(seconds=NOTIFICATION_TTL_SECONDS + 1)
+                ).isoformat(),
+                question.question_id,
+            ),
+        )
+        connection.execute(
+            "DELETE FROM notification_question_events WHERE question_id=?", (question.question_id,)
+        )
+    sender.observe_episodes()
+    assert sender.pending_desktop(device["device_id"]) == []
+    store.escalate_question(question.question_id)
+    sender.observe_episodes()
+    [current] = store.notification_outbox()
+    assert current["notification_id"] != old["notification_id"]
+    held = store.get_question(question.question_id)
+    assert held is not None
+    assert current["created_at"] == held.held_at
+    assert len(sender.pending_desktop(device["device_id"])) == 1
+
+
+def test_parent_answer_is_observed_without_a_notification(tmp_path):
+    store, episode, root, sender, _ = _setup(tmp_path)
+    question = _question(store, episode, root)
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE questions SET held_by='parent', held_at=? WHERE question_id=?",
+            (store.now(), question.question_id),
+        )
+    assert episode is not None and episode.authorized_by is not None
+    store.answer_question(
+        question.question_id, answer="Use A", resolved_by=episode.authorized_by, via="parent"
+    )
+    sender.observe_episodes()
+    assert store.notification_outbox() == []
+    assert store.unobserved_notification_questions("project") == []

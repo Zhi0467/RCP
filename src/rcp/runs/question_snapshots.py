@@ -115,6 +115,8 @@ def question_snapshot(
             item.question_id,
         )
     )
+    from rcp.runs.questions import answer_provenance
+
     for item in records:
         if not _eligible(item, delivery_operations):
             continue
@@ -125,6 +127,7 @@ def question_snapshot(
             "question_id": item.question_id,
             "key": item.key,
             "state": item.state,
+            **answer_provenance(item),
             "question": item.question,
             "choices": item.choices,
             "multiple": item.multiple,

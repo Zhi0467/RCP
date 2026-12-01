@@ -357,7 +357,9 @@ def load_episode_health(
 def episode_has_open_questions(store: AppStore, project_id: str, episode_id: str) -> bool:
     """Include inherited cards without changing their immutable owner binding."""
     return any(
-        question.state == "pending" and not question.withdrawn_readonly
+        question.state == "pending"
+        and not question.withdrawn_readonly
+        and question.held_by == "human"
         for question in store.episode_questions(project_id, episode_id)
     )
 

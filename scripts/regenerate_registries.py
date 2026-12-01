@@ -1,12 +1,14 @@
 """Rewrite the registries derived from the schema and the shipped-source scan.
 
     uv run python scripts/regenerate_registries.py
+    uv run python scripts/regenerate_registries.py --main-ref origin/main
     uv run python scripts/regenerate_registries.py --check-frozen <main ref>
 
 The first form writes the `py39` lines of `pyproject.toml`, then runs every
 test that looks a restore schema up, in recording mode, and writes
 `SUPPORTED_RESTORE_DATABASE_SCHEMAS` as main's block followed by the digests
-this branch adds. The second writes and fetches nothing: it fails when the block
+this branch adds. An explicit --main-ref uses that local ref without fetching.
+The --check-frozen form writes and fetches nothing: it fails when the block
 no longer starts with the block at that ref.
 """
 
@@ -62,9 +64,11 @@ def _git(*arguments: str) -> str:
     return done.stdout
 
 
-def _main_restore_source() -> str:
-    _git("fetch", "origin", "main")
-    return _git("show", f"FETCH_HEAD:{RESTORE}")
+def _main_restore_source(main_ref: str | None = None) -> str:
+    if main_ref is None:
+        _git("fetch", "origin", "main")
+        main_ref = "FETCH_HEAD"
+    return _git("show", f"{main_ref}:{RESTORE}")
 
 
 def _regenerate_py39() -> None:
@@ -101,8 +105,8 @@ def _observed_digests() -> set[str]:
     return observed
 
 
-def _regenerate_restore() -> None:
-    base = _main_restore_source()
+def _regenerate_restore(main_ref: str | None = None) -> None:
+    base = _main_restore_source(main_ref)
     observed = _observed_digests()
     working = (ROOT / RESTORE).read_text(encoding="utf-8")
     spliced = splice_restore_block(working, base, observed)
@@ -124,6 +128,9 @@ def _check_frozen(main: str) -> None:
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--check-frozen"] and len(sys.argv) == 3:
         _check_frozen(sys.argv[2])
+    elif sys.argv[1:2] == ["--main-ref"] and len(sys.argv) == 3:
+        _regenerate_py39()
+        _regenerate_restore(sys.argv[2])
     elif sys.argv[1:]:
         raise SystemExit(__doc__)
     else:

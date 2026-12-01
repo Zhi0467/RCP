@@ -177,6 +177,7 @@ class AppStoreBase:
         (98, "provider_limit_resume_v1"),
         (99, "agent_mail_chat_versions_v1"),
         (100, "chat_fork_cut_points_v1"),
+        (101, "parent_first_questions_v1"),
     )
     _SCHEMA_NORMALIZED_TABLES: ClassVar[frozenset[str]] = frozenset(
         {
@@ -1263,6 +1264,14 @@ class AppStoreBase:
             version=100,
             name="chat_fork_cut_points_v1",
             migration=self._migrate_chat_fork_cut_points,
+        )
+        from rcp.storage.questions import migrate_parent_first_questions
+
+        self._run_storage_schema_migration(
+            connection,
+            version=101,
+            name="parent_first_questions_v1",
+            migration=migrate_parent_first_questions,
         )
         if schema_capture is not None:
             schema_capture.extend(self._storage_schema(connection))

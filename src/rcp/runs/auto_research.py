@@ -2278,7 +2278,11 @@ class AutoResearchCommandDispatcher:
             if role != "orchestrator":
                 raise AutoResearchCommandInvalid("Only the orchestrator may ask the human.")
             response = handle_ask(
-                self.store, request, orchestrator_question_origin(context), parked=True
+                self.store,
+                request,
+                orchestrator_question_origin(context),
+                parked=True,
+                mailbox=self.mailbox,
             )
             question_id = response.result.get("question_id")
             if question_id is not None and self.store.withdraw_episode_question_if_stopped(
