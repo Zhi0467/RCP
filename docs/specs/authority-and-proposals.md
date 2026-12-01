@@ -299,8 +299,8 @@ whose `created_by_operation_id` names a turn of the member's open project thread
 gets one card (`raising_turn` and `proposal_cards` in
 [`runs/approval_cards.py`](../../src/rcp/runs/approval_cards.py)). `bound_thread`
 alone decides which thread raised it; receipts never do. The draw writes and
-caches nothing. A card carries Approve, Decline and Later. Later settles nothing
-and never blocks the agent. Approve and Decline call `decide_proposal`, which
+caches nothing. A card carries Approve and Decline, and an open card never blocks
+the agent. Approve and Decline call `decide_proposal`, which
 admits like an Inbox decision: a patch-capable member, project membership and
 write admission. A thread check would add no authority, so the route is not tied
 to a thread. It reads live main and decides only a pending, non-stale Proposal,
@@ -488,7 +488,7 @@ takes the Start claim, so crash recovery never sees it.
 inactive attention event; it sends the agent nothing. A parked card never
 expires: the expiry sweep and the claim skip it, and only its thread closing
 settles it `expired`. Nothing un-parks a card; Start or Delete (decline) settles
-it. Attention and digest counts, the docks, and `list_questions(open_only=True)`
+it. Attention and digest counts, the card lists, and `list_questions(open_only=True)`
 treat a parked card as inactive. The agent's question snapshot marks it
 `shelved: true` and sorts it after every other pending item, so a backlog of
 parked plans never crowds out a newer question. The state is named `shelved` in

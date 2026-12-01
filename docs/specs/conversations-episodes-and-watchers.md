@@ -77,8 +77,8 @@ project, so they always carry a real project id. The one exception is the
 Space thread asks one itself for any decision a project's Inbox, branch view or
 Settings would take, so the member decides everything from one place. Its
 action names the real project. Every open card from the member's open project
-threads also shows in the dock above the Space thread's composer, beside the
-Space thread's own, and a tap there acts in its project. The Space prompt
+threads also shows in the Space thread's scroll, beside the Space thread's own,
+and a tap there acts in its project. The Space prompt
 raises a card when one fits, hands off a decision no card kind covers, and
 never describes a card that `ask` did not return.
 
@@ -97,29 +97,39 @@ adds verbs:
   `failed`, or while it owns a live (active or degraded) watcher. Watching is a
   state of the row that owns the watcher, never a row. A thread whose latest
   turn failed, with no retry or resume of it started, is `failed`; failures and
-  pauses are list states, not dock cards, and the member acts on them through
+  pauses are list states, not cards, and the member acts on them through
   the Space agent's verbs or by opening the row.
-- **The dock** also relays the plain questions the member may answer: pending
+- **The scroll** also relays the plain questions the member may answer: pending
   questions with no card that `question_recipients`
   ([`storage/notifications.py`](../../src/rcp/storage/notifications.py)) gives
   the member. An answer goes through the ordinary project answer route, which
   checks membership, the private owner, write admission and continuation, so an
   ended episode's answer still offers Add turns.
 
-Each Project Agent uses the same dock, limited to that project's shared chats
-and episodes, and also docks its own open approval cards, pending plan cards,
-and its direct child episodes: each episode its turns started, with the
+Each Project Agent relays the same way, limited to that project's shared chats
+and episodes, and also shows its own approval cards, plan cards, and its
+direct child episodes: each episode its turns started, with the
 episode's open questions, its Runs controls (Pause, Resume or Retry, Add turns,
 Stop), and once ended its report. Every open child stays, with only the 20
 newest ended ones (`CHAT_DOCK_ENDED_EPISODE_LIMIT`). Shared and node chats show
-the same dock for their own plan cards and children; a node chat also lists the
+the same cards for their own plan cards and children; a node chat also lists the
 runs of its node that no chat and no Auto-research parent started, such as a
 start from the node page. A question a
-child asks shows only under that child, so the Space dock leaves out the ones
-a member's Project Agent dock lists. Its own open plain questions
-dock too, and a question or card shows inline only after it leaves the dock, so
-nothing appears twice in the thread. The same recipient, private
-owner and answer checks apply; another member's private thread never relays.
+child asks shows only under that child, so the Space thread leaves out the ones
+a member's Project Agent lists. A card the chat owns shows once, as its own. The
+same recipient, private owner and answer checks apply; another member's private
+thread never relays.
+
+**Every card sits in the transcript scroll.** An item a turn of this chat raised sits with that turn and stays
+there once resolved, in its resolved form. A relayed item has no turn here: a
+relayed question, approval or plan card, a child run that needs the member, or
+a node run. It sits at the time it became the member's to act on: `held_at` for
+a question handed to the member, else when it was asked, and for a run when it
+ended, else when it started. It shows while open. Once resolved it leaves this
+scroll, and its resolved form lives in its source chat; the relay reads stay
+open-only. A card sent back and handed over again has a new `held_at`, so it
+returns at the new time. **Why:** one place for cards, beside the turn that
+raised them.
 
 Both reads refresh on the member's `agent_cards` version, which never moves on
 another member's private work
@@ -378,8 +388,8 @@ ended between passes or during downtime.
 Each question creation produces one durable **Needs you** event, linked to its
 chat or episode. `question_recipients` names who a question asks: a private
 thread's owner, otherwise every live project member. The event reaches those
-members' devices under their device and preference filters, and the Space dock
-relays by the same function. Delivery is independent of episode health; a health change
+members' devices under their device and preference filters, and the Space relay
+uses the same function. Delivery is independent of episode health; a health change
 caused by the question adds no second push. Dismissal, wakes and reauthorization
 do not recreate the event.
 
@@ -1177,7 +1187,7 @@ open question would need continuation turns, or the episode is still ending,
 the parent receives `question_needs_continuation`; it does not allocate a new child budget. The human
 can answer and add turns through the existing question controls.
 A child question that needs the human is already the member's card in the chat's
-dock, so the parent never asks it again; it answers what it can and advises in its
+scroll, so the parent never asks it again; it answers what it can and advises in its
 reply. A copy an older parent linked with `relays_question_id` still becomes
 withdrawn and read-only when anyone resolves the child question.
 
@@ -1570,7 +1580,7 @@ Every run also carries one presentation,
 [`RunPresentation`](../../src/rcp/run_presentation.py): phase, title, label,
 state line, tone, pane section, whether it needs the member, recommendation,
 and actions that name the exact episode, turn, report, or node they act on.
-Chat, pane, dock, Runs and Space Runs render it as published, and that module
+Chat, pane, Runs and Space Runs render it as published, and that module
 holds the only label and tone table. The episode owner fills it from episode
 health. The Experiment owner refines it with its node, watcher and session
 rules, and its control's embedded episode carries the refined value, so one
