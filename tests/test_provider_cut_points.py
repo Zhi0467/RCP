@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -70,13 +71,33 @@ def test_opencode_captures_assistant_part(tmp_path):
     assert step.events[-1].cut_point == "cut"
 
 
-def test_opencode_cut_uses_prepared_session(tmp_path):
+@pytest.mark.parametrize("prepared", ["child", "", None])
+def test_opencode_cut_runs_the_prepared_session_or_fails(tmp_path, prepared):
+    from rcp.providers.opencode.remote import EXIT_MARKER, FORK_SESSION_MARKER
+
     profile = profile_for("opencode")
     turn = profile.runtime(profile.legacy_runtime_id).turn(
         request(tmp_path, fork_session_id="source", fork_cut_point="cut")
     )
     assert "--fork" not in turn.command
-    assert '"$(cat .rcp-fork-session)"' in turn.command[2]
+    binary = tmp_path / "opencode"
+    binary.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > argv\n')
+    binary.chmod(0o755)
+    if prepared is not None:
+        (tmp_path / FORK_SESSION_MARKER).write_text(prepared)
+    command = [*turn.command[:3], str(binary), *turn.command[4:]]
+
+    result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, check=False)
+
+    exit_line = json.loads(result.stdout.splitlines()[-1])
+    assert exit_line["type"] == EXIT_MARKER
+    if prepared:
+        argv = (tmp_path / "argv").read_text().splitlines()
+        assert argv[argv.index("--session") + 1] == "child"
+        assert exit_line["code"] == result.returncode == 0
+    else:
+        assert not (tmp_path / "argv").exists()
+        assert exit_line["code"] == result.returncode != 0
 
 
 def test_opencode_hook_translates_successor(tmp_path, monkeypatch):

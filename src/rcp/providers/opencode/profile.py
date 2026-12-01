@@ -41,7 +41,12 @@ from rcp.providers.base import (
     _usage_int,
 )
 from rcp.providers.browser_grant import BrowserGrant
-from rcp.providers.opencode.remote import EXIT_MARKER, OpenCodeRunTurnFence, OpenCodeSessionFormat
+from rcp.providers.opencode.remote import (
+    EXIT_MARKER,
+    FORK_SESSION_MARKER,
+    OpenCodeRunTurnFence,
+    OpenCodeSessionFormat,
+)
 
 if TYPE_CHECKING:
     from rcp.agents.invocation_broker import ProviderInvocationGate
@@ -67,8 +72,12 @@ _OUTSIDE_GIT_GUARD = (
 )
 # OpenCode prints no event when a turn ends; a step that stops can be followed
 # by another. Its exit is the end, so the wrapper reports it as the last line.
-_REPORT_EXIT = (
-    f'"$0" "$@"; code=$?; printf \'{{"type":"{EXIT_MARKER}","code":%d}}\\n\' "$code"; exit "$code"'
+_REPORT_CODE = f'code=$?; printf \'{{"type":"{EXIT_MARKER}","code":%d}}\\n\' "$code"; exit "$code"'
+_REPORT_EXIT = '"$0" "$@"; ' + _REPORT_CODE
+_FORKED_REPORT_EXIT = (
+    f'fork=$(cat {FORK_SESSION_MARKER} 2>/dev/null); if [ -n "$fork" ]; then '
+    '"$0" "$@" --session "$fork"; '
+    "else echo 'RCP prepared no OpenCode fork session.' >&2; false; fi; " + _REPORT_CODE
 )
 
 
@@ -329,11 +338,7 @@ class OpenCodeProfile(ProviderProfile):
             command.extend(["--model", model])
         if reasoning:
             command.extend(["--variant", reasoning])
-        wrapper = _REPORT_EXIT
-        if fork_cut_point:
-            wrapper = wrapper.replace(
-                '"$0" "$@"', '"$0" "$@" --session "$(cat .rcp-fork-session)"', 1
-            )
+        wrapper = _FORKED_REPORT_EXIT if fork_cut_point else _REPORT_EXIT
         return ["sh", "-c", _OUTSIDE_GIT_GUARD + wrapper, *command]
 
     def launch_environment(

@@ -37,6 +37,7 @@ if "TurnFence" not in globals():
 
 #: The line RCP's launch wrapper prints once `opencode run` has exited.
 EXIT_MARKER = "rcp.provider_exit"
+FORK_SESSION_MARKER = ".rcp-fork-session"
 
 
 class OpenCodeRunTurnFence(TurnFence):
@@ -131,8 +132,8 @@ class OpenCodeSessionFormat(SessionFormat):
     ) -> None:
         if cut is None:
             return
-        marker = cwd / ".rcp-fork-session"
-        origin = cwd / ".rcp-fork-session-origin"
+        marker = cwd / FORK_SESSION_MARKER
+        origin = cwd / f"{FORK_SESSION_MARKER}-origin"
         identity = {"source": source_session_id, "cut": cut}
         if marker.exists() and origin.exists():
             if json.loads(origin.read_text()) != identity:
