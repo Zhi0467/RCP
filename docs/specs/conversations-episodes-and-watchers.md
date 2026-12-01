@@ -616,7 +616,8 @@ reuse them.
 A member can branch an ordinary settled turn of a node chat, project chat, private
 project thread or private Space thread. Creation pins `operation_id`, keeps that
 turn's graph target and launch profile (provider, model, reasoning, fast mode
-and machine), and launches nothing. A replay of the same
+and machine), and launches nothing. Until its first turn runs, the branch keeps
+that profile: the picker is read-only and a thread pick is refused. A replay of the same
 `request_id` returns the same conversation; reusing it for another turn returns
 409 `chat_branch_request_reused`. Ineligible creation returns 422
 `chat_turn_not_branchable`; an expired session returns 422 `chat_session_expired`.

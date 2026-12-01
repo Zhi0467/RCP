@@ -479,8 +479,9 @@ export function AgentChatView({
     chatId: string;
     config: AgentRunConfig;
   } | null>(null);
+  const shownOrigin = origin ?? feed?.origin ?? null;
   const pendingFork = Boolean(
-    origin?.pending &&
+    shownOrigin?.pending &&
     !relatedTasks.some((task) => task.native_session_id) &&
     !historyMessages.some((message) => message.native_session_id),
   );
@@ -1644,7 +1645,6 @@ export function AgentChatView({
     await setThreadArchived(chatId, value);
     if (feed) onThreadChanged?.({ ...feed.thread, archived: value });
   };
-  const shownOrigin = origin ?? feed?.origin ?? null;
   const branchTurn = async (operationId: string, requestId: string) => {
     const branched = await branchChat(chatId, operationId, requestId);
     if (onBranched) onBranched(branched);

@@ -154,6 +154,10 @@ def test_private_thread_fork_preserves_owner_and_visibility(manifest, tmp_path):
     replay = client.post(f"{base}/{thread.thread_id}/branch", json=body)
     assert replay.status_code == 200 and replay.json()["chat_id"] == fork_id
     assert store.pending_chat_fork_profile(project_id, fork_id)["provider"] == "claude"
+    picked = client.post(f"/api/agent-threads/{fork_id}/agent", json={"provider": "codex"})
+    assert picked.status_code == 409
+    assert store.pending_chat_fork_profile(project_id, fork_id)["provider"] == "claude"
+    assert store.agent_thread(fork_id).agent_provider != "codex"
     assert store.agent_task(source.operation_id).native_session_id == "source-session"
 
 

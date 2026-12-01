@@ -391,7 +391,10 @@ def store_thread_pick(
     A member's own pick may name a provider that is not signed in yet
     (`wait_for_sign_in`): it is kept, the picker shows the provider's readiness,
     and a launch is checked when it runs. An agent's handoff pick must run now.
+    A branch keeps its source turn's profile until its first turn runs.
     """
+    if store.pending_chat_fork_profile(thread.project_id or store.space_id, thread.thread_id):
+        raise ValueError("A branch runs its first turn with its source turn's agent.")
     if thread.project_id is None:
         run_on = BACKEND_MACHINE_ID
     else:
