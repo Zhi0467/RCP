@@ -129,7 +129,7 @@ for (const width of [1440, 390]) {
         await thread.locator(".chat-origin-link").waitFor();
         assert.equal(
           await thread.locator(".chat-origin-link").getAttribute("href"),
-          "#/agent/space",
+          "#/agent/space?turn=op-space",
         );
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
         await thread.getByRole("button", { name: "Threads" }).click();

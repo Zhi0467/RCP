@@ -518,10 +518,10 @@ on hover or keyboard focus; at phone width it always shows. It opens a one-item
 card styled like a row menu. Escape or a press outside closes it. The item opens
 a new chat whose history ends at that turn, through
 [branch any turn](conversations-episodes-and-watchers.md#branch-this-chat), and
-a refusal shows in the card. A retry for the same turn reuses its request. The
-new chat starts with a link back to its source: the project chat, or
-`#/agent/<thread>` for a Space thread. Archived and read-only chats show no
-icon.
+a refusal shows in the card, scrolled into view. A retry for the same turn
+reuses its request. The new chat starts with a link back to its source turn: the
+project chat, or `#/agent/<thread>` for a Space thread, with `?turn=`. Archived
+and read-only chats show no icon.
 
 Project history lists owners, not turns, newest activity first. A conversation
 Agents lists is one agent row and opens there, whatever started its turns. An

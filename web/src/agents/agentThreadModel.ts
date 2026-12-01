@@ -81,14 +81,16 @@ export function chosenThread(
 
 export const AGENT_HASH = "#/agent";
 
-export function agentThreadHash(threadId: string | null): string {
-  return threadId ? `${AGENT_HASH}/${encodeURIComponent(threadId)}` : AGENT_HASH;
+export function agentThreadHash(threadId: string | null, turnId?: string): string {
+  if (!threadId) return AGENT_HASH;
+  const thread = `${AGENT_HASH}/${encodeURIComponent(threadId)}`;
+  return turnId ? `${thread}?${new URLSearchParams({ turn: turnId })}` : thread;
 }
 
-/** `#/agent` opens the Agent view; `#/agent/<thread>` opens one thread. */
+/** `#/agent` opens the Agent view; `#/agent/<thread>` opens one thread, `?turn=` at a turn. */
 export function parseAgentHash(hash: string): { threadId: string | null } | null {
   if (hash === AGENT_HASH) return { threadId: null };
-  const match = /^#\/agent\/([^/?#]+)$/.exec(hash);
+  const match = /^#\/agent\/([^/?#]+)(?:\?[^#]*)?$/.exec(hash);
   if (!match) return null;
   try {
     return { threadId: decodeURIComponent(match[1]) || null };
