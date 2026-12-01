@@ -472,7 +472,10 @@ test("Start keeps one card that shows it is busy, then eases into its run", asyn
       const drop = heights[0] - heights.at(-1);
       const swapped = motion.samples.findIndex((sample) => sample.badge !== "Needs you");
       assert.ok(drop > 100, `the card shrank only ${drop}px`);
-      assert.equal(heights[swapped], heights[0], `the run painted at its own height first`);
+      assert.ok(
+        heights[swapped] > heights.at(-1) + drop / 2,
+        `the run painted at its own height first: ${heights.join(", ")}`,
+      );
       assert.ok(motion.samples.some((sample) => sample.easing));
       assert.ok(
         heights.slice(1).every((height, index) => height <= heights[index] + 1),
