@@ -24,7 +24,7 @@ from rcp.keyed_locks import KeyedLocks
 from rcp.limits import PATCH_SELF_CHECK_TIMEOUT_SECONDS, TURN_OUTCOME_REASON_MAX_CHARS
 from rcp.machine_cards import BACKEND_MACHINE_ID
 from rcp.projects import ProjectCatalog
-from rcp.providers import ProviderId
+from rcp.providers import ProviderId, configured_runtime_id
 from rcp.service import (
     ChatTranscript,
     ProjectService,
@@ -314,6 +314,7 @@ async def stream_space_chat_run(
         reasoning=request.reasoning,
         fast=request.fast,
     )
+    execution.runtime_id = configured_runtime_id(profile.provider, profile.runtime)
     request = request.model_copy(
         update={
             "provider": profile.provider,

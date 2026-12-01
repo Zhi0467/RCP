@@ -12,6 +12,7 @@ from rcp.agents.launcher import AgentProcessControl
 from rcp.background import AgentTaskExecution
 from rcp.core.models import HiddenReadScope, HiddenReadStatus
 from rcp.machine_cards import BACKEND_MACHINE_ID
+from rcp.providers import configured_runtime_id
 from rcp.runs.space_chat import SpaceThreadOwner, stream_space_chat_run
 from rcp.runs.tasks.work import stream_work_run
 from rcp.service import RunRequest
@@ -139,6 +140,8 @@ def test_provider_switch_seeds_actual_first_turn(manifest, tmp_path, monkeypatch
     ]
     receipt = store.agent_task_session_resolutions([execution.operation_id])[execution.operation_id]
     assert receipt.payload["reason_code"] == "provider_switch_compacted"
+    if kind == "space_chat":
+        assert execution.runtime_id == configured_runtime_id("codex", None)
     assert execution.stage_root is not None
     holders = [
         path
