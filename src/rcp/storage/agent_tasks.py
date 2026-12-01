@@ -2256,7 +2256,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
         ).fetchone()
         if (
             row is None
-            or row["kind"] not in {"node_chat", "project_chat", "space_chat"}
+            or row["kind"] not in SESSION_TASK_KINDS
             or json.loads(row["request_json"]).get("provider") == "agy"
             or bool(
                 (json.loads(row["request_json"]).get("artifact_edit") or {}).get("origin_bound")

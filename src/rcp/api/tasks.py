@@ -101,6 +101,7 @@ from rcp.storage import (
     AgentTaskRecord,
     AppStore,
 )
+from rcp.storage.agent_tasks import SESSION_TASK_KINDS
 from rcp.storage.client_requests import ClientRequestConflict
 from rcp.transport import StateUnavailable
 from rcp.watchers import WatcherDelivery
@@ -272,7 +273,7 @@ def _agent_task_response(
         )
     artifact_edit = record.request.get("artifact_edit")
     response["can_branch"] = bool(
-        record.kind in {"node_chat", "project_chat", "space_chat"}
+        record.kind in SESSION_TASK_KINDS
         and record.status == "succeeded"
         and record.native_session_id
         and record.request.get("provider") != "agy"
@@ -1681,7 +1682,7 @@ def _read_agent_artifact_bytes(
         record is None
         or record.project_id != project_id
         or not (
-            record.kind in {"node_chat", "project_chat", "space_chat"}
+            record.kind in SESSION_TASK_KINDS
             or (record.kind == "artifact_edit" and isinstance(edit, dict))
         )
     ):

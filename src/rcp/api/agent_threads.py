@@ -230,7 +230,7 @@ def agent_thread_cards(
     user_id = identity_access.acting_user(request).user_id
     if thread_id is not None:
         named = owned_thread(store, thread_id, user_id)
-        if named.kind == "space":
+        if named.project_id is None:
             return {
                 "proposal_cards": [],
                 "asked_cards": _asked_cards(store, store.space_id, [thread_id], user_id)
