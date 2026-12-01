@@ -134,7 +134,7 @@
 .thread-row [role="option"] time.live {
   color: var(--slate);
 }
-.thread-row [role="option"].has-unread time:not(.live) {
+.thread-row:not(.is-branch) [role="option"].has-unread time:not(.live) {
   background: var(--teal);
   color: var(--accent-ink);
   font-weight: 800;

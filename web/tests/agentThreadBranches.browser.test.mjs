@@ -359,3 +359,49 @@ for (const width of [1440, 390]) {
     });
   });
 }
+
+for (const width of [1440, 390]) {
+  test(`the Space rail's filters sit in one row, branch times read plainly, and the origin link meets the column at ${width}px`, async () => {
+    await withFixture(async (browser, base) => {
+      const page = await browser.newPage({ viewport: { width, height: 844 } });
+      const writes = [];
+      await mockBranches(page, writes);
+      await page.goto(`${base}#/agent`);
+      const rail = page.getByRole("listbox", { name: "Threads" });
+      await rail.getByRole("option").first().waitFor();
+      if (width === 390) await page.evaluate(() => (window.location.hash = "#/agent/space-grant"));
+      else await rail.getByRole("option", { name: /^Grant planning/ }).click();
+      const grant = page.getByRole("region", { name: "Grant planning" });
+      await grant.locator(".chat-origin-link").waitFor();
+      const [link, line] = await Promise.all([
+        grant.locator(".chat-origin-link").boundingBox(),
+        grant.locator(".agent-chat-view-line.human").first().boundingBox(),
+      ]);
+      assert.ok(Math.abs(link.x - line.x) <= 1);
+      await grant.getByRole("button", { name: "Chat menu" }).click();
+      await Promise.all([
+        page.waitForRequest((request) => request.url().endsWith("/space-grant/archive")),
+        page.getByRole("menuitem").nth(1).click(),
+      ]);
+      await page.evaluate(() => (window.location.hash = "#/agent/moss"));
+      if (width === 390) await page.getByRole("button", { name: "Threads" }).click();
+      const filters = page.locator(".space-agent .agent-list-filters button");
+      await filters.nth(1).waitFor();
+      const [all, archived] = await Promise.all(
+        [0, 1].map((index) => filters.nth(index).boundingBox()),
+      );
+      assert.equal(all.y, archived.y);
+      assert.ok(all.width < 160);
+      const unreadTime = await page
+        .locator(".thread-row.is-branch time")
+        .first()
+        .evaluate((time) => {
+          time.parentElement.classList.add("has-unread");
+          return getComputedStyle(time).backgroundColor;
+        });
+      assert.equal(unreadTime, "rgba(0, 0, 0, 0)");
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      await page.close();
+    });
+  });
+}
