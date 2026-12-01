@@ -349,8 +349,8 @@ export function useAgentCards(source: CardSource, revision: string | null) {
     if (list) setReadScope(scope);
     if (list) {
       const listed = new Set([
-        ...list.proposal_cards.map(proposalCardKey),
-        ...list.asked_cards.map(askedCardKey),
+        ...(list.proposal_cards ?? []).map(proposalCardKey),
+        ...(list.asked_cards ?? []).map(askedCardKey),
         ...[
           ...(list.questions ?? []),
           ...(list.episodes ?? []).flatMap((run) => run.questions),
