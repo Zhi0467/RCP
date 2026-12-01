@@ -40,6 +40,7 @@ from rcp.limits import (
     ASK_MAX_ATTEMPTS,
     ASK_QUESTION_MAX_LENGTH,
 )
+from rcp.regular_file_reader import RegularFileTooLargeError
 from rcp.runs.evidence_flag_commands import handle_flag
 from rcp.runs.graph_history_queries import handle_graph_history_command
 from rcp.runs.work_experiment_commands import (
@@ -95,26 +96,12 @@ def handle_ask(
         )
         details = None
         if previous is None:
-            refusal = readable_question_refusal(
-                request.arguments.question, request.arguments.choices
-            )
-            if refusal is not None:
-                return CommandResponse(
-                    request_id=request.request_id,
-                    status="invalid",
-                    message="Ask only the decision; move background to --details-file.",
-                    result=refusal,
-                )
-            if request.arguments.details_file is not None:
-                try:
+            try:
+                require_readable_question(request.arguments.question, request.arguments.choices)
+                if request.arguments.details_file is not None:
                     details = read_question_details(mailbox, request.arguments.details_file)
-                except QuestionDetailsError as exc:
-                    return CommandResponse(
-                        request_id=request.request_id,
-                        status="invalid",
-                        message=str(exc),
-                        result={"code": exc.code, "limit": ASK_DETAILS_MAX_BYTES},
-                    )
+            except QuestionInputRefused as exc:
+                return exc.response(request.request_id)
         card = None
         if request.arguments.action is not None:
             from rcp.runs.approval_cards import approval_card_for_ask
@@ -141,33 +128,50 @@ def handle_ask(
     )
 
 
-class QuestionDetailsError(ValueError):
-    def __init__(self, code: str, message: str) -> None:
+class QuestionInputRefused(ValueError):
+    """An ask's question, choice, or details file the human could not read."""
+
+    def __init__(self, message: str, result: dict[str, object]) -> None:
         super().__init__(message)
-        self.code = code
+        self.result = result
+
+    def response(self, request_id: str) -> CommandResponse:
+        return CommandResponse(
+            request_id=request_id, status="invalid", message=str(self), result=self.result
+        )
 
 
-def readable_question_refusal(question: str, choices: list[str]) -> dict[str, object] | None:
+def require_readable_question(question: str, choices: list[str]) -> None:
+    message = "Ask only the decision; move background to --details-file."
     if len(question) > ASK_QUESTION_MAX_LENGTH:
-        return {
-            "code": "ask_question_too_long",
-            "length": len(question),
-            "limit": ASK_QUESTION_MAX_LENGTH,
-        }
+        raise QuestionInputRefused(
+            message,
+            {
+                "code": "ask_question_too_long",
+                "length": len(question),
+                "limit": ASK_QUESTION_MAX_LENGTH,
+            },
+        )
     for index, choice in enumerate(choices):
         if len(choice) > ASK_CHOICE_MAX_LENGTH:
-            return {
-                "code": "ask_choice_too_long",
-                "choice_index": index,
-                "length": len(choice),
-                "limit": ASK_CHOICE_MAX_LENGTH,
-            }
-    return None
+            raise QuestionInputRefused(
+                message,
+                {
+                    "code": "ask_choice_too_long",
+                    "choice_index": index,
+                    "length": len(choice),
+                    "limit": ASK_CHOICE_MAX_LENGTH,
+                },
+            )
+
+
+def _details_refused(code: str, message: str) -> QuestionInputRefused:
+    return QuestionInputRefused(message, {"code": code, "limit": ASK_DETAILS_MAX_BYTES})
 
 
 def read_question_details(mailbox: RunStageMailbox | None, filename: str) -> str:
     if mailbox is None:
-        raise QuestionDetailsError(
+        raise _details_refused(
             "ask_details_unavailable", "Details files are unavailable for this turn."
         )
     try:
@@ -176,12 +180,10 @@ def read_question_details(mailbox: RunStageMailbox | None, filename: str) -> str
         raise ValueError(
             f"Details file {filename!r} does not exist in this turn workspace."
         ) from exc
-    except ValueError as exc:
-        if "exceeds" in str(exc):
-            raise QuestionDetailsError("ask_details_too_large", str(exc)) from exc
-        raise
+    except RegularFileTooLargeError as exc:
+        raise _details_refused("ask_details_too_large", str(exc)) from exc
     if not details.strip():
-        raise QuestionDetailsError("ask_details_blank", "Details must not be blank.")
+        raise _details_refused("ask_details_blank", "Details must not be blank.")
     return details
 
 

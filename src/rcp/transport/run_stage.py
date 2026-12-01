@@ -24,6 +24,7 @@ from rcp.limits import (
     RUN_STAGE_RETENTION_DAYS,
 )
 from rcp.rcp_home import rcp_temp_dir
+from rcp.regular_file_reader import RegularFileTooLargeError
 from rcp.regular_tree_reader import RegularTree
 from rcp.transport import remote_stage_root, state_transfer
 from rcp.transport.ssh import rsync_ssh_arguments, ssh_arguments
@@ -692,7 +693,7 @@ finally:
         if result.returncode == 46:
             raise ValueError(f"remote workspace entry is not a readable regular file: {name}")
         if result.returncode == 47:
-            raise ValueError(f"mailbox file exceeds {max_bytes} bytes: {name}")
+            raise RegularFileTooLargeError(f"mailbox file exceeds {max_bytes} bytes: {name}")
         if result.returncode:
             raise _ssh_failure(result, f"could not read remote workspace file {name}")
         try:
@@ -1165,8 +1166,6 @@ finally:
         if result.returncode == 44:
             raise FileNotFoundError("remote artifact is unavailable")
         if result.returncode == 47:
-            from rcp.regular_file_reader import RegularFileTooLargeError
-
             raise RegularFileTooLargeError("remote artifact exceeds the per-file limit")
         if result.returncode == 45:
             raise ValueError("remote artifact is not a bounded regular file")

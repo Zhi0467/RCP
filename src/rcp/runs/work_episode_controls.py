@@ -38,7 +38,7 @@ from rcp.agents.staged_command_client import (
     QUESTION_OPTION,
     episode_control_usage,
 )
-from rcp.limits import ASK_DETAILS_MAX_BYTES, AUTO_RESEARCH_PROMPT_FILE_MAX_BYTES
+from rcp.limits import AUTO_RESEARCH_PROMPT_FILE_MAX_BYTES
 from rcp.runs.experiment_admission import CONTINUATION_BLOCKED
 
 if TYPE_CHECKING:
@@ -437,19 +437,15 @@ def handle_work_episode_controls(
         controls, act = owned
         if isinstance(arguments, EpisodeEscalateArguments):
             from rcp.runs.questions import (
-                QuestionDetailsError,
+                QuestionInputRefused,
                 read_question_details,
-                readable_question_refusal,
+                require_readable_question,
             )
 
-            refusal = readable_question_refusal(arguments.question or "", [])
-            if refusal is not None:
-                return CommandResponse(
-                    request_id=request.request_id,
-                    status="invalid",
-                    result=refusal,
-                    message="Ask only the decision; move background to --details-file.",
-                )
+            try:
+                require_readable_question(arguments.question or "", [])
+            except QuestionInputRefused as exc:
+                return exc.response(request.request_id)
 
             def escalate() -> CommandResponse:
                 try:
@@ -458,13 +454,8 @@ def handle_work_episode_controls(
                         if arguments.details_file
                         else None
                     )
-                except QuestionDetailsError as exc:
-                    return CommandResponse(
-                        request_id=request.request_id,
-                        status="invalid",
-                        message=str(exc),
-                        result={"code": exc.code, "limit": ASK_DETAILS_MAX_BYTES},
-                    )
+                except QuestionInputRefused as exc:
+                    return exc.response(request.request_id)
                 controls.escalate(
                     act,
                     question_id=arguments.question_id,
