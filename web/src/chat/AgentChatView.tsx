@@ -117,6 +117,7 @@ import {
   type ConversationTurnSubmission,
   type StartConversationTask,
 } from "./chatWorkspace";
+import { SmoothHeight } from "../ui/SmoothHeight";
 import { arrowScrollsTranscript, returnSends } from "../ui/composerKeys";
 import { replaceTextSpan } from "./chatInput";
 import { useReplyComments } from "./ReplyComments";
@@ -419,7 +420,7 @@ export function AgentChatView({
     ? {
         questions: feed.questions,
         error: null,
-        refresh: () => void feed.refresh(),
+        refresh: () => feed.refresh(),
       }
     : chatQuestions;
   const [steeringMessages, setSteeringMessages] = useState<{
@@ -603,8 +604,8 @@ export function AgentChatView({
     feed ? revision : null,
   );
   const cardsChanged = async () => {
-    questionState.refresh();
     await cards.refetch();
+    await questionState.refresh();
   };
   const ownQuestionIds = new Set(questionState.questions.map((question) => question.question_id));
   const relayedPlans = cards.plans.filter(
@@ -2244,20 +2245,22 @@ export function AgentChatView({
           </div>
         )}
       </AgentWindowLines>
-      {(dockCards.length > 0 || cards.unavailable) && (
-        <div className="approval-dock">
-          {cards.unavailable && <AgentCardsUnavailable />}
-          <ApprovalCardStack
-            stackKey={`${chatId}:dock`}
-            cards={dockCards}
-            onDecided={cards.markDecided}
-            onResolved={cards.markResolved}
-            onAnswered={cards.markAnswered}
-            onChanged={cardsChanged}
-            renderPlanCard={renderPlanCard}
-          />
-        </div>
-      )}
+      <SmoothHeight className="approval-dock-frame">
+        {(dockCards.length > 0 || cards.unavailable) && (
+          <div className="approval-dock">
+            {cards.unavailable && <AgentCardsUnavailable />}
+            <ApprovalCardStack
+              stackKey={`${chatId}:dock`}
+              cards={dockCards}
+              onDecided={cards.markDecided}
+              onResolved={cards.markResolved}
+              onAnswered={cards.markAnswered}
+              onChanged={cardsChanged}
+              renderPlanCard={renderPlanCard}
+            />
+          </div>
+        )}
+      </SmoothHeight>
       {queue && <ThreadQueue items={queue} onRemove={removeQueued} />}
       {isArchived ? (
         <div className="chat-composer" role="status">

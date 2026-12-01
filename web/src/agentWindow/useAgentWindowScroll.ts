@@ -118,7 +118,25 @@ export function useAgentWindowScroll(
       placeRef.current();
     });
     observer.observe(element);
-    return () => observer.disconnect();
+    const watch = (nodes: Iterable<Node>, observe: boolean) => {
+      for (const node of nodes)
+        if (node instanceof Element) {
+          if (observe) observer.observe(node);
+          else observer.unobserve(node);
+        }
+    };
+    watch(element.children, true);
+    const lines = new MutationObserver((records) => {
+      for (const record of records) {
+        watch(record.removedNodes, false);
+        watch(record.addedNodes, true);
+      }
+    });
+    lines.observe(element, { childList: true });
+    return () => {
+      lines.disconnect();
+      observer.disconnect();
+    };
   }, [chatLinesRef]);
   const handleChatScroll = (event: React.UIEvent<HTMLDivElement>) => {
     const element = event.currentTarget;

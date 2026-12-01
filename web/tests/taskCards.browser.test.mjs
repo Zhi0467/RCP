@@ -388,6 +388,103 @@ test("Run in this chat sends the card's fields and the card then links its turn"
   });
 });
 
+/** Samples a card's frame after every paint until `stop()`: its height, badge, and animations. */
+async function recordCardMotion(page) {
+  await page.evaluate((selector) => {
+    const frame = document.querySelector(selector).closest(".task-card-frame");
+    window.cardMotion = { frame, samples: [], running: true };
+    const sample = () => {
+      const card = frame.querySelector(".approval-card");
+      window.cardMotion.samples.push({
+        height: frame.getBoundingClientRect().height,
+        badge: card?.querySelector(".question-state")?.textContent,
+        animations: card?.getAnimations().length ?? 0,
+        easing: frame
+          .getAnimations()
+          .some(
+            (motion) => motion.transitionProperty === "height" && motion.playState === "running",
+          ),
+      });
+      if (window.cardMotion.running) requestAnimationFrame(() => setTimeout(sample));
+    };
+    requestAnimationFrame(() => setTimeout(sample));
+  }, CARD);
+  return async () =>
+    page.evaluate((selector) => {
+      window.cardMotion.running = false;
+      const frame = document.querySelector(selector).closest(".task-card-frame");
+      return {
+        ...window.cardMotion,
+        frame: undefined,
+        sameFrame: window.cardMotion.frame === frame,
+      };
+    }, CARD);
+}
+
+test("Start keeps one card that shows it is busy, then eases into its run", async () => {
+  for (const viewport of [WIDE, PHONE])
+    await withPage(viewport, async (page, url) => {
+      const run = dockRun("episode/one");
+      const state = {
+        questions: [planQuestion()],
+        graph: graphOf(),
+        episodes: [],
+        onDecision: () => {
+          state.questions = [started()];
+          state.episodes = [run];
+          return { body: { outcome: "approved", result: { episode_id: "episode/one" } } };
+        },
+      };
+      await serveTaskCards(page, state);
+      let answer;
+      const answered = new Promise((resolve) => (answer = resolve));
+      await page.route("**/api/approval-cards/*", async (route) => {
+        await answered;
+        await route.fallback();
+      });
+      await page.goto(url);
+      const card = page.locator(CARD);
+      const start = card.getByRole("button", { name: "Start", exact: true });
+      await start.waitFor();
+      await page.waitForTimeout(300);
+      const stop = await recordCardMotion(page);
+      await start.click();
+      await page.waitForFunction((selector) => {
+        const button = [...document.querySelectorAll(`${selector} .approval-actions button`)];
+        return button.find((item) => item.textContent === "Start")?.getAttribute("aria-busy");
+      }, CARD);
+      assert.equal(await start.isDisabled(), true);
+      await shot(page, "start-busy");
+      answer();
+      await page.waitForFunction(
+        (selector) => document.querySelector(selector)?.dataset.tone === "running",
+        CARD,
+      );
+      await page.waitForTimeout(500);
+      const motion = await stop();
+      assert.equal(motion.sameFrame, true);
+      const badges = motion.samples
+        .map((sample) => sample.badge)
+        .filter((badge, index, all) => badge !== all[index - 1]);
+      assert.deepEqual(badges, ["Needs you", run.episode.presentation.state_line]);
+      assert.ok(motion.samples.every((sample) => sample.animations === 0));
+      const heights = motion.samples.map((sample) => sample.height);
+      const drop = heights[0] - heights.at(-1);
+      const swapped = motion.samples.findIndex((sample) => sample.badge !== "Needs you");
+      assert.ok(drop > 100, `the card shrank only ${drop}px`);
+      assert.ok(
+        heights[swapped] > heights.at(-1) + drop / 2,
+        `the run painted at its own height first: ${heights.join(", ")}`,
+      );
+      assert.ok(motion.samples.some((sample) => sample.easing));
+      assert.ok(
+        heights.slice(1).every((height, index) => height <= heights[index] + 1),
+        `the card grew back: ${heights.join(", ")}`,
+      );
+      await noSidewaysScroll(page);
+    });
+});
+
 test("a long handoff folds to six lines, and its editor grows to a bound then scrolls", async () => {
   for (const viewport of [WIDE, PHONE])
     await withPage(viewport, async (page, url) => {
