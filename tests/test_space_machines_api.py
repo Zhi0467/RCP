@@ -1044,3 +1044,10 @@ def test_cards_offer_a_newer_cli_on_listing_and_after_a_save(app, monkeypatch) -
     saved = client.patch(f"/api/space/machines/{BACKEND_MACHINE_ID}", json={"name": "Laptop"})
     assert saved.status_code == 200, saved.text
     assert offers(saved.json())["codex"] == "1.1.0"
+
+
+def test_startup_warm_up_covers_a_card_no_project_uses(app) -> None:
+    store = _store(app)
+    spare = store.create_space_machine(name="spare", host="lab@spare", os_account="lab")
+    machines = {machine_id for _provider, machine_id, _path in app.state.catalog.provider_targets()}
+    assert spare.machine_id in machines

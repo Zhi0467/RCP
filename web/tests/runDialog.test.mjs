@@ -1075,6 +1075,10 @@ test("provider path state distinguishes a stale recorded executable", () => {
     providerPathPresentation({ path_state: "denied" }, "/protected/codex", "/protected/codex").kind,
     "error",
   );
+  assert.equal(
+    providerPathPresentation({ path_state: "unconfigured", installed: false }, "", "").kind,
+    "absent",
+  );
 });
 
 test("a failed automatic CLI update shows on a usable provider", () => {

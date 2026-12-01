@@ -419,14 +419,15 @@ export function ProjectSettings({
   // What a tile shows at a glance: each provider, the jobs route, and grants.
   const machineSignals = (machine: (typeof project.machines)[number]): MachineSignal[] => {
     const record = cardFor(machine.machine_id);
-    const signals: MachineSignal[] = providerCatalog.map((provider) => {
+    const signals: MachineSignal[] = providerCatalog.flatMap((provider) => {
       const recorded = record?.provider_paths[provider.provider] ?? "";
       const state = providerPathPresentation(
         project.provider_readiness[machine.machine_id]?.[provider.provider],
         recorded,
         recorded,
       );
-      return { label: provider.label || provider.provider, tone: state.kind };
+      if (state.kind === "absent") return [];
+      return [{ label: provider.label || provider.provider, tone: state.kind }];
     });
     // Slurm is checked on its machine; the helper launches only on the base.
     const slurm = machine.compute?.job_manager === "slurm";

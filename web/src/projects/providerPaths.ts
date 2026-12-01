@@ -6,7 +6,7 @@ export function providerPathPresentation(
   value: string,
   recorded: string,
   update?: { updating: boolean; failure: string | null },
-): { label: string; kind: "ready" | "warning" | "error" | "pending"; note?: string } {
+): { label: string; kind: "ready" | "absent" | "warning" | "error" | "pending"; note?: string } {
   if (update?.updating || (readiness?.updating && value === recorded))
     return { label: "Updating", kind: "pending" };
   if (update?.failure) return { label: "Update failed", kind: "warning", note: update.failure };
@@ -29,6 +29,8 @@ export function providerPathPresentation(
   const note = updated === "Updated" ? `From ${readiness!.updated_from}` : undefined;
   if (readiness?.path_state === "resolved")
     return { label: `${updated ?? "Ready"}${version}`, kind: "ready", note };
+  if (!readiness) return { label: "Not checked", kind: "absent" };
+  if (readiness.installed === false) return { label: "Not installed", kind: "absent" };
   return { label: `${updated ?? "Not recorded"}${version}`, kind: "warning", note };
 }
 

@@ -438,7 +438,9 @@ fingerprint and Trust as Add machine does, then Save retries. Any other failure
 keeps the form open with its message.
 Each card is a raised box. Its Agent CLIs list sits open at the top: each row
 holds the executable path, its state with the installed version, and a menu
-with Resolve and Update. After an update the state reads Up to date or Updated,
+with Resolve and Update. A CLI found on the machine is recorded without a click;
+one that is not found reads Not installed in a plain tag. After an update the
+state reads Up to date or Updated,
 with the previous version on hover. Rounded wells below hold Compute, Agent CLI
 limits, writable paths, and hidden folders.
 Folder pickers have breadcrumbs, filtering and paging within one level, protected

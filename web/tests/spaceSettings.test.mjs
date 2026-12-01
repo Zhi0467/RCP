@@ -357,8 +357,11 @@ test("space-wide sections render on space Settings and project sections on proje
 });
 
 test("the machine holding the state repository is the one tagged as the base", () => {
-  const render = (gpuCompute) => {
+  const found = { codex: { path_state: "unconfigured", installed: true } };
+  const render = (gpuCompute, readiness = { "m-local": found, "m-gpu": found }) => {
     const project = settingsProject();
+    project.provider_readiness = readiness;
+    project.providers = { ...project.providers, codex: { provider: "codex", label: "Codex" } };
     project.machines = [
       ...project.machines,
       {
@@ -394,6 +397,12 @@ test("the machine holding the state repository is the one tagged as the base", (
   assert.equal(signals("m-local"), signals("m-gpu") + 1);
   const slurm = render({ job_manager: "slurm", jobs_root: "" });
   assert.equal(slurm.signals("m-gpu"), slurm.signals("m-local"));
+  const absent = render(null, {
+    "m-local": found,
+    "m-gpu": { codex: { path_state: "unconfigured", installed: false } },
+  });
+  assert.equal(absent.signals("m-gpu"), signals("m-gpu") - 1);
+  assert.equal(absent.signals("m-local"), signals("m-local"));
 });
 
 test("Space settings holds Appearance, and the identity menu no longer does", () => {
