@@ -77,6 +77,17 @@ def test_orchestrator_question_relays_once_and_the_first_answer_wins(
     assert [open_["question_id"] for open_ in child["open_questions"]] == [  # type: ignore[union-attr]
         question.question_id
     ]
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE questions SET shown_question='Reworded' WHERE question_id=?",
+            (question.question_id,),
+        )
+    [child] = store.chat_child_episode_status(THREAD_CHAT, member.project_id)
+    [open_question] = child["open_questions"]  # type: ignore[misc]
+    assert (open_question["question"], open_question["shown_question"]) == (
+        question.question,
+        "Reworded",
+    )
     stale = _orchestrator_question(member, episode_id, root_id, "stale")
     with store.connection() as connection:
         connection.execute(
@@ -435,7 +446,11 @@ def test_restart_and_earlier_restored_hold_arm_distinct_deadlines(manifest, tmp_
     reconcile_parent_holds(member.background)
     timers = member.background._deferred_pass_timers
     [later_key] = [key for key in timers if key.startswith("parent_question_holds:")]
-    store.set_episode_questions_withdrawn(member.project_id, episode_id, withdrawn=False)
+    with store.connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        store.set_episode_chain_questions_withdrawn_in_connection(
+            connection, episode_id, withdrawn=False
+        )
     keys = [key for key in timers if key.startswith("parent_question_holds:")]
     assert len(keys) == 2
     earlier_key = min(keys)

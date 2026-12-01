@@ -17,7 +17,7 @@ from rcp.storage.comments import readable_comment_target
 from rcp.storage.membership import live_project_member
 from rcp.storage.mixin_base import StoreMixinBase
 from rcp.storage.models import _new_device_pairing_code, _parse_device_pairing_code
-from rcp.storage.question_models import QuestionRecord
+from rcp.storage.question_models import PARENT_HELD_SQL, QuestionRecord
 from rcp.storage.questions import _question_record
 
 if TYPE_CHECKING:
@@ -278,7 +278,7 @@ class NotificationStoreMixin(StoreMixinBase):
                 for row in connection.execute(
                     "SELECT q.question_id FROM questions q LEFT JOIN notification_question_events e "
                     "ON e.question_id=q.question_id WHERE q.project_id=? AND e.question_id IS NULL "
-                    "AND NOT (q.state='pending' AND q.held_by='parent') "
+                    f"AND NOT ({PARENT_HELD_SQL}) "
                     "ORDER BY q.created_at,q.question_id",
                     (project_id,),
                 )
@@ -296,7 +296,7 @@ class NotificationStoreMixin(StoreMixinBase):
             if (
                 question is None
                 or question["held_at"] != held_at
-                or (question["state"] == "pending" and question["held_by"] != "human")
+                or _question_record(question).parent_held
             ):
                 return False
             inserted = connection.execute(

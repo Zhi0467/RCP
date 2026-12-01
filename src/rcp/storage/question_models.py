@@ -20,12 +20,28 @@ from rcp.providers import ProviderId
 SPACE_QUESTION_CAPABILITY = "space"
 
 
+def question_holder_sql(held_by: Literal["human", "parent"], table: str = "") -> str:
+    """SQL for a pending, answerable question with this holder; see `QuestionRecord`."""
+    column = f"{table}." if table else ""
+    return (
+        f"{column}state='pending' AND {column}withdrawn_readonly=0 AND {column}held_by='{held_by}'"
+    )
+
+
+HUMAN_OPEN_SQL = question_holder_sql("human")
+PARENT_HELD_SQL = question_holder_sql("parent")
+
+
 class QuestionArgumentConflict(ValueError):
     """An owner reused a question key with different arguments."""
 
 
 class QuestionStateConflict(ValueError):
-    """A resolution conflicts with the question's durable state."""
+    """A resolution conflicts with the question's durable state; `code` names how."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
 
 
 class QuestionOrigin(BaseModel):
@@ -96,6 +112,25 @@ class QuestionRecord(BaseModel):
     details: str | None = None
     resolved_via: Literal["parent"] | None = None
     created_at: str
+
+    @property
+    def human_open(self) -> bool:
+        """Pending, answerable, and with the human."""
+        return self.state == "pending" and not self.withdrawn_readonly and self.held_by == "human"
+
+    @property
+    def parent_held(self) -> bool:
+        """Pending, answerable, and with the asking child's parent agent."""
+        return self.state == "pending" and not self.withdrawn_readonly and self.held_by == "parent"
+
+    @property
+    def display_question(self) -> str:
+        """The wording the human sees: the parent's rewording, else the child's own."""
+        return self.shown_question or self.question
+
+    @property
+    def display_details(self) -> str | None:
+        return self.shown_details if self.shown_details is not None else self.details
 
     @model_validator(mode="after")
     def validate_question(self) -> QuestionRecord:

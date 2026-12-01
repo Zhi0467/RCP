@@ -23,6 +23,7 @@ from rcp.api.identity import IdentityAccess
 from rcp.limits import TASK_PROGRESS_REFRESH_SECONDS
 from rcp.projects import ProjectCatalog
 from rcp.storage import AppStore
+from rcp.storage.question_models import question_holder_sql
 
 ResourceName = Literal[
     "tasks.status",
@@ -229,7 +230,7 @@ def _agent_cards_counters(connection: sqlite3.Connection, user_id: str) -> list[
         "question.owner_kind, question.owner_id, question.held_at FROM questions AS question "
         f"WHERE question.project_id IN ({members} "
         "UNION SELECT space_id FROM space_identity WHERE singleton = 1) "
-        "AND question.state = 'pending' AND question.held_by = 'human' AND NOT EXISTS ("
+        f"AND {question_holder_sql('human', 'question')} AND NOT EXISTS ("
         "SELECT 1 FROM agent_threads AS thread WHERE question.owner_kind = 'chat' "
         "AND thread.thread_id = question.owner_id AND thread.user_id != :user) "
         "ORDER BY question.question_id",

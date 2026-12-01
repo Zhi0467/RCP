@@ -46,7 +46,7 @@ from rcp.storage.models import (
     EpisodeWrapupRecord,
     _required_timestamp,
 )
-from rcp.storage.questions import HUMAN_OPEN_SQL
+from rcp.storage.question_models import HUMAN_OPEN_SQL
 from rcp.storage.rows import _agent_task_control_flags
 from rcp.storage.wake_inputs import queue_wake_input
 
@@ -188,19 +188,17 @@ class EpisodeStoreMixin(StoreMixinBase):
                     questions[chain_id].append(
                         {
                             "question_id": row["question_id"],
-                            "question": row["shown_question"] or row["question"],
+                            "question": row["question"],
                             "choices": json.loads(row["choices_json"]),
                             "multiple": bool(row["multiple"]),
-                            "details": row["shown_details"]
-                            if row["shown_details"] is not None
-                            else row["details"],
+                            "details": row["details"],
                             "held_by": row["held_by"],
                             "sent_back": bool(row["sent_back"]),
-                            **(
-                                {"shown_question": row["shown_question"]}
-                                if row["shown_question"] is not None
-                                else {}
-                            ),
+                            **{
+                                key: row[key]
+                                for key in ("shown_question", "shown_details")
+                                if row[key] is not None
+                            },
                         }
                     )
             held: dict[str, dict[str, int]] = {key: {} for key in statuses}

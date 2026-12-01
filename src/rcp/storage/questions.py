@@ -17,14 +17,13 @@ from rcp.storage.digest import PARKED_CARD_SQL, append_question_attention
 from rcp.storage.mixin_base import StoreMixinBase
 from rcp.storage.models import AgentTaskRecord
 from rcp.storage.question_models import (
+    HUMAN_OPEN_SQL,
     QuestionArgumentConflict,
     QuestionOrigin,
     QuestionRecord,
     QuestionStateConflict,
 )
 from rcp.storage.wake_inputs import queue_wake_input
-
-HUMAN_OPEN_SQL = "state='pending' AND withdrawn_readonly=0 AND held_by='human'"
 
 _EPISODE_ANCESTORS = """
     WITH RECURSIVE ancestors(episode_id, project_id, continues_episode_id) AS (
@@ -369,7 +368,7 @@ class QuestionStoreMixin(StoreMixinBase):
                 raise KeyError(question_id)
             record = _question_record(row)
             if record.withdrawn_readonly:
-                raise QuestionStateConflict("question is withdrawn and read-only")
+                raise QuestionStateConflict("question_withdrawn")
             if len(set(choices)) != len(choices) or set(choices) - set(record.choices):
                 raise ValueError("answer choices must be distinct offered choices")
             if not record.multiple and len(choices) > 1:
@@ -385,7 +384,7 @@ class QuestionStoreMixin(StoreMixinBase):
                     and record.held_by == via
                 ):
                     return record
-                raise QuestionStateConflict("question is already resolved")
+                raise QuestionStateConflict("question_already_resolved")
             if record.held_by != via:
                 raise QuestionStateConflict(
                     "question_with_human" if via == "parent" else "question_with_agent"
@@ -445,7 +444,7 @@ class QuestionStoreMixin(StoreMixinBase):
                 (self.now(), shown_question, shown_details, question_id),
             ).fetchone()
             if updated is None:
-                raise QuestionStateConflict("question is not pending")
+                raise QuestionStateConflict("question_not_pending")
             return self._question_holder_changed(connection, updated)
 
     def send_back_question(self, question_id: str) -> QuestionRecord:
@@ -462,6 +461,8 @@ class QuestionStoreMixin(StoreMixinBase):
                 connection, [row["owner_id"]]
             ):
                 raise QuestionStateConflict("question_not_child")
+            if (record := _question_record(row)).parent_held and record.sent_back:
+                return record
             now = self.now()
             updated = connection.execute(
                 """UPDATE questions SET held_by='parent',held_at=?,sent_back=1
@@ -476,7 +477,7 @@ class QuestionStoreMixin(StoreMixinBase):
                 row["owner_id"],
                 "question",
                 question_id,
-                row["shown_question"] or row["question"],
+                _question_record(row).display_question,
                 now,
                 message_suffix=now,
             )
@@ -711,10 +712,6 @@ class QuestionStoreMixin(StoreMixinBase):
             ).fetchall()
             for row in rows:
                 append_question_attention(connection, row, self.now())
-                if not withdrawn and row["held_by"] == "parent" and row["state"] == "pending":
-                    queue_wake_input(
-                        connection, row["project_id"], "parent_question_holds", row["question_id"]
-                    )
             return len(rows)
 
     def episode_questions(self, project_id: str, episode_id: str) -> list[QuestionRecord]:

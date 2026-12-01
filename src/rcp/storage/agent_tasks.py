@@ -102,7 +102,7 @@ from rcp.storage.models import (
     _retention_reference_time,
     conversation_kinds,
 )
-from rcp.storage.question_models import QuestionRecord
+from rcp.storage.question_models import PARENT_HELD_SQL, QuestionRecord
 from rcp.storage.request_compat import stored_dispatch_authority
 from rcp.storage.wake_inputs import wake_caused_sql
 from rcp.turn_outcomes import TurnOutcome
@@ -560,7 +560,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
             found[0]
             for found in connection.execute(
                 f"SELECT question_id FROM questions WHERE question_id IN "
-                f"({','.join('?' for _ in refs)}) AND state='pending' AND withdrawn_readonly=0 AND held_by='parent'",
+                f"({','.join('?' for _ in refs)}) AND {PARENT_HELD_SQL}",
                 tuple(refs),
             )
         }

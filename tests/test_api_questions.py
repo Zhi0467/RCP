@@ -469,6 +469,9 @@ def test_send_back_gates_live_parent_chat_and_legacy_child(manifest, tmp_path, m
     sent_back = member.client.post(route, json={})
     assert sent_back.status_code == 200, sent_back.text
     assert sent_back.json()["held_by"] == "parent"
+    retried = member.client.post(route, json={})
+    assert retried.status_code == 200, retried.text
+    assert retried.json()["held_at"] == sent_back.json()["held_at"]
     with store.connection() as connection:
         connection.execute(
             "UPDATE questions SET held_by='human' WHERE question_id=?", (question.question_id,)

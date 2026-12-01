@@ -20,7 +20,7 @@ from rcp.limits import DIGEST_RECHECK_SECONDS, DIGEST_STOP_TIMEOUT_SECONDS
 from rcp.server_ops.maintenance import MaintenanceAdmissionClosed
 from rcp.storage.chat_names import chat_titles
 from rcp.storage.digest import PARKED_CARD_SQL, append_digest_event
-from rcp.storage.questions import HUMAN_OPEN_SQL
+from rcp.storage.question_models import HUMAN_OPEN_SQL
 from rcp.transport import StateUnavailable
 
 _LOG = logging.getLogger(__name__)

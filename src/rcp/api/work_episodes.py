@@ -337,7 +337,7 @@ class MemberEpisodeControls:
                     question_id, shown_question=question, shown_details=details
                 )
             except QuestionStateConflict as exc:
-                raise EpisodeRefused(str(exc), str(exc)) from exc
+                raise EpisodeRefused(exc.code, exc.code) from exc
 
     def message(
         self,

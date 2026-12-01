@@ -10,6 +10,7 @@ from urllib.parse import quote
 from rcp.limits import DIGEST_LANDING_EVENT_LIMIT
 from rcp.storage.membership import live_project_member
 from rcp.storage.mixin_base import StoreMixinBase
+from rcp.storage.question_models import HUMAN_OPEN_SQL
 
 
 def migrate_digest(connection: sqlite3.Connection) -> None:
@@ -244,7 +245,6 @@ PARKED_CARD_SQL = (
 
 
 def append_question_attention(connection, row, created_at):
-    columns = set(row.keys())
     if (
         row["owner_kind"] == "chat"
         and connection.execute(
@@ -256,14 +256,12 @@ def append_question_attention(connection, row, created_at):
     target_ref = origin["graph_target"]
     target = "main" if target_ref["kind"] == "main" else "branch:" + target_ref["branch_id"]
     active = (
-        row["state"] == "pending"
-        and not row["withdrawn_readonly"]
-        and ("held_by" not in columns or row["held_by"] == "human")
-        and connection.execute(
-            f"SELECT 1 FROM questions WHERE question_id=? AND {PARKED_CARD_SQL}",
+        connection.execute(
+            f"SELECT 1 FROM questions WHERE question_id=? AND {HUMAN_OPEN_SQL} "
+            f"AND NOT {PARKED_CARD_SQL}",
             (row["question_id"],),
         ).fetchone()
-        is None
+        is not None
     )
     previous = connection.execute(
         "SELECT payload_json FROM digest_events WHERE project_id=? AND kind='question_attention' AND item_id=? ORDER BY seq DESC LIMIT 1",
@@ -286,12 +284,9 @@ def append_question_attention(connection, row, created_at):
         created_at=created_at,
         payload={
             "active": active,
-            "title": (
-                row["shown_question"]
-                if "shown_question" in columns and not _private_parent(connection, row)
-                else None
-            )
-            or row["question"],
+            "title": row["question"]
+            if _private_parent(connection, row)
+            else row["shown_question"] or row["question"],
             "deep_link": link,
         },
     )

@@ -471,11 +471,7 @@ class NotificationSender:
             if question is None:
                 continue
             notification = None
-            if (
-                question.state == "pending"
-                and not question.withdrawn_readonly
-                and question.held_by == "human"
-            ):
+            if question.human_open:
                 notification = _notification(
                     project,
                     target=question.origin.graph_target.key,
@@ -725,9 +721,7 @@ class NotificationSender:
                 unresolved = (
                     question is not None
                     and question.origin.project_id == row["project_id"]
-                    and question.state == "pending"
-                    and not question.withdrawn_readonly
-                    and question.held_by == "human"
+                    and question.human_open
                     and row["notification_id"]
                     == _notification_id(
                         question.origin.project_id,
