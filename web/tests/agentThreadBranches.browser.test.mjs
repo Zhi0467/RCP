@@ -116,8 +116,10 @@ for (const width of [1440, 390]) {
         if (url.pathname === "/api/agent-threads/cards") cardReads.push(url.search);
       });
       await mockBranches(page, writes);
-      await page.goto(`${base}#/agent${width === 1440 ? "" : "/space-grant"}`);
+      await page.goto(`${base}#/agent`);
+      await page.getByRole("listbox", { name: "Threads" }).getByRole("option").first().waitFor();
       if (width === 390) {
+        await page.evaluate(() => (window.location.hash = "#/agent/space-grant"));
         const thread = page.getByRole("region", { name: "Grant planning" });
         await thread.locator(".chat-origin-link").waitFor();
         assert.equal(
