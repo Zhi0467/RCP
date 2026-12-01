@@ -333,7 +333,7 @@ test("project and Space threads use the same agent route family", async () => {
   await loadThreadTranscript(project, request);
   await loadThreadTranscript(space, request);
   await sendThreadTurn(project, { message: "Go", timezone: "UTC" }, "key", request);
-  await sendThreadTurn(space, { message: "Go", timezone: "UTC" }, "key", request);
+  await sendThreadTurn(space, { message: "Go", fast: true, timezone: "UTC" }, "key", request);
   assert.deepEqual(await loadThreadQuestions(space, request), []);
   await loadThreadQuestions(project, request);
   assert.deepEqual(
@@ -353,7 +353,7 @@ test("project and Space threads use the same agent route family", async () => {
     message: "Go",
     timezone: "UTC",
   });
-  assert.deepEqual(calls[3].body, { message: "Go", timezone: "UTC" });
+  assert.deepEqual(calls[3].body, { message: "Go", fast: true, timezone: "UTC" });
   assert.equal(threadTasksPath(space), "/api/agent-threads/space/tasks");
 });
 
@@ -379,6 +379,7 @@ test("a project thread queues the send body with its picks under its key, reads 
     provider: "claude",
     model: "opus",
     reasoning: "high",
+    fast: false,
     invoked_workflow_ids: ["flow"],
     invoked_skill_ids: ["skill"],
     invoked_provider_skill_names: ["native"],
@@ -411,6 +412,7 @@ test("a project thread queues the send body with its picks under its key, reads 
     provider: "claude",
     model: "opus",
     reasoning: "high",
+    fast: false,
     invoked_workflow_ids: ["flow"],
     invoked_skill_ids: ["skill"],
     invoked_provider_skill_names: ["native"],

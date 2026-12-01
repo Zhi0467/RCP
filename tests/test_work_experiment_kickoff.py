@@ -1426,3 +1426,14 @@ def test_plan_card_keeps_explicit_fast_or_inherits_turn(plan, plan_fast):
     _land(plan, execution)
     (card,) = _cards(plan, "shared-chat")
     assert card["card"]["action"].get("fast", False) is (True if plan_fast is None else plan_fast)
+
+
+def test_saving_and_parking_a_plan_turns_fast_on_and_off(plan):
+    card = _plan_card(plan)
+    saved = _tap(plan, card, "save", start="Fast first.", fast=True)
+    assert saved.json()["outcome"] == "saved", saved.text
+    shown = _reread(plan, card)
+    assert shown["card"]["action"]["fast"] is True
+    parked = _tap(plan, shown, "park", start="Then slow.", fast=False)
+    assert parked.json()["outcome"] == "parked", parked.text
+    assert _reread(plan, card)["card"]["action"].get("fast", False) is False

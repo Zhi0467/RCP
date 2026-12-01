@@ -58,6 +58,7 @@ function spaceTurn({
   provider,
   model,
   reasoning,
+  fast,
   timezone,
   attachment_set_id,
   attachment_client_id,
@@ -71,6 +72,7 @@ function spaceTurn({
       provider,
       model,
       reasoning,
+      fast,
       timezone,
       attachment_set_id,
       attachment_client_id,
@@ -121,6 +123,7 @@ export function queueThreadTurn(
     provider,
     model,
     reasoning,
+    fast,
     invoked_workflow_ids,
     invoked_skill_ids,
     invoked_provider_skill_names,
@@ -134,6 +137,7 @@ export function queueThreadTurn(
     | "provider"
     | "model"
     | "reasoning"
+    | "fast"
     | "invoked_workflow_ids"
     | "invoked_skill_ids"
     | "invoked_provider_skill_names"
@@ -154,6 +158,7 @@ export function queueThreadTurn(
         provider,
         model,
         reasoning,
+        fast,
         invoked_workflow_ids,
         invoked_skill_ids,
         invoked_provider_skill_names,
