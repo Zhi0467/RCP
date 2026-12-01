@@ -1,8 +1,13 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { answerQuestion, dismissQuestion } from "../core/api";
+import { answerQuestion, dismissQuestion, sendBackQuestion } from "../core/api";
 import { askedLabel } from "../agents/agentThreadModel";
 import { MarkdownAnswer } from "../core/chatMarkdown";
-import { canSubmitQuestion, questionIsOpen, toggleQuestionChoice } from "./questions";
+import {
+  canSubmitQuestion,
+  questionIsOpen,
+  questionNeedsHuman,
+  toggleQuestionChoice,
+} from "./questions";
 import type { AgentQuestion } from "../core/types";
 
 /** When a card was asked, at the end of its header. */
@@ -47,7 +52,9 @@ export function QuestionCard({
   }, [question.question_id, text, choices, turns]);
   // A retry reuses its request id while the turns asked are unchanged.
   const continuation = useRef<{ turns: number; id: string } | null>(null);
-  const open = questionIsOpen(question) && !question.withdrawn_readonly;
+  const open = questionNeedsHuman(question);
+  const withAgent =
+    questionIsOpen(question) && !question.withdrawn_readonly && question.held_by === "parent";
   // The ended episode's last open card carries the turns its answer adds.
   const addsTurns = question.answer_continues === "turns";
   const parsedTurns = Number(turns);
@@ -55,7 +62,7 @@ export function QuestionCard({
   const answerBlocked = question.answer_continues === "ending" || (addsTurns && !turnsValid);
   const submitBlocked = busy || answerBlocked || !canSubmitQuestion(question, text, choices);
   const disabled = busy || !question.can_answer;
-  async function resolve(action: "answer" | "dismiss", selection = choices) {
+  async function resolve(action: "answer" | "dismiss" | "send-back", selection = choices) {
     if (
       busy ||
       (action === "answer" && (answerBlocked || !canSubmitQuestion(question, text, selection)))
@@ -77,7 +84,8 @@ export function QuestionCard({
               }
             : {}),
         });
-      } else await dismissQuestion(apiBase, question.question_id);
+      } else if (action === "dismiss") await dismissQuestion(apiBase, question.question_id);
+      else await sendBackQuestion(apiBase, question.question_id);
       drafts.delete(question.question_id);
       onResolved();
     } catch (reason) {
@@ -93,7 +101,9 @@ export function QuestionCard({
       aria-labelledby={labelId}
       data-question-id={question.question_id}
       data-agent-waiting={open && question.agent_waiting}
-      data-question-state={question.withdrawn_readonly ? "ended" : question.state}
+      data-question-state={
+        question.withdrawn_readonly ? "ended" : withAgent ? "with-agent" : question.state
+      }
     >
       <header className="question-header">
         <span className="question-state">
@@ -105,15 +115,28 @@ export function QuestionCard({
               ? question.agent_waiting
                 ? "Agent is waiting"
                 : "Needs you"
-              : question.state === "answered"
-                ? "Answered"
-                : "Dismissed"}
+              : withAgent
+                ? "With the agent"
+                : question.state === "answered"
+                  ? "Answered"
+                  : "Dismissed"}
         </span>
         {origin}
         <AskedTime at={question.created_at} />
         {open && onLater && (
           <button className="approval-later" type="button" onClick={onLater}>
             Later
+          </button>
+        )}
+        {open && question.can_send_back && (
+          <button
+            className="question-dismiss"
+            type="button"
+            title="Return this to the agent that started the run"
+            disabled={busy}
+            onClick={() => void resolve("send-back")}
+          >
+            Send back
           </button>
         )}
         {open && (
@@ -130,6 +153,39 @@ export function QuestionCard({
       <div id={labelId} className="question-text chat-markdown">
         <MarkdownAnswer text={question.question} />
       </div>
+      {question.handed_by === "rcp" && (
+        <span
+          className="question-unreviewed"
+          title="The agent did not answer in time, so RCP handed this to you"
+        >
+          Not reviewed by the agent
+        </span>
+      )}
+      {(question.details || question.asked_question) && (
+        <details className="question-more">
+          <summary>Details</summary>
+          <div className="question-more-body">
+            {question.details && (
+              <div className="chat-markdown">
+                <MarkdownAnswer text={question.details} />
+              </div>
+            )}
+            {question.asked_question && (
+              <div className="question-asked">
+                <span className="question-asked-label">Original question</span>
+                <div className="chat-markdown">
+                  <MarkdownAnswer text={question.asked_question} />
+                </div>
+                {question.asked_details && (
+                  <div className="chat-markdown">
+                    <MarkdownAnswer text={question.asked_details} />
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </details>
+      )}
       {open ? (
         <form
           onSubmit={(event) => {
@@ -211,9 +267,9 @@ export function QuestionCard({
             </ul>
           )}
           {question.answer && <p className="question-answer">{question.answer}</p>}
-          {question.resolved_by && (
+          {(question.answered_by === "parent" || question.resolved_by) && (
             <span>
-              {question.resolved_by.display_name}
+              {question.answered_by === "parent" ? "The agent" : question.resolved_by?.display_name}
               {question.resolved_at && (
                 <>
                   {" "}
