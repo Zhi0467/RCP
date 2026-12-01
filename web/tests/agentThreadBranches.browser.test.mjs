@@ -29,6 +29,7 @@ const mossBranch = {
 async function mockBranches(page, writes) {
   await mockApi(page, writes);
   const listed = [threads[0], spaceBranch, ...threads.slice(1, 2), mossBranch, ...threads.slice(2)];
+  const archived = new Set();
   await page.route("**/api/agent-threads", (route) =>
     route.fulfill({
       contentType: "application/json",
@@ -37,7 +38,7 @@ async function mockBranches(page, writes) {
           ...thread,
           agent: null,
           capabilities: capabilities[thread.kind],
-          archived: false,
+          archived: archived.has(thread.thread_id),
         })),
       }),
     }),
@@ -50,7 +51,10 @@ async function mockBranches(page, writes) {
   );
   await page.route("**/api/agent-threads/*/archive", (route) => {
     const request = route.request();
-    writes.push({ path: new URL(request.url()).pathname, body: request.postDataJSON() });
+    const path = new URL(request.url()).pathname;
+    writes.push({ path, body: request.postDataJSON() });
+    if (request.postDataJSON().archived) archived.add(path.split("/").at(-2));
+    else archived.delete(path.split("/").at(-2));
     return route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({ archived: [], titles: {}, pinned: [] }),
@@ -263,7 +267,7 @@ for (const width of [1440, 390]) {
       await options.nth(0).and(page.locator('[aria-selected="true"]')).waitFor();
       const archive = writes.find((write) => write.path === "/api/agent-threads/moss-lr/archive");
       assert.deepEqual(archive?.body, { archived: true });
-      assert.equal(await list.locator(".your-thread-row.is-branch").count(), 0);
+      await list.locator(".your-thread-row.is-branch").waitFor({ state: "detached" });
       await list.locator('.agent-list-filters [data-filter="archived"]').click();
       await list.locator(".your-thread-row.is-branch").waitFor();
       assert.deepEqual(errors, []);
