@@ -206,8 +206,6 @@ interface Props {
   header?: ReactNode;
   /** Chat actions the host adds to the header menu, before New session. */
   headerActions?: readonly ChatHeaderAction[];
-  /** Controls the host adds to the header menu after its actions. */
-  headerMenuItems?: ReactNode;
   headerState?: string;
   tasks?: AgentTask[];
   watchers?: WatcherRecord[];
@@ -339,7 +337,6 @@ export function AgentChatView({
   conversationTitle,
   header,
   headerActions = NO_HEADER_ACTIONS,
-  headerMenuItems,
   headerState,
   tasks = NO_TASKS,
   watchers: hostWatchers = EMPTY_WATCHERS,
@@ -1719,7 +1716,6 @@ export function AgentChatView({
         ...(fastItem ? [fastItem] : []),
       ]}
     >
-      {headerMenuItems}
       {feed ? (
         <div className="chat-browser-control">
           <BrowserToggle

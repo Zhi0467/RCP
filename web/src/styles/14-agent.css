@@ -1405,9 +1405,6 @@ button.approval-head {
   .agent-mode .landing-main {
     width: 100%;
   }
-  .question-header:has(.question-origin) {
-    flex-wrap: wrap;
-  }
   .question-origin {
     flex: 1 1 100%;
   }
