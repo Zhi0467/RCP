@@ -1724,9 +1724,7 @@ test("the chat card, the compact card, and Runs show one run in the same phase, 
         renderMarkup(
           React.createElement(ChatCardView, {
             card,
-            onDecided() {},
-            onResolved() {},
-            onAnswered() {},
+            onSettled() {},
             onChanged() {},
           }),
         ),

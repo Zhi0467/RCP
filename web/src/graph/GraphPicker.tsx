@@ -54,13 +54,6 @@ interface GraphPickerProps {
   /** App owns dispatch, request identity, task publication, and error feedback. */
   onMerge?: (ref: Branch, requestId: string, confirmUnfinishedJobs: boolean) => Promise<void>;
   compact?: boolean;
-  /** Names the trigger instead of the current branch, for a picker that moves something;
-   * the trigger then reads as a plain menu row, without the branch icon. */
-  label?: string;
-  /** A line above the list saying what picking does. */
-  heading?: string;
-  /** Lists branches to choose or create, without merge, rename, or archive. */
-  pickOnly?: boolean;
 }
 
 type Branch = Extract<GraphRef, { kind: "branch" }>;
@@ -84,9 +77,6 @@ export function GraphPicker({
   onMerge,
   unavailable = false,
   compact = false,
-  label,
-  heading,
-  pickOnly = false,
 }: GraphPickerProps) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
@@ -286,7 +276,7 @@ export function GraphPicker({
       <button
         ref={button}
         className="branch-picker-trigger"
-        aria-label={label ?? `Branch: ${currentName}`}
+        aria-label={`Branch: ${currentName}`}
         aria-expanded={open}
         aria-controls={listId}
         aria-haspopup="dialog"
@@ -301,9 +291,9 @@ export function GraphPicker({
           setWarning(null);
         }}
       >
-        {!label && <GitBranch size={15} />}
-        <span>{label ?? currentName}</span>
-        {!label && attention && (
+        <GitBranch size={15} />
+        <span>{currentName}</span>
+        {attention && (
           <span className="branch-picker-attention" aria-label="Another branch needs you" />
         )}
         {!compact && <ChevronDown size={13} />}
@@ -316,7 +306,7 @@ export function GraphPicker({
             id={listId}
             className="branch-picker-popover"
             role="dialog"
-            aria-label={label ?? "Branches"}
+            aria-label="Branches"
             style={position}
             onKeyDown={(event) => {
               // Handled keys stop here: an enclosing menu skips a handled key.
@@ -344,7 +334,6 @@ export function GraphPicker({
               next.focus();
             }}
           >
-            {heading && <p className="branch-picker-heading">{heading}</p>}
             <ul className="branch-picker-list">
               {options.map((ref) => {
                 const current = sameGraphTarget(graphRefTarget(ref), activeRef);
@@ -413,8 +402,6 @@ export function GraphPicker({
                         <button
                           className="branch-picker-name"
                           aria-current={current ? "true" : undefined}
-                          // Picking only moves something; it is already on its own branch.
-                          disabled={pickOnly && current}
                           onClick={() => {
                             setOpen(false);
                             setEditing(null);
@@ -432,7 +419,7 @@ export function GraphPicker({
                         {refNeedsYou(ref) && (
                           <span className="branch-picker-attention" aria-label="Needs you" />
                         )}
-                        {ref.kind === "branch" && !pickOnly && (
+                        {ref.kind === "branch" && (
                           <>
                             {!ref.archived && (
                               <button

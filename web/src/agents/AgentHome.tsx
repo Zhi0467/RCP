@@ -96,7 +96,7 @@ export function AgentHome({
   voice: VoiceAgent;
 }) {
   const narrow = useNarrowViewport();
-  const { threads, revision, error, patch } = useAgentThreads();
+  const { threads, revision, error, reload, patch } = useAgentThreads();
   const [folded, setFolded] = useState(() => readPref(RAIL_FOLDED_KEY) === "true");
   useEffect(() => writePref(RAIL_FOLDED_KEY, String(folded)), [folded]);
   useEffect(() => {
@@ -119,6 +119,7 @@ export function AgentHome({
         );
   const [showArchived, setShowArchived] = useState(false);
   const archivedCount = rows.filter((row) => row.branch && row.thread.archived).length;
+  const filtered = archivedCount > 0 || showArchived;
   const rail = rows.filter((row) =>
     showArchived
       ? row.branch && row.thread.archived
@@ -137,38 +138,40 @@ export function AgentHome({
         id="agent-rail-panel"
         hidden={!showRail}
       >
-        {!narrow && (
+        {(!narrow || filtered) && (
           <div className="agent-list-tools">
-            <div className="agent-list-top">
-              <button
-                aria-controls="agent-rail-panel"
-                aria-expanded
-                aria-keyshortcuts="Meta+B"
-                aria-label="Collapse agent list"
-                className="conversation-list-fold"
-                onClick={() => setFolded(true)}
-                title="Collapse agent list"
-                type="button"
-              >
-                <PanelLeft size={16} />
-              </button>
-            </div>
-          </div>
-        )}
-        {(archivedCount > 0 || showArchived) && (
-          <div className="agent-list-filters" role="group" aria-label="Filter threads">
-            {([false, true] as const).map((archived) => (
-              <button
-                type="button"
-                key={String(archived)}
-                data-filter={archived ? "archived" : "all"}
-                aria-pressed={showArchived === archived}
-                onClick={() => setShowArchived(archived)}
-              >
-                {archived ? "Archived" : "All"}{" "}
-                <span>{archived ? archivedCount : rows.length - archivedCount}</span>
-              </button>
-            ))}
+            {!narrow && (
+              <div className="agent-list-top">
+                <button
+                  aria-controls="agent-rail-panel"
+                  aria-expanded
+                  aria-keyshortcuts="Meta+B"
+                  aria-label="Collapse agent list"
+                  className="conversation-list-fold"
+                  onClick={() => setFolded(true)}
+                  title="Collapse agent list"
+                  type="button"
+                >
+                  <PanelLeft size={16} />
+                </button>
+              </div>
+            )}
+            {filtered && (
+              <div className="agent-list-filters" role="group" aria-label="Filter threads">
+                {([false, true] as const).map((archived) => (
+                  <button
+                    type="button"
+                    key={String(archived)}
+                    data-filter={archived ? "archived" : "all"}
+                    aria-pressed={showArchived === archived}
+                    onClick={() => setShowArchived(archived)}
+                  >
+                    {archived ? "Archived" : "All"}{" "}
+                    <span>{archived ? archivedCount : rows.length - archivedCount}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
         {error && !threads && (
@@ -211,9 +214,7 @@ export function AgentHome({
             voice={voice}
             onThreadChanged={patch}
             headerTools={isSpace(open) && open.is_default && <RunningPopover />}
-            onBranched={(transcript) =>
-              (window.location.hash = agentThreadHash(transcript.chat_id))
-            }
+            reloadThreads={reload}
             leading={
               narrow ? (
                 <button

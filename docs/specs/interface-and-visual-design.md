@@ -518,10 +518,10 @@ on hover or keyboard focus; at phone width it always shows. It opens a one-item
 card styled like a row menu. Escape or a press outside closes it. The item opens
 a new chat whose history ends at that turn, through
 [branch any turn](conversations-episodes-and-watchers.md#branch-this-chat), and
-a refusal shows in the card. A retry for the same turn reuses its request. The
-new chat starts with a link back to its source: the project chat, or
-`#/agent/<thread>` for a Space thread. Archived and read-only chats show no
-icon.
+a refusal shows in the card, scrolled into view. A retry for the same turn
+reuses its request. The new chat starts with a link back to its source turn: the
+project chat, or `#/agent/<thread>` for a Space thread, with `?turn=`. Archived
+and read-only chats show no icon.
 
 Project history lists owners, not turns, newest activity first. A conversation
 Agents lists is one agent row and opens there, whatever started its turns. An
@@ -554,7 +554,8 @@ Inside a project, Agents opens the member's original project thread, which
 leads the conversation list and counts in its filters. Its mark leads its meta
 line, where team rows show their provider, so every title starts in one column.
 The member's branch threads follow it, indented, each with a menu of Rename and
-Archive; an archived branch moves to the Archived filter. A branch's meta line
+Archive; an archived branch moves to the Archived filter, and archiving the open
+branch, from its row or its chat menu, opens the original. A branch's meta line
 names its graph branch when that is not main. The team's board conversations
 stay in that list.
 
@@ -727,15 +728,16 @@ that followed it; a derived Proposal card sits after its raising turn's lines.
 Without a shown line of the turn, either takes its time position, then the
 end. Running
 retries and wakes may have no shown line, so a slot after a turn's last line
-would lose their cards. An own card stays in its turn once resolved, in its
-resolved form; an answered plain question stays at its time. A relayed card,
+would lose their cards. An own asked card stays in its turn once resolved, in
+its resolved form, and its tap stays busy until the refresh shows that form;
+an answered plain question stays at its time. The Space thread reads its own
+asked cards from its open cards, so they leave once resolved. A relayed card,
 from another chat, a child run or a node run, sits at the time it became the
 member's ([placement](conversations-episodes-and-watchers.md#private-agent-threads)) and
 leaves this scroll once resolved. Each card decides only itself.
-A tapped card shows its result, including a failure reason, through the
-open-card change its own tap causes; a card the chat does not own then drops
-at a fetch after a later change that no longer lists it, or when the member
-leaves the thread. The turn keeps its "sent to Inbox" chip. A stale Proposal
+A tap that decides a Proposal card or a card the chat does not own removes it at
+once, and a later read that still lists it does not bring it back. A refused
+tap keeps the card with its reason. The turn keeps its "sent to Inbox" chip. A stale Proposal
 stays out of the chat; the Inbox still lists it. A card whose Proposal was
 decided elsewhere shows "Out of date" with an Open Inbox link. A failed card
 fetch hides the relayed cards and leaves the transcript as it is; an amber

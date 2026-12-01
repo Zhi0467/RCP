@@ -4,8 +4,8 @@
   align-items: center;
   gap: 4px;
   width: fit-content;
-  max-width: min(100%, 820px);
-  margin: 0 0 12px max(0px, (100% - 820px) / 2);
+  max-width: min(100%, var(--thread-column, 820px));
+  margin: 0 0 12px max(0px, (100% - var(--thread-column, 820px)) / 2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

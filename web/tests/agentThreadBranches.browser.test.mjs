@@ -91,6 +91,7 @@ async function mockBranches(page, writes) {
   await page.route("**/api/agent-threads/space/branch", (route) => {
     const request = route.request();
     writes.push({ path: new URL(request.url()).pathname, body: request.postDataJSON() });
+    listed.push({ ...spaceBranch, thread_id: "space-new", agent_name: "Fresh branch" });
     return route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({ ...transcript("space-new", []), origin: null }),
@@ -128,7 +129,7 @@ for (const width of [1440, 390]) {
         await thread.locator(".chat-origin-link").waitFor();
         assert.equal(
           await thread.locator(".chat-origin-link").getAttribute("href"),
-          "#/agent/space",
+          "#/agent/space?turn=op-space",
         );
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
         await thread.getByRole("button", { name: "Threads" }).click();
@@ -213,6 +214,7 @@ for (const width of [1440, 390]) {
       await pip.getByRole("button", { name: "Branch from here" }).click();
       await page.getByRole("menuitem").click();
       await page.waitForFunction(() => window.location.hash === "#/agent/space-new");
+      await page.getByRole("region", { name: "Fresh branch" }).waitFor({ timeout: 1000 });
       const branched = writes.find((write) => write.path === "/api/agent-threads/space/branch");
       assert.equal(branched.body.operation_id, "op-space");
       assert.equal(typeof branched.body.request_id, "string");
@@ -223,7 +225,7 @@ for (const width of [1440, 390]) {
 }
 
 for (const width of [1440, 390]) {
-  test(`inside a project, the member's branches follow the You row with Rename and Archive at ${width}px`, async () => {
+  test(`inside a project, the member's branches follow the You row, and Archive returns to the original at ${width}px`, async () => {
     await withFixture(async (browser, base) => {
       const writes = [];
       const page = await browser.newPage({ viewport: { width, height: 900 } });
@@ -261,9 +263,10 @@ for (const width of [1440, 390]) {
       await branch.locator(".agent-chat-view-lines").waitFor();
       assert.equal((await menuItems(page, branch)).length, 2);
 
+      await branch.getByRole("button", { name: "Chat menu" }).click();
+      await page.getByRole("menuitem").nth(1).click();
+      await page.getByRole("region", { name: "Moss" }).waitFor();
       if (width === 390) await page.getByRole("button", { name: "Team agents" }).click();
-      await branchRow.getByRole("button", { name: "More actions for LR ablation" }).click();
-      await branchRow.getByRole("menuitem").nth(1).click();
       await options.nth(0).and(page.locator('[aria-selected="true"]')).waitFor();
       const archive = writes.find((write) => write.path === "/api/agent-threads/moss-lr/archive");
       assert.deepEqual(archive?.body, { archived: true });
@@ -271,6 +274,133 @@ for (const width of [1440, 390]) {
       await list.locator('.agent-list-filters [data-filter="archived"]').click();
       await list.locator(".your-thread-row.is-branch").waitFor();
       assert.deepEqual(errors, []);
+      await page.close();
+    });
+  });
+}
+
+test("the last turn's branch menu and its failure stay in view at 390px", async () => {
+  await withFixture(async (browser, base) => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 640 } });
+    await mockBranches(page, []);
+    const earlier = Array.from({ length: 8 }, (_, index) => [
+      message(`e${index}u`, "user", `Earlier question ${index}`, `op-${index}`),
+      message(`e${index}a`, "assistant", "An earlier answer.\n\n".repeat(4), `op-${index}`),
+    ]).flat();
+    await page.route("**/api/agent-threads/space/transcript", (route) =>
+      route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify(
+          transcript("space", [
+            ...earlier,
+            message("m1", "user", "Anything need me?", "op-space"),
+            message("m2", "assistant", "Nothing new.", "op-space"),
+          ]),
+        ),
+      }),
+    );
+    await page.route("**/api/agent-threads/space/branch", (route) =>
+      route.fulfill({ status: 503, json: { detail: "Branching is unavailable" } }),
+    );
+    await page.goto(`${base}#/agent/space`);
+    const pip = page.getByRole("region", { name: "Pip" });
+    const last = pip.locator('.agent-chat-view-line.agent[data-task-id="op-space"]');
+    await last.waitFor();
+    await pip.getByRole("button", { name: "Branch from here" }).click();
+    await page.getByRole("menuitem").click();
+    await page.getByRole("alert").waitFor();
+    await page.waitForFunction(() => {
+      const failure = document.querySelector(".turn-branch-error").getBoundingClientRect();
+      const lines = document.querySelector(".agent-chat-view-lines").getBoundingClientRect();
+      return failure.bottom <= Math.min(lines.bottom, window.innerHeight);
+    });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    if (process.env.RCP_AGENT_SHOTS)
+      await page.screenshot({ path: `${process.env.RCP_AGENT_SHOTS}/branch-menu-390.png` });
+    await page.close();
+  });
+});
+
+for (const width of [1440, 390]) {
+  test(`a turn's branch icon sits with its own answer and its menu clears the next prompt at ${width}px`, async () => {
+    await withFixture(async (browser, base) => {
+      const page = await browser.newPage({ viewport: { width, height: 844 } });
+      await mockBranches(page, []);
+      await page.route(/\/api\/agent-threads\/space\/tasks\/[^/]+$/, (route) => {
+        const op = new URL(route.request().url()).pathname.split("/").at(-1);
+        return route.fulfill({ json: { ...settled(op), can_branch: true } });
+      });
+      await page.route("**/api/agent-threads/space/transcript", (route) =>
+        route.fulfill({
+          json: transcript("space", [
+            message("a1", "user", "First question", "op-a"),
+            message("a2", "assistant", "First answer.", "op-a"),
+            message("b1", "user", "Second question", "op-space"),
+            message("b2", "assistant", "Second answer.", "op-space"),
+          ]),
+        }),
+      );
+      await page.goto(`${base}#/agent/space`);
+      const first = page.locator('.agent-chat-view-line.agent[data-task-id="op-a"]');
+      const icon = first.locator(".chat-turn-branch");
+      await icon.waitFor({ state: "attached" });
+      await first.hover();
+      const next = page.locator('.agent-chat-view-line.human[data-task-id="op-space"]');
+      const [answer, mark, prompt] = await Promise.all(
+        [first.locator(".chat-markdown, .agent-chat-view-text").first(), icon, next].map((part) =>
+          part.boundingBox(),
+        ),
+      );
+      assert.ok(mark.y - (answer.y + answer.height) < prompt.y - (mark.y + mark.height));
+      await icon.click({ force: true });
+      const menu = await page.locator(".turn-branch-menu").boundingBox();
+      assert.ok(menu.y + menu.height <= prompt.y);
+      await page.close();
+    });
+  });
+}
+
+for (const width of [1440, 390]) {
+  test(`the Space rail's filters sit in one row, branch times read plainly, and the origin link meets the column at ${width}px`, async () => {
+    await withFixture(async (browser, base) => {
+      const page = await browser.newPage({ viewport: { width, height: 844 } });
+      const writes = [];
+      await mockBranches(page, writes);
+      await page.goto(`${base}#/agent`);
+      const rail = page.getByRole("listbox", { name: "Threads" });
+      await rail.getByRole("option").first().waitFor();
+      if (width === 390) await page.evaluate(() => (window.location.hash = "#/agent/space-grant"));
+      else await rail.getByRole("option", { name: /^Grant planning/ }).click();
+      const grant = page.getByRole("region", { name: "Grant planning" });
+      await grant.locator(".chat-origin-link").waitFor();
+      const [link, line] = await Promise.all([
+        grant.locator(".chat-origin-link").boundingBox(),
+        grant.locator(".agent-chat-view-line.human").first().boundingBox(),
+      ]);
+      assert.ok(Math.abs(link.x - line.x) <= 1);
+      await grant.getByRole("button", { name: "Chat menu" }).click();
+      await Promise.all([
+        page.waitForRequest((request) => request.url().endsWith("/space-grant/archive")),
+        page.getByRole("menuitem").nth(1).click(),
+      ]);
+      await page.evaluate(() => (window.location.hash = "#/agent/moss"));
+      if (width === 390) await page.getByRole("button", { name: "Threads" }).click();
+      const filters = page.locator(".space-agent .agent-list-filters button");
+      await filters.nth(1).waitFor();
+      const [all, archived] = await Promise.all(
+        [0, 1].map((index) => filters.nth(index).boundingBox()),
+      );
+      assert.equal(all.y, archived.y);
+      assert.ok(all.width < 160);
+      const unreadTime = await page
+        .locator(".thread-row.is-branch time")
+        .first()
+        .evaluate((time) => {
+          time.parentElement.classList.add("has-unread");
+          return getComputedStyle(time).backgroundColor;
+        });
+      assert.equal(unreadTime, "rgba(0, 0, 0, 0)");
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
       await page.close();
     });
   });

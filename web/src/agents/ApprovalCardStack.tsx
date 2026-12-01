@@ -3,8 +3,6 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import type {
   AgentCardList,
   AgentQuestion,
-  ApprovalCardResult,
-  AskedApprovalCardView,
   DockEpisode,
   Episode,
   AgentTask,
@@ -36,14 +34,12 @@ export function AgentCardsUnavailable() {
   );
 }
 
-type Decision = "approved" | "rejected";
-
 /**
  * A card a chat reads from its card list. `turnId` is the turn that raised it and `at`
  * when it became the member's to act on; the transcript places it by them.
  */
 export type ChatCard = { key: string; turnId: string | null; at: string } & (
-  | { kind: "proposal"; view: ProposalCardView; decided: Decision | null; showProject: boolean }
+  | { kind: "proposal"; view: ProposalCardView; showProject: boolean }
   | { kind: "asked"; question: AgentQuestion; projectName: string | null }
   | { kind: "question"; question: RelayedQuestion }
   | { kind: "plan"; question: AgentQuestion }
@@ -58,23 +54,22 @@ function askedCardKey(question: AgentQuestion): string {
   return `asked:${question.question_id}`;
 }
 
+function questionCardKey(question: { question_id: string }): string {
+  return `question:${question.question_id}`;
+}
+
 /** A question handed to the member counts from that hand-over, else from when it was asked. */
 function heldAt(question: { created_at: string; held_at?: string | null }): string {
   return question.held_at ?? question.created_at;
 }
 
-export function proposalChatCard(
-  view: ProposalCardView,
-  decided: Decision | null,
-  showProject: boolean,
-): ChatCard {
+export function proposalChatCard(view: ProposalCardView, showProject: boolean): ChatCard {
   return {
     kind: "proposal",
     key: proposalCardKey(view),
     turnId: view.turn_id,
     at: view.turn_created_at,
     view,
-    decided,
     showProject,
   };
 }
@@ -110,7 +105,7 @@ export function relayedChatCards(
     })),
     ...[...episodes.flatMap((run) => run.questions), ...questions].map((question): ChatCard => ({
       kind: "question",
-      key: `question:${question.question_id}`,
+      key: questionCardKey(question),
       turnId: question.operation_id,
       at: heldAt(question),
       question,
@@ -130,16 +125,13 @@ export function relayedChatCards(
 /** One card in a chat's transcript; each decides only itself. */
 export function ChatCardView({
   card,
-  onDecided,
-  onResolved,
-  onAnswered,
+  onSettled,
   onChanged,
   renderPlanCard,
 }: {
   card: ChatCard;
-  onDecided: (view: ProposalCardView, status: Decision) => void;
-  onResolved: (question: AgentQuestion, result: ApprovalCardResult) => void;
-  onAnswered: (question: AgentQuestion) => void;
+  /** The card was decided or answered here, so it leaves the scroll. */
+  onSettled: (card: ChatCard) => void;
   onChanged: () => void | Promise<unknown>;
   /** Draws a plan card; the view that owns the card supplies it. */
   renderPlanCard?: (question: AgentQuestion) => ReactNode;
@@ -166,7 +158,7 @@ export function ChatCardView({
           </span>
         }
         onResolved={() => {
-          onAnswered(card.question);
+          onSettled(card);
           void onChanged();
         }}
       />
@@ -175,9 +167,8 @@ export function ChatCardView({
     return (
       <ProposalApprovalCard
         view={card.view}
-        decided={card.decided}
         showProject={card.showProject}
-        onDecided={(status) => onDecided(card.view, status)}
+        onDecided={() => onSettled(card)}
         onChanged={onChanged}
       />
     );
@@ -187,8 +178,8 @@ export function ChatCardView({
       card={card.question.card!}
       projectName={card.projectName}
       onResolved={(result) => {
-        if (result) onResolved(card.question, result);
-        void onChanged();
+        if (result) onSettled(card);
+        return onChanged();
       }}
     />
   );
@@ -311,22 +302,15 @@ function RunCard({
   );
 }
 
-type Kept = { changes: number } & (
-  | { kind: "proposal"; view: ProposalCardView; status: Decision }
-  | { kind: "asked"; question: AskedApprovalCardView }
-);
-
 /** Whose cards a chat reads; null reads none. */
 export type CardSource = { threadId: string | null } | { projectId: string; chatId: string } | null;
 
 /**
  * The member's open cards for one project thread, for every thread when `threadId`
  * is null, or for one shared or node chat. They reload when the open-card version or the thread
- * revision moves, and after each tap. A card decided here keeps its settled line
- * through the open-card version change its own tap causes, and drops at a fetch
- * after a later change that no longer lists it. Only the newest fetch's answer counts.
- * A failed read hides the cards and backs off before reading again. An answered
- * question leaves at once and stays gone until a read no longer lists it.
+ * revision moves, and after each tap. Only the newest fetch's answer counts.
+ * A failed read hides the cards and backs off before reading again. A card decided
+ * or answered here leaves at once and stays gone until a read no longer lists it.
  */
 export function useAgentCards(source: CardSource, revision: string | null) {
   const version = useAgentCardsVersion();
@@ -340,10 +324,8 @@ export function useAgentCards(source: CardSource, revision: string | null) {
     list: AgentCardList | null;
   } | null>(null);
   const [readScope, setReadScope] = useState<string | null>(null);
-  const [kept, setKept] = useState<ReadonlyMap<string, Kept>>(() => new Map());
-  const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
+  const [settled, setSettled] = useState<ReadonlySet<string>>(() => new Set());
   const latest = useRef(0);
-  const versionChanges = useRef(0);
   const failures = useRef(0);
   const retry = useRef<number | undefined>(undefined);
   const [retryTick, setRetryTick] = useState(0);
@@ -351,7 +333,6 @@ export function useAgentCards(source: CardSource, revision: string | null) {
     window.clearTimeout(retry.current);
     if (scope === null) return;
     const mine = ++latest.current;
-    const changes = versionChanges.current;
     const list =
       chatProject && chatId
         ? await readChatCards(chatProject, chatId)
@@ -366,23 +347,16 @@ export function useAgentCards(source: CardSource, revision: string | null) {
     }
     setLoaded({ scope, list });
     if (list) setReadScope(scope);
-    setKept((known) => {
-      const listed = new Set([
-        ...(list?.proposal_cards ?? []).map(proposalCardKey),
-        ...(list?.asked_cards ?? []).map(askedCardKey),
-      ]);
-      const next = new Map(
-        [...known].filter(([key, entry]) => changes <= entry.changes + 1 || listed.has(key)),
-      );
-      return next.size === known.size ? known : next;
-    });
     if (list) {
-      const listed = new Set(
-        [...(list.questions ?? []), ...(list.episodes ?? []).flatMap((run) => run.questions)].map(
-          (question) => question.question_id,
-        ),
-      );
-      setAnswered((known) => {
+      const listed = new Set([
+        ...(list.proposal_cards ?? []).map(proposalCardKey),
+        ...(list.asked_cards ?? []).map(askedCardKey),
+        ...[
+          ...(list.questions ?? []),
+          ...(list.episodes ?? []).flatMap((run) => run.questions),
+        ].map(questionCardKey),
+      ]);
+      setSettled((known) => {
         const next = new Set([...known].filter((id) => listed.has(id)));
         return next.size === known.size ? known : next;
       });
@@ -390,87 +364,32 @@ export function useAgentCards(source: CardSource, revision: string | null) {
   }, [chatId, chatProject, scope, threadId]);
   const shownVersion = useRef(version);
   useEffect(() => {
-    versionChanges.current += 1;
     const moved = shownVersion.current !== null && shownVersion.current !== version;
     shownVersion.current = version;
     if (moved) void refetch();
   }, [refetch, version]);
-  useEffect(() => setKept(new Map()), [scope]);
   useEffect(() => {
     void refetch();
   }, [refetch, revision, retryTick]);
   useEffect(() => () => window.clearTimeout(retry.current), []);
-  const keep = useCallback((key: string, entry: Kept) => {
-    setKept((known) => new Map(known).set(key, entry));
-  }, []);
-  const markDecided = useCallback(
-    (view: ProposalCardView, status: Decision) =>
-      keep(proposalCardKey(view), {
-        kind: "proposal",
-        view,
-        status,
-        changes: versionChanges.current,
-      }),
-    [keep],
-  );
   const list = loaded?.scope === scope ? loaded.list : null;
-  const markResolved = (question: AgentQuestion, result: ApprovalCardResult) => {
-    const served = list?.asked_cards.find((item) => item.question_id === question.question_id);
-    if (!served?.card) return;
-    const { outcome, reason, rejected } = result;
-    keep(askedCardKey(served), {
-      kind: "asked",
-      question: {
-        ...served,
-        state: "answered",
-        answer: outcome,
-        card: { ...served.card, result: { outcome, reason, rejected } },
-      },
-      changes: versionChanges.current,
-    });
-  };
-  const entries = list ? [...kept.values()] : [];
-  const served = list?.proposal_cards ?? [];
-  const servedKeys = new Set(served.map(proposalCardKey));
-  const proposals = [
-    ...served,
-    ...entries.flatMap((entry) =>
-      entry.kind === "proposal" &&
-      !servedKeys.has(proposalCardKey(entry.view)) &&
-      (threadId === null || entry.view.thread_id === threadId)
-        ? [entry.view]
-        : [],
-    ),
-  ];
+  const proposals = (list?.proposal_cards ?? []).filter(
+    (view) => !settled.has(proposalCardKey(view)),
+  );
   const plans = (list?.asked_cards ?? []).filter(isPlanCardQuestion);
-  const servedAsked = (list?.asked_cards ?? []).filter((question) => !isPlanCardQuestion(question));
-  const askedKeys = new Set(servedAsked.map(askedCardKey));
-  const keptAsked = (key: string) => {
-    const entry = kept.get(key);
-    return entry?.kind === "asked" ? entry.question : undefined;
-  };
-  const asked: AskedApprovalCardView[] = [
-    ...servedAsked.map((question) => keptAsked(askedCardKey(question)) ?? question),
-    ...entries.flatMap((entry) =>
-      entry.kind === "asked" && !askedKeys.has(askedCardKey(entry.question))
-        ? [entry.question]
-        : [],
-    ),
-  ];
+  const asked = (list?.asked_cards ?? []).filter(
+    (question) => !isPlanCardQuestion(question) && !settled.has(askedCardKey(question)),
+  );
   const questions = (list?.questions ?? []).filter(
-    (question) => !answered.has(question.question_id),
+    (question) => !settled.has(questionCardKey(question)),
   );
   const episodes = (list?.episodes ?? []).map((run) => ({
     ...run,
-    questions: run.questions.filter((question) => !answered.has(question.question_id)),
+    questions: run.questions.filter((question) => !settled.has(questionCardKey(question))),
   }));
-  const markAnswered = useCallback((question: AgentQuestion) => {
-    setAnswered((known) => new Set(known).add(question.question_id));
+  const settle = useCallback((card: ChatCard) => {
+    setSettled((known) => new Set(known).add(card.key));
   }, []);
-  const decisionOf = (view: ProposalCardView): Decision | null => {
-    const entry = kept.get(proposalCardKey(view));
-    return entry?.kind === "proposal" ? entry.status : null;
-  };
   return {
     proposals,
     asked,
@@ -480,10 +399,7 @@ export function useAgentCards(source: CardSource, revision: string | null) {
     /** No read for this source has succeeded yet. */
     unread: scope !== null && readScope !== scope,
     unavailable: loaded?.scope === scope && loaded.list === null,
-    decisionOf,
-    markDecided,
-    markResolved,
-    markAnswered,
+    settle,
     refetch,
   };
 }

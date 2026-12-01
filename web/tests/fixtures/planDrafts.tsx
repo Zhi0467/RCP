@@ -57,9 +57,7 @@ createRoot(document.getElementById("root")!).render(
         <ChatCardView
           key={card.key}
           card={card}
-          onDecided={() => undefined}
-          onResolved={() => undefined}
-          onAnswered={() => undefined}
+          onSettled={() => undefined}
           onChanged={async () => undefined}
           renderPlanCard={(question) => (
             <EpisodePlanCardView

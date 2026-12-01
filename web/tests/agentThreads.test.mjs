@@ -42,6 +42,7 @@ import {
   threadTasksPath,
 } from "../src/agents/agentThreadsApi.ts";
 import { ApiError } from "../src/core/api.ts";
+import { turnFromHash } from "../src/core/graphTarget.ts";
 
 const thread = (overrides) => ({
   thread_id: "t",
@@ -124,6 +125,8 @@ test("a working thread reads live; an idle one reads how long ago it moved", () 
 test("an agent deep link round-trips and other hashes are not agent routes", () => {
   assert.deepEqual(parseAgentHash(agentThreadHash(null)), { threadId: null });
   assert.deepEqual(parseAgentHash(agentThreadHash("a b/c")), { threadId: "a b/c" });
+  assert.deepEqual(parseAgentHash(agentThreadHash("a", "op 1")), { threadId: "a" });
+  assert.equal(turnFromHash(agentThreadHash("a", "op 1")), "op 1");
   assert.equal(parseAgentHash("#/projects/p"), null);
   assert.equal(parseAgentHash("#/agent/%E0"), null);
 });

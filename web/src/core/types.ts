@@ -2147,7 +2147,7 @@ export interface AgentProfile {
 }
 
 export interface AgentRunConfig {
-  fast?: boolean;
+  fast: boolean;
   provider: ProviderId;
   model: string;
   reasoning: string;
@@ -4234,7 +4234,7 @@ export interface AgentThread {
   latest_operation_id: string | null;
   browser_requested: boolean;
   /** The member's agent pick, which every turn of the thread runs; null until one is made. */
-  agent: AgentRunConfig | null;
+  agent: (Omit<AgentRunConfig, "fast"> & { fast?: boolean }) | null;
   /** What this kind's agent can do, one line per capability of its granted verbs. */
   capabilities: string[];
 }

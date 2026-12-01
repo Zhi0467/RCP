@@ -181,7 +181,7 @@ function threadTurnRequest(submission: ConversationTurnSubmission): AgentThreadT
     ...(config.provider ? { provider: config.provider } : {}),
     ...(config.model ? { model: config.model } : {}),
     ...(config.reasoning ? { reasoning: config.reasoning } : {}),
-    fast: config.fast ?? false,
+    fast: config.fast,
     timezone: browserTimezone(),
   } as AgentThreadTurnRequest;
 }
@@ -228,7 +228,10 @@ function useThreadPicker(thread: AgentThread | null): { picker: AgentPicker; rel
         first,
         "",
       );
-      return { source, value: { provider: first, model, reasoning, run_on: machine.machine_id } };
+      return {
+        source,
+        value: { provider: first, model, reasoning, fast: false, run_on: machine.machine_id },
+      };
     };
     /** Without readiness the pick stays away and the backend picks the provider. */
     load()
@@ -578,7 +581,11 @@ export function useAgentThread({
    * stores no machine, so that pick runs on, and reads readiness from, the default's.
    */
   const config = thread.agent
-    ? { ...thread.agent, run_on: thread.agent.run_on || picker?.value.run_on || "" }
+    ? {
+        ...thread.agent,
+        fast: thread.agent.fast ?? false,
+        run_on: thread.agent.run_on || picker?.value.run_on || "",
+      }
     : (picker?.value ?? null);
   const after = async () => {
     if (alive.current) await refresh();

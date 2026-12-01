@@ -151,6 +151,7 @@ for (const width of [1000, 390]) {
     assert.equal(requests.filter((request) => request.path === "/api/start").length, 0);
     assert.equal(await page.getByRole("button", { name: "Branch from here" }).count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    assert.match(await originLink.getAttribute("href"), /turn=turn-1/);
     await originLink.click();
     await page.getByText("A retained answer", { exact: true }).waitFor();
     assert.deepEqual(errors, []);

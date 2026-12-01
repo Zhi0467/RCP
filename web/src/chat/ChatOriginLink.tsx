@@ -20,8 +20,9 @@ export function ChatOriginLink({
         projectId
           ? projectViewHash(projectId, origin.source_graph_target, "chats", {
               chatId: origin.source_chat_id,
+              turnId: origin.source_operation_id,
             })
-          : agentThreadHash(origin.source_chat_id)
+          : agentThreadHash(origin.source_chat_id, origin.source_operation_id)
       }
     >
       <CornerUpLeft size={12} aria-hidden="true" />

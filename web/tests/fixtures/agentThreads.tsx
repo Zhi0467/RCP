@@ -188,6 +188,7 @@ function Project() {
             setThreads((current) =>
               current.map((item) => (item.thread_id === changed.thread_id ? changed : item)),
             ),
+          reload: async () => undefined,
         }}
       />
     </main>

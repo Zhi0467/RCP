@@ -20,7 +20,7 @@ const { latestPersistedChatConfig } = await server.ssrLoadModule("/src/chat/chat
 const { taskRetryConfig, taskRetryRequestBody } =
   await server.ssrLoadModule("/src/taskRecovery.ts");
 
-const { fastToggleItem } = await server.ssrLoadModule("/src/chat/fastToggle.ts");
+const { FastToggle, runnableConfig } = await server.ssrLoadModule("/src/chat/fastToggle.tsx");
 
 const source = (fast) => ({
   provider_readiness: {},
@@ -29,24 +29,38 @@ const source = (fast) => ({
   ],
 });
 
-test("the menu offers Fast only when the shown model supports it, and toggles the pick", () => {
+test("the menu offers the Fast switch only when the shown model supports it", () => {
   for (const [model, supported, offered] of [
     ["fast", true, true],
     ["fast", false, false],
     ["", true, true],
   ]) {
     const config = { provider: "test", model, reasoning: "low", fast: true, run_on: "local" };
-    const picks = [];
-    const item = fastToggleItem(source(supported), config, "fast", false, (next) =>
-      picks.push(next),
+    const markup = renderToStaticMarkup(
+      React.createElement(FastToggle, {
+        source: source(supported),
+        config,
+        effectiveModel: "fast",
+        disabled: false,
+        pick() {},
+      }),
     );
-    assert.equal(item !== null, offered);
-    if (!item) continue;
-    assert.equal(item.checked, true);
-    assert.equal(item.data["data-fast-mode"], "on");
-    item.onSelect();
-    assert.equal(picks[0].fast, false);
+    assert.equal(markup.includes('data-fast-mode="on"'), offered);
+    assert.equal(markup.includes('type="checkbox"'), offered);
   }
+});
+
+test("a chat sends Fast only while the shown model supports it", () => {
+  for (const [supported, fast, sent] of [
+    [true, true, true],
+    [false, true, false],
+    [true, false, false],
+  ]) {
+    const config = { provider: "test", model: "fast", reasoning: "low", fast, run_on: "local" };
+    assert.equal(runnableConfig(source(supported), config, "").fast, sent);
+  }
+  const config = { provider: "test", model: "fast", reasoning: "low", fast: true, run_on: "local" };
+  assert.equal(runnableConfig(null, config, "").fast, false);
 });
 
 test("the agent chip shows a bolt only while fast is on, and the picker has no Fast field", () => {

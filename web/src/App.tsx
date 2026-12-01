@@ -3552,7 +3552,7 @@ function MemberApp({
                   provider: launchConfig.provider,
                   model: launchConfig.model || null,
                   reasoning: launchConfig.reasoning,
-                  fast: launchConfig.fast ?? false,
+                  fast: launchConfig.fast,
                 }
               : {}),
           },
@@ -5862,6 +5862,7 @@ function MemberApp({
                           revision: agentThreads.revision,
                           voice,
                           onThreadChanged: agentThreads.patch,
+                          reload: agentThreads.reload,
                         }
                       : null
                   }

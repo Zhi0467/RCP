@@ -861,9 +861,7 @@ function renderCards(cards) {
         React.createElement(ChatCardView, {
           key: card.key,
           card,
-          onDecided() {},
-          onResolved() {},
-          onAnswered() {},
+          onSettled() {},
           onChanged() {},
           renderPlanCard: (question) =>
             React.createElement("div", { "data-plan": question.question_id }),
