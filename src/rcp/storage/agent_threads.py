@@ -881,7 +881,12 @@ def _require_handoff_delivery(row: sqlite3.Row, record: AgentTaskRecord) -> None
 
 
 def migrate_agent_fast_mode(connection: sqlite3.Connection) -> None:
-    connection.execute("ALTER TABLE agent_threads ADD COLUMN agent_fast INTEGER NOT NULL DEFAULT 0")
+    if "agent_fast" not in {
+        row[1] for row in connection.execute("PRAGMA table_info(agent_threads)")
+    }:
+        connection.execute(
+            "ALTER TABLE agent_threads ADD COLUMN agent_fast INTEGER NOT NULL DEFAULT 0"
+        )
     for event in ("insert", "update", "delete"):
-        connection.execute(f"DROP TRIGGER resource_agent_threads_agent_threads_{event}")
+        connection.execute(f"DROP TRIGGER IF EXISTS resource_agent_threads_agent_threads_{event}")
     install_agent_thread_version(connection, "agent_threads", "ROW.user_id")

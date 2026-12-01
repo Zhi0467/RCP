@@ -115,8 +115,10 @@ def migrate_parent_first_questions(connection: sqlite3.Connection) -> None:
         ("details", "TEXT"),
         ("resolved_via", "TEXT"),
     )
+    present = {row[1] for row in connection.execute("PRAGMA table_info(questions)")}
     for name, declaration in columns:
-        connection.execute(f"ALTER TABLE questions ADD COLUMN {name} {declaration}")
+        if name not in present:
+            connection.execute(f"ALTER TABLE questions ADD COLUMN {name} {declaration}")
     migrate_question_holder_versions(connection, tuple(name for name, _ in columns))
     rows = connection.execute(
         "UPDATE questions SET withdrawn_readonly=1 WHERE state='pending' "
