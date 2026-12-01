@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { AgentConfigControls } from "../../src/core/AgentConfigControls";
+import { AgentConfigChip, AgentConfigControls } from "../../src/core/AgentConfigControls";
+import { fastToggleItem } from "../../src/chat/fastToggle";
 import type { AgentRunConfig } from "../../src/core/types";
+import { OverflowMenu } from "../../src/ui/OverflowMenu";
 import "../../src/styles.css";
 
 const models = [
@@ -14,6 +16,10 @@ const models = [
   },
   { id: "standard", label: "Standard", reasoning: ["low"], default_reasoning: "low", fast: false },
 ];
+const source = {
+  provider_readiness: {},
+  registry: [{ provider: "codex", label: "Codex", models }],
+};
 function Fixture() {
   const [value, setValue] = useState<AgentRunConfig>({
     provider: "codex",
@@ -21,17 +27,18 @@ function Fixture() {
     reasoning: "low",
     run_on: "local",
   });
+  const fast = fastToggleItem(source, value, "", false, setValue);
   return (
     <main style={{ padding: 12 }}>
-      <AgentConfigControls
-        project={{
-          provider_readiness: {},
-          registry: [{ provider: "codex", label: "Codex", models }],
-        }}
+      <AgentConfigChip
+        project={source}
         value={value}
-        onChange={setValue}
-        compact
+        open={false}
+        label="Chat agent"
+        onToggle={() => {}}
       />
+      <OverflowMenu label="Chat menu" items={fast ? [fast] : []} />
+      <AgentConfigControls project={source} value={value} onChange={setValue} compact />
       <output style={{ overflowWrap: "anywhere" }}>{JSON.stringify(value)}</output>
     </main>
   );

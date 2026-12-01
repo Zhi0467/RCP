@@ -709,31 +709,6 @@
   text-transform: none;
   width: 100%;
 }
-.agent-config-effort {
-  display: flex;
-  align-items: end;
-  gap: 9px;
-  min-width: 0;
-}
-.agent-config-effort > label:first-child {
-  flex: 1;
-  min-width: 0;
-}
-.agent-config-fields .agent-fast-mode {
-  align-self: end;
-  align-items: center;
-  display: flex;
-  gap: 7px;
-  height: 31px;
-}
-.agent-config-fields .agent-fast-mode input {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-}
-.agent-config-fields .agent-fast-mode > span {
-  margin: 0;
-}
 .agent-readiness {
   align-items: center;
   display: flex;
@@ -911,6 +886,10 @@ details[open] > .view-disclosure-summary > svg:last-child {
   padding: 6px 7px;
   resize: vertical;
   width: 100%;
+}
+.agent-config-chip-fast {
+  color: var(--cobalt-dark);
+  flex: none;
 }
 .agent-config-chip-count {
   align-items: center;
@@ -1418,6 +1397,10 @@ button.agent-provider-label {
 .agent-row-menu-list button:disabled {
   color: var(--faint);
   cursor: default;
+}
+.agent-row-menu-list .overflow-menu-check {
+  color: var(--cobalt-dark);
+  margin-left: auto;
 }
 .agent-list-error {
   color: var(--coral);

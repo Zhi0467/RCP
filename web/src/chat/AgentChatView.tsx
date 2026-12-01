@@ -184,6 +184,7 @@ import type {
   WorktreeIntegrationOption,
 } from "../core/types";
 import { launchProviderReady, profileRunConfig } from "../core/AgentConfigControls";
+import { fastToggleItem } from "./fastToggle";
 import { useSkillPicker } from "../core/SkillPicker";
 import { EMPTY_SKILL_SELECTION, skillInvocationFields } from "../core/skillPickerModel";
 import { AgentStatusStrip } from "./AgentStatusStrip";
@@ -1682,6 +1683,13 @@ export function AgentChatView({
       </button>
     </>
   );
+  const fastItem = fastToggleItem(
+    configSource,
+    config,
+    effectiveModel,
+    readOnly || pendingFork,
+    pickConfig,
+  );
   const headerMenu = (
     <ChatHeaderMenu
       link={feed || !project ? undefined : { projectId: project.id, chatId, graphTarget }}
@@ -1700,6 +1708,7 @@ export function AgentChatView({
         ...(!fixedConversation && !readOnly && onNewSession
           ? [{ label: "New session", onSelect: onNewSession }]
           : []),
+        ...(fastItem ? [fastItem] : []),
       ]}
     >
       {headerMenuItems}

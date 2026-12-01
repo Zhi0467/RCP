@@ -12,7 +12,7 @@ const server = await createServer({
   optimizeDeps: { noDiscovery: true },
 });
 after(() => server.close());
-const { AgentConfigControls, profileRunConfig } = await server.ssrLoadModule(
+const { AgentConfigChip, AgentConfigControls, profileRunConfig } = await server.ssrLoadModule(
   "/src/core/AgentConfigControls.tsx",
 );
 const { AgentTaskInspector } = await server.ssrLoadModule("/src/agents/AgentTaskInspector.tsx");
@@ -20,32 +20,57 @@ const { latestPersistedChatConfig } = await server.ssrLoadModule("/src/chat/chat
 const { taskRetryConfig, taskRetryRequestBody } =
   await server.ssrLoadModule("/src/taskRecovery.ts");
 
-test("the picker renders Fast only when the selected or effective model supports it", () => {
-  for (const [model, supported, shown] of [
+const { fastToggleItem } = await server.ssrLoadModule("/src/chat/fastToggle.ts");
+
+const source = (fast) => ({
+  provider_readiness: {},
+  registry: [
+    { provider: "test", models: [{ id: "fast", label: "Model", reasoning: ["low"], fast }] },
+  ],
+});
+
+test("the menu offers Fast only when the shown model supports it, and toggles the pick", () => {
+  for (const [model, supported, offered] of [
     ["fast", true, true],
-    ["standard", false, false],
+    ["fast", false, false],
     ["", true, true],
   ]) {
-    const markup = renderToStaticMarkup(
+    const config = { provider: "test", model, reasoning: "low", fast: true, run_on: "local" };
+    const picks = [];
+    const item = fastToggleItem(source(supported), config, "fast", false, (next) =>
+      picks.push(next),
+    );
+    assert.equal(item !== null, offered);
+    if (!item) continue;
+    assert.equal(item.checked, true);
+    assert.equal(item.data["data-fast-mode"], "on");
+    item.onSelect();
+    assert.equal(picks[0].fast, false);
+  }
+});
+
+test("the agent chip shows a bolt only while fast is on, and the picker has no Fast field", () => {
+  for (const fast of [false, true]) {
+    const value = { provider: "test", model: "fast", reasoning: "low", fast, run_on: "local" };
+    const chip = renderToStaticMarkup(
+      React.createElement(AgentConfigChip, {
+        project: source(true),
+        value,
+        open: false,
+        label: "Chat agent",
+        onToggle() {},
+      }),
+    );
+    assert.equal(chip.includes('data-fast-mode="on"'), fast);
+    const picker = renderToStaticMarkup(
       React.createElement(AgentConfigControls, {
-        project: {
-          provider_readiness: {},
-          registry: [
-            {
-              provider: "test",
-              models: [
-                { id: model || "fast", label: "Model", reasoning: ["low"], fast: supported },
-              ],
-            },
-          ],
-        },
-        value: { provider: "test", model, reasoning: "low", fast: true, run_on: "local" },
-        effectiveModel: "fast",
+        project: source(true),
+        value,
         onChange() {},
         compact: true,
       }),
     );
-    assert.equal(markup.includes('type="checkbox"'), shown);
+    assert.equal(picker.includes('type="checkbox"'), false);
   }
 });
 
@@ -95,25 +120,5 @@ test("profile, persisted pick and retry retain fast while old requests mean off"
     });
     assert.equal(config.fast, fast ?? false);
     assert.equal(taskRetryRequestBody(task, config).fast, fast ?? false);
-  }
-});
-
-test("a model without effort or fast controls leaves no empty picker group", () => {
-  for (const fast of [false, true]) {
-    const markup = renderToStaticMarkup(
-      React.createElement(AgentConfigControls, {
-        project: {
-          provider_readiness: {},
-          registry: [
-            { provider: "test", models: [{ id: "model", label: "Model", reasoning: [], fast }] },
-          ],
-        },
-        value: { provider: "test", model: "model", reasoning: "", fast: false, run_on: "local" },
-        onChange() {},
-        compact: true,
-      }),
-    );
-    assert.equal(markup.includes('class="agent-config-effort"'), fast);
-    assert.equal(markup.includes('type="checkbox"'), fast);
   }
 });

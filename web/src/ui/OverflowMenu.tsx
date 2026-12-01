@@ -1,4 +1,4 @@
-import { Ellipsis, type LucideIcon } from "lucide-react";
+import { Check, Ellipsis, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { popoverRows, rovingFocusTarget } from "../core/rovingFocus";
@@ -10,11 +10,16 @@ export interface OverflowMenuItem {
   disabled?: boolean;
   /** A note on hover, such as why the item's feature is unavailable. */
   title?: string;
+  /** A toggle row: it shows a check while on. */
+  checked?: boolean;
+  /** Stable `data-*` hooks for the row. */
+  data?: Record<`data-${string}`, string>;
   onSelect: () => void;
 }
 
 /** The menu's rows: its items, then the triggers of the pickers it holds, not their options. */
-const MENU_ROWS = "button[role=menuitem]:not(:disabled), button[aria-expanded]:not(:disabled)";
+const MENU_ROWS =
+  "button[role=menuitem]:not(:disabled), button[role=menuitemcheckbox]:not(:disabled), button[aria-expanded]:not(:disabled)";
 
 /**
  * A "⋯" button and its menu: items, then any inline controls. `portal` renders
@@ -102,13 +107,15 @@ export function OverflowMenu({
         next.focus();
       }}
     >
-      {items.map(({ label: name, icon: Icon, disabled, title, onSelect }) => (
+      {items.map(({ label: name, icon: Icon, disabled, title, checked, data, onSelect }) => (
         <button
           key={name}
           type="button"
-          role="menuitem"
+          role={checked === undefined ? "menuitem" : "menuitemcheckbox"}
+          aria-checked={checked}
           disabled={disabled}
           title={title}
+          {...data}
           onClick={() => {
             setOpen(false);
             onSelect();
@@ -116,6 +123,7 @@ export function OverflowMenu({
         >
           {Icon && <Icon size={14} aria-hidden="true" />}
           {name}
+          {checked && <Check className="overflow-menu-check" size={14} aria-hidden="true" />}
         </button>
       ))}
       {children}

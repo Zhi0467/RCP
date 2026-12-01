@@ -5,6 +5,7 @@ import {
   LockKeyhole,
   RefreshCw,
   TriangleAlert,
+  Zap,
 } from "lucide-react";
 import { useState, type ReactNode, type Ref } from "react";
 import {
@@ -153,6 +154,9 @@ export function AgentConfigChip({
       <span className="agent-config-chip-text">
         {[providerName, shownModel, effort].filter(Boolean).join(" · ")}
       </span>
+      {value.fast ? (
+        <Zap className="agent-config-chip-fast" size={12} aria-label="Fast" data-fast-mode="on" />
+      ) : null}
       {optionCount ? <strong className="agent-config-chip-count">{optionCount}</strong> : null}
       {readiness === undefined ? (
         <LoaderCircle className="spin" size={12} aria-label="Checking provider" />
@@ -243,7 +247,6 @@ export function AgentConfigControls({
   // What the select shows is what runs: the chosen model, else the backend's
   // exported effective model. An empty value with no known head shows blank.
   const shownModel = value.model || effectiveModel;
-  const supportsFast = models.find((model) => model.id === shownModel)?.fast ?? false;
   const modelChoices = modelOptions(models, shownModel);
   const reasoningChoices = reasoningOptions(models, shownModel, value.reasoning);
   const runtimeChoices = runtimeOptions(readiness, runtime?.value ?? "");
@@ -316,36 +319,21 @@ export function AgentConfigControls({
             ))}
           </select>
         </label>
-        {(reasoningChoices.length > 0 || supportsFast) && (
-          <div className="agent-config-effort">
-            {reasoningChoices.length > 0 && (
-              <label>
-                <span>Reasoning</span>
-                <select
-                  value={value.reasoning}
-                  disabled={locked}
-                  onChange={(event) => update({ reasoning: event.target.value })}
-                >
-                  {reasoningChoices.map(({ id, label }) => (
-                    <option value={id} key={id}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {supportsFast && (
-              <label className="agent-fast-mode">
-                <input
-                  type="checkbox"
-                  checked={value.fast ?? false}
-                  disabled={locked}
-                  onChange={(event) => update({ fast: event.target.checked })}
-                />
-                <span>Fast</span>
-              </label>
-            )}
-          </div>
+        {reasoningChoices.length > 0 && (
+          <label>
+            <span>Reasoning</span>
+            <select
+              value={value.reasoning}
+              disabled={locked}
+              onChange={(event) => update({ reasoning: event.target.value })}
+            >
+              {reasoningChoices.map(({ id, label }) => (
+                <option value={id} key={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
         )}
       </div>
       {!compact && (

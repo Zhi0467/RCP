@@ -317,8 +317,10 @@ hover. The Coach's Browser use sits at the bottom of its agent picker, starts on
 and is remembered per paper in this browser, since checking its own figures is
 part of coaching.
 
-The agent picker shows Fast beside reasoning effort only when the selected model
-supports it. Switching to an unsupported model clears Fast. Turn details show
+Fast is one toggle row in an agent view's ⋯ menu, offered only while the chat's
+model supports it; it shows a check when on and writes the chat's pick. The
+agent chip shows a bolt while Fast is on. The agent picker has no Fast field,
+and switching to an unsupported model clears Fast. Turn details show
 “Fast mode unavailable” and the provider's reason only when the turn requested fast
 mode and the provider reported it off; successful or unreported states add no notice.
 
