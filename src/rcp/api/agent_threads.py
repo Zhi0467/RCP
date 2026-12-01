@@ -315,6 +315,7 @@ def agent_thread_cards(
                 catalog,
                 project,
                 [question for question in relayable if question.question_id not in shown],
+                user_id,
             )
         )
     rows.sort(key=lambda row: row["created_at"], reverse=True)
@@ -401,7 +402,7 @@ def chat_dock(
                 "title": episode.presentation.title,
                 "source": source,
                 "link": _episode_link(project_id, episode.graph_target, episode.episode_id),
-                "questions": _relayed_rows(store, catalog, project, questions),
+                "questions": _relayed_rows(store, catalog, project, questions, user_id),
             }
             for episode, (_record, source, questions) in zip(episodes, children, strict=True)
         ],
@@ -418,6 +419,7 @@ def chat_dock(
                     question.origin.owner_kind == "chat" and question.origin.owner_id == chat_id
                 )
             ],
+            user_id,
         ),
     }
 
@@ -492,7 +494,11 @@ def _relayable_questions(store: AppStore, project_id: str, user_id: str) -> list
 
 
 def _relayed_rows(
-    store: AppStore, catalog: ProjectCatalog, project: ProjectRecord, asked: list[QuestionRecord]
+    store: AppStore,
+    catalog: ProjectCatalog,
+    project: ProjectRecord,
+    asked: list[QuestionRecord],
+    viewer_id: str,
 ) -> list[dict[str, Any]]:
     """Relayed question rows newest first, each naming its project and the chat or episode
     that asked."""
@@ -505,7 +511,12 @@ def _relayed_rows(
     rows = []
     for question in asked:
         episode = _newest_episode(store, question)
-        row = _serialize(store, question, continues=_answer_continues(store, question, episode))
+        row = _serialize(
+            store,
+            question,
+            viewer_id=viewer_id,
+            continues=_answer_continues(store, question, episode),
+        )
         rows.append(
             {
                 **row.model_dump(mode="json"),
@@ -632,7 +643,7 @@ def _asked_cards(
             )
             if question.state == "pending"
         ]
-        for row in _serialize_all(store, pending):
+        for row in _serialize_all(store, pending, viewer_id=user_id):
             if row.card is None or not row.can_answer or row.card["state"] == "parked":
                 continue
             project_id = row.card["action"]["project_id"]

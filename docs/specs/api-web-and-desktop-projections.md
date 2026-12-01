@@ -536,6 +536,8 @@ as `parked`.
 The response exposes `held_by`, `held_at`, `handed_by`, `answered_by` and
 `can_send_back`. Display `question` and `details` use the parent's replacements
 when present; `asked_question` and `asked_details` preserve replaced originals.
+A private parent's replacements come from its owner's context, so only that owner
+reads them; other members, and the project digest, see the original.
 `can_answer` requires human holding. Open-card watermarks include holder-change
 time; resource versions track holder and time. Parent-held rows are absent from
 dock reads, episode questions, Needs you, Runs health, Bulletin, digest and push.
@@ -543,7 +545,8 @@ Notification observation and delivery verify the current holder and hand-over
 occurrence. Legacy null holder times retain the original outbox identity.
 
 `POST .../questions/{question_id}/send-back` accepts an empty body and uses answer
-access gates. It refuses nonchildren (`question_not_child`), non-human holds
+access gates. It refuses nonchildren (`question_not_child`), another member's
+private parent (`question_private`), non-human holds
 (`question_with_agent`), closed/archived parents (`thread_closed`, `chat_archived`)
 and required continuation (`question_needs_continuation`). The transition removes
 the card from all member surfaces and invalidates its notification occurrence.

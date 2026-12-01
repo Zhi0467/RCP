@@ -123,7 +123,9 @@ def test_question_view_waiting_expires_and_resets_on_pending_round(tmp_path):
     question_id = handler(request, identity()).result["question_id"]
 
     def view():
-        return _serialize(execution.store, execution.store.get_question(question_id))
+        return _serialize(
+            execution.store, execution.store.get_question(question_id), viewer_id=human.user_id
+        )
 
     assert view().agent_waiting
     elapsed[0] = ASK_WAITING_FRESH_SECONDS

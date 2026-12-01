@@ -286,10 +286,32 @@ def append_question_attention(connection, row, created_at):
         created_at=created_at,
         payload={
             "active": active,
-            "title": (row["shown_question"] if "shown_question" in columns else None)
+            "title": (
+                row["shown_question"]
+                if "shown_question" in columns and not _private_parent(connection, row)
+                else None
+            )
             or row["question"],
             "deep_link": link,
         },
+    )
+
+
+def _private_parent(connection: sqlite3.Connection, row: sqlite3.Row) -> bool:
+    """A private parent's rewording stays out of the project-wide digest."""
+    from rcp.storage.episodes import EpisodeStoreMixin
+
+    if row["owner_kind"] != "episode" or row["shown_question"] is None:
+        return False
+    parent = EpisodeStoreMixin._episode_started_from_chats(connection, [row["owner_id"]]).get(
+        row["owner_id"]
+    )
+    return (
+        parent is not None
+        and connection.execute(
+            "SELECT 1 FROM agent_threads WHERE thread_id=?", (parent.chat_id,)
+        ).fetchone()
+        is not None
     )
 
 
