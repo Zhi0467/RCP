@@ -184,6 +184,27 @@ for (const width of [1440, 390]) {
       assert.deepEqual(archive?.body, { archived: true });
 
       await rows.nth(0).locator("[role=option]").click();
+      await spaceTurn.waitFor();
+      assert.equal(await rail.locator(".thread-row.is-branch").count(), 1);
+      const filters = page.locator(".space-agent .agent-list-filters");
+      await filters.locator('[data-filter="archived"]').click();
+      assert.equal(await rows.count(), 1);
+      await rows.nth(0).locator("[role=option]").click();
+      await grant.locator(".chat-origin-link").waitFor();
+      await grant.getByRole("button", { name: "Chat menu" }).click();
+      await Promise.all([
+        page.waitForRequest((request) => request.url().endsWith("/space-grant/archive")),
+        page.getByRole("menuitem").nth(1).click(),
+      ]);
+      assert.deepEqual(
+        writes.filter((write) => write.path === "/api/agent-threads/space-grant/archive").at(-1)
+          ?.body,
+        { archived: false },
+      );
+      await filters.locator('[data-filter="all"]').click();
+      assert.equal(await rail.locator(".thread-row.is-branch").count(), 2);
+
+      await rows.nth(0).locator("[role=option]").click();
       await spaceTurn.hover();
       await pip.getByRole("button", { name: "Branch from here" }).click();
       await page.getByRole("menuitem").click();

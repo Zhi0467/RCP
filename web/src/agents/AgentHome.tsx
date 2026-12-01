@@ -117,8 +117,12 @@ export function AgentHome({
           rows.map((row) => row.thread),
           threadId,
         );
-  const rail = rows.filter(
-    (row) => !row.branch || !row.thread.archived || row.thread.thread_id === open?.thread_id,
+  const [showArchived, setShowArchived] = useState(false);
+  const archivedCount = rows.filter((row) => row.branch && row.thread.archived).length;
+  const rail = rows.filter((row) =>
+    showArchived
+      ? row.branch && row.thread.archived
+      : !row.branch || !row.thread.archived || row.thread.thread_id === open?.thread_id,
   );
   const now = useMinuteClock();
   const showRail = narrow ? open === null : !folded;
@@ -149,6 +153,22 @@ export function AgentHome({
                 <PanelLeft size={16} />
               </button>
             </div>
+          </div>
+        )}
+        {(archivedCount > 0 || showArchived) && (
+          <div className="agent-list-filters" role="group" aria-label="Filter threads">
+            {([false, true] as const).map((archived) => (
+              <button
+                type="button"
+                key={String(archived)}
+                data-filter={archived ? "archived" : "all"}
+                aria-pressed={showArchived === archived}
+                onClick={() => setShowArchived(archived)}
+              >
+                {archived ? "Archived" : "All"}{" "}
+                <span>{archived ? archivedCount : rows.length - archivedCount}</span>
+              </button>
+            ))}
           </div>
         )}
         {error && !threads && (

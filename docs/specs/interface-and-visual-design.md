@@ -534,7 +534,9 @@ project-group links take precedence. The Projects tab opens `#/cards` in every
 space, so it stays an explicit link that never collides with `#/projects/<id>`.
 Agent has a left rail with the member's Space thread first, then each project
 thread. Each place's branch threads sit indented under its original, in the
-server's order; an archived branch leaves the rail unless it is open. Rows show
+server's order; an archived branch leaves the rail unless it is open, and an
+All/Archived filter appears while any is archived. Archived lists those branches,
+which open and restore from their chat menu. Rows show
 the agent name, the project or Space (originals only), and a mark. The original
 Space row always shows the Space icon; every other row shows a spinner while
 live, a needs-you mark, an unread dot, or at rest the chat icon. Every row ends with live or the time since it last moved,
