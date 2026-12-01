@@ -389,6 +389,10 @@
 .chat-dock.workspace .agent-chat-view-line:has(.chat-turn-details) {
   position: relative;
 }
+.chat-dock.workspace .agent-chat-view-line.agent:has(> .chat-line-time),
+.chat-dock.workspace .agent-chat-view-line.agent:has(> .chat-answer-annotations > *) {
+  margin-bottom: 40px;
+}
 .chat-dock.workspace .chat-answer-annotations:has(> .chat-turn-details),
 .chat-dock.workspace .chat-answer-annotations:has(> .chat-turn-branch-anchor) {
   gap: 6px;
@@ -1317,7 +1321,7 @@ button.approval-head {
   color: var(--accent-ink);
 }
 
-/* A finished turn's branch icon opens a one-item card under it, like a row menu. */
+/* A finished turn's branch icon opens a one-item card above it, over its own answer. */
 .chat-turn-branch-anchor {
   display: inline-flex;
   position: relative;
@@ -1327,7 +1331,9 @@ button.approval-head {
 }
 .turn-branch-menu {
   animation: agent-pop-in 0.16s ease-out;
+  bottom: calc(100% + 4px);
   right: -3px;
+  top: auto;
   white-space: nowrap;
   z-index: 20;
 }

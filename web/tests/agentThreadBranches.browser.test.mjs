@@ -320,3 +320,42 @@ test("the last turn's branch menu and its failure stay in view at 390px", async 
     await page.close();
   });
 });
+
+for (const width of [1440, 390]) {
+  test(`a turn's branch icon sits with its own answer and its menu clears the next prompt at ${width}px`, async () => {
+    await withFixture(async (browser, base) => {
+      const page = await browser.newPage({ viewport: { width, height: 844 } });
+      await mockBranches(page, []);
+      await page.route(/\/api\/agent-threads\/space\/tasks\/[^/]+$/, (route) => {
+        const op = new URL(route.request().url()).pathname.split("/").at(-1);
+        return route.fulfill({ json: { ...settled(op), can_branch: true } });
+      });
+      await page.route("**/api/agent-threads/space/transcript", (route) =>
+        route.fulfill({
+          json: transcript("space", [
+            message("a1", "user", "First question", "op-a"),
+            message("a2", "assistant", "First answer.", "op-a"),
+            message("b1", "user", "Second question", "op-space"),
+            message("b2", "assistant", "Second answer.", "op-space"),
+          ]),
+        }),
+      );
+      await page.goto(`${base}#/agent/space`);
+      const first = page.locator('.agent-chat-view-line.agent[data-task-id="op-a"]');
+      const icon = first.locator(".chat-turn-branch");
+      await icon.waitFor({ state: "attached" });
+      await first.hover();
+      const next = page.locator('.agent-chat-view-line.human[data-task-id="op-space"]');
+      const [answer, mark, prompt] = await Promise.all(
+        [first.locator(".chat-markdown, .agent-chat-view-text").first(), icon, next].map((part) =>
+          part.boundingBox(),
+        ),
+      );
+      assert.ok(mark.y - (answer.y + answer.height) < prompt.y - (mark.y + mark.height));
+      await icon.click({ force: true });
+      const menu = await page.locator(".turn-branch-menu").boundingBox();
+      assert.ok(menu.y + menu.height <= prompt.y);
+      await page.close();
+    });
+  });
+}
