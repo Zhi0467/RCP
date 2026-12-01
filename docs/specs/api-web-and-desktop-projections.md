@@ -523,8 +523,7 @@ include predecessor questions without changing their origin, excluding pending
 parent-held questions. Each question
 publishes its id, owner and asking operation, origin capability, text, choices,
 multiple-selection flag, state, answer, chosen choices, human resolver and time,
-creation time, `withdrawn_readonly`, `relays_question_id` (the child question a
-relay copy relays), the server's `can_answer` offer,
+creation time, `withdrawn_readonly`, the server's `can_answer` offer,
 `answer_continues`, and `agent_waiting`. `answer_continues` is `turns` on the last
 open card of an episode that ended other than by Stop, `ending` while that
 episode still settles, and otherwise null. The latter is true for an open, non-withdrawn question whose last
@@ -621,8 +620,7 @@ matching the asking turn's capability: Work, or Discuss for a question a
 historical Discuss turn asked.
 Experiment and Auto-research detail show the same cards; a `turns` card adds an
 **Add turns** field beside Answer, and cards a Stop withdrew retain their history
-with an **Episode ended** state. A relay copy withdrawn because its child
-question resolved shows **Answered on the run**. Chat and episode views select
+with an **Episode ended** state, as do legacy relay copies. Chat and episode views select
 questions from the shared project resource, refreshed by its watermark,
 including an episode's status or ending change, and invalidated by question
 commands. Fresh pending rounds show a cobalt **Agent is waiting**

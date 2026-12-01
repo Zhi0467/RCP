@@ -510,9 +510,10 @@ export function useAgentThread({
     if (anchor && linesRef.current)
       linesRef.current.scrollTop += anchor.row.getBoundingClientRect().top - anchor.top;
   }, [linesRef, turnTasks]);
-  const triedTurns = useRef(new Set<string>());
+  /** A newer turn can end an older turn's branchability, so each read names the latest it saw. */
+  const readAtLatest = useRef(new Map<string, string | null>());
   useEffect(() => {
-    triedTurns.current.clear();
+    readAtLatest.current.clear();
   }, [revision]);
   const latestId = latest?.operation_id ?? null;
   useEffect(() => {
@@ -520,13 +521,10 @@ export function useAgentThread({
     if (!owner) return;
     const wanted = [...nearTurns].filter(
       (id) =>
-        historyTurnIds.has(id) &&
-        id !== latestId &&
-        !turnTasks.has(id) &&
-        !triedTurns.current.has(id),
+        historyTurnIds.has(id) && id !== latestId && readAtLatest.current.get(id) !== latestId,
     );
     if (!wanted.length) return;
-    for (const id of wanted) triedTurns.current.add(id);
+    for (const id of wanted) readAtLatest.current.set(id, latestId);
     void Promise.all(wanted.map((id) => owner.loadTask(id).catch(() => null))).then((loaded) => {
       const settled = loaded.filter((task): task is AgentTask => Boolean(task?.settled));
       if (!settled.length || !alive.current) return;

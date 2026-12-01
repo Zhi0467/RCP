@@ -75,7 +75,6 @@ class QuestionResponse(BaseModel):
     resolved_by: AuthorizedHuman | None
     resolved_at: str | None
     withdrawn_readonly: bool
-    relays_question_id: str | None = None
     can_answer: bool
     agent_waiting: bool
     # "turns": answering continues the ended episode and names its turns;
@@ -154,7 +153,13 @@ def _hides_parent_wording(store: AppStore, question: QuestionRecord, viewer_id: 
     return owner is not None and owner != viewer_id
 
 
-def _send_back_refusal(store: AppStore, question: QuestionRecord, viewer_id: str) -> str | None:
+def _send_back_refusal(
+    store: AppStore,
+    question: QuestionRecord,
+    viewer_id: str,
+    continues: Literal["turns", "ending"] | None | Literal[False] = False,
+) -> str | None:
+    """``continues`` is the caller's judgment of `_answer_continues`; False means unjudged."""
     parent = _parent_chat(store, question)
     if parent is None:
         return "question_not_child"
@@ -164,7 +169,9 @@ def _send_back_refusal(store: AppStore, question: QuestionRecord, viewer_id: str
         return "question_with_agent"
     if refusal := store.chat_turn_refusal(question.origin.project_id, parent.chat_id):
         return refusal
-    if _answer_continues(store, question, _newest_episode(store, question)) is not None:
+    if continues is False:
+        continues = _answer_continues(store, question, _newest_episode(store, question))
+    if continues is not None:
         return "question_needs_continuation"
     return None
 
@@ -201,7 +208,7 @@ def _serialize_all(
             question,
             viewer_id,
             cards.get(question.question_id),
-            continues if question.question_id == continues_id else None,
+            continues if question.question_id == continues_id else False,
         )
         for question in questions
     ]
@@ -239,7 +246,7 @@ def _response(
     question: QuestionRecord,
     viewer_id: str,
     card: dict[str, Any] | None,
-    continues: Literal["turns", "ending"] | None,
+    continues: Literal["turns", "ending"] | None | Literal[False],
 ) -> QuestionResponse:
     if card is not None and card["state"] == "expired" and question.state == "pending":
         # Reading the cards just expired this one and answered its question.
@@ -263,7 +270,7 @@ def _response(
         asked_question=question.question if shown_question is not None else None,
         asked_details=question.details if shown_details is not None else None,
         answered_by=(question.resolved_via or "human") if question.state == "answered" else None,
-        can_send_back=_send_back_refusal(store, question, viewer_id) is None,
+        can_send_back=_send_back_refusal(store, question, viewer_id, continues) is None,
         owner_kind=question.origin.owner_kind,
         owner_id=question.origin.owner_id,
         operation_id=question.origin.operation_id,
@@ -274,7 +281,7 @@ def _response(
         agent_waiting=(
             _can_answer(question) and store.question_activity.is_waiting(question.question_id)
         ),
-        answer_continues=continues,
+        answer_continues=continues or None,
     )
 
 

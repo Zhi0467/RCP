@@ -106,9 +106,7 @@ export function QuestionCard({
       <header className="question-header">
         <span className="question-state">
           {question.withdrawn_readonly
-            ? question.relays_question_id
-              ? "Answered on the run"
-              : "Episode ended"
+            ? "Episode ended"
             : open
               ? question.agent_waiting
                 ? "Agent is waiting"
