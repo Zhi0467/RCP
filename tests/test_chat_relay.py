@@ -225,7 +225,7 @@ def test_dock_bounds_ended_runs_and_keeps_every_open_one(questions_api, monkeypa
     assert rows["newest"]["title"] == rows["newest"]["episode"]["presentation"]["title"]
 
 
-def test_dock_buckets_are_disjoint_and_space_skips_what_a_thread_shows(questions_api) -> None:
+def test_card_buckets_are_disjoint_and_space_skips_what_a_thread_shows(questions_api) -> None:
     _app, client, store, project_id = questions_api
     thread_id = _project_thread(client)["thread_id"]
     _chat_turn(store, project_id, thread_id, "thread-turn")
@@ -235,6 +235,9 @@ def test_dock_buckets_are_disjoint_and_space_skips_what_a_thread_shows(questions
     mine = _question(store, project_id, owner_kind="episode", owner_id="mine", key="mine")
     shared = _question(store, project_id, owner_kind="episode", owner_id="shared-run", key="shared")
     own = _question(store, project_id, owner_id=thread_id, key="own")
+    assert (mine.held_by, shared.held_by) == ("parent", "parent")
+    for child in (mine, shared):
+        store.escalate_question(child.question_id)
 
     def ids(rows: list[dict]) -> set[str]:
         return {row["question_id"] for row in rows}
