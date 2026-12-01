@@ -371,7 +371,6 @@ def test_conversation_requests_carry_mode_and_nothing_else_authorizes_the_graph(
         "run_truth_scope": None,
         "model": None,
         "reasoning": None,
-        "fast": False,
         "run_on": None,
         "chat_scope": "node",
         "node_id": None,

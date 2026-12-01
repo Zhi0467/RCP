@@ -272,7 +272,7 @@ def append_space_message(
         "provider": request.provider,
         "model": request.model,
         "reasoning": request.reasoning,
-        "fast": request.fast,
+        "fast": bool(request.fast),
         "executionMachine": "local",
         "nativeSessionId": session_id,
     }

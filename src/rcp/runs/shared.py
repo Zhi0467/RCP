@@ -1104,7 +1104,7 @@ async def _stream_agent_events(
             cwd=workspace,
             model=request.model,
             reasoning=request.reasoning,
-            fast=request.fast,
+            fast=bool(request.fast),
             session_id=session_id,
             **fork,
             read_dirs=read_dirs,

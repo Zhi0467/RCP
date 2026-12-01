@@ -844,7 +844,7 @@ def _project_delivered_handoff_messages(store: AppStore, catalog: ProjectCatalog
                             "provider": request.provider,
                             "model": request.model,
                             "reasoning": request.reasoning,
-                            "fast": request.fast,
+                            "fast": bool(request.fast),
                             "executionMachine": request.run_on,
                         }
                     ],

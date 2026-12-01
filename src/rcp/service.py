@@ -1059,7 +1059,7 @@ class RunRequest(BaseModel):
     run_truth_scope: list[str] | None = None
     model: str | None = None
     reasoning: str | None = None
-    fast: bool = False
+    fast: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     run_on: str | None = None
     chat_scope: Literal["node", "project"] = "node"
     node_id: str | None = None
@@ -2935,7 +2935,7 @@ class ProjectService:
         profile: AgentSurfaceConfig,
     ) -> AgentSurfaceConfig:
         """Fill an unnamed model with the first model the provider CLI vendors on that machine,
-        and drop an effort that a named catalogued model does not take.
+        and drop an effort or Fast mode that the catalogued model does not take.
 
         There is no "provider default" choice: a profile or request that names no
         model runs the head of the catalog the readiness probe already collected.
@@ -2950,11 +2950,14 @@ class ProjectService:
             return profile
         if profile.model:
             named = next((m for m in readiness.models if m.id == profile.model), None)
+            filled: dict[str, object] = {}
             if named is not None and not named.reasoning and profile.reasoning:
-                return profile.model_copy(update={"reasoning": ""})
-            return profile
+                filled["reasoning"] = ""
+            if named is not None and profile.fast and not named.fast:
+                filled["fast"] = False
+            return profile.model_copy(update=filled) if filled else profile
         head: ModelChoice = readiness.models[0]
-        filled: dict[str, object] = {"model": head.id}
+        filled = {"model": head.id}
         # The effort was chosen without a model; keep it only if the head accepts it,
         # and trust the catalog's default only when the head's own list contains it.
         # A head with no efforts takes none, as the model picker stores it.
@@ -2966,6 +2969,8 @@ class ProjectService:
                 if head.default_reasoning in head.reasoning
                 else head.reasoning[0]
             )
+        if profile.fast and not head.fast:
+            filled["fast"] = False
         return profile.model_copy(update=filled)
 
     def assemble_chat(self, request: RunRequest) -> ChatContext:
