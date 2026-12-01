@@ -399,6 +399,11 @@ async function recordCardMotion(page) {
         height: frame.getBoundingClientRect().height,
         badge: card?.querySelector(".question-state")?.textContent,
         animations: card?.getAnimations().length ?? 0,
+        easing: frame
+          .getAnimations()
+          .some(
+            (motion) => motion.transitionProperty === "height" && motion.playState === "running",
+          ),
       });
       if (window.cardMotion.running) requestAnimationFrame(() => setTimeout(sample));
     };
@@ -465,11 +470,13 @@ test("Start keeps one card that shows it is busy, then eases into its run", asyn
       assert.ok(motion.samples.every((sample) => sample.animations === 0));
       const heights = motion.samples.map((sample) => sample.height);
       const drop = heights[0] - heights.at(-1);
-      const steps = heights.slice(1).map((height, index) => heights[index] - height);
+      const swapped = motion.samples.findIndex((sample) => sample.badge !== "Needs you");
       assert.ok(drop > 100, `the card shrank only ${drop}px`);
+      assert.equal(heights[swapped], heights[0], `the run painted at its own height first`);
+      assert.ok(motion.samples.some((sample) => sample.easing));
       assert.ok(
-        steps.every((step) => step > -1 && step < drop / 2),
-        `the card jumped: ${heights.join(", ")}`,
+        heights.slice(1).every((height, index) => height <= heights[index] + 1),
+        `the card grew back: ${heights.join(", ")}`,
       );
       await noSidewaysScroll(page);
     });
