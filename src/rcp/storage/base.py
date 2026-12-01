@@ -3259,9 +3259,19 @@ class AppStoreBase:
 
         cls._ensure_column(connection, "graph_runs", "native_cut_point", "TEXT")
         compare_added_column(connection, "resource_graph_runs_update", "native_cut_point")
+        cls._unarchive_original_threads(connection)
+
+    @staticmethod
+    def _unarchive_original_threads(connection: sqlite3.Connection) -> None:
+        """An original thread never archives; only its branches do."""
+        originals = "(SELECT thread_id FROM agent_threads WHERE is_default = 1)"
         connection.execute(
-            "UPDATE chat_display SET archived_at = NULL WHERE chat_id IN "
-            "(SELECT thread_id FROM agent_threads WHERE is_default = 1)"
+            "UPDATE chat_display SET archived_at = NULL, archived_user_id = NULL "
+            f"WHERE chat_id IN {originals}"
+        )
+        connection.execute(
+            f"DELETE FROM chat_display WHERE chat_id IN {originals} "
+            "AND title IS NULL AND archived_at IS NULL AND focus IS NULL"
         )
 
     @classmethod

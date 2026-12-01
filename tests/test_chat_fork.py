@@ -695,7 +695,14 @@ def test_cut_migration_unarchives_only_defaults(manifest, tmp_path):
             "INSERT INTO agent_threads(thread_id,user_id,kind,project_id,created_at,is_default) VALUES(?,?,'project',?,?,1)",
             (source_id, user_id, app.state.default_project_id, store.now()),
         )
-        connection.execute("UPDATE chat_display SET archived_at='2026-01-01'")
+        connection.execute(
+            "INSERT INTO chat_display(project_id,chat_id,archived_user_id,archived_at) "
+            "VALUES(?,?,?,'2026-01-01') ON CONFLICT DO NOTHING",
+            (app.state.default_project_id, source_id, user_id),
+        )
+        connection.execute(
+            "UPDATE chat_display SET archived_at='2026-01-01', archived_user_id=?", (user_id,)
+        )
         trigger = connection.execute(
             "SELECT sql FROM sqlite_master WHERE name='resource_graph_runs_update'"
         ).fetchone()[0]
@@ -713,7 +720,8 @@ def test_cut_migration_unarchives_only_defaults(manifest, tmp_path):
         )
         assert (
             connection.execute(
-                "SELECT COUNT(*) FROM chat_display JOIN agent_threads ON chat_id=thread_id WHERE is_default=1 AND archived_at IS NOT NULL"
+                "SELECT COUNT(*) FROM chat_display WHERE chat_id=? AND title IS NULL",
+                (source_id,),
             ).fetchone()[0]
             == 0
         )
