@@ -175,6 +175,7 @@ def thread_projections(
         rows.append(
             {
                 "thread_id": thread_id,
+                "is_default": thread.is_default,
                 "kind": thread.kind,
                 "project_id": thread.project_id,
                 "project_name": project_name,

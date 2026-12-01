@@ -55,13 +55,16 @@ work on main or a graph branch; continuations retain their admitted graph target
 A task counts as a thread's turn only when its chat, kind, scope and authorizing member all match
 the thread (`bound_thread` in `storage/agent_threads.py`); member memory, the
 `projects`, `schedule` and approval-card grants, Space controls and handoff
-claims all use it. Loss of membership closes that project thread; after rejoining,
-the next list or command reopens it. The browser loads and polls the thread list only while the Space
-Agent view, a project's Agents view, or a voice session is active.
-Private project threads may be archived and restored under the ordinary
+claims all use it. Loss of membership closes every thread of that project; after
+rejoining, the next list or command reopens threads closed for `access_lost`. The
+browser loads and polls the thread list only while the Space Agent view, a
+project's Agents view, or a voice session is active.
+Private project and Space branches may be archived and restored under the ordinary
 [conversation archive](#conversation-archive) rules. Listing threads preserves
 archive state, including when membership returns. It takes the write lock only
-when a default thread is missing or closed.
+when a default thread is missing or closed, or a member project has an
+`access_lost` branch. Reopening preserves archives, cancelled watchers and disabled
+schedules. Thread rows expose `is_default`.
 
 **The Space thread owns no project lifecycle.** It reads across the member's
 projects. It writes files and Patches only for projects whose state and base
@@ -81,6 +84,12 @@ threads also shows in the dock above the Space thread's composer, beside the
 Space thread's own, and a tap there acts in its project. The Space prompt
 raises a card when one fits, hands off a decision no card kind covers, and
 never describes a card that `ask` did not return.
+
+Project defaults read project-wide relays; project branches read their own cards
+and child-episode cards. The default Space thread retains the member-wide relay
+but includes only its own Space cards. A Space branch reads only cards it asked;
+its cards are never relayed into the default. A Space branch may hand off to a
+project default, and the report returns to the originating branch.
 
 **The Space relay shows what runs and what asks the member.** It covers
 Experiment and Auto-research episodes in the member's projects, whoever started
@@ -514,8 +523,9 @@ watcher. One store admission check refuses every new turn or wake into an
 archived conversation or closed private thread, including watcher and schedule
 wakes. Answering a question or approval card there is refused before the answer
 is stored. Closing a private thread stops its watchers; reopening does not re-arm
-them. A project's [nightly consolidation](graph-consolidation-and-lessons.md) chat
-cannot be archived. The next nightly claim clears an archive flag an older release
+them. Default private threads cannot be archived; migration 100 clears their old
+archive flags. A project's [nightly consolidation](graph-consolidation-and-lessons.md)
+chat cannot be archived. The next nightly claim clears an archive flag an older release
 left on it. Neither archive nor Restore changes the native session. The shared
 [composer](interface-and-visual-design.md#conversation-composer) owns Restore.
 
@@ -591,64 +601,51 @@ reuse them.
 
 ### Branch this chat
 
-A member can create a new conversation on a new graph branch forked at the
-source conversation's current target and head, or on an existing non-archived
-branch (including main when leaving a branch). The source conversation and its
-stage stay unchanged. The new conversation keeps the source's visibility and,
-for a private source, its owner; it is an additional private thread, never the
-member's default. Creation records the source chat, its latest operation,
-source graph target, title and launch profile; it launches no provider. An active,
-paused, imported or unusable latest session cannot seed a branch, and the client
-checks this before it creates a new graph branch for the chat. The request carries
-a client id that names the new chat, so a retried request returns the same chat.
-The new, initially empty conversation is immediately readable and listed on its
-own target, which ordinary admission keeps fixed. A node conversation keeps its
-node when that node exists on the target; otherwise the new chat has project
-scope while retaining the native conversation context. A chat without a native
-session of its own, such as a branched chat before its first turn, cannot branch.
-A chat whose latest session the provider dropped, or RCP swept after its
-retention ([provider session retention](providers-and-containment.md#provider-session-retention)),
-is refused with the code `chat_session_expired`; a new conversation on the branch
-is the way forward.
+A member can branch an ordinary settled turn of a node chat, project chat, private
+project thread or private Space thread. Creation pins `operation_id`, keeps that
+turn's graph target and launch profile, and launches nothing. A replay of the same
+`request_id` returns the same conversation; reusing it for another turn returns
+409 `chat_branch_request_reused`. Ineligible creation returns 422
+`chat_turn_not_branchable`; an expired session returns 422 `chat_session_expired`.
+The new conversation shows only its origin link, not inherited messages. Private
+branches keep their member and place and are never defaults. A missing source
+node on the current target makes the new conversation project-scoped.
 
-Its first human message forks the source chat's latest session as it stands when
-that message is admitted, with that turn's provider, model, reasoning and machine;
-the same usability rules apply again then. Admission records the source session,
-its cwd, its execution machine id and the source chat's latest turn on the
-turn. From then on the new chat never takes newer source state: Retry and later
-messages before it has a session carry that record, and an attempt on another
-machine fails. Fork failure fails
-the turn and leaves Retry available; it never falls back to a fresh session. Once
-the source chat admits a newer turn or loses that session, a carried fork is
-refused before launch (`chat_fork_source_moved` or `chat_fork_source_unavailable`)
-as a failed turn without Retry, because the provider can only fork the source's
-live state. The launch rechecks this just before the provider starts, so a queued
-or slow-starting fork fails the same way, without Retry, instead of taking newer
-source turns. When the provider first names the forked session, the same check runs
-again in the transaction that would record it; a refusal fails the turn the same way
-and never records that session, so a source turn admitted during startup is never
-inherited. The failed turn shows the code's shared human reason, as the composer
-does for a refused admission. Offline restore detaches a fork that has no session yet, so the new
-chat's next message starts a fresh session like any restored chat; its origin
-link remains. Once the provider reports the new native
-session, later attempts and turns, including a Retry after Pause, resume that
-session normally. The fork turn replaces the inherited master, which states the
-graph target as every chat master does, and on that turn alone adds a fork note
-naming the admitted target. The note tells the agent that the inherited
-transcript's graph, Bulletin channel, roster, mentions and paths belong to the
-source. Every other branch-scoped fact (branch read pointers, Bulletin snapshot
-and roster, agent name, questions, workspace and command client) is rendered each
-turn from the new chat's own task.
-**Why:** the provider transcript is the only place a stale branch can come from.
+The pinned turn must have a usable native session and stage, must not be an
+origin-bound artifact edit, imported history or recovery-abandoned, and must not
+use Antigravity. A recorded cut point permits branching even after the source
+continues. Without a cut, the pinned turn must remain the session's last turn,
+including queued and running continuations, ordered by creation time and row id.
+Artifact edits and rows naming the session only as a fork source do not advance
+it. Session-drop receipts on the pinned row or the newest row naming that session,
+and session sweeps, make it unavailable.
 
-The entry point is "Branch this chat" in the chat header's menu. It opens the
-branch picker, listing branches to move to and New branch, without merge, rename,
-or archive. The top bar's picker names the new chat's target; the transcript's
-first line links back to the source chat, named by the source's current title, or
-by the title recorded at creation once the source is gone.
-Origin metadata remains available after the new chat has its own turns. Browser consent remains the new chat's own preference.
-The fork turn always states that preference, even when off, because the forked
-session may still hold the source's grant; later turns state it only when it changes.
+First-message admission, launch and the first child-session checkpoint all
+recheck the pinned source. Without a cut, advancement refuses
+`chat_fork_source_moved`; a lost carried source refuses
+`chat_fork_source_unavailable`. Creation and first-message admission report an
+expired source as `chat_session_expired`. A provider rejection fails the turn and
+retains Retry at the same cut. No failure falls back to a fresh session. Once the
+provider names its child session, later turns and retries resume the child.
+A fork runs on the source's execution machine with its own stage.
+
+Pre-change pending forks keep their recorded target, even when different from
+the source. Already admitted old forks keep their admission-time source turn;
+the fork note uses that turn's completion time. They have no cut and therefore
+obey the session-last check. Existing forks and retired-field records remain readable. Offline restore detaches pending
+fork intent while retaining the origin link; its next message starts fresh.
+
+The first fork turn replaces the inherited master and sends `conversation_fork`
+data: source title, pinned completion time, and both recorded targets. Its note
+states whether the target is the same, requires reading its current state, and
+assigns no source watchers, schedules, questions, plan cards, child episodes or
+handoffs to the new conversation. Workspace, code worktree, artifacts, command
+client, name and Bulletin identity belong to the new conversation. A Space fork
+includes the note as a session-start turn part without graph-target lines. Browser
+consent remains the new chat's preference and is restated on the fork turn.
+
+Task views offer `can_branch` for succeeded usable-looking rows with a cut or the
+last listed turn of their session; creation remains the authoritative gate.
 
 A generic `watcher_wake` is a new logical turn, clears handoffs and uses the wake
 prompt node. Experiment and child wakes keep their own policies. Shared master

@@ -597,6 +597,7 @@ async def finalize_recorded_discuss_result(
     write_recorded_patch(context.workspace, context.remote_stage, recorded)
     for frame in absorb_recorded_events(context.outcome, verdict):
         yield frame
+    execution.native_cut_point = context.outcome.cut_point
     for frame in _settle_discuss_outcome(context, recorded=recorded):
         yield frame
 

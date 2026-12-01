@@ -290,6 +290,7 @@ class AgentTaskExecution:
     #: event text can never supply it.
     turn_outcome: TurnOutcome | None = None
     project_results: dict[str, str] | None = None
+    native_cut_point: str | None = None
     #: Set when a stage read or host probe during this run failed because the
     #: host could not be reached, rather than because a deliverable was bad or a
     #: setting refused. Only the read that failed knows which happened, and by
@@ -2583,6 +2584,7 @@ class BackgroundAgentTasks:
                 applied_revision=outcome.applied_revision,
                 result=result,
                 remote_pid_file=remote_pid_file,
+                native_cut_point=execution.native_cut_point,
             )
 
     def _bound_machine(self, operation_id: str, request: AgentTaskRequest) -> str:
@@ -2628,7 +2630,11 @@ class BackgroundAgentTasks:
         record_refusal(
             execution,
             provider=provider or "",
-            session_id=request.session_id or getattr(request, "fork_session_id", None),
+            session_id=(
+                current.native_session_id
+                if (current := self.store.agent_task(operation_id)) is not None
+                else request.session_id
+            ),
             machine_id=machine_id,
             host=host,
             error=error,

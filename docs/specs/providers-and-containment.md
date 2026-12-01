@@ -168,30 +168,39 @@ failing the human's turn. The capability, stage and scope do not change.
 Binding it to a session would prevent configuration changes taking effect on
 resume. The prompt-delivery boundary prevents fallback from duplicating work.
 
-A branched chat's first message records the source chat's latest native session
-on its turn when that message is admitted; the **Branch this chat** action itself
-records only the origin
-([lifecycle](conversations-episodes-and-watchers.md#branch-this-chat)). The launch
-carries that fork fact separately from normal resume identity; it retains the
-source provider, model, reasoning and execution machine and uses the new chat's own stage and graph target. The source cwd is the
-one the source's own launches used (a remote stage's workspace; a local stage's
-recorded layout). The launcher validates the fork contract once (no resume, a
-source cwd, a supervised remote host) before building a command; the execution
-host prepares the fork, and provider commands receive only the session id. Like a
-resume, a fork uses the profile's current runtime. Provider profiles
-render Codex `thread/fork` (with `excludeTurns: true`) or `exec fork`, Claude
-`--resume … --fork-session`, and OpenCode `--session … --fork`. The returned
-native session must differ from the source; subsequent turns resume that new
-identity. A failed fork keeps its source binding, except for the explicit Codex
-transcript refusal recovery below.
+A branched chat pins a source turn, whose native session, cwd and execution
+machine are carried at first-message admission. Launch reads the immutable
+`native_cut_point` from that pinned row, separately from normal resume identity.
+It retains the source provider, model and reasoning, using the new conversation's
+own stage and recorded graph target. Admission and launch follow
+[Branch this chat](conversations-episodes-and-watchers.md#branch-this-chat).
 
-Before Claude launches, its session-format owner copies the source transcript
-into the new cwd's native project directory on the execution host. The source
-transcript and stage remain untouched. Once the source chat admits a newer turn,
-a carried fork is refused rather than retried (`chat_fork_source_moved`). The
-ordinary continuation prompt names the new graph target and refreshes its staged context;
-branching onto an existing target also warns that its graph may differ from the
-conversation's previous context.
+Provider events carry optional `cut_point` through both live and journal bridges.
+Consumers capture the last non-empty cut before filtering events. Only successful
+completion persists it on `graph_runs`; later correction passes replace earlier
+cuts. Claude captures top-level assistant UUIDs and adds `--resume-session-at` to
+`--resume … --fork-session`. Its execution-host transcript copy drops a partial
+last line and reuses an existing copy. Codex app-server captures the completed
+turn id and supplies `lastTurnId` to `thread/fork`. Exec records no cut and refuses
+a cut fork. Compaction turns supply no cut.
+
+OpenCode captures the last assistant part's `messageID`. For cut forks its
+session-format preparation starts an authenticated, loopback-only temporary
+server using the resolved binary and launch environment. It finds the cut,
+translates it to the successor's exclusive id and forks. Without a successor it
+forks the whole session and checks the retained message count.
+An append race deletes the incorrect child and retries once; another mismatch
+fails. The resulting session id is atomically staged for launch and reused on
+Retry. The preparation has one bounded timeout and always stops its server.
+Locally `_opencode-session-fork` runs as a controlled child process, including in
+the frozen backend; remotely the host supervisor owns it. Stop and shutdown end
+preparation before a prompt launches. Without a cut, ordinary provider fork
+arguments remain available.
+
+A child session must differ from its source. Failure before naming it preserves
+the source binding and cut for Retry, including encrypted-content refusal; refusal
+recovery never adopts the source as the child's session. After naming the child,
+normal child-session refusal handling applies.
 
 App-server usage is the change in a thread's `tokenUsage.total` between its
 pre-turn resume snapshot (zero when fresh) and active turn's final snapshot.

@@ -911,11 +911,17 @@ def seed_turn_artifact(data_dir: Path, fixture: dict, label: str) -> dict:
         applied_revision=None,
         result={"artifacts": [descriptor.model_dump(mode="json")]},
     )
+    pending_fork = None
+    if label == "base":
+        from tests.server_upgrade_state import seed_pending_chat_fork
+
+        pending_fork = seed_pending_chat_fork(store, task.project_id, chat_id, operation_id)
     close = getattr(store, "close", None)
     if close is not None:
         close()
     return {
         "kept_artifact": "seeded",
+        "pending_fork": pending_fork,
         "storage": storage,
         "operation_id": operation_id,
         "artifact_id": descriptor.artifact_id,
@@ -966,6 +972,11 @@ def assert_kept_artifact(fixture: dict, artifact: dict) -> None:
         cookie=cookie,
     ) as response:
         assert hashlib.sha256(response.read()).hexdigest() == artifact["sha256"]
+    if artifact.get("pending_fork"):
+        with request(f"{base}/chats/{artifact['pending_fork']}", cookie=cookie) as response:
+            fork = json.load(response)
+        assert fork["origin"]["source_operation_id"] == artifact["operation_id"], fork
+        assert fork["messages"] == [], fork
     artifact.update(listed_as_kept=True, content_verified=True)
 
 

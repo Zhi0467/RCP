@@ -292,6 +292,49 @@ def _stage_chat_turn_contract(
     return contract_path
 
 
+def conversation_fork_value(
+    execution: AgentTaskExecution | None, *, space: bool = False
+) -> dict[str, object]:
+    """Describe the pinned history and the fork's independently owned context."""
+    record = execution.store.agent_task(execution.operation_id) if execution else None
+    if record is None or execution is None:
+        raise ValueError("A chat fork requires its admitted turn.")
+    chat_id = record.request.get("chat_id")
+    if not isinstance(chat_id, str):
+        raise ValueError("A chat fork requires its conversation.")
+    with execution.store.connection() as connection:
+        fork = execution.store._chat_fork_record(connection, record.project_id, chat_id)
+    if fork is None:
+        raise ValueError("A chat fork requires its origin.")
+    source_operation_id = record.request.get("fork_source_operation_id")
+    if not isinstance(source_operation_id, str):
+        raise ValueError("A chat fork requires its admitted source turn.")
+    source = execution.store.agent_task(source_operation_id)
+    if source is None:
+        raise ValueError("A chat fork requires its pinned source turn.")
+    value: dict[str, object] = {
+        "source_title": fork.origin.source_title,
+        "cut_at": source.finished_at,
+        "instruction": CONVERSATION_FORK_NOTE,
+    }
+    if not space:
+        value["graph_target"] = fork.graph_target.model_dump(mode="json", exclude_none=True)
+        value["source_graph_target"] = fork.origin.source_graph_target.model_dump(
+            mode="json", exclude_none=True
+        )
+        target_note = (
+            "The graph target is the same."
+            if fork.graph_target == fork.origin.source_graph_target
+            else "The graph target differs from the source graph target."
+        )
+        value["instruction"] = (
+            f"{CONVERSATION_FORK_NOTE} {target_note} Read its current state. It may hold changes "
+            "made after cut_at, including the source's changes. Things the history calls "
+            "pending may already be done."
+        )
+    return value
+
+
 def _chat_master_status(
     execution: AgentTaskExecution | None, session_id: str | None
 ) -> tuple[tuple[str, str, str | None] | None, bool]:
@@ -422,15 +465,9 @@ def _prepare_chat_prompt_state(
         }
     delta = merge_prepared_graph_observation_delta(delta, execution, request.session_id)
     if request.fork_session_id:
-        record = execution.store.agent_task(execution.operation_id) if execution else None
-        if record is None:
-            raise ValueError("A chat fork requires its admitted graph target.")
         delta = {
             **(delta or {}),
-            "conversation_fork": {
-                "graph_target": record.graph_target.model_dump(mode="json", exclude_none=True),
-                "instruction": CONVERSATION_FORK_NOTE,
-            },
+            "conversation_fork": conversation_fork_value(execution),
         }
 
     # The browser grant is also compared with the last committed turn: the human

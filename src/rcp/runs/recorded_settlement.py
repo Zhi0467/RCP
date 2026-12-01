@@ -193,6 +193,8 @@ def absorb_recorded_events(
 
     frames = []
     for event in verdict.events:
+        if event.cut_point:
+            outcome.cut_point = event.cut_point
         if event.session_id:
             outcome.session_id = event.session_id
         if event.event in {"session", "rate_limit"}:

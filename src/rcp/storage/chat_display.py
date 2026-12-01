@@ -560,6 +560,14 @@ class ChatDisplayStoreMixin(StoreMixinBase):
     ) -> None:
         with self.connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            if (
+                archived
+                and connection.execute(
+                    "SELECT 1 FROM agent_threads WHERE thread_id=? AND is_default=1",
+                    (chat_id,),
+                ).fetchone()
+            ):
+                raise AgentTaskAdmissionConflict("default_thread_cannot_be_archived")
             # Archive never strands work: the conversation must be quiet first.
             if archived and self._chat_owns_live_work(connection, project_id, chat_id):
                 raise AgentTaskAdmissionConflict("chat_has_live_work")

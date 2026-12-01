@@ -2244,6 +2244,11 @@ class AgentTaskStoreMixin(StoreMixinBase):
         ).fetchone()
         if (
             row is None
+            or row["kind"] not in {"node_chat", "project_chat", "space_chat"}
+            or json.loads(row["request_json"]).get("provider") == "agy"
+            or bool(
+                (json.loads(row["request_json"]).get("artifact_edit") or {}).get("origin_bound")
+            )
             or not row["native_session_id"]
             or not row["stage_root"]
             or row["status"] in {"queued", "running", "pausing", "paused"}
@@ -2253,6 +2258,14 @@ class AgentTaskStoreMixin(StoreMixinBase):
         ):
             raise ValueError("The source chat turn has no settled, usable native session.")
         if self._dropped_chat_session_reason(connection, row) is not None:
+            raise ChatForkRefused("chat_session_expired")
+        latest = connection.execute(
+            "SELECT run.*, " + _SESSION_DROP_COLUMNS + " FROM graph_runs AS run "
+            "WHERE project_id = ? AND native_session_id = ? "
+            "ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            (row["project_id"], row["native_session_id"]),
+        ).fetchone()
+        if latest is not None and self._dropped_chat_session_reason(connection, latest) is not None:
             raise ChatForkRefused("chat_session_expired")
         return row
 
@@ -2331,11 +2344,9 @@ class AgentTaskStoreMixin(StoreMixinBase):
     ) -> tuple[dict[str, str | None], str | None, str | None]:
         """The fork a branched chat's turn launches, its source turn, and any refusal.
 
-        Only the chat's first turn reads the fork origin and the source session; it
-        records the fork and the source chat's latest turn in its own request. Later
-        turns carry that record until the chat has its own native session, then
-        never fork again. A carried fork is refused once the source chat has moved
-        on, so after the first message the chat no longer depends on its source.
+        The first turn records the pinned source session and operation. Later
+        turns carry them until the chat has its own session. A cut permits the
+        source to continue; without a cut the source session must not have moved.
         """
 
         none: dict[str, str | None] = dict.fromkeys(_FORK_FIELDS)
@@ -2449,6 +2460,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
             continuation_cause == "handoff"
             and record.request.get("session_id") is None
             and record.parent_operation_id is not None
+            and not record.request.get("fork_session_id")
             and connection.execute(
                 "SELECT 1 FROM graph_run_receipts WHERE operation_id = ? AND category = ?",
                 (record.parent_operation_id, "codex_resume_refused"),
@@ -6595,6 +6607,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
         applied_revision: int | None,
         result: dict[str, object],
         remote_pid_file: str | None = None,
+        native_cut_point: str | None = None,
     ) -> None:
         now = self.now()
         result_json = self._bounded_result_json(result)
@@ -6634,7 +6647,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
                 assignments=(
                     "updated_at = ?, finished_at = ?, status_message = ?, error = NULL, "
                     "applied_revision = ?, result_json = ?, phase = 'complete', "
-                    "last_activity_at = ?"
+                    "last_activity_at = ?, native_cut_point = ?"
                 ),
                 parameters=(
                     now,
@@ -6643,6 +6656,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
                     applied_revision,
                     result_json,
                     now,
+                    native_cut_point,
                 ),
             )
             self._require_agent_task_transition(operation_id, transition)

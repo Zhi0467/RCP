@@ -117,6 +117,7 @@ from rcp.runs.space_chat import admit_space_invocations, space_transcript_lock
 from rcp.runs.turn_attachments import claim_turn_attachments
 from rcp.service import (
     ArtifactContextRequest,
+    ChatOriginView,
     ChatTranscript,
     RunRequest,
     read_space_chat_transcript,
@@ -227,6 +228,18 @@ def agent_thread_cards(
     unreadable project is a 503.
     """
     user_id = identity_access.acting_user(request).user_id
+    if thread_id is not None:
+        named = owned_thread(store, thread_id, user_id)
+        if named.kind == "space":
+            return {
+                "proposal_cards": [],
+                "asked_cards": _asked_cards(store, store.space_id, [thread_id], user_id)
+                if named.closed_at is None and not store.chat_archived(store.space_id, thread_id)
+                else [],
+                "questions": [],
+                "episodes": [],
+                "next_expiry_at": None,
+            }
     card_threads = _card_threads(store, user_id, thread_id)
     by_project: dict[str, list[AgentThreadRecord]] = defaultdict(list)
     for thread in card_threads:
@@ -264,13 +277,18 @@ def agent_thread_cards(
         return {
             "proposal_cards": drawn,
             **chat_dock(
-                store, catalog, user_id, thread.project_id, thread.thread_id, relay_project=True
+                store,
+                catalog,
+                user_id,
+                thread.project_id,
+                thread.thread_id,
+                relay_project=thread.is_default,
             ),
         }
     space = [
         thread
         for thread in store.agent_threads(user_id)
-        if thread.kind == "space" and thread.closed_at is None
+        if thread.kind == "space" and thread.is_default and thread.closed_at is None
     ]
     asked.extend(
         _asked_cards(store, store.space_id, [thread.thread_id for thread in space], user_id)
@@ -708,6 +726,21 @@ def thread_transcript(
         return chat(owner.project_id, thread_id, catalog=catalog, store=store, branch_id=branch_id)
     thread = owned_space_thread(store, thread_id, identity_access.acting_user(request).user_id)
     title = store.chat_name(store.space_id, thread_id, "")
+    with store.connection() as connection:
+        fork = store._chat_fork_record(connection, store.space_id, thread_id)
+    origin = (
+        ChatOriginView(
+            **{
+                **fork.origin.model_dump(),
+                "source_title": store.chat_name(
+                    store.space_id, fork.origin.source_chat_id, fork.origin.source_title
+                ),
+            },
+            pending=not fork.detached,
+        )
+        if fork is not None
+        else None
+    )
     try:
         # Under the appenders' lock, so a read never sees a half-written record.
         with space_transcript_lock(store, thread_id):
@@ -723,10 +756,11 @@ def thread_transcript(
             if message.role == "user" and task is not None and message.steering is None:
                 message.artifact_comments = _artifact_comments(store, task.request)
         stamp_shown_at(store, transcript.messages, tasks)
-        return transcript
+        return transcript.model_copy(update={"origin": origin})
     return ChatTranscript(
         chat_id=thread_id,
         kind="space_chat",
+        origin=origin,
         node_id=None,
         title=title,
         updated_at=thread.created_at,
@@ -1406,6 +1440,9 @@ def space_turn(
                         ),
                     }
                 )
+                fork_profile = store.pending_chat_fork_profile(store.space_id, thread_id)
+                if fork_profile is not None:
+                    turn = turn.model_copy(update={**fork_profile, "session_id": None})
                 operation_id = str(uuid.uuid4())
                 claimed = None
                 if payload.attachment_set_id is not None:

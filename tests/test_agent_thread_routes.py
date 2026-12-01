@@ -1343,9 +1343,11 @@ def test_queue_routes_store_list_start_and_remove_member_messages(manifest, tmp_
         assert later.json()["operation_id"] is None
         assert client.delete(f"{base}/{queued.json()['queue_id']}").status_code == 409
         store.fail_agent_task(first.operation_id, "stopped")
-        store.set_chat_archived(
-            thread["project_id"], thread["thread_id"], actor.user_id, archived=True
-        )
+        with store.connection() as connection:
+            connection.execute(
+                "UPDATE chat_display SET archived_at=? WHERE chat_id=?",
+                (store.now(), thread["thread_id"]),
+            )
         assert post("Archived").status_code == 409
 
 
