@@ -676,7 +676,7 @@ def test_fast_pick_persists_and_invalidates_thread_resource(tmp_path: Path) -> N
     from rcp.runs.agent_thread_commands import thread_agent
     from rcp.service import AgentProfileSettings, RunRequest
 
-    assert RunRequest().fast is False
+    assert RunRequest().fast is None
     assert AgentProfileSettings(provider="codex").fast is False
     store = AppStore(tmp_path / "rcp.sqlite3")
     thread = store.ensure_agent_threads("member", [], default_names=("Pip",))[0]
