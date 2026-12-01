@@ -633,7 +633,7 @@ export function AgentChatView({
     isPlanCardQuestion(question) && taskCardView(question.card).open ? [question.question_id] : [],
   );
   const relayed = feed?.cardsRelayed ?? false;
-  const readsOwnQuestions = feed?.thread.kind !== "space";
+  const readsOwnQuestions = !feed || Boolean(feed.thread.project_id);
   const chatCards = [
     ...cards.proposals.filter((view) => !view.stale).map((view) => proposalChatCard(view, relayed)),
     ...cards.asked

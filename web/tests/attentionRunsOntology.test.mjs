@@ -35,6 +35,7 @@ test("a retry rebinds everything but an episode's own execution machine", () => 
     provider: "claude",
     model: "claude-sonnet-4-5",
     reasoning: "high",
+    fast: false,
     run_on: "cluster",
   };
   const rebound = {
