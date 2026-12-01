@@ -94,6 +94,14 @@ export function cardRun(
   return id ? (episodes.find((run) => run.episode.episode_id === id) ?? null) : null;
 }
 
+/** The time a task card's head shows: when its run started, else when its plan was raised. */
+export function taskCardTime(
+  question: AgentQuestion | null | undefined,
+  run: DockEpisode | null | undefined,
+): string {
+  return run?.episode.created_at ?? question?.created_at ?? "";
+}
+
 /** A started card waits for a successful run list read, so its first paint is the run, not its own state. */
 export function cardAwaitsRun(card: ApprovalCard | null | undefined, runsUnread: boolean): boolean {
   return runsUnread && Boolean(card?.current_episode_id ?? card?.started_episode_id);

@@ -17,6 +17,7 @@ from rcp.runs.chat import (
     question_answer_message_id,
     question_answer_text,
 )
+from rcp.runs.question_snapshots import answered_question_part
 from rcp.runs.space_chat import (
     SpaceThreadOwner,
     append_space_message,
@@ -518,7 +519,7 @@ def _steer_answer(
     from rcp.runs.questions import reconcile_question_receipt
 
     message_id = question_answer_message_id(question)
-    text = question_answer_text(question)
+    text = answered_question_part(store, question)
     try:
         delivered = (
             control.steer(turn_id, message_id, text)

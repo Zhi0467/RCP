@@ -160,6 +160,20 @@ test("a card reads its phase from the server's card state, and a run's display w
   );
 });
 
+test("a started card's head time is its run's start, so sibling plans from one turn differ", () => {
+  const raised = "2026-11-30T10:00:00Z";
+  const runs = ["2026-11-30T10:05:00Z", "2026-11-30T10:07:00Z"].map((created_at) => ({
+    episode: { created_at },
+  }));
+  const plan = { created_at: raised };
+  assert.deepEqual(
+    runs.map((run) => taskCards.taskCardTime(plan, run)),
+    runs.map((run) => run.episode.created_at),
+  );
+  assert.equal(taskCards.taskCardTime(plan, null), raised);
+  assert.equal(taskCards.taskCardTime(null, runs[0]), runs[0].episode.created_at);
+});
+
 test("a card joins its run by the episode ids it names and renders in its revising turn", () => {
   const runs = ["episode/a", "episode/b"].map((episode_id) => ({ episode: { episode_id } }));
   const startedCard = card({ started_episode_id: "episode/a", current_episode_id: "episode/b" });

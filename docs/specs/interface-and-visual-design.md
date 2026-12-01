@@ -85,6 +85,9 @@ thread's welcome described under [Agent view](#agent-view).
 State changes are smooth, never choppy. Loading, polling, and switching keep
 their layout: no content jumps, no flicker between states, and no row that
 resizes when its data arrives. Transitions are short and honor reduced motion.
+A card, or the card dock, that a member's press resizes moves to its new
+height instead of jumping, and a chat at its bottom stays there while it moves;
+a resize the data causes on its own follows at once.
 Ambient decoration, such as Snowbound's snowfall, may move continuously when it
 sits behind content and never shifts layout. It stops under reduced motion.
 
@@ -625,6 +628,11 @@ reload. A card that names a run first paints after the chat's first successful
 cards read, so opening the agent never flips it from its own state to the run's;
 until then, a failed read included, it is not shown. A card is one record, so a park, revision or Start shows in every view
 that lists it. "Task" names these cards only; one agent invocation is a turn.
+The card stays one element from plan to run, so Start resizes it in place and
+it pops in only once. A tapped button shows a spinner in place of its label,
+and the card's other controls stay locked until the chat has read its runs and
+then the card again, so the plan turns into its run in one step. The head time
+is when the run started, else when the plan was raised.
 
 A task card sits inside the answer of the turn that raised it, or that last
 revised it, above that turn's outcome chip, in threads, shared chats and node chats

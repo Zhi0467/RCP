@@ -18,12 +18,13 @@ import { graphProfile } from "../graph/graphResources";
 import { relativeTime } from "../projects/commentMentions";
 import { useResource } from "../core/useResource";
 import type { OverflowMenuItem } from "../ui/OverflowMenu";
+import { SmoothHeight } from "../ui/SmoothHeight";
 import { ApprovalCardShell } from "./ApprovalCard";
 import { approvalCardTitle } from "./agentThreadModel";
 import { EpisodePlanCard, HandoffText, PlanNodeChip } from "./EpisodePlanCard";
 import { planCardAction, planGraphTarget, tapPlanCard } from "./experimentPlanModel";
 import { TaskStateBadge } from "./TaskCardHeader";
-import { taskCardView } from "./taskCardModel";
+import { taskCardTime, taskCardView } from "./taskCardModel";
 
 /**
  * One run's controls for `EpisodeControls`, with the busy and error state a
@@ -110,23 +111,28 @@ export interface TaskCardProps {
 
 /**
  * One task from proposal to result. While its plan is open it is the plan
- * editor; from Start on it shows the run as the server presents it.
+ * editor; from Start on it shows the run as the server presents it. One frame
+ * holds both, so Start resizes the card instead of replacing it.
  */
 export function TaskCard(props: TaskCardProps) {
   const { question, run = null } = props;
   const card = question?.card;
   const view = taskCardView(card, run?.episode.presentation);
-  if (question && view.open && planCardAction(card))
-    return (
-      <EpisodePlanCard
-        question={question}
-        actorId={props.actorId}
-        glossaryIndex={props.glossaryIndex}
-        onOpenNode={props.onOpenNode}
-        onSettled={props.onChanged}
-      />
-    );
-  return <StartedTaskCard {...props} run={run} />;
+  return (
+    <SmoothHeight className="task-card-frame">
+      {question && view.open && planCardAction(card) ? (
+        <EpisodePlanCard
+          question={question}
+          actorId={props.actorId}
+          glossaryIndex={props.glossaryIndex}
+          onOpenNode={props.onOpenNode}
+          onSettled={props.onChanged}
+        />
+      ) : (
+        <StartedTaskCard {...props} run={run} />
+      )}
+    </SmoothHeight>
+  );
 }
 
 function StartedTaskCard({
@@ -202,7 +208,7 @@ function StartedTaskCard({
           <PlanNodeChip action={action} onOpenNode={onOpenNode} />
         ) : undefined
       }
-      askedAt={question?.created_at ?? episode?.created_at ?? ""}
+      askedAt={taskCardTime(question, run)}
       sub={sub}
       body={
         handoffShown ? (
