@@ -4034,6 +4034,18 @@ export interface AgentQuestion {
   relays_question_id?: string | null;
   can_answer: boolean;
   created_at: string;
+  /** Background shown folded under the question: the parent's when it gave any, else the asker's. */
+  details?: string | null;
+  /** The child's own question, set only when the parent reworded it. */
+  asked_question?: string | null;
+  /** The asker's details, set only when the parent's replaced them. */
+  asked_details?: string | null;
+  held_by?: "human" | "parent";
+  held_at?: string | null;
+  /** `rcp`: the time bound handed it over without the agent's review. */
+  handed_by?: "parent" | "rcp" | null;
+  answered_by?: "human" | "parent" | null;
+  can_send_back?: boolean;
   /** Set on an approval card's question; its outcome is the answer. */
   card?: ApprovalCard | null;
 }
