@@ -8,7 +8,6 @@ import pytest
 
 from rcp.api.dependencies import get_graph_service
 from rcp.core.transition_models import GraphTargetRef
-from rcp.runs.session_master import SESSION_MASTER_ROLE
 from rcp.runs.tasks.discuss import stream_discuss_run
 from rcp.runs.tasks.work import stream_work_run
 from tests.helpers import (
@@ -115,14 +114,9 @@ def test_branch_chat_defers_fork_and_keeps_source_unchanged(manifest, tmp_path, 
         for path in source_stage.rglob("*")
         if path.is_file()
     }
-    branch_id = str(uuid4())
-    fork_graph = client.post(
-        f"/api/projects/{project_id}/graph-refs",
-        json={"request_id": branch_id, "at": "main@0"},
-    )
-    assert fork_graph.status_code == 201, fork_graph.text
-    target = {"kind": "branch", "branch_id": branch_id}
-    branch_request = {"graph_target": target, "request_id": str(uuid4())}
+    branch_id = None
+    target = {"kind": "main", "branch_id": None}
+    branch_request = {"operation_id": source.operation_id, "request_id": str(uuid4())}
     response = client.post(
         f"/api/projects/{project_id}/chats/{chat_id}/branch", json=branch_request
     )
@@ -138,28 +132,10 @@ def test_branch_chat_defers_fork_and_keeps_source_unchanged(manifest, tmp_path, 
     assert branched["origin"]["run_on"] == source.request["run_on"]
     assert len(launcher.prompts) == 1
     child_id = branched["chat_id"]
-    branchable = f"/api/projects/{project_id}/chats/{{}}/branch"
-    assert client.get(branchable.format(chat_id)).status_code == 204
-    assert client.get(branchable.format(child_id)).status_code == 422
-    assert (
-        client.get(
-            f"/api/projects/{project_id}/chats/{child_id}", params={"branch_id": branch_id}
-        ).json()
-        == branched
-    )
+    assert client.get(f"/api/projects/{project_id}/chats/{child_id}").json() == branched
     assert child_id in {
-        item["chat_id"]
-        for item in client.get(
-            f"/api/projects/{project_id}/chats", params={"branch_id": branch_id}
-        ).json()["items"]
+        item["chat_id"] for item in client.get(f"/api/projects/{project_id}/chats").json()["items"]
     }
-    assert (
-        client.post(
-            f"/api/projects/{project_id}/tasks/project_chat",
-            json={"chat_id": child_id, "message": "Wrong target"},
-        ).status_code
-        == 422
-    )
     launcher.native_session_id = "forked-session"
     launcher.fail_next_fork = fail_fork
     forked = send(child_id, branch_id, fail=fail_fork, conflicting_profile=True)
@@ -180,8 +156,7 @@ def test_branch_chat_defers_fork_and_keeps_source_unchanged(manifest, tmp_path, 
         forked = store.agent_task(finished["operation_id"])
     assert forked.graph_target.model_dump() == target
     delta = changed_values(launcher.prompts[1])
-    assert delta["conversation_fork.graph_target.kind"] == "branch"
-    assert delta["conversation_fork.graph_target.branch_id"] == branch_id
+    assert delta["conversation_fork.graph_target.kind"] == "main"
     assert "browser" in delta
     assert launcher.launch_kwargs[1]["fork_session_id"] == "source-session"
     assert launcher.sessions[1] is None
@@ -201,24 +176,6 @@ def test_branch_chat_defers_fork_and_keeps_source_unchanged(manifest, tmp_path, 
         key.startswith("conversation_fork.") for key in changed_values(launcher.prompts[2])
     )
     assert "browser" not in changed_values(launcher.prompts[2])
-    if mode == "discuss" and not fail_fork:
-        back_to_main = client.post(
-            f"/api/projects/{project_id}/chats/{child_id}/branch",
-            json={"graph_target": {"kind": "main"}, "request_id": str(uuid4())},
-        )
-        assert back_to_main.status_code == 200, back_to_main.text
-        assert back_to_main.json()["graph_target"]["kind"] == "main"
-        assert back_to_main.json()["origin"]["source_graph_target"] == target
-        assert len(launcher.prompts) == 3
-        launcher.native_session_id = "main-session"
-        on_main = send(back_to_main.json()["chat_id"])
-        assert launcher.launch_kwargs[3]["fork_session_id"] == "forked-session"
-        key = f"branch:{branch_id}"
-        assert key in store.agent_task_contract(forked.operation_id, SESSION_MASTER_ROLE)
-        assert key not in store.agent_task_contract(on_main.operation_id, SESSION_MASTER_ROLE)
-        moved = changed_values(launcher.prompts[3])
-        assert moved["conversation_fork.graph_target.kind"] == "main"
-        assert "conversation_fork.graph_target.branch_id" not in moved
 
 
 def test_node_chat_branches_to_project_scope_when_target_lacks_node(manifest, tmp_path):
@@ -255,7 +212,7 @@ def test_node_chat_branches_to_project_scope_when_target_lacks_node(manifest, tm
     response = client.post(
         f"/api/projects/{project_id}/chats/{source_id}/branch",
         json={
-            "graph_target": {"kind": "branch", "branch_id": branch_id},
+            "operation_id": execution.operation_id,
             "request_id": str(uuid4()),
         },
     )
@@ -279,7 +236,7 @@ def test_first_fork_turn_records_the_remote_source_workspace(manifest, tmp_path)
     source.checkpoint_stage("gpu-card", "/remote/stage")
     store.checkpoint_agent_task(source.operation_id, native_session_id="remote-session")
     store.complete_agent_task(source.operation_id, applied_revision=None, result={})
-    fork = store.create_chat_fork(project_id, source_id, GraphTargetRef(), str(uuid4()))
+    fork = store.create_chat_fork(project_id, source_id, source.operation_id, str(uuid4()))
     _chat_task_execution(
         app, RunRequest(chat_id=fork.chat_id, chat_scope="project", **profile), "fork-turn"
     )
@@ -343,7 +300,7 @@ def _settled_source_and_fork(app, tmp_path, profile):
     store.checkpoint_agent_task(source.operation_id, native_session_id="source-session")
     store.complete_agent_task(source.operation_id, applied_revision=None, result={})
     fork = store.create_chat_fork(
-        app.state.default_project_id, source_id, GraphTargetRef(), str(uuid4())
+        app.state.default_project_id, source_id, "source-turn", str(uuid4())
     )
     return source_id, fork
 
@@ -396,7 +353,10 @@ def test_a_failed_first_fork_never_reforks_a_changed_source(manifest, tmp_path, 
 
 
 @pytest.mark.parametrize("moment", ["launch", "capture"])
-def test_a_fork_whose_source_moves_after_admission_fails_without_retry(manifest, tmp_path, moment):
+@pytest.mark.parametrize("source_change", ["moved", "swept"])
+def test_a_fork_whose_source_moves_after_admission_fails_without_retry(
+    manifest, tmp_path, moment, source_change
+):
     from rcp.service import RunRequest
     from tests.test_api import _chat_task_execution
 
@@ -406,7 +366,20 @@ def test_a_fork_whose_source_moves_after_admission_fails_without_retry(manifest,
     profile = {"provider": "codex", "model": "", "reasoning": "medium", "run_on": "backend"}
     source_id, fork = _settled_source_and_fork(app, tmp_path, profile)
 
+    if source_change == "swept":
+        with store.connection() as connection:
+            connection.execute(
+                "UPDATE graph_runs SET native_cut_point='cut' WHERE operation_id='source-turn'"
+            )
+
     def move_source():
+        if source_change == "swept":
+            with store.connection() as connection:
+                connection.execute(
+                    "INSERT INTO provider_session_sweeps(provider,execution_machine,native_session_id,marked_at) VALUES('codex','backend','source-session',?)",
+                    (store.now(),),
+                )
+            return
         later = _chat_task_execution(
             app, RunRequest(chat_id=source_id, chat_scope="project", **profile), "source-later"
         )
@@ -444,7 +417,10 @@ def test_a_fork_whose_source_moves_after_admission_fails_without_retry(manifest,
     assert task["status"] == "failed", task
     assert not task["can_retry"]
     refused = store.agent_task(task["operation_id"])
-    assert (refused.failure_kind, refused.error) == ("session_refused", "chat_fork_source_moved")
+    assert (refused.failure_kind, refused.error) == (
+        "session_refused",
+        "chat_fork_source_moved" if source_change == "moved" else "chat_fork_source_unavailable",
+    )
     assert refused.native_session_id is None
     assert len(launcher.prompts) == (1 if moment == "capture" else 0)
 
@@ -458,7 +434,7 @@ def test_restore_detaches_unfinished_forks_to_fresh_sessions(manifest, tmp_path)
     profile = {"provider": "codex", "model": "", "reasoning": "medium", "run_on": "backend"}
     source_id, failed_fork = _settled_source_and_fork(app, tmp_path, profile)
     unsent_fork = store.create_chat_fork(
-        app.state.default_project_id, source_id, GraphTargetRef(), str(uuid4())
+        app.state.default_project_id, source_id, "source-turn", str(uuid4())
     )
     first = _chat_task_execution(
         app, RunRequest(chat_id=failed_fork.chat_id, chat_scope="project", **profile), "fork-turn"
@@ -540,7 +516,7 @@ def test_a_chat_keeps_its_node_through_a_mislabelled_turn_and_a_branch(manifest,
     node.checkpoint_stage("backend", str(tmp_path / "source-stage"))
     store.checkpoint_agent_task("node-turn", native_session_id="node-session")
     store.complete_agent_task("node-turn", applied_revision=None, result={})
-    fork = store.create_chat_fork(project_id, source_id, GraphTargetRef(), str(uuid4()))
+    fork = store.create_chat_fork(project_id, source_id, "node-turn", str(uuid4()))
     expected = ("node", fork.node_id) if fork.kind == "node_chat" else ("project", None)
     assert store.chat_scope(project_id, fork.chat_id) == expected
 
@@ -562,3 +538,440 @@ def test_a_send_to_a_fork_of_an_expired_source_is_refused_not_crashed(manifest, 
         headers={"Idempotency-Key": str(uuid4())},
     )
     assert response.status_code == 422, response.text
+
+
+def test_cut_point_is_written_only_by_accepted_completion(manifest, tmp_path):
+    from rcp.service import RunRequest
+    from tests.test_api import _chat_task_execution
+
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    store = app.state.catalog.store
+    for operation in ("success", "failure"):
+        task = _chat_task_execution(
+            app,
+            RunRequest(
+                chat_id=str(uuid4()), chat_scope="project", provider="codex", run_on="backend"
+            ),
+            operation,
+        )
+        assert store.agent_task(task.operation_id).native_cut_point is None
+    store.complete_agent_task(
+        "success", applied_revision=None, result={}, native_cut_point="turn-1"
+    )
+    store.fail_agent_task("failure", "failed")
+    store.complete_agent_task("failure", applied_revision=None, result={}, native_cut_point="late")
+    assert store.agent_task("success").native_cut_point == "turn-1"
+    assert store.agent_task("failure").native_cut_point is None
+
+
+def test_fork_pins_cut_before_a_running_continuation(manifest, tmp_path):
+    from rcp.service import RunRequest
+    from tests.test_api import _chat_task_execution
+
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    store = app.state.catalog.store
+    project_id = app.state.default_project_id
+    chat_id = str(uuid4())
+    profile = {"provider": "codex", "model": "", "reasoning": "medium", "run_on": "backend"}
+    first = _chat_task_execution(
+        app,
+        RunRequest.model_validate(
+            {"chat_id": chat_id, "chat_scope": "project", "message": "Pinned title", **profile}
+        ),
+        "first",
+    )
+    first.checkpoint_stage("backend", str(tmp_path / "stage"))
+    store.checkpoint_agent_task("first", native_session_id="source-session")
+    store.complete_agent_task("first", applied_revision=None, result={}, native_cut_point="cut-1")
+    _chat_task_execution(
+        app,
+        RunRequest.model_validate({"chat_id": chat_id, "chat_scope": "project", **profile}),
+        "second",
+    )
+    request_id = str(uuid4())
+    fork = store.create_chat_fork(project_id, chat_id, "first", request_id)
+    assert fork.origin.source_operation_id == "first"
+    assert fork.graph_target == GraphTargetRef()
+    assert store.create_chat_fork(project_id, chat_id, "first", request_id) == fork
+    with pytest.raises(ValueError, match="chat_branch_request_reused"):
+        store.create_chat_fork(project_id, chat_id, "second", request_id)
+    _chat_task_execution(
+        app,
+        RunRequest.model_validate({"chat_id": fork.chat_id, "chat_scope": "project", **profile}),
+        "child",
+    )
+    assert store.agent_task("child").request["fork_source_operation_id"] == "first"
+    assert store.chat_fork_launch_refusal("child") is None
+
+
+@pytest.mark.parametrize("moved", [False, True])
+def test_old_pending_fork_keeps_pinned_session_and_target(manifest, tmp_path, moved):
+    from rcp.service import RunRequest
+    from tests.test_api import _chat_task_execution
+
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    store = app.state.catalog.store
+    profile = {"provider": "codex", "model": "", "reasoning": "medium", "run_on": "backend"}
+    source_id, fork = _settled_source_and_fork(app, tmp_path, profile)
+    assert store.agent_task("source-turn").native_cut_point is None
+    if moved:
+        _chat_task_execution(
+            app,
+            RunRequest.model_validate({"chat_id": source_id, "chat_scope": "project", **profile}),
+            "later",
+        )
+        store.checkpoint_agent_task("later", native_session_id="source-session")
+        with pytest.raises(ValueError, match="chat_fork_source_moved"):
+            _chat_task_execution(
+                app,
+                RunRequest.model_validate(
+                    {"chat_id": fork.chat_id, "chat_scope": "project", **profile}
+                ),
+                "child",
+            )
+    else:
+        _chat_task_execution(
+            app,
+            RunRequest.model_validate(
+                {"chat_id": fork.chat_id, "chat_scope": "project", **profile}
+            ),
+            "child",
+        )
+        assert store.agent_task("child").request["fork_session_id"] == "source-session"
+
+
+def test_fork_uses_older_session_and_newest_session_drop(manifest, tmp_path):
+    from rcp.service import RunRequest
+    from tests.test_api import _chat_task_execution
+
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    store = app.state.catalog.store
+    profile = {"provider": "codex", "model": "", "reasoning": "medium", "run_on": "backend"}
+    source_id, _fork = _settled_source_and_fork(app, tmp_path, profile)
+    later = _chat_task_execution(
+        app,
+        RunRequest.model_validate({"chat_id": source_id, "chat_scope": "project", **profile}),
+        "later",
+    )
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE graph_runs SET native_session_id='new-session' WHERE operation_id='later'"
+        )
+    fork = store.create_chat_fork(
+        app.state.default_project_id, source_id, "source-turn", str(uuid4())
+    )
+    assert fork.origin.source_operation_id == "source-turn"
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE graph_runs SET native_session_id='source-session' WHERE operation_id='later'"
+        )
+    store.record_agent_task_receipt(
+        later.operation_id, "continuation_context_unavailable", {"retry_required": True}
+    )
+    with pytest.raises(ValueError, match="chat_session_expired"):
+        store.create_chat_fork(app.state.default_project_id, source_id, "source-turn", str(uuid4()))
+
+
+def test_cut_migration_unarchives_only_defaults(manifest, tmp_path):
+    from rcp.storage.base import AppStoreBase
+
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    store = app.state.catalog.store
+    profile = {"provider": "codex", "model": "", "reasoning": "medium", "run_on": "backend"}
+    source_id, fork = _settled_source_and_fork(app, tmp_path, profile)
+    with store.connection() as connection:
+        user_id = store.local_owner.user_id
+        connection.execute(
+            "INSERT INTO agent_threads(thread_id,user_id,kind,project_id,created_at,is_default) VALUES(?,?,'project',?,?,1)",
+            (source_id, user_id, app.state.default_project_id, store.now()),
+        )
+        connection.execute("UPDATE chat_display SET archived_at='2026-01-01'")
+        trigger = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE name='resource_graph_runs_update'"
+        ).fetchone()[0]
+        connection.execute("DROP TRIGGER resource_graph_runs_update")
+        connection.execute(
+            trigger.replace(' OR OLD."native_cut_point" IS NOT NEW."native_cut_point"', "")
+        )
+        connection.execute("ALTER TABLE graph_runs DROP COLUMN native_cut_point")
+        AppStoreBase._migrate_chat_fork_cut_points(connection)
+        assert (
+            connection.execute(
+                "SELECT native_cut_point FROM graph_runs WHERE operation_id='source-turn'"
+            ).fetchone()[0]
+            is None
+        )
+        assert (
+            connection.execute(
+                "SELECT COUNT(*) FROM chat_display JOIN agent_threads ON chat_id=thread_id WHERE is_default=1 AND archived_at IS NOT NULL"
+            ).fetchone()[0]
+            == 0
+        )
+        assert (
+            connection.execute(
+                "SELECT archived_at FROM chat_display WHERE chat_id=?", (fork.chat_id,)
+            ).fetchone()[0]
+            is not None
+        )
+
+
+def test_antigravity_turn_cannot_branch(manifest, tmp_path):
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    store = app.state.catalog.store
+    profile = {"provider": "codex", "model": "", "reasoning": "medium", "run_on": "backend"}
+    source_id, _fork = _settled_source_and_fork(app, tmp_path, profile)
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE graph_runs SET request_json=json_set(request_json, '$.provider', 'agy') WHERE operation_id='source-turn'"
+        )
+    with pytest.raises(ValueError):
+        store.create_chat_fork(app.state.default_project_id, source_id, "source-turn", str(uuid4()))
+
+
+def test_fake_agent_three_turns_branch_at_first_turn(manifest, tmp_path):
+    from rcp.agents.launcher import AgentEvent, AgentLauncher
+
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    store = app.state.catalog.store
+    project_id = app.state.default_project_id
+
+    class Launcher(_RecordingLauncher, AgentLauncher):
+        async def stream(self, provider, prompt, **kwargs):
+            async for event in super().stream(provider, prompt, **kwargs):
+                if event.event == "done":
+                    event = AgentEvent(event="done", cut_point=f"cut-{len(self.prompts)}")
+                yield event
+
+    launcher = Launcher("source-session")
+
+    async def stream(_project_id, _kind, request, execution):
+        service = get_graph_service(app.state.catalog, project_id, None)
+        async for frame in stream_discuss_run(
+            service, launcher, request, tmp_path / "data", execution=execution
+        ):
+            yield frame
+
+    app.state.background_tasks.stream = stream
+    client = signed_in_client(app)
+    chat_id = str(uuid4())
+
+    def send(target):
+        response = discuss_turn(
+            client,
+            f"/api/projects/{project_id}/tasks/project_chat",
+            {"chat_id": target, "message": "Next turn"},
+        )
+        assert response.status_code == 202, response.text
+        task = wait_for_task_response(client, project_id, response.json()["operation_id"])
+        assert task["status"] == "succeeded", task
+        return task
+
+    turns = [send(chat_id) for _ in range(3)]
+    first = store.agent_task(turns[0]["operation_id"])
+    assert first.native_cut_point == "cut-1"
+    response = client.post(
+        f"/api/projects/{project_id}/chats/{chat_id}/branch",
+        json={"operation_id": first.operation_id, "request_id": str(uuid4())},
+    )
+    assert response.status_code == 200, response.text
+    fork = response.json()
+    launcher.native_session_id = "child-session"
+    child = send(fork["chat_id"])
+    assert launcher.launch_kwargs[-1]["fork_cut_point"] == "cut-1"
+    assert launcher.launch_kwargs[-1]["fork_session_id"] == "source-session"
+    loaded = client.get(f"/api/projects/{project_id}/chats/{fork['chat_id']}").json()
+    assert loaded["origin"]["source_operation_id"] == first.operation_id
+    assert loaded["origin"]["source_chat_id"] == chat_id
+    assert {message["operation_id"] for message in loaded["messages"]} == {child["operation_id"]}
+
+
+@pytest.mark.parametrize("named", [False, True])
+def test_encrypted_fork_refusal_never_adopts_source_transcript(
+    manifest, tmp_path, monkeypatch, named
+):
+    from rcp.agents.launcher import AgentEvent, AgentLauncher
+    from rcp.runs.codex_resume import REFUSAL
+    from tests.test_api import _named_test_authorizer
+
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    store = app.state.catalog.store
+    project_id = app.state.default_project_id
+    profile = {"provider": "codex", "model": "", "reasoning": "medium", "run_on": "backend"}
+    _source_id, fork = _settled_source_and_fork(app, tmp_path, profile)
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE graph_runs SET native_cut_point='source-cut' WHERE operation_id='source-turn'"
+        )
+    located = []
+
+    def locate(session):
+        located.append(session)
+        return str(tmp_path / (session + ".jsonl"))
+
+    monkeypatch.setattr("rcp.runs.codex_resume.locate_codex_transcript", locate)
+
+    class Launcher(AgentLauncher):
+        async def stream(self, provider, prompt, **kwargs):
+            if named:
+                yield AgentEvent(event="session", session_id="child-session")
+            yield AgentEvent(event="error", text='{"code":"invalid_encrypted_content"}')
+
+    async def stream(_project_id, _kind, request, execution):
+        service = get_graph_service(app.state.catalog, project_id, None)
+        async for frame in stream_discuss_run(
+            service, Launcher(), request, tmp_path / "data", execution=execution
+        ):
+            yield frame
+
+    app.state.background_tasks.stream = stream
+    client = signed_in_client(app)
+    response = discuss_turn(
+        client,
+        f"/api/projects/{project_id}/tasks/project_chat",
+        {"chat_id": fork.chat_id, "message": "Fork", **profile},
+    )
+    assert response.status_code == 202, response.text
+    task = wait_for_task_response(client, project_id, response.json()["operation_id"])
+    assert task["status"] == "failed"
+    assert "source-session" not in located
+    assert store.agent_task_has_receipt(task["operation_id"], REFUSAL) is named
+    if named:
+        receipt = next(
+            row
+            for row in store.agent_task_receipts(task["operation_id"])
+            if row.category == REFUSAL
+        )
+        assert receipt.payload["native_session_id"] == "child-session"
+    else:
+
+        async def idle(*_args, **_kwargs):
+            return
+            yield
+
+        app.state.background_tasks.stream = idle
+        retried = app.state.background_tasks.retry(
+            task["operation_id"], authorized_by=_named_test_authorizer(store)
+        )
+        assert retried.request["fork_session_id"] == "source-session"
+        assert retried.request["fork_source_operation_id"] == "source-turn"
+        assert retried.native_session_id is None
+
+
+def test_upgrade_seed_writes_pending_no_cut_fork(manifest, tmp_path):
+    from tests.server_upgrade_state import seed_pending_chat_fork
+
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    store = app.state.catalog.store
+    profile = {"provider": "codex", "model": "", "reasoning": "medium", "run_on": "backend"}
+    source_id, _fork = _settled_source_and_fork(app, tmp_path, profile)
+    seeded = seed_pending_chat_fork(store, app.state.default_project_id, source_id, "source-turn")
+    assert seeded is not None
+    assert store.agent_task("source-turn").native_cut_point is None
+    pending = store.pending_chat_fork_profile(app.state.default_project_id, seeded)
+    assert pending is not None
+    assert pending["provider"] == "codex"
+
+
+def test_old_carried_fork_retries_its_admission_pin(manifest, tmp_path):
+    from rcp.service import RunRequest
+    from tests.test_api import _chat_task_execution, _named_test_authorizer
+
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    store = app.state.catalog.store
+    profile = {"provider": "codex", "model": "", "reasoning": "medium", "run_on": "backend"}
+    _source_id, fork = _settled_source_and_fork(app, tmp_path, profile)
+    _chat_task_execution(
+        app,
+        RunRequest.model_validate({"chat_id": fork.chat_id, "chat_scope": "project", **profile}),
+        "carried",
+    )
+    store.fail_agent_task("carried", "Transport unavailable")
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE chat_forks SET record_json=json_set(record_json, '$.origin.source_operation_id', 'older-creation-turn') WHERE chat_id=?",
+            (fork.chat_id,),
+        )
+
+    async def idle(*_args, **_kwargs):
+        return
+        yield
+
+    app.state.background_tasks.stream = idle
+    retried = app.state.background_tasks.retry(
+        "carried", authorized_by=_named_test_authorizer(store)
+    )
+    assert retried.request["fork_source_operation_id"] == "source-turn"
+    assert retried.error is None
+
+
+@pytest.mark.parametrize("source", ["missing", "moved"])
+def test_create_refuses_unbranchable_turn_with_offer_code(manifest, tmp_path, source):
+    from rcp.service import RunRequest
+    from tests.test_api import _chat_task_execution
+
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    store = app.state.catalog.store
+    profile = {"provider": "codex", "model": "", "reasoning": "medium", "run_on": "backend"}
+    source_id, _fork = _settled_source_and_fork(app, tmp_path, profile)
+    if source == "moved":
+        _chat_task_execution(
+            app,
+            RunRequest.model_validate({"chat_id": source_id, "chat_scope": "project", **profile}),
+            "later",
+        )
+        store.checkpoint_agent_task("later", native_session_id="source-session")
+    with pytest.raises(ValueError, match="chat_turn_not_branchable"):
+        store.create_chat_fork(
+            app.state.default_project_id,
+            source_id,
+            "source-turn" if source == "moved" else "missing",
+            str(uuid4()),
+        )
+
+
+def test_session_expiry_discovered_by_artifact_edit_blocks_fork(manifest, tmp_path):
+    from rcp.service import RunRequest
+    from tests.test_api import _chat_task_execution
+
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    store = app.state.catalog.store
+    profile = {"provider": "codex", "model": "", "reasoning": "medium", "run_on": "backend"}
+    source_id, _fork = _settled_source_and_fork(app, tmp_path, profile)
+    _chat_task_execution(
+        app,
+        RunRequest.model_validate({"chat_id": source_id, "chat_scope": "project", **profile}),
+        "edit",
+    )
+    store.checkpoint_agent_task("edit", native_session_id="source-session")
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE graph_runs SET request_json=json_set(request_json, '$.artifact_edit', json(?)) WHERE operation_id='edit'",
+            (json.dumps({"origin_bound": True}),),
+        )
+    store.record_agent_task_receipt(
+        "edit", "continuation_context_unavailable", {"retry_required": True}
+    )
+    with pytest.raises(ValueError, match="chat_session_expired"):
+        store.create_chat_fork(app.state.default_project_id, source_id, "source-turn", str(uuid4()))
+
+
+def test_fork_of_wake_uses_source_title(manifest, tmp_path):
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    store = app.state.catalog.store
+    profile = {"provider": "codex", "model": "", "reasoning": "medium", "run_on": "backend"}
+    source_id, _fork = _settled_source_and_fork(app, tmp_path, profile)
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE graph_runs SET request_json=json_set(request_json, '$.trigger', 'watcher', '$.message', 'Automated wake payload') WHERE operation_id='source-turn'"
+        )
+        connection.execute(
+            "UPDATE chat_display SET title='Human source name' WHERE chat_id=?", (source_id,)
+        )
+    fork = store.create_chat_fork(
+        app.state.default_project_id, source_id, "source-turn", str(uuid4())
+    )
+    with store.connection() as connection:
+        title = connection.execute(
+            "SELECT title FROM chat_display WHERE chat_id=?", (fork.chat_id,)
+        ).fetchone()[0]
+    assert title == "Human source name"

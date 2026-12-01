@@ -213,6 +213,11 @@ def reload_app() -> FastAPI:
 
 
 def main() -> None:
+    if sys.argv[1:2] == ["_opencode-session-fork"]:
+        from rcp.providers.opencode.remote import opencode_session_fork_main
+
+        opencode_session_fork_main(sys.argv[2:])
+        return
     if len(sys.argv) >= 4 and sys.argv[1] == "_agy-run":
         from rcp.providers.agy.remote import agy_run
 

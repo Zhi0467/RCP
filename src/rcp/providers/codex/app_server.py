@@ -340,6 +340,8 @@ class _CodexAppServerTurn(ProviderTurn):
             params["ephemeral"] = False
         if self._request.fork_session_id:
             params.pop("serviceName")
+            if self._request.fork_cut_point:
+                params["lastTurnId"] = self._request.fork_cut_point
         return params
 
     def _turn_params(self, thread_id: str) -> dict[str, object]:
@@ -486,11 +488,7 @@ class _CodexAppServerTurn(ProviderTurn):
         if self._phase == "compacting":
             self._phase = "turn"
             return self._start_turn()
-        events = (
-            (ProviderStreamEvent(event="raw", usage=self._usage),)
-            if self._usage is not None
-            else ()
-        )
+        events = (ProviderStreamEvent(event="raw", usage=self._usage, cut_point=self._turn_id),)
         if self._held_commentary is not None and not self._answered:
             events = (ProviderStreamEvent(event="answer", text=self._held_commentary), *events)
         self._phase = "completed"

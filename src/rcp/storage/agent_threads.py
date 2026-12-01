@@ -306,7 +306,10 @@ class AgentThreadStoreMixin(StoreMixinBase):
         shown = {
             row["project_id"] for row in rows if row["is_default"] and row["closed_at"] is None
         }
-        if {None, *project_ids} <= shown:
+        if {None, *project_ids} <= shown and not any(
+            row["project_id"] in project_ids and row["closed_reason"] == "access_lost"
+            for row in rows
+        ):
             return [AgentThreadRecord.model_validate(dict(row)) for row in rows]
         with self.connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -330,8 +333,10 @@ class AgentThreadStoreMixin(StoreMixinBase):
                 ).fetchone()
                 if row is not None:
                     connection.execute(
-                        "UPDATE agent_threads SET closed_at=NULL, closed_reason=NULL WHERE thread_id=?",
-                        (row[0],),
+                        "UPDATE agent_threads SET closed_at=NULL, closed_reason=NULL "
+                        "WHERE thread_id=? OR (user_id=? AND project_id IS ? "
+                        "AND closed_reason='access_lost')",
+                        (row[0], user_id, project_id),
                     )
                     continue
                 name = _unused_name(names, used)

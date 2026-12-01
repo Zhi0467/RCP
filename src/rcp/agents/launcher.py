@@ -10,6 +10,7 @@ import shlex
 import signal
 import stat
 import subprocess
+import sys
 import threading
 import time
 from collections import Counter
@@ -203,6 +204,55 @@ class ProviderExecutionAccount(BaseModel):
         return self
 
 
+async def _prepare_opencode_fork(
+    *,
+    source_session_id: str,
+    source_cwd: str,
+    cwd: Path,
+    cut: str,
+    binary: str,
+    environment: dict[str, str] | None,
+    control: AgentProcessControl | None,
+) -> None:
+    command = [
+        sys.executable,
+        *(() if getattr(sys, "frozen", False) else ("-m", "rcp")),
+        "_opencode-session-fork",
+        "--source-session-id",
+        source_session_id,
+        "--source-cwd",
+        source_cwd,
+        "--cwd",
+        str(cwd),
+        "--cut",
+        cut,
+        "--binary",
+        binary,
+    ]
+    process = await asyncio.create_subprocess_exec(
+        *command,
+        env=environment,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,
+    )
+    if control is not None:
+        control.attach(process)
+    try:
+        _, stderr = await process.communicate()
+        if process.returncode and not (control is not None and control.pause_requested.is_set()):
+            raise ValueError(
+                stderr.decode(errors="replace").strip() or "OpenCode fork preparation failed."
+            )
+    finally:
+        if process.returncode is None:
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            await process.wait()
+        if control is not None:
+            control.detach(process)
+
+
 class AgentEvent(BaseModel):
     # `answer` is the provider's final assistant message. `message` is any other
     # text the provider emitted on the way there — reasoning, tool output, item
@@ -237,6 +287,7 @@ class AgentEvent(BaseModel):
     ]
     text: str = ""
     session_id: str | None = None
+    cut_point: str | None = None
     artifact: AgentArtifactDescriptor | None = None
     rate_limit: dict[str, object] | None = None
     usage: ProviderUsage | None = None
@@ -261,7 +312,9 @@ def _supervised_remote_turn_command(
     plans_path: str,
     close_input_after_initial: bool,
     fork_session_id: str | None = None,
+    fork_cut_point: str | None = None,
     fork_source_cwd: str | None = None,
+    fork_binary: str | None = None,
 ) -> list[str]:
     """Wrap one remote provider pass in the execution-host journal."""
 
@@ -303,6 +356,10 @@ def _supervised_remote_turn_command(
     ]
     if fork_session_id and fork_source_cwd:
         wrapped.extend(("--fork-session-id", fork_session_id, "--fork-source-cwd", fork_source_cwd))
+    if fork_cut_point:
+        wrapped.extend(("--fork-cut-point", fork_cut_point))
+    if fork_binary:
+        wrapped.extend(("--fork-binary", fork_binary))
     if provider_version:
         wrapped.extend(("--provider-version", provider_version))
     if close_input_after_initial:
@@ -1333,6 +1390,7 @@ class AgentLauncher:
         reasoning: str | None = None,
         session_id: str | None = None,
         fork_session_id: str | None = None,
+        fork_cut_point: str | None = None,
         fork_source_cwd: str | None = None,
         read_dirs: list[Path] | None = None,
         write_dirs: list[Path] | None = None,
@@ -1427,6 +1485,7 @@ class AgentLauncher:
                         reasoning=reasoning,
                         session_id=session_id,
                         fork_session_id=fork_session_id,
+                        fork_cut_point=fork_cut_point,
                         fork_source_cwd=fork_source_cwd,
                         read_dirs=read_dirs,
                         write_dirs=write_dirs,
@@ -1490,6 +1549,7 @@ class AgentLauncher:
         reasoning: str | None = None,
         session_id: str | None = None,
         fork_session_id: str | None = None,
+        fork_cut_point: str | None = None,
         fork_source_cwd: str | None = None,
         read_dirs: list[Path] | None = None,
         write_dirs: list[Path] | None = None,
@@ -1596,6 +1656,7 @@ class AgentLauncher:
                 reasoning=reasoning,
                 session_id=session_id,
                 fork_session_id=fork_session_id,
+                fork_cut_point=fork_cut_point,
                 read_dirs=read_dirs or [],
                 write_dirs=write_dirs or [],
                 write_scope=write_scope,
@@ -1618,6 +1679,7 @@ class AgentLauncher:
                     reasoning=reasoning,
                     session_id=session_id,
                     fork_session_id=fork_session_id,
+                    fork_cut_point=fork_cut_point,
                     read_dirs=read_dirs or [],
                     write_dirs=write_dirs or [],
                     write_scope=write_scope,
@@ -1634,14 +1696,6 @@ class AgentLauncher:
             )
         except (OSError, RuntimeError, ValueError) as exc:
             raise _PrePromptRuntimeFailure(str(exc)) from exc
-        if fork_session_id and not host and profile.session_format is not None:
-            assert fork_source_cwd is not None
-            await asyncio.to_thread(
-                profile.session_format.prepare_session_fork,
-                source_session_id=fork_session_id,
-                source_cwd=Path(fork_source_cwd),
-                cwd=cwd,
-            )
         command = turn.command
         if supervise_remote:
             if not host or remote_pid_file is None:
@@ -1693,6 +1747,32 @@ class AgentLauncher:
                     environment = environment.with_path_prefix(
                         browser_grant.path_prefix, remote=bool(host)
                     )
+            if fork_session_id and not host and profile.session_format is not None:
+                assert fork_source_cwd is not None
+                if provider == "opencode" and fork_cut_point:
+                    await _prepare_opencode_fork(
+                        source_session_id=fork_session_id,
+                        source_cwd=fork_source_cwd,
+                        cwd=cwd,
+                        cut=fork_cut_point,
+                        binary=resolved_binary,
+                        environment=environment.local_env,
+                        control=control,
+                    )
+                else:
+                    await asyncio.to_thread(
+                        profile.session_format.prepare_session_fork,
+                        source_session_id=fork_session_id,
+                        source_cwd=Path(fork_source_cwd),
+                        cwd=cwd,
+                        cut=fork_cut_point,
+                        binary=resolved_binary,
+                        environment=environment.local_env,
+                    )
+                if control is not None and control.pause_requested.is_set():
+                    credential_hold.release()
+                    yield AgentEvent(event="paused", text="Paused before the provider started.")
+                    return
             command = [*environment.command_prefix, *command]
             if invocation_gate is not None:
                 command = invocation_gate.wrap_command(command)
@@ -1711,7 +1791,9 @@ class AgentLauncher:
                     plans_path=str(cwd / "plans"),
                     close_input_after_initial=turn.close_input_after_initial,
                     fork_session_id=fork_session_id,
+                    fork_cut_point=fork_cut_point,
                     fork_source_cwd=fork_source_cwd,
+                    fork_binary=resolved_binary,
                 )
             local_cwd: str | None = str(cwd)
             if host:
@@ -1990,6 +2072,7 @@ class AgentLauncher:
                         event=decoded.event,
                         text=decoded.text,
                         session_id=decoded.session_id,
+                        cut_point=decoded.cut_point,
                         usage=decoded.usage,
                         rate_limit=decoded.rate_limit,
                         status=decoded.status,
@@ -2250,6 +2333,7 @@ class AgentLauncher:
         reasoning: str | None,
         session_id: str | None,
         fork_session_id: str | None = None,
+        fork_cut_point: str | None = None,
         read_dirs: list[Path],
         write_dirs: list[Path] | None = None,
         write_scope: ProviderWriteScope | None = None,
@@ -2267,6 +2351,7 @@ class AgentLauncher:
             reasoning=reasoning,
             session_id=session_id,
             fork_session_id=fork_session_id,
+            fork_cut_point=fork_cut_point,
             read_dirs=read_dirs,
             write_dirs=write_dirs or [],
             write_scope=write_scope,

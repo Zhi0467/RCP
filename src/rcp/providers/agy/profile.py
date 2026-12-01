@@ -485,6 +485,7 @@ class AgyProfile(ProviderProfile):
         hidden_read_scope: HiddenReadScope | None = None,
         autocompact: str = "",
         fork_session_id: str | None = None,
+        fork_cut_point: str | None = None,
     ) -> list[str]:
         return self._command(
             ProviderTurnRequest(

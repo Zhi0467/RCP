@@ -176,6 +176,7 @@ class AppStoreBase:
         (97, "provider_login_signed_in_by_v1"),
         (98, "provider_limit_resume_v1"),
         (99, "agent_mail_chat_versions_v1"),
+        (100, "chat_fork_cut_points_v1"),
     )
     _SCHEMA_NORMALIZED_TABLES: ClassVar[frozenset[str]] = frozenset(
         {
@@ -1256,6 +1257,12 @@ class AppStoreBase:
             version=99,
             name="agent_mail_chat_versions_v1",
             migration=migrate_agent_mail,
+        )
+        self._run_storage_schema_migration(
+            connection,
+            version=100,
+            name="chat_fork_cut_points_v1",
+            migration=self._migrate_chat_fork_cut_points,
         )
         if schema_capture is not None:
             schema_capture.extend(self._storage_schema(connection))
@@ -3227,6 +3234,17 @@ class AppStoreBase:
 
         cls._ensure_column(connection, "graph_runs", "hidden_read_fingerprint", "TEXT")
         compare_added_column(connection, "resource_graph_runs_update", "hidden_read_fingerprint")
+
+    @classmethod
+    def _migrate_chat_fork_cut_points(cls, connection: sqlite3.Connection) -> None:
+        from rcp.storage.resource_versions import compare_added_column
+
+        cls._ensure_column(connection, "graph_runs", "native_cut_point", "TEXT")
+        compare_added_column(connection, "resource_graph_runs_update", "native_cut_point")
+        connection.execute(
+            "UPDATE chat_display SET archived_at = NULL WHERE chat_id IN "
+            "(SELECT thread_id FROM agent_threads WHERE is_default = 1)"
+        )
 
     @classmethod
     def _migrate_child_work_watchers(cls, connection: sqlite3.Connection) -> None:

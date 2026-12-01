@@ -172,6 +172,7 @@ class ProviderStreamEvent:
     event: Literal["session", "message", "answer", "error", "raw", "rate_limit"]
     text: str = ""
     session_id: str | None = None
+    cut_point: str | None = None
     rate_limit: dict[str, object] | None = None
     usage: ProviderUsage | None = None
     status: AgentStatusDelta | None = None
@@ -203,6 +204,7 @@ class ProviderTurnRequest:
     # None preserves the provider default; staging has already resolved the card.
     shell_timeout_seconds: int | None = None
     fork_session_id: str | None = None
+    fork_cut_point: str | None = None
     compact_first: bool = False
 
     def __post_init__(self) -> None:
@@ -329,6 +331,7 @@ class _JsonlProviderTurn(ProviderTurn):
             reasoning=request.reasoning,
             session_id=request.session_id,
             fork_session_id=request.fork_session_id,
+            fork_cut_point=request.fork_cut_point,
             read_dirs=request.read_dirs,
             write_dirs=request.write_dirs,
             write_scope=request.write_scope,
@@ -650,6 +653,7 @@ class ProviderProfile:
         hidden_read_scope: HiddenReadScope | None = None,
         autocompact: str = "",
         fork_session_id: str | None = None,
+        fork_cut_point: str | None = None,
     ) -> list[str]:
         """The argv that runs one turn. `prompt` arrives on stdin."""
         raise NotImplementedError

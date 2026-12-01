@@ -371,6 +371,7 @@ class CodexProfile(ProviderProfile):
         hidden_read_scope: HiddenReadScope | None = None,
         autocompact: str = "",
         fork_session_id: str | None = None,
+        fork_cut_point: str | None = None,
     ) -> list[str]:
         del prompt, read_dirs
         continued_session = fork_session_id or session_id
@@ -511,6 +512,8 @@ _CODEX_SUMMARY_TOOLS = (
 
 class _CodexExecRuntime(_JsonlProviderRuntime):
     def turn(self, request: ProviderTurnRequest) -> ProviderTurn:
+        if request.fork_cut_point:
+            raise ValueError("Codex exec cannot fork at a cut point.")
         if request.legacy_command is None:
             command = self._profile.command(
                 request.prompt,
@@ -520,6 +523,7 @@ class _CodexExecRuntime(_JsonlProviderRuntime):
                 reasoning=request.reasoning,
                 session_id=request.session_id,
                 fork_session_id=request.fork_session_id,
+                fork_cut_point=request.fork_cut_point,
                 read_dirs=request.read_dirs,
                 write_dirs=request.write_dirs,
                 write_scope=request.write_scope,

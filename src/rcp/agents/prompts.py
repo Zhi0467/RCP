@@ -241,7 +241,7 @@ PAPER_POINTER_LABEL = "the Paper (folder; read-only unless your write boundary n
 PROVIDER_NATIVE_SUBAGENT_LIFETIME = """Provider-native subagents must finish inside the turn. Wait for their results before replying.
 Only helper and scheduler jobs outlive a turn. RCP-managed workers keep their own lifecycle."""
 
-CHAT_MASTER_CONTEXT_VERSION = 35
+CHAT_MASTER_CONTEXT_VERSION = 36
 
 # Staged RCP commands are written against this placeholder; the contract names the current
 # command client once, and a continuation that changes it sends `patch.command_client`.
@@ -280,12 +280,12 @@ BULLETIN_LINK_RULE = (
 )
 
 
-# Sent once, on a branched chat's first turn, beside the graph target that turn was admitted to.
 CONVERSATION_FORK_NOTE = (
-    "This conversation now works on this graph target, not the one in the conversation before "
-    "the fork. Read its current graph; it may differ. Your Bulletin channel, roster, and "
-    "mentions are now this target's and this conversation's; earlier Bulletin reads, mentions, "
-    "and paths describe the source conversation. Use the new master contract and workspace."
+    "This is a new conversation. Your inherited history ends at cut_at; the source went on "
+    "without you. Watchers, schedules, questions, plan cards, child episodes and handoffs in "
+    "that history belong to the source. You own none and nothing will wake you for them. "
+    "Your workspace, code worktree, artifact folder, command client, name and Bulletin "
+    "identity belong to this conversation. Paths under the source's stage are not yours."
 )
 
 

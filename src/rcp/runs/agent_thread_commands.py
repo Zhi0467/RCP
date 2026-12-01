@@ -345,6 +345,12 @@ def sent_thread_agent(
     store: AppStore, thread: AgentThreadRecord, sent: Mapping[str, object]
 ) -> dict[str, str | None]:
     """A send that carries a pick makes it the thread's agent; admission checks it."""
+    fork = store.pending_chat_fork_profile(thread.project_id or store.space_id, thread.thread_id)
+    if fork is not None:
+        return {
+            key: _optional_text(fork.get(key))
+            for key in ("provider", "model", "reasoning", "run_on")
+        }
     if isinstance(sent.get("provider"), str):
         store.set_agent_thread_pick(
             thread.thread_id,

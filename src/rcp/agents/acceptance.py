@@ -160,6 +160,7 @@ class AcceptanceAgentLauncher(AgentLauncher):
         reasoning: str | None = None,
         session_id: str | None = None,
         fork_session_id: str | None = None,
+        fork_cut_point: str | None = None,
         fork_source_cwd: str | None = None,
         read_dirs: list[Path] | None = None,
         write_dirs: list[Path] | None = None,

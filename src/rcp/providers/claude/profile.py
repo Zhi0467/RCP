@@ -72,6 +72,7 @@ class _ClaudeStreamTurn(_JsonlProviderTurn):
                 reasoning=request.reasoning,
                 session_id=request.session_id,
                 fork_session_id=request.fork_session_id,
+                fork_cut_point=request.fork_cut_point,
                 read_dirs=request.read_dirs,
                 write_dirs=request.write_dirs,
                 write_scope=request.write_scope,
@@ -621,6 +622,7 @@ class ClaudeProfile(ProviderProfile):
         hidden_read_scope: HiddenReadScope | None = None,
         autocompact: str = "",
         fork_session_id: str | None = None,
+        fork_cut_point: str | None = None,
     ) -> list[str]:
         # Claude accepts `auto` syntactically but non-interactive `--print`
         # normalizes it to `default` and denies both scratch and repository
@@ -705,6 +707,8 @@ class ClaudeProfile(ProviderProfile):
         command.extend(["--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}'])
         if fork_session_id:
             command.extend(["--resume", fork_session_id, "--fork-session"])
+            if fork_cut_point:
+                command.extend(["--resume-session-at", fork_cut_point])
         elif session_id:
             command.extend(["--resume", session_id])
         # Deduplicate while preserving first-seen order: one --add-dir per source
@@ -759,7 +763,16 @@ class ClaudeProfile(ProviderProfile):
             )
         if isinstance(result, str) and result:
             return ProviderStreamEvent(event="answer", text=result, usage=usage)
-        return ProviderStreamEvent(event="raw", text=raw, usage=usage)
+        return ProviderStreamEvent(
+            event="raw",
+            text=raw,
+            usage=usage,
+            cut_point=str(value["uuid"])
+            if event_type == "assistant"
+            and value.get("uuid")
+            and value.get("parent_tool_use_id") is None
+            else None,
+        )
 
     def decode_usage(self, value: dict[str, object], raw: str) -> ProviderUsage | None:
         # Claude's final result is the query-level accounting boundary. Earlier

@@ -724,7 +724,7 @@ def _space_browser(turn: _SpaceTurn):
 
 
 # Bumped by hand when the Space master's framing changes; its content digest also keys it.
-SPACE_MASTER_POLICY = "space-master-v10"
+SPACE_MASTER_POLICY = "space-master-v11"
 
 
 def render_space_prompt(
@@ -826,6 +826,7 @@ def _space_turn_parts(
     from rcp.agents.prompts import PromptFactory, invoked_package_pointers
     from rcp.runs.agent_names import stage_agent_name_pointer
     from rcp.runs.agent_schedules import schedule_instructions
+    from rcp.runs.chat import conversation_fork_value
     from rcp.runs.operational_context import member_memory_pointer
 
     results = (
@@ -840,6 +841,14 @@ def _space_turn_parts(
         # Per turn, because it carries the member's clock.
         schedule_instructions(turn.owner.store, turn.execution.operation_id),
         results,
+        (
+            json.dumps(
+                {"conversation_fork": conversation_fork_value(turn.execution, space=True)},
+                ensure_ascii=False,
+            )
+            if turn.request.fork_session_id
+            else ""
+        ),
         seed,
         _artifact_comment_part(turn),
         PromptFactory.work_turn_prompt(

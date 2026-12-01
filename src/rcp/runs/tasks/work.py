@@ -3504,6 +3504,7 @@ def open_recorded_work_turn(
     # the record.
     _write_recorded_patch(turn, recorded)
     frames = absorb_recorded_events(turn.outcome, verdict)
+    execution.native_cut_point = turn.outcome.cut_point
     frames.extend(_settle_work_outcome(turn))
     if turn.answer is not None:
         # The live path emits this from its launch stream after settling. The

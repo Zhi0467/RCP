@@ -2241,6 +2241,7 @@ class AgentTaskRecord(BaseModel):
     #: The umbrella provider name surfaces show; the runtime is a detail.
     provider_label: str = ""
     native_session_id: str | None = None
+    native_cut_point: str | None = None
     login_id: str | None = None
     #: What the provider reported live about this turn; display only.
     agent_status: AgentStatus | None = None
