@@ -52,7 +52,10 @@ def _listed(owner: Any) -> set[str]:
 
 @pytest.fixture(scope="module")
 def written(tmp_path_factory: pytest.TempPathFactory) -> dict[str, set[str]]:
-    tables = schema_tables(tmp_path_factory.mktemp("schema") / "rcp.sqlite3")
+    root = tmp_path_factory.mktemp("schema")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("rcp.rcp_home.rcp_home", lambda: root / "rcp-home")
+        tables = schema_tables(root / "rcp.sqlite3")
     found: dict[str, set[str]] = defaultdict(set)
     for writer, table in scan(Path(rcp.__file__).parent, tables):
         found[table].add(writer)

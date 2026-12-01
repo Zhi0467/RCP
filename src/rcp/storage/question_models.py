@@ -12,8 +12,8 @@ from rcp.core.transition_models import GraphTargetRef
 from rcp.limits import (
     ASK_ANSWER_MAX_LENGTH,
     ASK_CHOICE_MAX_COUNT,
-    ASK_CHOICE_MAX_LENGTH,
-    ASK_QUESTION_MAX_LENGTH,
+    CHOICE_STORED_MAX_LENGTH,
+    QUESTION_STORED_MAX_LENGTH,
 )
 from rcp.providers import ProviderId
 
@@ -66,8 +66,8 @@ class QuestionRecord(BaseModel):
     origin: QuestionOrigin
     key: str = Field(min_length=1, max_length=200)
     argument_hash: str
-    question: str = Field(min_length=1, max_length=ASK_QUESTION_MAX_LENGTH)
-    choices: list[Annotated[str, Field(min_length=1, max_length=ASK_CHOICE_MAX_LENGTH)]] = Field(
+    question: str = Field(min_length=1, max_length=QUESTION_STORED_MAX_LENGTH)
+    choices: list[Annotated[str, Field(min_length=1, max_length=CHOICE_STORED_MAX_LENGTH)]] = Field(
         default_factory=list, max_length=ASK_CHOICE_MAX_COUNT
     )
     multiple: bool = False
@@ -87,6 +87,14 @@ class QuestionRecord(BaseModel):
     dismissal_delivered_at: str | None = None
     withdrawn_readonly: bool = False
     relays_question_id: str | None = None
+    held_by: Literal["human", "parent"] = "human"
+    held_at: str | None = None
+    sent_back: bool = False
+    handed_by: Literal["parent", "rcp"] | None = None
+    shown_question: str | None = None
+    shown_details: str | None = None
+    details: str | None = None
+    resolved_via: Literal["parent"] | None = None
     created_at: str
 
     @model_validator(mode="after")

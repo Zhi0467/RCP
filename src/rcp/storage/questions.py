@@ -7,10 +7,11 @@ import json
 import sqlite3
 import uuid
 from collections.abc import Mapping
-from typing import Any
+from datetime import UTC, datetime, timedelta
+from typing import Any, Literal
 
 from rcp.core.models import AuthorizedHuman
-from rcp.limits import ASK_ANSWER_MAX_LENGTH
+from rcp.limits import ASK_ANSWER_MAX_LENGTH, PARENT_QUESTION_HOLD_SECONDS
 from rcp.storage.approval_cards import insert_approval_card
 from rcp.storage.digest import PARKED_CARD_SQL, append_question_attention
 from rcp.storage.mixin_base import StoreMixinBase
@@ -21,6 +22,9 @@ from rcp.storage.question_models import (
     QuestionRecord,
     QuestionStateConflict,
 )
+from rcp.storage.wake_inputs import queue_wake_input
+
+HUMAN_OPEN_SQL = "state='pending' AND withdrawn_readonly=0 AND held_by='human'"
 
 _EPISODE_ANCESTORS = """
     WITH RECURSIVE ancestors(episode_id, project_id, continues_episode_id) AS (
@@ -98,6 +102,30 @@ def migrate_questions(connection: sqlite3.Connection) -> None:
     )
 
 
+def migrate_parent_first_questions(connection: sqlite3.Connection) -> None:
+    from rcp.storage.resource_versions import migrate_question_holder_versions
+
+    columns = (
+        ("held_by", "TEXT NOT NULL DEFAULT 'human'"),
+        ("held_at", "TEXT"),
+        ("sent_back", "INTEGER NOT NULL DEFAULT 0"),
+        ("handed_by", "TEXT"),
+        ("shown_question", "TEXT"),
+        ("shown_details", "TEXT"),
+        ("details", "TEXT"),
+        ("resolved_via", "TEXT"),
+    )
+    for name, declaration in columns:
+        connection.execute(f"ALTER TABLE questions ADD COLUMN {name} {declaration}")
+    migrate_question_holder_versions(connection, tuple(name for name, _ in columns))
+    rows = connection.execute(
+        "UPDATE questions SET withdrawn_readonly=1 WHERE state='pending' "
+        "AND relays_question_id IS NOT NULL RETURNING *"
+    ).fetchall()
+    for row in rows:
+        append_question_attention(connection, row, datetime.now(UTC).isoformat())
+
+
 def _question_record(row: sqlite3.Row | Mapping[str, Any]) -> QuestionRecord:
     data = dict(row)
     for name in ("project_id", "owner_kind", "owner_id"):
@@ -118,6 +146,8 @@ class QuestionStoreMixin(StoreMixinBase):
         choices: list[str] | None = None,
         multiple: bool = False,
         card: dict[str, Any] | None = None,
+        details: str | None = None,
+        details_file: str | None = None,
     ) -> QuestionRecord:
         """Reuse owner+key across turns; never replace the first origin binding."""
         arguments = {"question": question, "choices": choices or [], "multiple": multiple}
@@ -125,6 +155,7 @@ class QuestionStoreMixin(StoreMixinBase):
             json.dumps(
                 {
                     **arguments,
+                    **({"details_file": details_file} if details_file is not None else {}),
                     **({"action": card["action"]} if card else {}),
                 },
                 sort_keys=True,
@@ -137,6 +168,7 @@ class QuestionStoreMixin(StoreMixinBase):
             key=key,
             argument_hash=argument_hash,
             created_at=self.now(),
+            details=details,
             **arguments,
         )
         with self.connection() as connection:
@@ -152,8 +184,8 @@ class QuestionStoreMixin(StoreMixinBase):
             connection.execute(
                 """INSERT INTO questions
                 (question_id,project_id,owner_kind,owner_id,key,origin_json,argument_hash,
-                 question,choices_json,multiple,state,created_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                 question,choices_json,multiple,state,created_at,details)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     record.question_id,
                     origin.project_id,
@@ -167,12 +199,13 @@ class QuestionStoreMixin(StoreMixinBase):
                     multiple,
                     record.state,
                     record.created_at,
+                    details,
                 ),
             )
             if origin.owner_kind == "episode":
                 from rcp.storage.episodes import append_episode_parent_mail
 
-                append_episode_parent_mail(
+                inserted = append_episode_parent_mail(
                     connection,
                     origin.owner_id,
                     "question",
@@ -181,6 +214,14 @@ class QuestionStoreMixin(StoreMixinBase):
                     record.created_at,
                     origin.operation_id,
                 )
+                if inserted:
+                    connection.execute(
+                        "UPDATE questions SET held_by='parent',held_at=? WHERE question_id=?",
+                        (record.created_at, record.question_id),
+                    )
+                    queue_wake_input(
+                        connection, origin.project_id, "parent_question_holds", record.question_id
+                    )
             if card is not None:
                 insert_approval_card(connection, record.question_id, card, self.now())
             append_question_attention(
@@ -189,6 +230,11 @@ class QuestionStoreMixin(StoreMixinBase):
                     "SELECT * FROM questions WHERE question_id=?", (record.question_id,)
                 ).fetchone(),
                 self.now(),
+            )
+            record = _question_record(
+                connection.execute(
+                    "SELECT * FROM questions WHERE question_id=?", (record.question_id,)
+                ).fetchone()
             )
         return record
 
@@ -219,7 +265,7 @@ class QuestionStoreMixin(StoreMixinBase):
                 clauses.append(f"{column}=?")
                 parameters.append(value)
         if open_only:
-            clauses.append(f"state='pending' AND withdrawn_readonly=0 AND NOT {PARKED_CARD_SQL}")
+            clauses.append(f"{HUMAN_OPEN_SQL} AND NOT {PARKED_CARD_SQL}")
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
         with self.connection() as connection:
             rows = connection.execute(
@@ -280,11 +326,14 @@ class QuestionStoreMixin(StoreMixinBase):
         answer: str,
         choices: list[str] | None = None,
         resolved_by: AuthorizedHuman,
+        via: Literal["human", "parent"] = "human",
     ) -> QuestionRecord:
         """Resolve once; an exact duplicate resolution is safe to retry."""
         if not isinstance(answer, str) or len(answer) > ASK_ANSWER_MAX_LENGTH:
             raise ValueError("invalid question answer length")
-        return self._resolve_question(question_id, "answered", resolved_by, answer, choices or [])
+        return self._resolve_question(
+            question_id, "answered", resolved_by, answer, choices or [], via
+        )
 
     def dismiss_question(self, question_id: str, *, resolved_by: AuthorizedHuman) -> QuestionRecord:
         return self._resolve_question(question_id, "dismissed", resolved_by, None, [])
@@ -296,6 +345,7 @@ class QuestionStoreMixin(StoreMixinBase):
         resolved_by: AuthorizedHuman,
         answer: str | None,
         choices: list[str],
+        via: Literal["human", "parent"] = "human",
     ) -> QuestionRecord:
         with self.connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -319,41 +369,134 @@ class QuestionStoreMixin(StoreMixinBase):
                     and record.answer == answer
                     and record.chosen_choices == choices
                     and record.resolved_by == resolved_by
+                    and record.held_by == via
                 ):
                     return record
                 raise QuestionStateConflict("question is already resolved")
+            if record.held_by != via:
+                raise QuestionStateConflict(
+                    "question_with_human" if via == "parent" else "question_with_agent"
+                )
             connection.execute(
                 """UPDATE questions SET state=?,answer=?,chosen_choices_json=?,resolved_by_json=?,
-                resolved_at=?,answer_revision=answer_revision+1 WHERE question_id=?""",
+                resolved_at=?,resolved_via=?,answer_revision=answer_revision+1 WHERE question_id=?
+                AND state='pending' AND withdrawn_readonly=0 AND held_by=?""",
                 (
                     state,
                     answer,
                     json.dumps(choices),
                     resolved_by.model_dump_json(),
                     self.now(),
+                    "parent" if via == "parent" else None,
                     question_id,
+                    via,
                 ),
             )
             updated = connection.execute(
                 "SELECT * FROM questions WHERE question_id=?", (question_id,)
             ).fetchone()
             append_question_attention(connection, updated, self.now())
-            if record.origin.owner_kind == "episode":
-                self._withdraw_relayed_copies(connection, record)
             return _question_record(updated)
 
-    def _withdraw_relayed_copies(
-        self, connection: sqlite3.Connection, record: QuestionRecord
-    ) -> None:
-        """Retire the parent chat's pending relay copies of this child question."""
-        rows = connection.execute(
-            """UPDATE questions SET withdrawn_readonly=1
-            WHERE relays_question_id=? AND state='pending' AND withdrawn_readonly=0
-            RETURNING *""",
-            (record.question_id,),
-        ).fetchall()
-        for row in rows:
-            append_question_attention(connection, row, self.now())
+    def _question_holder_changed(
+        self, connection: sqlite3.Connection, row: sqlite3.Row
+    ) -> QuestionRecord:
+        append_question_attention(connection, row, row["held_at"])
+        connection.execute(
+            "DELETE FROM notification_question_events WHERE question_id=?", (row["question_id"],)
+        )
+        return _question_record(row)
+
+    def escalate_question(
+        self,
+        question_id: str,
+        *,
+        shown_question: str | None = None,
+        shown_details: str | None = None,
+    ) -> QuestionRecord:
+        with self.connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT * FROM questions WHERE question_id=?", (question_id,)
+            ).fetchone()
+            if row is None:
+                raise KeyError(question_id)
+            if row["sent_back"]:
+                raise QuestionStateConflict("question_sent_back")
+            if row["held_by"] != "parent":
+                raise QuestionStateConflict("question_with_human")
+            updated = connection.execute(
+                """UPDATE questions SET held_by='human',held_at=?,handed_by='parent',
+                shown_question=?,shown_details=? WHERE question_id=? AND state='pending'
+                AND withdrawn_readonly=0 AND held_by='parent' AND sent_back=0 RETURNING *""",
+                (self.now(), shown_question, shown_details, question_id),
+            ).fetchone()
+            if updated is None:
+                raise QuestionStateConflict("question is not pending")
+            return self._question_holder_changed(connection, updated)
+
+    def send_back_question(self, question_id: str) -> QuestionRecord:
+        from rcp.storage.episodes import EpisodeStoreMixin, append_episode_parent_mail
+
+        with self.connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT * FROM questions WHERE question_id=?", (question_id,)
+            ).fetchone()
+            if row is None:
+                raise KeyError(question_id)
+            if row["owner_kind"] != "episode" or not EpisodeStoreMixin._episode_started_from_chats(
+                connection, [row["owner_id"]]
+            ):
+                raise QuestionStateConflict("question_not_child")
+            now = self.now()
+            updated = connection.execute(
+                """UPDATE questions SET held_by='parent',held_at=?,sent_back=1
+                WHERE question_id=? AND state='pending' AND withdrawn_readonly=0
+                AND held_by='human' RETURNING *""",
+                (now, question_id),
+            ).fetchone()
+            if updated is None:
+                raise QuestionStateConflict("question_with_agent")
+            append_episode_parent_mail(
+                connection,
+                row["owner_id"],
+                "question",
+                question_id,
+                row["shown_question"] or row["question"],
+                now,
+                message_suffix=now,
+            )
+            queue_wake_input(connection, row["project_id"], "parent_question_holds", question_id)
+            return self._question_holder_changed(connection, updated)
+
+    def hand_over_expired(self, now: str) -> list[QuestionRecord]:
+        cutoff = (
+            datetime.fromisoformat(now) - timedelta(seconds=PARENT_QUESTION_HOLD_SECONDS)
+        ).isoformat()
+        with self.connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            rows = connection.execute(
+                """UPDATE questions SET held_by='human',held_at=?,handed_by='rcp'
+                WHERE state='pending' AND withdrawn_readonly=0 AND held_by='parent'
+                AND held_at<=? RETURNING *""",
+                (now, cutoff),
+            ).fetchall()
+            return [self._question_holder_changed(connection, row) for row in rows]
+
+    def next_parent_question_deadline(self) -> str | None:
+        with self.connection() as connection:
+            row = connection.execute(
+                "SELECT MIN(held_at) FROM questions WHERE state='pending' "
+                "AND withdrawn_readonly=0 AND held_by='parent'"
+            ).fetchone()
+        return (
+            (
+                datetime.fromisoformat(row[0]) + timedelta(seconds=PARENT_QUESTION_HOLD_SECONDS)
+            ).isoformat()
+            if row[0]
+            else None
+        )
 
     def reopen_unclaimed_answer(self, question_id: str, answer_revision: int) -> bool:
         """Return an answer to pending when the continuation it started failed.
@@ -555,6 +698,10 @@ class QuestionStoreMixin(StoreMixinBase):
             ).fetchall()
             for row in rows:
                 append_question_attention(connection, row, self.now())
+                if not withdrawn and row["held_by"] == "parent" and row["state"] == "pending":
+                    queue_wake_input(
+                        connection, row["project_id"], "parent_question_holds", row["question_id"]
+                    )
             return len(rows)
 
     def episode_questions(self, project_id: str, episode_id: str) -> list[QuestionRecord]:
@@ -588,6 +735,10 @@ class QuestionStoreMixin(StoreMixinBase):
         ).fetchall()
         for row in rows:
             append_question_attention(connection, row, self.now())
+            if not withdrawn and row["held_by"] == "parent" and row["state"] == "pending":
+                queue_wake_input(
+                    connection, row["project_id"], "parent_question_holds", row["question_id"]
+                )
 
     def withdraw_episode_question_if_stopped(self, question_id: str) -> bool:
         """Close a question whose creation raced its episode's Stop.

@@ -777,3 +777,14 @@ def install_watcher_versions(connection: sqlite3.Connection) -> None:
             _bump(scope, "chat", agent),
         ],
     )
+
+
+def migrate_question_holder_versions(
+    connection: sqlite3.Connection, columns: tuple[str, ...]
+) -> None:
+    """Holder changes invalidate every member projection in their writing transaction."""
+    for column in columns:
+        for trigger in ("resource_questions_update", "resource_questions_agent_threads_update"):
+            compare_added_column(connection, trigger, column)
+    for column in ("held_by", "held_at"):
+        compare_added_column(connection, "resource_questions_bulletin_update", column)

@@ -20,6 +20,7 @@ from rcp.limits import DIGEST_RECHECK_SECONDS, DIGEST_STOP_TIMEOUT_SECONDS
 from rcp.server_ops.maintenance import MaintenanceAdmissionClosed
 from rcp.storage.chat_names import chat_titles
 from rcp.storage.digest import PARKED_CARD_SQL, append_digest_event
+from rcp.storage.questions import HUMAN_OPEN_SQL
 from rcp.transport import StateUnavailable
 
 _LOG = logging.getLogger(__name__)
@@ -524,7 +525,7 @@ def _drop_closed_attention(store, project_id: str, events: list[dict]) -> list[d
             open_ids |= {
                 row[0]
                 for row in conn.execute(
-                    "SELECT question_id FROM questions WHERE state='pending' AND withdrawn_readonly=0 "
+                    f"SELECT question_id FROM questions WHERE {HUMAN_OPEN_SQL} "
                     f"AND NOT {PARKED_CARD_SQL} "
                     "AND question_id IN (SELECT value FROM json_each(?))",
                     (json.dumps(opened["question_attention"]),),

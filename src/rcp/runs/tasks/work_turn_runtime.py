@@ -8,7 +8,7 @@ import threading
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from concurrent.futures import Future
 from contextlib import aclosing, suppress
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from functools import cached_property
 from pathlib import Path, PurePosixPath
 from typing import Literal
@@ -766,6 +766,10 @@ def restore_work_validator_mailbox(
         if not isinstance(count, int) or not isinstance(requests, dict):
             raise ValueError("The saved command mailbox has no Patch validation budget")
         budget = PatchValidationBudget(count, requests)
+    from rcp.runs.questions import WorkCommandHandler
+
+    if isinstance(command_handler, WorkCommandHandler):
+        command_handler = replace(command_handler, mailbox=mailbox)
     owner = start_work_validator_mailbox(
         staged,
         execution=execution,

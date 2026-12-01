@@ -127,3 +127,101 @@ def test_space_handoff_delivers_and_wakes_the_space_thread_once(
         ("space_handoff", "wake"),
     ]
     assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
+
+
+def test_parent_question_handover_refreshes_two_served_clients(manifest, monkeypatch, caplog):
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from .helpers import wait_for_task
+    from .test_episode_mailbox_relay import _orchestrator_question, _started
+    from .test_work_episode_controls import _Member
+
+    with TemporaryDirectory(dir="/private/tmp", prefix="rcp-parent-questions-") as directory:
+        member = _Member(manifest, Path(directory), monkeypatch)
+        member.provider_ready()
+        member.settling_orchestrator()
+        app, store = member.app, member.store
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+            assert port != 8421
+            server = uvicorn.Server(uvicorn.Config(app, log_config=None, access_log=True))
+            worker = threading.Thread(target=lambda: server.run(sockets=[sock]), daemon=True)
+            worker.start()
+            try:
+                wait_until(lambda: server.started)
+                wait_until(lambda: app.state.startup_effect_runtime_event.is_set())
+                with (
+                    httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False) as first,
+                    httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False) as second,
+                ):
+                    for client in (first, second):
+                        redeemed = client.post(
+                            "/api/owner/redeem", json={"code": store.create_owner_sign_in_code()}
+                        )
+                        assert redeemed.status_code == 200, redeemed.text
+                    episode_id = _started(member)
+                    episode = store.episode(episode_id)
+                    assert episode is not None and episode.root_operation_id is not None
+                    wait_for_task(store, episode.root_operation_id, expect="succeeded")
+                    question = _orchestrator_question(
+                        member, episode_id, episode.root_operation_id, "served"
+                    )
+                    route = f"/api/projects/{member.project_id}/episodes/{episode_id}/questions"
+                    action_route = (
+                        f"/api/projects/{member.project_id}/questions/{question.question_id}"
+                    )
+                    heartbeat = {
+                        "client_id": "parent-questions",
+                        "open": [],
+                        "due": [],
+                        "agent_cards": True,
+                    }
+
+                    def projection(client):
+                        response = client.post("/api/resource-watermarks", json=heartbeat)
+                        assert response.status_code == 200, response.text
+                        return response.json()["agent_cards"]
+
+                    hidden = [projection(client) for client in (first, second)]
+                    for client in (first, second):
+                        assert client.get(route).json() == []
+                    act = member.turn("served-parent")
+                    escalated = act(
+                        "escalate",
+                        {
+                            "action": "escalate",
+                            "question_id": question.question_id,
+                            "question": "Which dataset fits the approved goal?",
+                        },
+                    )
+                    assert escalated.status == "ok", escalated.message
+                    shown = [projection(client) for client in (first, second)]
+                    assert all(after != before for before, after in zip(hidden, shown, strict=True))
+                    for client in (first, second):
+                        [card] = client.get(route).json()
+                        assert card["question_id"] == question.question_id and card["can_send_back"]
+                    sent_back = first.post(f"{action_route}/send-back", json={})
+                    assert sent_back.status_code == 200, sent_back.text
+                    for client, previous in zip((first, second), shown, strict=True):
+                        assert projection(client) != previous
+                        assert client.get(route).json() == []
+                    answered = act(
+                        "answer",
+                        {
+                            "action": "answer",
+                            "question_id": question.question_id,
+                            "answer_file": "note.md",
+                        },
+                    )
+                    assert answered.status == "ok", answered.message
+                    for client in (first, second):
+                        [history] = client.get(route).json()
+                        assert history["answered_by"] == "parent"
+                        assert history["question"] == "Which dataset fits the approved goal?"
+            finally:
+                server.should_exit = True
+                worker.join(timeout=TASK_SETTLE_TIMEOUT)
+            assert not worker.is_alive()
+        assert not [record for record in caplog.records if record.levelno >= logging.ERROR]

@@ -232,3 +232,32 @@ def test_a_wake_that_fails_before_staging_gives_its_mail_back(tmp_path):
         )
     reconcile_settled_chat_mail(_Background(store), wake.operation_id)
     assert [item.message_id for item in store.pending_episode_mail("chat", "chat")] == ["mail"]
+
+
+def test_wake_caused_orchestrator_question_wakes_parent_but_human_hold_does_not(tmp_path):
+    from typing import cast
+
+    from rcp.background import BackgroundAgentTasks
+    from tests.test_auto_research_questions import _question
+
+    store, episode, root = _mailbox(tmp_path)
+    _parented(store, root)
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE graph_runs SET request_json=json_set(request_json,'$.wake_cause','message') WHERE operation_id=?",
+            (root.operation_id,),
+        )
+    question = _question(store, episode, root)
+    assert question.held_by == "parent"
+    message_id = f"episode:{episode.episode_id}:question:{question.question_id}"
+    assert store.wake_eligible_chat_mail("project", "chat")[0] == [message_id]
+    background = _Background(store)
+    operation_id = reconcile_chat_mail_recipient(
+        cast(BackgroundAgentTasks, background), "project", "chat"
+    )
+    assert background.launched == [operation_id]
+    assert _woken(store, operation_id) == [message_id]
+    store.complete_agent_task(operation_id, applied_revision=None, result={})
+    human_held = _question(store, episode, root, key="human-held")
+    store.escalate_question(human_held.question_id)
+    assert store.wake_eligible_chat_mail("project", "chat")[0] == []

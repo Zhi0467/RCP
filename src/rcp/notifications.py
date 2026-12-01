@@ -50,6 +50,17 @@ def _attention(state: GraphState) -> dict[str, list[str]]:
     }
 
 
+def _notification_id(
+    project_id: str, target: str, kind: str, item_id: str, occurrence: object
+) -> str:
+    identity = json.dumps([project_id, target, kind, item_id, occurrence])
+    return hashlib.sha256(identity.encode()).hexdigest()[:32]
+
+
+def _question_occurrence(held_at: str | None) -> str:
+    return f"question:{held_at}" if held_at is not None else "question_created"
+
+
 def _notification(
     project: ProjectRecord,
     *,
@@ -60,13 +71,13 @@ def _notification(
     reason: str,
     created_at: str | None = None,
 ) -> dict[str, object]:
-    identity = json.dumps([project.project_id, target, kind, item_id, occurrence])
+    identity = _notification_id(project.project_id, target, kind, item_id, occurrence)
     route = (
         "episode" if kind.startswith("episode_") else {"comment_mention": "comment"}.get(kind, kind)
     )
     return {
         "created_at": created_at,
-        "notification_id": hashlib.sha256(identity.encode()).hexdigest()[:32],
+        "notification_id": identity,
         "project_id": project.project_id,
         "target": target,
         "kind": kind,
@@ -460,15 +471,19 @@ class NotificationSender:
             if question is None:
                 continue
             notification = None
-            if question.state == "pending" and not question.withdrawn_readonly:
+            if (
+                question.state == "pending"
+                and not question.withdrawn_readonly
+                and question.held_by == "human"
+            ):
                 notification = _notification(
                     project,
                     target=question.origin.graph_target.key,
                     kind="episode_needs_action",
                     item_id=question.question_id,
-                    occurrence="question_created",
+                    occurrence=_question_occurrence(question.held_at),
                     reason="episode_needs_action",
-                    created_at=question.created_at,
+                    created_at=question.held_at or question.created_at,
                 )
                 notification["observed_blocked_reason"] = "question"
                 project_link = f"#/projects/{quote(project.project_id, safe='')}"
@@ -480,7 +495,9 @@ class NotificationSender:
                     notification["deep_link"] = (
                         f"{project_link}/targets/{target}/episode/{owner_id}"
                     )
-            self.store.observe_notification_question(question_id, notification)
+            self.store.observe_notification_question(
+                question_id, notification, held_at=question.held_at
+            )
 
     def _recheck_episodes(self, project: ProjectRecord) -> None:
         baseline_at = self.store.now()
@@ -710,6 +727,15 @@ class NotificationSender:
                     and question.origin.project_id == row["project_id"]
                     and question.state == "pending"
                     and not question.withdrawn_readonly
+                    and question.held_by == "human"
+                    and row["notification_id"]
+                    == _notification_id(
+                        question.origin.project_id,
+                        question.origin.graph_target.key,
+                        "episode_needs_action",
+                        question.question_id,
+                        _question_occurrence(question.held_at),
+                    )
                 )
             else:
                 episode = self.store.episode(row["item_id"])

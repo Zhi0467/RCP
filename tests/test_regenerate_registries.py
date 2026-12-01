@@ -116,3 +116,12 @@ def test_the_real_py39_block_is_found() -> None:
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
 
     assert '"src/rcp/only.py" = "py39"' in rewrite_py39_block(text, ["src/rcp/only.py"])
+
+
+def test_explicit_registry_base_does_not_fetch(monkeypatch):
+    from scripts import regenerate_registries
+
+    calls = []
+    monkeypatch.setattr(regenerate_registries, "_git", lambda *args: calls.append(args) or "source")
+    assert regenerate_registries._main_restore_source("origin/main") == "source"
+    assert calls == [("show", "origin/main:src/rcp/server_ops/restore.py")]

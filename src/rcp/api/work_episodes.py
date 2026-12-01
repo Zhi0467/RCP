@@ -320,6 +320,24 @@ class MemberEpisodeControls:
         if reconcile:
             reconcile_experiment_question_answers(tasks, project_id=episode.project_id)
 
+    def escalate(
+        self, act: WorkEpisodeAct, *, question_id: str, question: str | None, details: str | None
+    ) -> None:
+        from rcp.storage import QuestionStateConflict
+
+        episode, authorizer = self._episode(act)
+        tasks = self.tasks()
+        with self._admitted(episode.project_id, authorizer):
+            current = tasks.store.get_question(question_id)
+            if current is None or current.origin.owner_id != act.episode_id:
+                raise EpisodeRefused("question_not_found", "No such child question.")
+            try:
+                tasks.store.escalate_question(
+                    question_id, shown_question=question, shown_details=details
+                )
+            except QuestionStateConflict as exc:
+                raise EpisodeRefused(str(exc), str(exc)) from exc
+
     def message(
         self,
         act: WorkEpisodeAct,

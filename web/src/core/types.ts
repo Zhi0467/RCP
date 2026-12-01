@@ -4022,6 +4022,14 @@ export interface AgentQuestion {
   owner_id: string;
   operation_id: string;
   question: string;
+  details: string | null;
+  asked_question: string | null;
+  asked_details: string | null;
+  held_by: "human" | "parent";
+  held_at: string | null;
+  handed_by: "parent" | "rcp" | null;
+  answered_by: "human" | "parent" | null;
+  can_send_back: boolean;
   choices: string[];
   multiple: boolean;
   state: "pending" | "parked" | "answered" | "dismissed";

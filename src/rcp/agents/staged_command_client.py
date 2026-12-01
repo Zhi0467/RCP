@@ -94,6 +94,11 @@ EPISODE_PAUSE = ("pause", "--pause", "<episode-id>")
 EPISODE_ADD_TURNS = ("add_turns", "--add-turns", "<episode-id>")
 EPISODE_MESSAGE = ("message", "--message", "<episode-id>")
 EPISODE_ANSWER = ("answer", "--answer", "<question-id>")
+EPISODE_ESCALATE = ("escalate", "--escalate", "<question-id>")
+QUESTION_OPTION = ("question", "--question", "<text>")
+ASK_CHOICE_OPTION = ("choice", "--choice", "<text>")
+ASK_MULTIPLE_OPTION = ("multiple", "--multiple", "")
+DETAILS_FILE_OPTION = ("details_file", "--details-file", "<filename>")
 EPISODE_ANSWER_FILE = ("answer_file", "--answer-file", "<filename>")
 EPISODE_BODY = ("body_file", "--body-file", "<filename>")
 EPISODE_NO_WAKE = ("no_wake", "--no-wake", "")
@@ -105,7 +110,12 @@ EPISODE_CONTROLS = (
     EPISODE_ADD_TURNS,
     EPISODE_MESSAGE,
     EPISODE_ANSWER,
+    EPISODE_ESCALATE,
 )
+
+
+def ask_usage():
+    return f"ask {_option_usage(KEY_OPTION)} {_option_usage(QUESTION_OPTION)} [{_option_usage(ASK_CHOICE_OPTION)} ...] [{ASK_MULTIPLE_OPTION[1]}] [{_option_usage(DETAILS_FILE_OPTION)}]"
 
 
 def handoff_usage():
@@ -413,9 +423,10 @@ def _parser():
 
     ask = subparsers.add_parser("ask")
     ask.add_argument("--key", required=True)
-    ask.add_argument("--question", required=True)
-    ask.add_argument("--choice", action="append", default=[])
-    ask.add_argument("--multiple", action="store_true")
+    ask.add_argument(QUESTION_OPTION[1], required=True)
+    ask.add_argument(DETAILS_FILE_OPTION[1])
+    ask.add_argument(ASK_CHOICE_OPTION[1], action="append", default=[])
+    ask.add_argument(ASK_MULTIPLE_OPTION[1], action="store_true")
     ask.add_argument("--action", help="Approval action JSON; private project threads only")
 
     validate = subparsers.add_parser("validate")
@@ -475,7 +486,12 @@ def _parser():
     episode.add_argument(KICKOFF_NODE[1])
     episode.add_argument(KICKOFF_GOAL[1], dest=KICKOFF_GOAL[0])
     episode.add_argument(KICKOFF_LIMIT[1], type=int)
-    for dest, flag, value in (EPISODE_BODY, EPISODE_ANSWER_FILE):
+    for dest, flag, value in (
+        EPISODE_BODY,
+        EPISODE_ANSWER_FILE,
+        QUESTION_OPTION,
+        DETAILS_FILE_OPTION,
+    ):
         episode.add_argument(flag, dest=dest, metavar=value)
     episode.add_argument("--choice", action="append", default=[])
     for dest, flag, _ in (EPISODE_NO_WAKE, EPISODE_OVERRIDE_BLOCKERS):
@@ -712,9 +728,15 @@ def _request_arguments(namespace, workspace):
             "choices": [_nonblank(choice, "choice") for choice in namespace.choice],
             "multiple": namespace.multiple,
         }
+        if namespace.details_file is not None:
+            arguments["details_file"] = _keyed_command_file(
+                workspace, namespace.details_file, "details file"
+            )
         if namespace.action is not None:
-            if namespace.choice or namespace.multiple:
-                raise ClientInputError("--action cannot be combined with --choice or --multiple")
+            if namespace.choice or namespace.multiple or namespace.details_file:
+                raise ClientInputError(
+                    "--action cannot be combined with --choice, --multiple, or --details-file"
+                )
             try:
                 action = json.loads(namespace.action)
             except ValueError as exc:
@@ -765,6 +787,10 @@ def _request_arguments(namespace, workspace):
             )
         if not namespace.answer and (namespace.answer_file is not None or namespace.choice):
             raise ClientInputError("--answer-file and --choice require --answer")
+        if not namespace.escalate and (
+            namespace.question is not None or namespace.details_file is not None
+        ):
+            raise ClientInputError("--question and --details-file require --escalate")
         if namespace.kick_off_experiment:
             node_id = namespace.node
             if node_id is None:
@@ -818,7 +844,18 @@ def _request_arguments(namespace, workspace):
                 raise ClientInputError(
                     f"{EPISODE_OVERRIDE_BLOCKERS[1]} goes with --resume or --add-turns"
                 )
-            if action == "answer":
+            if action == "escalate":
+                arguments = {
+                    "action": action,
+                    "question_id": _nonblank(namespace.escalate, "question id"),
+                }
+                if namespace.question is not None:
+                    arguments["question"] = _nonblank(namespace.question, "question")
+                if namespace.details_file is not None:
+                    arguments["details_file"] = _keyed_command_file(
+                        workspace, namespace.details_file, "details file"
+                    )
+            elif action == "answer":
                 if namespace.answer_file is None:
                     raise ClientInputError("--answer requires --answer-file")
                 arguments = {

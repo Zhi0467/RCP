@@ -1673,7 +1673,12 @@ def _chat_path(service: ProjectService, request: RunRequest) -> Path:
 
 
 def question_answer_text(question: QuestionRecord) -> str:
-    return question.answer or "\n".join(question.chosen_choices)
+    from rcp.runs.questions import answer_provenance
+
+    provenance = answer_provenance(question)
+    answer = question.answer or "\n".join(question.chosen_choices)
+    wording = provenance.get("answered_question")
+    return f"Answer to: {wording}\n\n{answer}" if wording else answer
 
 
 def question_answer_message_id(question: QuestionRecord) -> str:
@@ -1689,6 +1694,9 @@ def project_chat_question_answer(
     service: ProjectService, store: AppStore, question: QuestionRecord
 ) -> None:
     """Retry canonical projection from SQLite; the stable id makes replay harmless."""
+    from rcp.runs.questions import answer_provenance
+
+    provenance = answer_provenance(question)
     current = store.get_question(question.question_id)
     if current is not None and current.answer_projected_revision >= question.answer_revision:
         return
@@ -1762,7 +1770,7 @@ def project_chat_question_answer(
                         else None
                     ),
                     "mode": request.mode,
-                    "trigger": "human",
+                    "trigger": "agent" if provenance.get("answered_by") == "parent" else "human",
                     "type": "user",
                     "role": "user",
                     "text": question_answer_text(question),
