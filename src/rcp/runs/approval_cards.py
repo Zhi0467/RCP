@@ -300,6 +300,7 @@ def with_started(store: AppStore, receipt: dict[str, Any]) -> dict[str, Any]:
         "provider": request.get("provider"),
         "model": request.get("model"),
         "reasoning": request.get("reasoning"),
+        "fast": bool(request.get("fast", False)),
     }
     return {**receipt, "started": {key: value for key, value in started.items() if value}}
 

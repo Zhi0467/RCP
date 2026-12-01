@@ -245,6 +245,7 @@ def _start_experiment(
                 provider=overrides.provider,
                 model=overrides.model,
                 reasoning=overrides.reasoning,
+                fast=overrides.fast if "fast" in overrides.model_fields_set else None,
                 authorized_by=human,
             ),
         )
@@ -285,6 +286,7 @@ def _start_auto_research(
                 provider=overrides.provider,
                 model=overrides.model,
                 reasoning=overrides.reasoning,
+                fast=overrides.fast if "fast" in overrides.model_fields_set else None,
             ),
             authorized_by=human,
         )

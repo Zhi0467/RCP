@@ -111,6 +111,17 @@ export function AgentTaskInspector({
                   <div>
                     <h3>{taskStatusLabel(task)}</h3>
                     <p>{task.error || task.status_message}</p>
+                    {task.request.fast && task.agent_status?.fast_mode_state === "off" && (
+                      <p className="run-degradation">
+                        <TriangleAlert size={14} />
+                        <span>
+                          Fast mode unavailable
+                          {task.agent_status.fast_mode_disabled_reason
+                            ? `: ${humanize(task.agent_status.fast_mode_disabled_reason)}`
+                            : ""}
+                        </span>
+                      </p>
+                    )}
                     {task.degradation && (
                       /* The turn succeeded, so nothing else on this screen says
                          it did not run the way it was asked to. */

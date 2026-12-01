@@ -672,6 +672,7 @@ test("the next episode keeps the agent the latest episode ran on", () => {
     provider: "claude",
     model: "opus",
     reasoning: "medium",
+    fast: false,
     run_on: "backend",
   });
   assert.equal(
@@ -690,6 +691,7 @@ test("the next episode keeps the agent the latest episode ran on", () => {
     provider: "claude",
     model: "opus",
     reasoning: "medium",
+    fast: false,
     run_on: "backend",
   });
 });

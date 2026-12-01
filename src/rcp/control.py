@@ -96,6 +96,7 @@ class ExperimentSessionBinding(BaseModel):
     provider: str | None = None
     model: str | None = None
     reasoning: str | None = None
+    fast: bool = False
     run_on: str | None = None
     run_truth_scope: list[str] | None = None
     native_session_bound: bool = False

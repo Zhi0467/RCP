@@ -6,6 +6,7 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from typing import TypedDict
 
 from fastapi import HTTPException, Request
 
@@ -134,12 +135,21 @@ def resolve_agent_task(
     return task
 
 
+class RetryProfileOverrides(TypedDict, total=False):
+    provider: str
+    model: str
+    reasoning: str
+    fast: bool
+    run_on: str
+
+
 def task_retry_overrides(
-    task: AgentTaskRecord, overrides: dict[str, str], store: AppStore
-) -> dict[str, str]:
+    task: AgentTaskRecord, overrides: RetryProfileOverrides, store: AppStore
+) -> RetryProfileOverrides:
     agent = store.agent(str(task.request.get("chat_id") or ""))
     if agent is not None and agent.entry == "single_entry":
-        return {key: value for key, value in overrides.items() if key != "run_on"}
+        overrides = overrides.copy()
+        overrides.pop("run_on", None)
     return overrides
 
 

@@ -252,10 +252,18 @@ def test_fork_turn_retry_after_pause_continues_its_own_session(manifest, tmp_pat
 
     app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
     store = app.state.catalog.store
-    profile = {"provider": "codex", "model": "", "reasoning": "medium", "run_on": "backend"}
+    profile = {
+        "provider": "codex",
+        "model": "",
+        "reasoning": "medium",
+        "run_on": "backend",
+        "fast": True,
+    }
     _source_id, fork = _settled_source_and_fork(app, tmp_path, profile)
     first = _chat_task_execution(
-        app, RunRequest(chat_id=fork.chat_id, chat_scope="project", **profile), "fork-turn"
+        app,
+        RunRequest.model_validate({"chat_id": fork.chat_id, "chat_scope": "project", **profile}),
+        "fork-turn",
     )
     first.checkpoint_stage("backend", str(tmp_path / "fork-stage"))
     store.checkpoint_agent_task(first.operation_id, native_session_id="forked-session")
@@ -269,6 +277,7 @@ def test_fork_turn_retry_after_pause_continues_its_own_session(manifest, tmp_pat
     retried = app.state.background_tasks.retry(
         first.operation_id, authorized_by=_named_test_authorizer(store)
     )
+    assert retried.request["fast"] is True
     assert retried.request["session_id"] == "forked-session"
     assert retried.request["fork_session_id"] is None
 
@@ -975,3 +984,46 @@ def test_fork_of_wake_uses_source_title(manifest, tmp_path):
             "SELECT title FROM chat_display WHERE chat_id=?", (fork.chat_id,)
         ).fetchone()[0]
     assert title == "Human source name"
+
+
+@pytest.mark.parametrize("fast", [False, True])
+def test_fork_carries_fast_and_old_request_defaults_off(manifest, tmp_path, fast):
+    from rcp.service import RunRequest
+    from tests.test_api import _chat_task_execution
+
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    store = app.state.catalog.store
+    profile = {
+        "provider": "codex",
+        "model": "",
+        "reasoning": "medium",
+        "run_on": "backend",
+        "fast": fast,
+    }
+    source_id, fork = _settled_source_and_fork(app, tmp_path, profile)
+    if not fast:
+        with store.connection() as connection:
+            connection.execute(
+                "UPDATE graph_runs SET request_json=json_remove(request_json,'$.fast') "
+                "WHERE json_extract(request_json,'$.chat_id')=?",
+                (source_id,),
+            )
+            connection.execute(
+                "UPDATE chat_forks SET record_json=json_remove(record_json,'$.origin.fast') "
+                "WHERE chat_id=?",
+                (fork.chat_id,),
+            )
+    pending = store.pending_chat_fork_profile(app.state.default_project_id, fork.chat_id)
+    assert pending is not None
+    assert pending["fast"] is fast
+    _chat_task_execution(
+        app,
+        RunRequest.model_validate({"chat_id": fork.chat_id, "chat_scope": "project", **profile}),
+        "fast-fork",
+    )
+    assert store.agent_task("fast-fork").request["fast"] is fast
+    store.checkpoint_agent_task("fast-fork", native_session_id="fork-session")
+    store.complete_agent_task("fast-fork", applied_revision=None, result={})
+    current = store.current_chat_agent(app.state.default_project_id, "project_chat", fork.chat_id)
+    assert current is not None
+    assert current["fast"] is fast

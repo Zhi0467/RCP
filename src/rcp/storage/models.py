@@ -591,6 +591,7 @@ class ProjectProvisioningProviderIntent(_StrictProvisioningModel):
     model: str = Field(max_length=200)
     # Empty for a model that takes no reasoning effort.
     reasoning: str = Field(max_length=80)
+    fast: bool = Field(default=False, exclude_if=lambda value: not value)
     machine_id: str
 
     @field_validator("runtime_id")
@@ -3098,6 +3099,7 @@ class ExperimentLoopRuntime(BaseModel):
     provider: str | None = None
     model: str | None = None
     reasoning: str | None = None
+    fast: bool = False
     run_on: str | None = None
     stage_machine_id: str | None = None
     run_truth_scope: list[str] | None = None

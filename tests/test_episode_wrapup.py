@@ -47,8 +47,14 @@ def _store_with_episode(tmp_path: Path) -> tuple[AppStore, Path]:
     return store, stage
 
 
-def test_shared_wrapup_admits_one_deterministic_hidden_report(tmp_path: Path) -> None:
+@pytest.mark.parametrize("fast", [False, True])
+def test_shared_wrapup_admits_one_deterministic_hidden_report(tmp_path: Path, fast: bool) -> None:
     store, stage = _store_with_episode(tmp_path)
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE graph_runs SET request_json=json_set(request_json,'$.fast',json(?)) WHERE operation_id='operation'",
+            (json.dumps(fast),),
+        )
     spec = EpisodeWrapupSpec(
         episode_id=EPISODE,
         ending="exhausted",
@@ -70,6 +76,7 @@ def test_shared_wrapup_admits_one_deterministic_hidden_report(tmp_path: Path) ->
     assert first.task.parent_operation_id == "operation"
     assert first.task.native_session_id == "native-session"
     assert first.task.stage_root == str(stage)
+    assert first.request.fast is fast
     assert first.request.session_id == "native-session"
     assert first.wrapup.output_path == str(stage / "episode-report.html")
     receipt = json.loads(first.wrapup.receipt_json)

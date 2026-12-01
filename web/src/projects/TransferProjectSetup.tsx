@@ -169,6 +169,7 @@ function resolvedProfile(
       runtime: current.runtime,
       model: current.model,
       reasoning: current.reasoning,
+      fast: current.fast ?? false,
       location: "local",
       host: "",
     };
@@ -188,6 +189,7 @@ function resolvedProfile(
     runtime,
     model,
     reasoning,
+    fast: Boolean(current.fast && modelInfo?.fast),
     location: "local",
     host: "",
   };
@@ -206,6 +208,7 @@ function initialProviderChecks(
       runtime_id: resolved.runtime,
       model: resolved.model,
       reasoning: resolved.reasoning,
+      fast: resolved.fast ?? false,
       machine_id: "",
     };
   });

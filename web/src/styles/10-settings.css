@@ -709,6 +709,31 @@
   text-transform: none;
   width: 100%;
 }
+.agent-config-effort {
+  display: flex;
+  align-items: end;
+  gap: 9px;
+  min-width: 0;
+}
+.agent-config-effort > label:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.agent-config-fields .agent-fast-mode {
+  align-self: end;
+  align-items: center;
+  display: flex;
+  gap: 7px;
+  height: 31px;
+}
+.agent-config-fields .agent-fast-mode input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.agent-config-fields .agent-fast-mode > span {
+  margin: 0;
+}
 .agent-readiness {
   align-items: center;
   display: flex;

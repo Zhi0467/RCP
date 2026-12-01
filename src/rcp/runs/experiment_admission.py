@@ -112,6 +112,7 @@ def experiment_operational_state(runtime: ExperimentLoopRuntime) -> ExperimentOp
             provider=runtime.provider,
             model=runtime.model,
             reasoning=runtime.reasoning,
+            fast=runtime.fast,
             run_on=runtime.run_on,
             run_truth_scope=runtime.run_truth_scope,
             native_session_bound=runtime.session_bound,
@@ -144,12 +145,14 @@ def resolve_experiment_node_work_request(
         provider=request.provider,
         model=request.model,
         reasoning=request.reasoning,
+        fast=request.fast,
     )
     resolved = request.model_copy(
         update={
             "provider": profile.provider,
             "model": profile.model,
             "reasoning": profile.reasoning,
+            "fast": profile.fast,
             "run_on": service.manifest.base_machine,
             # A start derived from an authorized turn keeps that turn's write set.
             "run_truth_scope": list(
@@ -218,6 +221,7 @@ class WorkExperimentStart:
     model: str | None
     reasoning: str | None
     authorized_by: AuthorizedHuman
+    fast: bool | None = None
 
 
 WorkExperimentCardRaiser = Callable[["AgentTaskExecution"], None]

@@ -192,6 +192,7 @@ def retry_experiment_loop(
     provider: str | None,
     model: str | None,
     reasoning: str | None,
+    fast: bool | None = None,
     skills: SkillSelection | None,
     authorized_by: AuthorizedHuman | None,
 ) -> AgentTaskRecord:
@@ -224,6 +225,7 @@ def retry_experiment_loop(
             "provider": provider,
             "model": model,
             "reasoning": reasoning,
+            "fast": fast,
         }.items()
         if value is not None
     }

@@ -824,6 +824,7 @@ class ThreadAgentBody(BaseModel):
     provider: ProviderId
     model: _PickName | None = None
     reasoning: _PickReasoning | None = None
+    fast: bool = False
     run_on: _PickName | None = None
 
 
@@ -1016,6 +1017,7 @@ class QueuedMessageBody(BaseModel):
     provider: ProviderId | None = Field(default=None, exclude_if=lambda value: value is None)
     model: _PickName | None = Field(default=None, exclude_if=lambda value: value is None)
     reasoning: _PickReasoning | None = Field(default=None, exclude_if=lambda value: value is None)
+    fast: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     invoked_workflow_ids: list[_PickName] = Field(
         default_factory=list,
         max_length=AGENT_THREAD_QUEUE_MAX_INVOCATIONS,
@@ -1047,7 +1049,7 @@ class QueuedMessageBody(BaseModel):
             or self.comment_thread_ids
         ):
             raise ValueError("A queued message needs text, files, or comment threads")
-        if self.provider is None and (self.model or self.reasoning):
+        if self.provider is None and (self.model or self.reasoning or self.fast):
             raise ValueError("A queued model or reasoning pick needs its provider")
         return self
 
@@ -1299,6 +1301,7 @@ class SpaceTurnBody(BaseModel):
     provider: ProviderId | None = None
     model: str | None = None
     reasoning: str | None = None
+    fast: bool = False
     timezone: str | None = None
     attachment_set_id: str | None = Field(default=None, min_length=1)
     attachment_client_id: str | None = Field(default=None, min_length=1)

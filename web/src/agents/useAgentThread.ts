@@ -181,6 +181,7 @@ function threadTurnRequest(submission: ConversationTurnSubmission): AgentThreadT
     ...(config.provider ? { provider: config.provider } : {}),
     ...(config.model ? { model: config.model } : {}),
     ...(config.reasoning ? { reasoning: config.reasoning } : {}),
+    fast: config.fast ?? false,
     timezone: browserTimezone(),
   } as AgentThreadTurnRequest;
 }

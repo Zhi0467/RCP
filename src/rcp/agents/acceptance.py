@@ -158,6 +158,7 @@ class AcceptanceAgentLauncher(AgentLauncher):
         cwd: Path,
         model: str | None = None,
         reasoning: str | None = None,
+        fast: bool = False,
         session_id: str | None = None,
         fork_session_id: str | None = None,
         fork_cut_point: str | None = None,

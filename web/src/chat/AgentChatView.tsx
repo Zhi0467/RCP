@@ -1467,6 +1467,7 @@ export function AgentChatView({
                 ? {
                     provider: submission.config.provider,
                     ...(submission.config.model ? { model: submission.config.model } : {}),
+                    fast: submission.config.fast ?? false,
                     ...(submission.config.reasoning
                       ? { reasoning: submission.config.reasoning }
                       : {}),

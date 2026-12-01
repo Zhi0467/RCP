@@ -923,6 +923,7 @@ class BackgroundAgentTasks:
         provider: str | None = None,
         model: str | None = None,
         reasoning: str | None = None,
+        fast: bool | None = None,
         run_on: str | None = None,
         skills: SkillSelection | None = None,
         authorized_by: AuthorizedHuman | None = None,
@@ -937,13 +938,18 @@ class BackgroundAgentTasks:
             raise ValueError("Only a paused, interrupted, or failed task can be retried.")
         original = self._request_from_record(previous)
         thread = self.store.agent_thread(str(previous.request.get("chat_id") or ""))
-        if thread is not None and thread.agent and provider is model is reasoning is run_on is None:
+        if (
+            thread is not None
+            and thread.agent
+            and provider is model is reasoning is fast is run_on is None
+        ):
             # A thread's stored pick replaces the failed turn's agent, as the member chose.
             from rcp.runs.agent_thread_commands import thread_agent
 
             pick = thread_agent(self.store, thread)
-            provider, run_on = pick["provider"], pick["run_on"]
-            model, reasoning = pick["model"] or "", pick["reasoning"] or ""
+            provider, run_on = pick.get("provider"), pick.get("run_on")
+            model, reasoning = pick.get("model") or "", pick.get("reasoning") or ""
+            fast = pick.get("fast", False)
         if (
             isinstance(original, RunRequest)
             and original.artifact_edit is not None
@@ -960,6 +966,7 @@ class BackgroundAgentTasks:
                     ("provider", provider),
                     ("model", model),
                     ("reasoning", reasoning),
+                    ("fast", fast),
                     ("run_on", run_on),
                 )
             ):
@@ -982,7 +989,10 @@ class BackgroundAgentTasks:
 
                 if route.current_operation_id != operation_id:
                     raise ValueError("The worker has a newer attempt; retry its current card.")
-                if any(value is not None for value in (provider, model, reasoning, run_on, skills)):
+                if any(
+                    value is not None
+                    for value in (provider, model, reasoning, fast, run_on, skills)
+                ):
                     raise ValueError("A worker retry must retain its admitted execution profile.")
                 result = resume_auto_research_child_work(
                     self, route.episode_id, route.worker_id, human_retry=True
@@ -1008,6 +1018,7 @@ class BackgroundAgentTasks:
                 provider=provider,
                 model=model,
                 reasoning=reasoning,
+                fast=fast,
                 run_on=run_on,
                 skills=skills,
             )
@@ -1027,6 +1038,7 @@ class BackgroundAgentTasks:
                     provider=provider,
                     model=model,
                     reasoning=reasoning,
+                    fast=fast,
                     skills=skills,
                     authorized_by=authorized_by,
                 )
@@ -1036,6 +1048,7 @@ class BackgroundAgentTasks:
                 "provider": provider,
                 "model": model,
                 "reasoning": reasoning,
+                "fast": fast,
                 "run_on": run_on,
             }.items()
             if value is not None
@@ -1232,6 +1245,7 @@ class BackgroundAgentTasks:
         provider: str | None = None,
         model: str | None = None,
         reasoning: str | None = None,
+        fast: bool | None = None,
         run_on: str | None = None,
         skills: SkillSelection | None = None,
     ) -> AgentTaskRecord:
@@ -1268,6 +1282,7 @@ class BackgroundAgentTasks:
                 provider=provider,
                 model=model,
                 reasoning=reasoning,
+                fast=fast,
                 run_on=run_on,
                 skills=skills,
                 service=service,

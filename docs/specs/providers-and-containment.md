@@ -152,6 +152,20 @@ Readiness exports choices and the explicit default. Settings validates the pair,
 profiles always resolve a runtime, and task requests cannot override it. One
 profile's runtime covers all its capabilities, including Discuss and Work.
 
+Fast mode is a launch-profile boolean, defaulting to off. Thread picks persist it;
+forks retain the source turn's value, wakes follow the current chat pick, and child
+episodes inherit their initiating agent. Retry and continuation requests carry the
+resolved value. Missing values in saved profiles, old picks and old requests mean
+off, including fork-profile comparisons.
+
+Codex model choices advertise fast support only when their catalog lists the
+`priority` service tier. App-server start, resume and fork requests explicitly send
+`serviceTier: "priority"` when enabled and `"default"` when disabled. Exec passes the
+same choice through `-c service_tier`. Off is explicit because provider defaults may
+select the paid priority tier. Claude advertises support for every model and merges
+`fastMode: true` into its single settings JSON when enabled; account eligibility is
+reported by the provider. OpenCode and Antigravity refuse fast requests.
+
 The current profile preference applies on every invocation, even when resuming
 a native session. Tasks record the actual runtime.
 Codex app-server uses one fresh stdio process per turn, with shared local/SSH
@@ -1130,6 +1144,12 @@ compactions as `contextCompaction` items, and subagents as
 `subAgentActivity` and `collabAgentToolCall` items. Codex exec reports none of these, so its chats show
 no context. When the machine card's auto-compact value is a token count, the
 launcher adds it to the snapshot.
+
+The status snapshot also records the latest reported fast-mode state and disabled
+reason. Claude init and result events supply both; the latest report replaces the
+prior one. Codex app-server derives on/off from the thread response's service tier.
+Exec leaves the state absent because it cannot confirm the tier. These fields are
+display-only and never grant graph authority.
 
 The snapshot also keeps the turn's in-between messages: finished assistant text
 the agent acted after. The provider runtime holds the latest top-level assistant

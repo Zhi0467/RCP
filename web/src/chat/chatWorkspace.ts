@@ -104,7 +104,13 @@ export function latestPersistedChatConfig(
 ): AgentRunConfig {
   const candidates: Array<{ config: AgentRunConfig; timestamp: number; order: number }> = [];
   const add = (
-    turn: { provider?: unknown; model?: unknown; reasoning?: unknown; run_on?: unknown },
+    turn: {
+      provider?: unknown;
+      model?: unknown;
+      reasoning?: unknown;
+      fast?: unknown;
+      run_on?: unknown;
+    },
     at: string,
   ) => {
     const order = candidates.length;
@@ -114,6 +120,7 @@ export function latestPersistedChatConfig(
         provider: turn.provider,
         model: typeof turn.model === "string" ? persistedModel(turn.model) : "",
         reasoning: typeof turn.reasoning === "string" ? turn.reasoning : fallback.reasoning,
+        fast: turn.fast === true,
         run_on:
           typeof turn.run_on === "string" && turn.run_on.trim() ? turn.run_on : fallback.run_on,
       },
@@ -143,6 +150,7 @@ export function originRunConfig(
         provider: origin.provider,
         model: origin.model ?? "",
         reasoning: origin.reasoning ?? "",
+        fast: origin.fast ?? false,
         run_on: origin.run_on,
       }
     : profile;

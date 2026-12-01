@@ -22,6 +22,7 @@ def _resolved_graph_request(
         provider=request.provider,
         model=request.model,
         reasoning=request.reasoning,
+        fast=request.fast,
         run_on=request.run_on,
     )
     resolved = request.model_copy(
@@ -33,6 +34,7 @@ def _resolved_graph_request(
             # the current surface setting" on a later continuation.
             "model": profile.model,
             "reasoning": profile.reasoning,
+            "fast": profile.fast,
             "run_on": service.manifest.base_machine,
             "run_truth_scope": admitted_write_repositories(
                 service.history.state(),

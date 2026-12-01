@@ -202,6 +202,7 @@ def experiment_watcher_delivery_request(
         provider=runtime.provider,
         model=runtime.model,
         reasoning=runtime.reasoning,
+        fast=runtime.fast,
         run_on=runtime.run_on,
         run_truth_scope=runtime.run_truth_scope,
         chat_scope="node",

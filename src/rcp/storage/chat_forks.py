@@ -28,6 +28,7 @@ class ChatForkOrigin(BaseModel):
     provider: str
     model: str | None
     reasoning: str | None
+    fast: bool = False
     run_on: str
 
 
@@ -61,7 +62,7 @@ class ChatForkRefused(ValueError):
 
 
 # The source turn's launch profile a fork's first turn keeps.
-FORK_PROFILE_FIELDS = ("provider", "model", "reasoning", "run_on")
+FORK_PROFILE_FIELDS = ("provider", "model", "reasoning", "fast", "run_on")
 
 
 def migrate_chat_forks(connection: sqlite3.Connection) -> None:
@@ -325,6 +326,7 @@ class ChatForkStoreMixin(StoreMixinBase):
                     provider=request["provider"],
                     model=request.get("model"),
                     reasoning=request.get("reasoning"),
+                    fast=request.get("fast", False),
                     run_on=request["run_on"],
                 ),
             )
@@ -339,15 +341,15 @@ class ChatForkStoreMixin(StoreMixinBase):
             if owner is not None:
                 connection.execute(
                     "INSERT INTO agent_threads(thread_id,user_id,kind,project_id,created_at,"
-                    "is_default,agent_provider,agent_model,agent_reasoning,agent_run_on) "
-                    "VALUES(?,?,?,?,?,0,?,?,?,?)",
+                    "is_default,agent_provider,agent_model,agent_reasoning,agent_fast,agent_run_on) "
+                    "VALUES(?,?,?,?,?,0,?,?,?,?,?)",
                     (
                         record.chat_id,
                         owner["user_id"],
                         owner["kind"],
                         owner["project_id"],
                         record.created_at,
-                        *(request.get(field) for field in FORK_PROFILE_FIELDS),
+                        *(getattr(record.origin, field) for field in FORK_PROFILE_FIELDS),
                     ),
                 )
             ensure_agent(

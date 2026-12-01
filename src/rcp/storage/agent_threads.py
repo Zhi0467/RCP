@@ -6,7 +6,7 @@ import json
 import sqlite3
 import uuid
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -39,6 +39,14 @@ def private_artifact_owner(connection: sqlite3.Connection, artifact: Artifact) -
     return str(row[0]) if row is not None else None
 
 
+class ThreadAgentPick(TypedDict, total=False):
+    provider: str | None
+    model: str | None
+    reasoning: str | None
+    fast: bool
+    run_on: str | None
+
+
 class AgentThreadRecord(BaseModel):
     thread_id: str
     user_id: str
@@ -50,11 +58,12 @@ class AgentThreadRecord(BaseModel):
     agent_provider: str | None = None
     agent_model: str | None = None
     agent_reasoning: str | None = None
+    agent_fast: bool = False
     agent_run_on: str | None = None
     is_default: bool = True
 
     @property
-    def agent(self) -> dict[str, str | None] | None:
+    def agent(self) -> ThreadAgentPick | None:
         """The member's stored agent pick; None until one is made."""
         if self.agent_provider is None:
             return None
@@ -62,6 +71,7 @@ class AgentThreadRecord(BaseModel):
             "provider": self.agent_provider,
             "model": self.agent_model,
             "reasoning": self.agent_reasoning,
+            "fast": self.agent_fast,
             "run_on": self.agent_run_on,
         }
 
@@ -120,6 +130,7 @@ class QueuedTurnPicks(BaseModel):
     provider: str | None = None
     model: str | None = None
     reasoning: str | None = None
+    fast: bool | None = None
     invoked_workflow_ids: list[str] = Field(default_factory=list)
     invoked_skill_ids: list[str] = Field(default_factory=list)
     invoked_provider_skill_names: list[str] = Field(default_factory=list)
@@ -378,13 +389,14 @@ class AgentThreadStoreMixin(StoreMixinBase):
         model: str | None,
         reasoning: str | None,
         run_on: str | None,
+        fast: bool = False,
     ) -> None:
         """Every later turn on the thread runs this pick: sends, Retry, wakes and handoffs."""
         with self.connection() as connection:
             connection.execute(
                 "UPDATE agent_threads SET agent_provider=?, agent_model=?, agent_reasoning=?, "
-                "agent_run_on=? WHERE thread_id=?",
-                (provider, model, reasoning, run_on, thread_id),
+                "agent_fast=?, agent_run_on=? WHERE thread_id=?",
+                (provider, model, reasoning, fast, run_on, thread_id),
             )
 
     def close_agent_thread(self, thread_id: str, *, reason: str) -> None:
@@ -866,3 +878,10 @@ def _require_handoff_delivery(row: sqlite3.Row, record: AgentTaskRecord) -> None
         or record.request.get("message") != row["message"]
     ):
         raise ValueError("Handoff turn changed its request")
+
+
+def migrate_agent_fast_mode(connection: sqlite3.Connection) -> None:
+    connection.execute("ALTER TABLE agent_threads ADD COLUMN agent_fast INTEGER NOT NULL DEFAULT 0")
+    for event in ("insert", "update", "delete"):
+        connection.execute(f"DROP TRIGGER resource_agent_threads_agent_threads_{event}")
+    install_agent_thread_version(connection, "agent_threads", "ROW.user_id")

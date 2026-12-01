@@ -1077,6 +1077,7 @@ def create_app(
             provider=request.provider,
             model=request.model,
             reasoning=request.reasoning,
+            fast=request.fast,
         )
         execution.runtime_id = configured_runtime_id(profile.provider, profile.runtime)
         execution.git_access = provider_git_access(
@@ -3121,6 +3122,7 @@ def _auto_research_worker_request(
             provider=arguments.provider,
             model=arguments.model,
             reasoning=reasoning,
+            fast=_context.request.fast,
         ),
     )
     # A worker writes no more than the orchestrator was authorized to write.

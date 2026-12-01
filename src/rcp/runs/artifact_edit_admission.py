@@ -393,6 +393,7 @@ def admit_artifact_edit(
             provider=request.provider,
             model=request.model,
             reasoning=request.reasoning,
+            fast=request.fast,
             run_on=request.run_on,
         )
         admitted = admitted.model_copy(
@@ -400,6 +401,7 @@ def admit_artifact_edit(
                 "provider": profile.provider,
                 "model": profile.model,
                 "reasoning": profile.reasoning,
+                "fast": profile.fast,
                 "run_on": service.manifest.base_machine,
             }
         )

@@ -159,3 +159,15 @@ test("an effort the new model does not accept falls back to that model's default
 test("switching to a provider with no known catalog leaves the model empty", () => {
   assert.deepEqual(providerChange([], "gemini", "high"), { provider: "gemini", model: "" });
 });
+
+test("a fast pick survives supported model changes and clears for unsupported models", () => {
+  const models = [
+    { id: "fast", label: "Fast", reasoning: ["low"], fast: true },
+    { id: "standard", label: "Standard", reasoning: ["low"] },
+  ];
+  assert.equal(modelChange(models, "fast", "low", true).fast, true);
+  assert.equal(modelChange(models, "standard", "low", true).fast, false);
+  assert.equal(modelChange(models, "unknown", "low", true).fast, false);
+  assert.equal(providerChange(models, "other", "low", true).fast, true);
+  assert.equal(providerChange([], "other", "low", true).fast, false);
+});

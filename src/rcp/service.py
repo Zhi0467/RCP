@@ -355,6 +355,7 @@ class ChatMessage(BaseModel):
     provider: str | None = None
     model: str | None = None
     reasoning: str | None = None
+    fast: bool = False
     execution_machine: str | None = None
     applied_revision: int | None = Field(default=None, ge=0)
     mode: ConversationMode | None = None
@@ -381,6 +382,7 @@ class ChatAgentSetup(BaseModel):
     provider: str
     model: str | None = None
     reasoning: str | None = None
+    fast: bool = False
     run_on: str | None = None
     selected_at: str
 
@@ -464,6 +466,7 @@ class _StoredChatRecord(BaseModel):
     provider: str | None = None
     model: str | None = None
     reasoning: str | None = None
+    fast: bool = False
     execution_machine: str | None = Field(default=None, alias="executionMachine")
     timestamp: str
     uuid: str
@@ -499,6 +502,7 @@ def _chat_message_from_record(record: _StoredChatRecord) -> ChatMessage:
         provider=record.provider,
         model=record.model,
         reasoning=record.reasoning,
+        fast=record.fast,
         execution_machine=record.execution_machine,
         applied_revision=record.applied_revision,
         mode=record.mode,
@@ -1055,6 +1059,7 @@ class RunRequest(BaseModel):
     run_truth_scope: list[str] | None = None
     model: str | None = None
     reasoning: str | None = None
+    fast: bool = False
     run_on: str | None = None
     chat_scope: Literal["node", "project"] = "node"
     node_id: str | None = None
@@ -1192,6 +1197,7 @@ class AgentProfileSettings(BaseModel):
     runtime: str = ""
     model: str = ""
     reasoning: str = "medium"
+    fast: bool = False
 
 
 class ProjectSettingsRequest(BaseModel):
@@ -1794,6 +1800,7 @@ class ProjectService:
                     "provider": records[newest].provider,
                     "model": records[newest].model,
                     "reasoning": records[newest].reasoning,
+                    "fast": records[newest].fast,
                     "run_on": records[newest].execution_machine,
                 },
                 records[newest].timestamp,
@@ -2208,6 +2215,7 @@ class ProjectService:
                 runtime=requested.runtime,
                 model=requested.model,
                 reasoning=requested.reasoning,
+                fast=requested.fast,
             )
         except ValidationError as exc:
             detail = exc.errors()[0]["msg"].removeprefix("Value error, ")
@@ -2870,6 +2878,7 @@ class ProjectService:
         provider: ProviderId | None = None,
         model: str | None = None,
         reasoning: str | None = None,
+        fast: bool | None = None,
         run_on: str | None = None,
     ) -> AgentSurfaceConfig:
         base = self.manifest.agent_profile(surface)
@@ -2884,6 +2893,8 @@ class ProjectService:
             updates["model"] = model
         if reasoning is not None:
             updates["reasoning"] = reasoning
+        if fast is not None:
+            updates["fast"] = fast
         if run_on is not None:
             require_base_machine(
                 run_on, self.manifest.base_machine, label=surface.replace("_", " ")

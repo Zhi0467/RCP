@@ -113,8 +113,9 @@ export function providerChange(
   models: ModelChoice[],
   provider: string,
   reasoning: string,
-): { provider: string; model: string; reasoning?: string } {
-  return { provider, ...modelChange(models, firstModel(models), reasoning) };
+  fast?: boolean,
+): { provider: string; model: string; reasoning?: string; fast?: boolean } {
+  return { provider, ...modelChange(models, firstModel(models), reasoning, fast) };
 }
 
 /**
@@ -126,13 +127,20 @@ export function modelChange(
   models: ModelChoice[],
   model: string,
   reasoning: string,
-): { model: string; reasoning?: string } {
-  if (takesNoEffort(models, model)) return { model, reasoning: "" };
+  fast?: boolean,
+): { model: string; reasoning?: string; fast?: boolean } {
+  const pick = {
+    model,
+    ...(fast === undefined
+      ? {}
+      : { fast: fast && Boolean(models.find((item) => item.id === model)?.fast) }),
+  };
+  if (takesNoEffort(models, model)) return { ...pick, reasoning: "" };
   const accepted = reasoningFor(models, model);
-  if (accepted.length === 0 || accepted.includes(reasoning)) return { model };
+  if (accepted.length === 0 || accepted.includes(reasoning)) return pick;
   // The catalog's default is trusted only when the model's own list contains it.
   const fallback = models.find((item) => item.id === model)?.default_reasoning ?? "";
-  return { model, reasoning: accepted.includes(fallback) ? fallback : accepted[0] };
+  return { ...pick, reasoning: accepted.includes(fallback) ? fallback : accepted[0] };
 }
 
 /**

@@ -191,6 +191,7 @@ export interface ProjectProvisioningRepositoryRequest {
 }
 
 export interface ProjectProvisioningProviderRequest {
+  fast?: boolean;
   profile: AgentExecutionProfile;
   provider: ProviderId;
   runtime_id: string;
@@ -347,6 +348,7 @@ export interface ProjectProvisioningDeployKeyGrant {
 export type ProviderCheckNeeds = "install" | "update" | "sign_in" | "settings" | "connection";
 
 export interface ProjectProvisioningProviderProjection {
+  fast?: boolean;
   profile: AgentExecutionProfile | LegacyAgentTaskKind;
   provider: ProviderId;
   provider_label: string;
@@ -828,6 +830,7 @@ export interface DecisionDrift {
 }
 
 export interface ExperimentSessionBinding {
+  fast?: boolean;
   provider: string | null;
   model: string | null;
   reasoning: string | null;
@@ -2109,6 +2112,7 @@ export type ProviderId = string;
 
 /** One model a provider accepts, with the reasoning efforts that model supports. */
 export interface ModelChoice {
+  fast?: boolean;
   id: string;
   label: string;
   reasoning: string[];
@@ -2121,6 +2125,7 @@ export interface ProviderRuntimeChoice {
 }
 
 export interface AgentProfile {
+  fast?: boolean;
   provider: ProviderId;
   runtime: string;
   /** The manifest value; empty when the profile names no model. */
@@ -2142,6 +2147,7 @@ export interface AgentProfile {
 }
 
 export interface AgentRunConfig {
+  fast?: boolean;
   provider: ProviderId;
   model: string;
   reasoning: string;
@@ -2170,6 +2176,7 @@ export interface AgentTaskContract {
 }
 
 export interface AgentTaskRequest {
+  fast?: boolean;
   /** Compact the resumed native session before this turn's message. */
   compact_first?: boolean;
   code_worktree?: boolean;
@@ -2564,6 +2571,8 @@ export interface AgentTurnMessage {
 }
 
 export interface AgentStatus {
+  fast_mode_state?: "on" | "off" | null;
+  fast_mode_disabled_reason?: string | null;
   context_tokens: number | null;
   context_window: number | null;
   autocompact_tokens: number | null;
@@ -3061,6 +3070,7 @@ export type StartAgentTask = (
 ) => Promise<AgentTask>;
 
 export interface ChatOrigin {
+  fast?: boolean;
   source_chat_id: string;
   source_operation_id: string;
   source_graph_target: GraphTargetRef;
@@ -3075,6 +3085,7 @@ export interface ChatOrigin {
 
 /** The provider, model, effort, and machine of a chat's newest turn, and when it started. */
 export interface ChatAgentSetup {
+  fast?: boolean;
   provider: string;
   model: string | null;
   reasoning: string | null;
@@ -3159,6 +3170,7 @@ export interface ChatArtifactComments {
 }
 
 export interface ChatMessage {
+  fast?: boolean;
   /** The question this member delivery answers; approval cards show its outcome in place. */
   question_id?: string | null;
   turn_outcome: TurnOutcome | null;
@@ -3639,6 +3651,7 @@ export interface MachineDirectoryListing {
 }
 
 export interface SetupAgentProfile {
+  fast?: boolean;
   provider: ProviderId;
   runtime: string;
   model: string;
@@ -4241,6 +4254,7 @@ export interface AgentThreadList {
 
 /** A turn sent to a thread; the timezone is the browser's IANA name. */
 export interface AgentThreadTurnRequest {
+  fast?: boolean;
   references?: ProjectReferenceSelector[];
   attachment_set_id?: string;
   attachment_client_id?: string;
@@ -4361,6 +4375,7 @@ export type ApprovalCardAction =
       provider?: ProviderId | null;
       model?: string | null;
       reasoning?: string | null;
+      fast?: boolean;
       run_truth_scope?: string[] | null;
     }
   | {
@@ -4374,6 +4389,7 @@ export type ApprovalCardAction =
       provider?: ProviderId | null;
       model?: string | null;
       reasoning?: string | null;
+      fast?: boolean;
     }
   | { kind: "merge_branch"; project_id: string; branch_id: string }
   | {
@@ -4432,6 +4448,7 @@ export interface ApprovalCardReviser {
 }
 
 export interface ExperimentStartOverrides {
+  fast?: boolean;
   kind: "experiment_start";
   goal: string;
   invocation_ceiling: number;
@@ -4443,6 +4460,7 @@ export interface ExperimentStartOverrides {
 }
 
 export interface AutoResearchStartOverrides {
+  fast?: boolean;
   kind: "auto_research";
   starting_instruction: string;
   invocation_ceiling: number;

@@ -310,11 +310,12 @@ test("a revised card keeps the tap open; Park and Save hand back the hash to ado
 });
 
 test("the agent's pick seeds the inputs; without one the profile does", () => {
-  const fallback = { provider: "claude", model: "", reasoning: "", run_on: "m1" };
+  const fallback = { provider: "claude", model: "", reasoning: "", fast: false, run_on: "m1" };
   assert.deepEqual(model.initialPlanInputs(action(), fallback).config, {
     provider: "codex",
     model: "gpt-x",
     reasoning: "high",
+    fast: false,
     run_on: "m1",
   });
   assert.deepEqual(
@@ -340,6 +341,7 @@ test("Start sends the human's inputs and the node revision the card showed", () 
       provider: "claude",
       model: null,
       reasoning: "low",
+      fast: false,
       node_rev: 41,
     },
   });
@@ -459,6 +461,7 @@ test("Auto-research cards use main and send edited launch inputs", () => {
     provider: null,
     model: null,
     reasoning: null,
+    fast: false,
   });
 });
 
@@ -490,7 +493,13 @@ test("Auto-research needs a ready orchestrator and a settled card is not open", 
 });
 
 test("both card kinds preserve explicit model and reasoning with the profile provider", () => {
-  const fallback = { provider: "claude", model: "default", reasoning: "low", run_on: "m1" };
+  const fallback = {
+    provider: "claude",
+    model: "default",
+    reasoning: "low",
+    fast: false,
+    run_on: "m1",
+  };
   const explicit = { provider: null, model: "chosen", reasoning: "high" };
   assert.deepEqual(model.initialPlanInputs(action(explicit), fallback).config, {
     ...fallback,
@@ -516,4 +525,24 @@ test("a taken branch maps the Start refusal to the editable branch field", async
   );
   assert.equal(outcome.kind, "pending");
   assert.equal(outcome.branchRefusal, "branch_name_taken");
+});
+
+test("plan launch picks preserve fast through editing and start", () => {
+  const fallback = {
+    provider: "claude",
+    model: "opus",
+    reasoning: "low",
+    fast: false,
+    run_on: "m1",
+  };
+  const experiment = model.initialPlanInputs(action({ fast: true }), fallback);
+  assert.equal(experiment.config.fast, true);
+  assert.equal(model.planStartDecision(card(), experiment, node).start.fast, true);
+  const autoCard = card({
+    kind: "auto_research",
+    action: { kind: "auto_research", invocation_ceiling: 3, fast: true },
+  });
+  const auto = model.initialAutoResearchInputs(autoCard.action, fallback);
+  assert.equal(auto.config.fast, true);
+  assert.equal(model.autoResearchStartDecision(autoCard, auto).start.fast, true);
 });

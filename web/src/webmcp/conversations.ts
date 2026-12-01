@@ -170,6 +170,7 @@ async function resolveProjectConversationContext(
     provider: profile.provider,
     model: profile.model,
     reasoning: profile.reasoning,
+    fast: profile.fast ?? false,
     run_on: project.run_on,
   };
   // The same reading as the visible composer: a branched chat starts on its origin's agent.
@@ -289,6 +290,7 @@ export async function inspectProjectConversation(
       last_runtime_used: latestTask?.runtime_id ?? null,
       model: config.model || "provider-default",
       reasoning: config.reasoning,
+      fast: config.fast ?? false,
       run_on: config.run_on,
       provider_ready: providerReady,
       workflows_total: enabledWorkflows.length,
@@ -516,6 +518,7 @@ export async function conversationSendTarget(
     provider: profile.provider,
     model: profile.model,
     reasoning: profile.reasoning,
+    fast: profile.fast ?? false,
     run_on: project.run_on,
   };
   const readiness = project.provider_readiness[config.run_on]?.[config.provider];

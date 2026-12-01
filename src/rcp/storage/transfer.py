@@ -511,7 +511,8 @@ class ProjectTransferStoreMixin(StoreMixinBase):
                 request = {
                     key: value
                     for key, value in request.items()
-                    if key in {"chat_id", "chat_scope", "mode", "provider", "model", "reasoning"}
+                    if key
+                    in {"chat_id", "chat_scope", "mode", "provider", "model", "reasoning", "fast"}
                 }
             output = outputs.get(operation_id)
             records.append(

@@ -926,3 +926,47 @@ def test_backup_requires_complete_branch_ancestor_chain(manifest: Manifest) -> N
     (manifest.research_dir / "branches" / root_id / "branch.json").unlink()
     with pytest.raises(RuntimeError):
         history.workspace.backup_canonical_source_plan()
+
+
+def test_fast_profile_survives_backup_and_both_manifest_renderers(tmp_path: Path) -> None:
+    from rcp.projects import _render_restored_manifest
+    from rcp.server_ops.application_validation import _render_overlay_manifest
+
+    record, request = _completed_registration(tmp_path)
+    for profile in request.provider_checks:
+        if profile.profile == "project_chat":
+            profile.fast = True
+    Path(record.locator).write_text(render_prepared_team_manifest(request), encoding="utf-8")
+    manifest = load_manifest(record.locator)
+    assert manifest.agent_profile("project_chat").fast is True
+    configuration = BackupManifestConfiguration.from_manifest(manifest)
+    captured = next(item for item in configuration.agent_profiles if item.profile == "project_chat")
+    assert captured.fast is True
+    assert (
+        BackupManifestConfiguration.model_validate_json(configuration.model_dump_json())
+        == configuration
+    )
+    paths = {repository.alias: repository.path for repository in configuration.repositories}
+    for content in (
+        _render_restored_manifest(configuration, paths),
+        _render_overlay_manifest(
+            configuration,
+            {alias: Path(root) for alias, root in paths.items()},
+            tmp_path / "overlay",
+        ),
+    ):
+        assert tomlkit.parse(content).unwrap()["agent"]["project_chat"]["fast"] is True
+
+
+def test_old_backup_profile_without_fast_preserves_payload_and_defaults_off() -> None:
+    payload = {
+        "profile": "project_chat",
+        "provider": "codex",
+        "runtime": "exec",
+        "model": "test-model",
+        "reasoning": "medium",
+        "permissions": permissions_for("project_chat").model_dump(mode="json"),
+    }
+    profile = BackupManifestAgentProfile.model_validate(payload)
+    assert profile.fast is False
+    assert profile.model_dump(mode="json") == payload

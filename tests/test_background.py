@@ -1843,12 +1843,15 @@ def test_experiment_root_and_recovery_use_atomic_episode_admission(tmp_path: Pat
     assert store.episode_budget_meter(episode.episode_id).invocations_used == 1
 
 
-def test_generic_chat_wake_is_a_new_turn_on_the_server_resolved_session(tmp_path: Path) -> None:
+@pytest.mark.parametrize("fast", [False, True])
+def test_generic_chat_wake_is_a_new_turn_on_the_server_resolved_session(
+    tmp_path: Path, fast: bool
+) -> None:
     store = _store(tmp_path)
     stage = tmp_path / "chat-stage"
     stage.mkdir()
     launches = []
-    request = _work_request("watcher-chat")
+    request = _work_request("watcher-chat").model_copy(update={"fast": fast})
     authorizer = fabricated_authorizer("Researcher")
 
     async def stream(_project_id, _kind, launched_request, execution):
@@ -1862,6 +1865,12 @@ def test_generic_chat_wake_is_a_new_turn_on_the_server_resolved_session(tmp_path
     tasks = BackgroundAgentTasks(store, stream)
     first = tasks.start("project", "project_chat", request, authorized_by=authorizer)
     first = wait_for_task(store, first.operation_id, expect="succeeded")
+    if not fast:
+        with store.connection() as connection:
+            connection.execute(
+                "UPDATE graph_runs SET request_json=json_remove(request_json,'$.fast') WHERE operation_id=?",
+                (first.operation_id,),
+            )
     watcher = armed(
         store,
         "chat-complete",
@@ -1873,6 +1882,7 @@ def test_generic_chat_wake_is_a_new_turn_on_the_server_resolved_session(tmp_path
     wake = start_plain_watcher_wake(tasks, request.chat_id, [watcher], authorizer)
     assert wake is not None
     wake = wait_for_task(store, wake.operation_id, expect="succeeded")
+    assert wake.request["fast"] is fast
     human = tasks.start("project", "project_chat", request, authorized_by=authorizer)
     human = wait_for_task(store, human.operation_id, expect="succeeded")
 

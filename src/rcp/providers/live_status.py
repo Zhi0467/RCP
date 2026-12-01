@@ -6,6 +6,8 @@ Display only: the chat's agent panel reads it, and nothing else may
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from rcp.limits import (
@@ -29,6 +31,8 @@ class AgentStatus(BaseModel):
     context_window: int | None = Field(default=None, ge=0)
     autocompact_tokens: int | None = Field(default=None, ge=0)
     compacting: bool = False
+    fast_mode_state: Literal["on", "off"] | None = None
+    fast_mode_disabled_reason: str | None = None
     compactions: list[AgentCompaction] = Field(default_factory=list)
     subagents: list[AgentSubagent] = Field(default_factory=list)
     messages: list[AgentTurnMessage] = Field(default_factory=list)
@@ -42,10 +46,20 @@ def fold_agent_status(
     if delta.context_tokens is not None and last is not None and last.after_tokens is None:
         # Codex reports no post-compaction size; its next model call shows it.
         last.after_tokens = delta.context_tokens
-    for field in ("context_tokens", "context_window", "autocompact_tokens", "compacting"):
+    for field in (
+        "context_tokens",
+        "context_window",
+        "autocompact_tokens",
+        "compacting",
+    ):
         value = getattr(delta, field)
         if value is not None:
             setattr(status, field, value)
+    if delta.fast_mode_state is not None:
+        status.fast_mode_state = delta.fast_mode_state
+        status.fast_mode_disabled_reason = delta.fast_mode_disabled_reason
+    elif delta.fast_mode_disabled_reason is not None:
+        status.fast_mode_disabled_reason = delta.fast_mode_disabled_reason
     if delta.compaction is not None:
         compaction = delta.compaction
         if compaction.before_tokens is None and status.context_tokens is not None:

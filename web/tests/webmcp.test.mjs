@@ -1611,7 +1611,7 @@ test("conversation Send resumes the exact saved route and returns after durable 
   assert.deepEqual(submissions, [
     {
       kind: "node_chat",
-      config: { provider: "codex", model: "", reasoning: "high", run_on: "local" },
+      config: { provider: "codex", model: "", reasoning: "high", fast: false, run_on: "local" },
       nodeId: "hyp-1",
       message: "Compare the next replicate.",
       chatId: "chat-1",

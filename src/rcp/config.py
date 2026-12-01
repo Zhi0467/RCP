@@ -181,6 +181,7 @@ class AgentSurfaceConfig(BaseModel):
     runtime: str = ""
     model: str = ""
     reasoning: str = "medium"
+    fast: bool = False
     permissions: AgentPermissions | None = None
 
     @model_validator(mode="after")
@@ -586,6 +587,7 @@ def write_agent_settings(
         table.add("runtime", profile.runtime)
         table.add("model", profile.model)
         table.add("reasoning", profile.reasoning)
+        table.add("fast", profile.fast)
         permission_table = tomlkit.table()
         for key, value in permissions_for(surface).model_dump(mode="json").items():
             permission_table.add(key, value)
