@@ -412,13 +412,18 @@ resizable-list preferences independently of viewport changes. Only code, tables,
 and display math scroll sideways. Paths and URLs wrap.
 Code Copy is icon-only and copies the exact text. It has 44px phone targets.
 New chats open at the bottom and follow new content.
-Scrolled-up chats retain their exact session-memory position despite later loads.
+Each chat's place lasts for the page session only, as its bottom or an exact
+position above it, decided by distance from the bottom alone. A chat left at
+its bottom reopens at its bottom, below anything that arrived meanwhile. A
+scrolled-up chat reopens at its exact position despite later loads. A turn link
+wins over either. The place is saved on every scroll, as the view follows, and
+when the chat closes.
 Every agent window transcript, including chats, threads, and the Paper coach,
 shows a round Jump to latest arrow centered above the composer edge once the
 reader is more than one viewport above the bottom. It fades in and out, is a
 44px target on phones, and names itself only on hover. Clicking it scrolls
 smoothly to the bottom, instantly under reduced motion, and the chat follows new
-content again as if the reader had scrolled down.
+content again from the click, even while the scroll is still moving.
 On touch phones, Return inserts a newline. Only Send sends.
 In an empty composer, Up and Down scroll the transcript; once it holds text, or
 the package menu is open, they move the caret or the highlight as before.
@@ -701,54 +706,48 @@ settled reads Running in this chat while its turn is queued or running, then
 Ran in this chat with Open turn, which scrolls to that turn. A failed start
 keeps its failure line. No view keeps its own label or tone table.
 
+Every card sits in the transcript scroll.
 Approval cards stay where the agent raised them, before later transcript lines,
-and show the action with See details on the left and Later, Decline and Approve
-on the right. Their outcome replaces the need for a separate member answer
-bubble. A derived Proposal card sits with its raising turn, using the same
-ordered fallbacks as an asked card: the turn's lines, then its time position,
-then the end. Running retries and wakes may have no shown line, so a slot after
-a turn's last line would lose their cards. Cards at one position form one stack:
-the front card with two offset edges behind it, and "‹ 1 of N ›" above its right
-edge. Later, which plan cards lack, puts the front card away for as long as the stack is shown; once
-every open card is away the stack folds to "N card(s) waiting", which brings
-them back on a tap. Later, the arrows and the
-fold move keyboard focus to the new front card or the fold line. Order and fold
-last while the stack is shown; a refetch keeps surviving cards in order and the
-same front card, appends new ones and drops settled ones, and a reload restores
-server order. When the front card leaves, the card now at its place comes forward. A stack that
-has shown several cards keeps its reserved space as it empties, so the
-transcript does not jump. A decision keeps its stack in place and moves focus
-to the next front card. A tapped card shows its result, including a failure
-reason, through the open-card change its own tap causes; it drops at a fetch
-after a later change that no longer lists it, or when the member leaves the
-thread. The turn keeps its "sent to Inbox" chip. A stale Proposal stays out of
-the dock; the Inbox still lists it. A card whose Proposal was decided elsewhere
-shows "Out of date" with an Open Inbox link. A failed card fetch hides the cards and
-leaves the transcript as it is; an amber cards icon in the card dock above the
-composer, in every agent view, says so on hover and leaves at the next good read. The Space thread docks one stack above its composer, hidden when empty:
-Proposal cards first, then asked cards, then plain questions relayed from the
-member's projects, each naming its project. A relayed question also names the
-run or chat that asked, and an answer removes it. A Project Agent uses the same
-dock for its own open Proposal and asked cards, then pending plan cards relayed
-from other chats, then its own open plain questions, then its runs' questions,
-then that project's relayed questions, then the runs that need the member.
-Parked plan cards never dock. Its own Proposal, asked and plain question cards
-drop the project chip; an answered plain question stays in the transcript. A
-run that does not need the member is not a card; the
+and show the action with See details on the left and Decline and Approve on
+the right. Their outcome replaces the need for a separate member answer
+bubble. A card the chat's own turn asked sits in that turn, before the answer
+that followed it; a derived Proposal card sits after its raising turn's lines.
+Without a shown line of the turn, either takes its time position, then the
+end. Running
+retries and wakes may have no shown line, so a slot after a turn's last line
+would lose their cards. An own card stays in its turn once resolved, in its
+resolved form; an answered plain question stays at its time. A relayed card,
+from another chat, a child run or a node run, sits at the time it became the
+member's ([placement](conversations-episodes-and-watchers.md#private-agent-threads)) and
+leaves this scroll once resolved. Each card decides only itself.
+A tapped card shows its result, including a failure reason, through the
+open-card change its own tap causes; a card the chat does not own then drops
+at a fetch after a later change that no longer lists it, or when the member
+leaves the thread. The turn keeps its "sent to Inbox" chip. A stale Proposal
+stays out of the chat; the Inbox still lists it. A card whose Proposal was
+decided elsewhere shows "Out of date" with an Open Inbox link. A failed card
+fetch hides the relayed cards and leaves the transcript as it is; an amber
+cards icon at the end of the scroll, in every agent view, says so on hover and
+leaves at the next good read. In the Space thread, relayed Proposal, asked and
+plain question cards name their project, and a relayed question also names
+the run or chat that asked; an answer removes it. A Project Agent shows its own
+Proposal, asked, plan and plain question cards, pending plan cards relayed from
+other chats, its runs' questions, that project's relayed questions, and the
+runs that need the member. Its own cards drop the project chip. A run that does
+not need the member is not a card; the
 [agent pane](paper-artifacts-and-result-views.md#a-chats-tasks-and-artifacts)
 lists it. A run card names the run,
 linked to Runs, with its published state, its report once ended, and the controls
 Runs shows from the same presentation: an Experiment's controls follow its Runs
 control state, including node readiness and Resume with the turns a pause left
-unused. A run card's busy state and typed turn count last across Next and
-Back; its controls stay disabled until the dock has re-read after an action.
-At phone width its report link, Later and controls share one row where they
-fit. Shared and node chats
-dock their runs and run questions the same way. A decided card
-leaves the dock at the next change, and an asked card's result then shows in its
-turn. Both docks hide when empty. Docked cards
-stay reachable where inline ones would scroll away. Every question and approval
-card shows when it was asked: the clock time, with the date when not today.
+unused. A run card's controls stay disabled until the cards have re-read after
+an action. At phone width its report link and controls share one row where
+they fit. Shared and node chats show their runs and run questions the same
+way. A card arriving or resolving moves the bottom of the scroll, so a reader
+at the bottom stays there; a card placed above a reader who scrolled up does
+not move them, and the jump-to-latest button stays the way back. Every
+question and approval card shows when it was asked: the clock time, with the
+date when not today.
 In the space home, the Space thread header holds a Running button, present only
 while something runs, that reads needs-you over total. Its popover lists the
 rows that need the member, a divider, then the rest. Each row shows its title,

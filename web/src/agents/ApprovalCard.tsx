@@ -63,7 +63,6 @@ export function ApprovalCardShell({
   running,
   onApprove,
   onDecline,
-  onLater,
   actions,
   tone,
   sub,
@@ -91,7 +90,6 @@ export function ApprovalCardShell({
   running?: boolean;
   onApprove?: () => void;
   onDecline?: () => void;
-  onLater?: () => void;
   actions?: ReactNode;
   /** The run tone the state badge takes. */
   tone?: string | null;
@@ -162,11 +160,6 @@ export function ApprovalCardShell({
               <ChevronRight size={14} aria-hidden="true" />
             </button>
           )}
-          {onLater && (
-            <button className="approval-later" type="button" onClick={onLater}>
-              Later
-            </button>
-          )}
           <button
             className="button secondary"
             type="button"
@@ -218,13 +211,11 @@ export function AskedApprovalCard({
   card,
   projectName,
   onResolved,
-  onLater,
 }: {
   question: AgentQuestion;
   card: ApprovalCard;
   projectName: string | null;
   onResolved: (result: ApprovalCardResult | null) => void;
-  onLater?: () => void;
 }) {
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
@@ -273,7 +264,6 @@ export function AskedApprovalCard({
       running={card.state === "running" || busy !== null}
       onApprove={() => void decide("approve")}
       onDecline={() => void decide("decline")}
-      onLater={onLater}
     />
   );
 }
@@ -295,14 +285,12 @@ export function ProposalApprovalCard({
   showProject,
   onDecided,
   onChanged,
-  onLater,
 }: {
   view: ProposalCardView;
   decided: "approved" | "rejected" | null;
   showProject: boolean;
   onDecided: (status: "approved" | "rejected") => void;
   onChanged: () => void;
-  onLater?: () => void;
 }) {
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
@@ -313,11 +301,6 @@ export function ProposalApprovalCard({
       <div className="approval-quiet" role="status" title={title} tabIndex={-1}>
         <span>Out of date</span>
         <a href={projectViewHash(view.project_id, MAIN_GRAPH, "attention")}>Open Inbox</a>
-        {onLater && (
-          <button className="approval-later" type="button" onClick={onLater}>
-            Later
-          </button>
-        )}
       </div>
     );
   const decide = async (decision: "approve" | "decline") => {
@@ -373,7 +356,6 @@ export function ProposalApprovalCard({
       running={busy !== null}
       onApprove={() => void decide("approve")}
       onDecline={() => void decide("decline")}
-      onLater={onLater}
     />
   );
 }

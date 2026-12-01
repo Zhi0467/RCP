@@ -112,7 +112,6 @@ test("a plan card sits in its turn; a Design edit Syncs from its base revision b
         await page.locator(`.agent-chat-view-line[data-task-id="turn-1"] ${CARD}`).count(),
         1,
       );
-      assert.equal(await page.locator(`.approval-dock ${CARD}`).count(), 0);
       const placed = await page.evaluate((selector) => {
         const line = document.querySelector('.agent-chat-view-line.agent[data-task-id="turn-1"]');
         const outcome = line.querySelector(".chat-turn-outcome");
@@ -633,7 +632,10 @@ test("the pane lists four sections that fold and stay folded, at phone width too
         [2, 1, 1, 2],
       );
       assert.equal(await page.locator(".dock-runs").count(), 0);
-      assert.equal(await page.locator(".approval-dock .experiment-continue-button").count(), 1);
+      assert.equal(
+        await page.locator(".agent-chat-view-lines .experiment-continue-button").count(),
+        1,
+      );
       assert.equal(await pane.getByRole("button", { name: /^Copy (link|reference)$/ }).count(), 2);
       assert.equal(await pane.getByRole("link", { name: /^Download / }).count(), 2);
       const box = await pane.boundingBox();

@@ -607,10 +607,9 @@ refusals, 403, 404, 422 or 503. The
 [authority spec](authority-and-proposals.md#private-thread-approval-cards) owns
 pinning, admission and delivery.
 
-Node and project chats show resolved cards read-only in transcript order. Every
-open question the member may answer, the chat's own and its runs', sits in one
-place: the dock above the composer, one card in front. The composer retains its
-steering behavior.
+Node and project chats show every question card in the transcript scroll, the
+chat's own in its turn and its runs' at the time they became the member's;
+resolved ones are read-only. The composer retains its steering behavior.
 A single choice submits immediately; multiple choices use toggles and explicit
 submission. Free text remains available with either choice format, and
 Cmd+Enter (Ctrl+Enter) in it submits like the submit control. A parked
@@ -2657,7 +2656,7 @@ failed is listed; ended runs stop at the newest
 unbounded. Each entry is `{episode, title, source, link, questions}`: the Runs
 `EpisodeResponse`, the presentation title, `chat` or `node`, the Runs link, and
 the chain's relayed question rows. An Experiment run that is its node's current
-run carries the Experiment control's `presentation`, so the dock and Runs show
+run carries the Experiment control's `presentation`, so the chat and Runs show
 the same state; an older run of the node keeps its own with the node title, and
 a run whose graph cannot be read keeps the episode presentation, titled by node
 id. The buckets are disjoint by question id: the chat's own questions stay

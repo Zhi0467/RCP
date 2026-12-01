@@ -42,19 +42,17 @@ import {
 import { flyToPane } from "./paneFlight";
 import {
   AgentCardsUnavailable,
-  ApprovalCardStack,
-  askedCardKey,
-  dockStackCards,
-  ownQuestionCardKey,
-  proposalCardKey,
+  askedChatCard,
+  ChatCardView,
+  proposalChatCard,
+  relayedChatCards,
   useAgentCards,
-  type StackCard,
 } from "../agents/ApprovalCardStack";
+import { AskedApprovalCard } from "../agents/ApprovalCard";
 import { useComposerAttachments } from "./composerAttachments";
 import { referenceDraftKey } from "../core/projectReferences";
 import { QuestionCard } from "./QuestionCard";
 import { useQuestions } from "./useQuestions";
-import { questionIsOpen } from "./questions";
 import { ExternalJobRow } from "../experiments/ExternalJobRow";
 import {
   CalendarClock,
@@ -176,7 +174,6 @@ import type {
   AgentTask,
   AgentThread,
   ChatMessage,
-  ProposalCardView,
   SteerRequest,
   GraphNode,
   GraphTargetRef,
@@ -618,61 +615,26 @@ export function AgentChatView({
   const relayedPlans = cards.plans.filter(
     (question) => !ownQuestionIds.has(question.question_id) && question.owner_id !== chatId,
   );
-  const shownInDock = new Set([
-    ...cards.asked.map((question) => question.question_id),
-    ...(cards.loading
-      ? questionState.questions.flatMap((question) =>
-          question.card && !isPlanCardQuestion(question) && question.state === "pending"
-            ? [question.question_id]
-            : [],
-        )
-      : []),
-  ]);
   const openPlanIds = [...questionState.questions, ...relayedPlans].flatMap((question) =>
     isPlanCardQuestion(question) && taskCardView(question.card).open ? [question.question_id] : [],
   );
   const relayed = feed?.cardsRelayed ?? false;
-  const proposalStackCard = (view: ProposalCardView): StackCard => ({
-    kind: "proposal",
-    key: proposalCardKey(view),
-    view,
-    decided: cards.decisionOf(view),
-    showProject: relayed,
-  });
-  const askedStackCard = (question: AgentQuestion, projectName: string | null): StackCard => ({
-    kind: "asked",
-    key: askedCardKey(question),
-    question,
-    projectName,
-  });
-  const runsNeedingMember = cards.episodes.filter((run) => run.episode.presentation.needs_you);
-  const ownQuestionCards: StackCard[] = questionApiBase
-    ? questionState.questions
-        .filter(
-          (question) => questionIsOpen(question) && !question.card && !question.withdrawn_readonly,
-        )
-        .map((question) => ({
-          kind: "own-question",
-          key: ownQuestionCardKey(question),
-          question,
-          apiBase: questionApiBase,
-          continueChat:
-            !readOnly && !questionEpisodeId && question.state === "parked" && !relatedActive,
-        }))
-    : [];
-  const dockCards: StackCard[] = [
-    ...cards.proposals.filter((view) => !view.stale).map(proposalStackCard),
-    ...cards.asked.map((question) =>
-      askedStackCard(question, relayed ? question.project_name : null),
-    ),
-    ...ownQuestionCards,
-    ...dockStackCards(relayedPlans, runsNeedingMember, [
-      ...cards.episodes
-        .filter((run) => !runsNeedingMember.includes(run))
-        .flatMap((run) => run.questions),
-      ...cards.questions,
-    ]),
+  const chatCards = [
+    ...cards.proposals
+      .filter((view) => !view.stale)
+      .map((view) => proposalChatCard(view, cards.decisionOf(view), relayed)),
+    ...cards.asked
+      .filter((question) => !ownQuestionIds.has(question.question_id))
+      .map((question) => askedChatCard(question, relayed ? question.project_name : null)),
+    ...relayedChatCards(relayedPlans, cards.episodes, cards.questions),
   ];
+  const cardsShape = [
+    cards.unread,
+    ...chatCards.map(
+      (card) =>
+        `${card.key}:${card.kind === "proposal" ? card.decided : card.kind === "run" ? card.run.episode.presentation.phase : card.question.state}`,
+    ),
+  ].join("\n");
   const pane = agentPaneContent(cards.episodes, questionState.questions, chatArtifacts);
   const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const scrollToCard = (selector: string): boolean => {
@@ -2049,6 +2011,7 @@ export function AgentChatView({
         linesRef={chatLinesRef}
         transcript={transcript}
         questions={questionState.questions}
+        cards={cardsShape}
         scroll={scroll}
       >
         {feed && feed.messages === null && !feed.loadError && (
@@ -2103,28 +2066,40 @@ export function AgentChatView({
           continuedTaskIds={continuedTaskIds}
           latestGraphReceiptLineIds={latestGraphReceiptLineIds}
           renderQuestion={(question) =>
-            questionApiBase ? (
+            question.card ? (
+              <AskedApprovalCard
+                question={question}
+                card={question.card}
+                projectName={feed?.thread.project_name ?? null}
+                onResolved={() => void cardsChanged()}
+              />
+            ) : questionApiBase ? (
               <QuestionCard
                 question={question}
                 apiBase={questionApiBase}
-                onResolved={questionState.refresh}
+                continueChat={
+                  !readOnly && !questionEpisodeId && question.state === "parked" && !relatedActive
+                }
+                onResolved={() => void cardsChanged()}
               />
             ) : null
           }
           renderPlanCard={renderPlanCard}
-          shownElsewhere={shownInDock}
-          renderCards={(entry) => (
-            <ApprovalCardStack
-              stackKey={`${chatId}:${entry.key}`}
-              cards={entry.asked.map((question) =>
-                askedStackCard(question, feed?.thread.project_name ?? null),
-              )}
-              onDecided={cards.markDecided}
-              onResolved={cards.markResolved}
-              onAnswered={cards.markAnswered}
-              onChanged={cardsChanged}
-            />
-          )}
+          cards={chatCards.map((card) => ({
+            key: card.key,
+            turnId: card.turnId,
+            at: card.at,
+            node: (
+              <ChatCardView
+                card={card}
+                onDecided={cards.markDecided}
+                onResolved={cards.markResolved}
+                onAnswered={cards.markAnswered}
+                onChanged={cardsChanged}
+                renderPlanCard={renderPlanCard}
+              />
+            ),
+          }))}
           lineClassName={(line) =>
             line.trigger === "schedule" && line.role === "human" ? "agent schedule-wake" : line.role
           }
@@ -2248,6 +2223,7 @@ export function AgentChatView({
             </div>
           )
         )}
+        {cards.unavailable && <AgentCardsUnavailable />}
         {questionState.error && (
           <div className="agent-chat-view-line error" role="alert">
             {questionState.error}
@@ -2259,20 +2235,6 @@ export function AgentChatView({
           </div>
         )}
       </AgentWindowLines>
-      {(dockCards.length > 0 || cards.unavailable) && (
-        <div className="approval-dock">
-          {cards.unavailable && <AgentCardsUnavailable />}
-          <ApprovalCardStack
-            stackKey={`${chatId}:dock`}
-            cards={dockCards}
-            onDecided={cards.markDecided}
-            onResolved={cards.markResolved}
-            onAnswered={cards.markAnswered}
-            onChanged={cardsChanged}
-            renderPlanCard={renderPlanCard}
-          />
-        </div>
-      )}
       {queue && <ThreadQueue items={queue} onRemove={removeQueued} />}
       {isArchived ? (
         <div className="chat-composer" role="status">

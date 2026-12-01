@@ -56,6 +56,36 @@ export function chatFollowsBottom(observation: ChatScrollObservation, tolerance:
   return observation.scrollHeight - observation.top - observation.clientHeight <= tolerance;
 }
 
+/** Where the reader left a chat: at its bottom, or at `top` above it. */
+export interface SavedChatScroll {
+  atBottom: boolean;
+  top: number;
+}
+
+/** Saving decides the bottom by distance alone; a nudge within the tolerance still counts. */
+export function savedChatScroll(
+  observation: Omit<ChatScrollObservation, "previousTop">,
+  tolerance: number,
+): SavedChatScroll {
+  return {
+    atBottom: observation.scrollHeight - observation.top - observation.clientHeight <= tolerance,
+    top: observation.top,
+  };
+}
+
+/**
+ * Where a chat reopens: a requested turn wins, then a place the reader left above the
+ * bottom, else the bottom, which `stick` follows however its content changed meanwhile.
+ */
+export function chatScrollRestore(
+  saved: SavedChatScroll | undefined,
+  turnRequested: boolean,
+): { stick: boolean; top: number | null } {
+  if (turnRequested) return { stick: false, top: null };
+  if (saved && !saved.atBottom) return { stick: false, top: saved.top };
+  return { stick: true, top: null };
+}
+
 export function chatFarFromBottom(observation: ChatScrollObservation): boolean {
   const distance = observation.scrollHeight - observation.top - observation.clientHeight;
   return distance > observation.clientHeight;

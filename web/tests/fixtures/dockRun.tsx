@@ -1,7 +1,7 @@
 import { ResourceRuntime } from "./resourceRuntime";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ApprovalCardStack, dockStackCards } from "../../src/agents/ApprovalCardStack";
+import { ChatCardView, relayedChatCards } from "../../src/agents/ApprovalCardStack";
 import { EpisodeControls } from "../../src/experiments/EpisodeControls";
 import type { DockEpisode, Episode } from "../../src/core/types";
 import { episode as base } from "./campaigns.mjs";
@@ -9,7 +9,7 @@ import { withEpisodeAnswers } from "../taskAnswers.mjs";
 import "../../src/styles.css";
 
 /**
- * A chat dock with one Experiment run paused for its human beside a running
+ * A chat's cards: one Experiment run paused for its human beside a running
  * Auto-research run; only its open Blocker holds the Experiment, so the member may
  * resume it anyway. `?view=menu` draws the running run's controls as a menu.
  */
@@ -81,15 +81,17 @@ createRoot(document.getElementById("root")!).render(
     {new URLSearchParams(location.search).get("view") === "menu" ? (
       <Menu />
     ) : (
-      <div className="approval-dock">
-        <ApprovalCardStack
-          stackKey="dock-run"
-          cards={dockStackCards([], [run(paused, "#/run"), run(running, "#/running")], [])}
-          onDecided={() => undefined}
-          onResolved={() => undefined}
-          onAnswered={() => undefined}
-          onChanged={async () => undefined}
-        />
+      <div className="agent-chat-view-lines">
+        {relayedChatCards([], [run(paused, "#/run"), run(running, "#/running")], []).map((card) => (
+          <ChatCardView
+            key={card.key}
+            card={card}
+            onDecided={() => undefined}
+            onResolved={() => undefined}
+            onAnswered={() => undefined}
+            onChanged={async () => undefined}
+          />
+        ))}
       </div>
     )}
   </ResourceRuntime>,
