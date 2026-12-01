@@ -515,6 +515,45 @@ def test_app_server_resume_never_asks_for_past_turns(tmp_path: Path) -> None:
     assert request["params"]["excludeTurns"] is True
 
 
+def test_app_server_leaves_an_unset_model_to_codex_config(tmp_path: Path) -> None:
+    """Codex app-server refuses an empty model name; null takes its configured default."""
+
+    turn = CodexAppServerRuntime().turn(
+        ProviderTurnRequest(
+            prompt="Start",
+            binary="codex",
+            cwd=tmp_path,
+            model="",
+            reasoning=None,
+            session_id=None,
+            read_dirs=[],
+            write_dirs=[Path("/stage/changes")],
+            write_scope=None,
+            capability="discuss",
+            provider_version="0.153.4",
+        )
+    )
+    turn.receive_line(json.dumps({"id": 1, "result": {}}))
+    step = turn.receive_line(json.dumps({"id": 2, "result": {"config": {}}}))
+    (thread,) = [json.loads(item) for item in step.outgoing]
+    assert thread["params"]["model"] is None
+    step = turn.receive_line(
+        json.dumps(
+            {
+                "id": 3,
+                "result": {
+                    "thread": {"id": "new-thread"},
+                    "approvalPolicy": "never",
+                    "sandbox": {"type": "dangerFullAccess"},
+                },
+            }
+        )
+    )
+    (start,) = [json.loads(item) for item in step.outgoing]
+    assert start["method"] == "turn/start"
+    assert start["params"]["model"] is None
+
+
 def _usage_notification(total, *, thread_id="accounting-thread", turn_id="active-turn"):
     return json.dumps(
         {

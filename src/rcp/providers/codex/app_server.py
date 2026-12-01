@@ -331,7 +331,7 @@ class _CodexAppServerTurn(ProviderTurn):
             "config": config,
             "cwd": str(self._request.cwd),
             "developerInstructions": "",
-            "model": self._request.model,
+            "model": self._request.model or None,
             "sandbox": "danger-full-access",
             "serviceName": "rcp",
             "serviceTier": "priority" if self._request.fast else "default",
@@ -357,7 +357,7 @@ class _CodexAppServerTurn(ProviderTurn):
             "cwd": str(self._request.cwd),
             "effort": self._request.reasoning,
             "input": [{"type": "text", "text": self._request.prompt}],
-            "model": self._request.model,
+            "model": self._request.model or None,
             "sandboxPolicy": {"type": "dangerFullAccess"},
             "threadId": thread_id,
         }
