@@ -1,6 +1,7 @@
 import { GitBranch } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../core/errors";
+import { useLayerDismiss } from "../core/useLayerDismiss";
 
 /**
  * A finished turn's "Branch from here": the icon opens a one-item card, and the
@@ -21,28 +22,19 @@ export function TurnBranchButton({
   const root = useRef<HTMLSpanElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const item = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const inside = useMemo(() => [root], []);
+  const close = useCallback(() => setOpen(false), []);
+  useLayerDismiss(open, close, inside, trigger);
 
   useEffect(() => {
-    if (!open) return;
-    item.current?.focus();
-    const close = (event: Event) => {
-      if (event instanceof KeyboardEvent) {
-        if (event.key !== "Escape") return;
-        event.stopPropagation();
-        setOpen(false);
-        trigger.current?.focus();
-        return;
-      }
-      if (event.target instanceof Node && root.current?.contains(event.target)) return;
-      setOpen(false);
-    };
-    window.addEventListener("pointerdown", close);
-    window.addEventListener("keydown", close, true);
-    return () => {
-      window.removeEventListener("pointerdown", close);
-      window.removeEventListener("keydown", close, true);
-    };
+    if (open) item.current?.focus({ preventScroll: true });
   }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    menu.current?.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+  }, [open, failure]);
 
   const branch = async () => {
     requestId.current ??= crypto.randomUUID();
@@ -77,7 +69,7 @@ export function TurnBranchButton({
         <GitBranch size={12} aria-hidden="true" />
       </button>
       {open && (
-        <div className="agent-row-menu-list turn-branch-menu" role="menu">
+        <div ref={menu} className="agent-row-menu-list turn-branch-menu" role="menu">
           <button
             ref={item}
             type="button"

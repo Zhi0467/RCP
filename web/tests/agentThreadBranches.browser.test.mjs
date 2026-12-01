@@ -277,3 +277,45 @@ for (const width of [1440, 390]) {
     });
   });
 }
+
+test("the last turn's branch menu and its failure stay in view at 390px", async () => {
+  await withFixture(async (browser, base) => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 640 } });
+    await mockBranches(page, []);
+    const earlier = Array.from({ length: 8 }, (_, index) => [
+      message(`e${index}u`, "user", `Earlier question ${index}`, `op-${index}`),
+      message(`e${index}a`, "assistant", "An earlier answer.\n\n".repeat(4), `op-${index}`),
+    ]).flat();
+    await page.route("**/api/agent-threads/space/transcript", (route) =>
+      route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify(
+          transcript("space", [
+            ...earlier,
+            message("m1", "user", "Anything need me?", "op-space"),
+            message("m2", "assistant", "Nothing new.", "op-space"),
+          ]),
+        ),
+      }),
+    );
+    await page.route("**/api/agent-threads/space/branch", (route) =>
+      route.fulfill({ status: 503, json: { detail: "Branching is unavailable" } }),
+    );
+    await page.goto(`${base}#/agent/space`);
+    const pip = page.getByRole("region", { name: "Pip" });
+    const last = pip.locator('.agent-chat-view-line.agent[data-task-id="op-space"]');
+    await last.waitFor();
+    await pip.getByRole("button", { name: "Branch from here" }).click();
+    await page.getByRole("menuitem").click();
+    await page.getByRole("alert").waitFor();
+    await page.waitForFunction(() => {
+      const failure = document.querySelector(".turn-branch-error").getBoundingClientRect();
+      const lines = document.querySelector(".agent-chat-view-lines").getBoundingClientRect();
+      return failure.bottom <= Math.min(lines.bottom, window.innerHeight);
+    });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    if (process.env.RCP_AGENT_SHOTS)
+      await page.screenshot({ path: `${process.env.RCP_AGENT_SHOTS}/branch-menu-390.png` });
+    await page.close();
+  });
+});
