@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import sqlite3
 from datetime import datetime, timedelta
+
+import pytest
 
 from rcp.runs.episode_mailbox import (
     reconcile_chat_mail_recipient,
+    reconcile_parent_holds,
     reconcile_pending_chat_mail,
 )
 from rcp.storage import AppStore, AutoResearchMessageRecord
@@ -261,3 +265,19 @@ def test_wake_caused_orchestrator_question_wakes_parent_but_human_hold_does_not(
     human_held = _question(store, episode, root, key="human-held")
     store.escalate_question(human_held.question_id)
     assert store.wake_eligible_chat_mail("project", "chat")[0] == []
+
+
+def test_a_failed_parent_hold_pass_arms_a_retry(tmp_path):
+    store = AppStore(tmp_path / "rcp.sqlite3")
+    background = _Background(store)
+
+    def busy(_now):
+        raise sqlite3.OperationalError("database is locked")
+
+    store.hand_over_expired = busy  # type: ignore[method-assign]
+    with pytest.raises(sqlite3.OperationalError):
+        reconcile_parent_holds(background)
+
+    [(_delay, retry)] = background.deferred.values()
+    del store.hand_over_expired
+    retry()  # type: ignore[operator]
