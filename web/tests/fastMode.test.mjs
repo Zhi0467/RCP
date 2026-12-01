@@ -74,8 +74,8 @@ test("turn details shows only a refused fast request and its reason", () => {
         onClose() {},
       }),
     );
-    assert.equal(markup.includes("Fast mode unavailable"), shown);
-    assert.equal(markup.includes("Extra usage disabled"), shown);
+    assert.equal(markup.includes('data-fast-mode="off"'), shown);
+    assert.equal(markup.includes('data-fast-mode-reason="extra_usage_disabled"'), shown);
   }
 });
 

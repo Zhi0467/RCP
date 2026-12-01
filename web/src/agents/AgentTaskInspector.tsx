@@ -112,7 +112,13 @@ export function AgentTaskInspector({
                     <h3>{taskStatusLabel(task)}</h3>
                     <p>{task.error || task.status_message}</p>
                     {task.request.fast && task.agent_status?.fast_mode_state === "off" && (
-                      <p className="run-degradation">
+                      <p
+                        className="run-degradation"
+                        data-fast-mode="off"
+                        data-fast-mode-reason={
+                          task.agent_status.fast_mode_disabled_reason ?? undefined
+                        }
+                      >
                         <TriangleAlert size={14} />
                         <span>
                           Fast mode unavailable
