@@ -659,7 +659,7 @@ export function ProjectLanding({
             type="button"
             aria-label="Space settings"
             title="Space settings"
-            onClick={() => onOpenSpaceSettings()}
+            onClick={() => onOpenSpaceSettings(cliUpdate ? "machines" : undefined)}
           >
             <Settings size={16} aria-hidden="true" />
           </button>

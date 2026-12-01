@@ -133,3 +133,56 @@ export const settingsFor = (claude = "own_then_shared", codexSetting = "shared_t
   ],
   other_member_count: 4,
 });
+
+const ready = (provider, label, extra = {}) => ({
+  provider,
+  label,
+  installed: true,
+  authenticated: true,
+  binary_path: `/home/lab/.local/bin/${provider}`,
+  path_state: "resolved",
+  version: "0.131.0",
+  update_warning: null,
+  updating: false,
+  models: [],
+  runtimes: [],
+  default_runtime: "default",
+  ...extra,
+});
+
+export function spaceMachine() {
+  const providers = [
+    { provider: "codex", label: "Codex", models: [] },
+    { provider: "claude", label: "Claude", models: [] },
+    { provider: "agy", label: "Gemini", models: [] },
+  ];
+  return {
+    machine_id: MACHINE,
+    name: "gpu-1",
+    host: "lab@gpu-1",
+    os_account: "lab",
+    writable_paths: [],
+    hidden_folders: [],
+    provider_autocompact: {},
+    provider_shell_timeout: {},
+    autocompact_providers: [],
+    shell_timeout_providers: [],
+    hidden_read: { folders: [], scopes: [] },
+    projects: [],
+    in_use: false,
+    deletable: true,
+    job_manager: "none",
+    jobs_root: "",
+    access_hint: "",
+    provider_paths: Object.fromEntries(
+      providers.map(({ provider }) => [provider, `/home/lab/.local/bin/${provider}`]),
+    ),
+    providers,
+    provider_readiness: Object.fromEntries(
+      providers.map(({ provider, label }) => [provider, ready(provider, label)]),
+    ),
+    compute_probes: { scheduler: null, helper: null },
+    agents_run_here: false,
+    reach: [],
+  };
+}

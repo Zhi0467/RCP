@@ -48,6 +48,15 @@
   outline: 2px solid var(--cobalt);
   outline-offset: 1px;
 }
+.settings-rail-item.has-update::after {
+  background: var(--red);
+  border-radius: 50%;
+  content: "";
+  flex: none;
+  height: 8px;
+  margin-left: auto;
+  width: 8px;
+}
 .settings-rail-label {
   min-width: 0;
   overflow: hidden;

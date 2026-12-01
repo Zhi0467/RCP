@@ -28,8 +28,12 @@ for (const [width, height] of [
       return { width: after.width, content: after.content };
     });
     assert.deepEqual(dot, { width: "8px", content: '""' });
+    await gear.click();
+    assert.equal(await page.evaluate(() => window.openedSection), "machines");
 
     await page.goto(base);
     await gear.waitFor();
     assert.equal(await page.locator(".landing-space-settings.has-update").count(), 0);
+    await gear.click();
+    assert.equal(await page.evaluate(() => window.openedSection), null);
   });
