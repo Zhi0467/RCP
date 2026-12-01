@@ -61,7 +61,7 @@ from rcp.providers import PROVIDERS, ProviderUsage, classify_terminal_error, req
 from rcp.providers.live_status import AgentStatus
 from rcp.storage.agents import AgentSessionRecord, bind_session, ensure_turn_agent
 from rcp.storage.branch_names import _chain_root
-from rcp.storage.chat_forks import FORK_PROFILE_FIELDS, ChatForkRefused
+from rcp.storage.chat_forks import ChatForkRefused, launch_profile
 from rcp.storage.chat_names import initialize_task_chat_name
 from rcp.storage.client_requests import record_client_request
 from rcp.storage.digest import append_task_failed
@@ -2218,11 +2218,8 @@ class AgentTaskStoreMixin(StoreMixinBase):
             row = self._current_chat_session_row(connection, project_id, kind, chat_id)
         if row is None:
             return None
-        request = json.loads(row["request_json"])
-        return {
-            key: request.get(key, False if key == "fast" else None)
-            for key in ("run_on", *_WAKE_FOLLOWS_CHAT)
-        }
+        profile = launch_profile(json.loads(row["request_json"]))
+        return {key: profile[key] for key in ("run_on", *_WAKE_FOLLOWS_CHAT)}
 
     def _dropped_chat_session_reason(
         self, connection: sqlite3.Connection, row: sqlite3.Row
@@ -2406,11 +2403,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
             fork = cast("AppStore", self)._chat_fork_record(connection, record.project_id, chat_id)
             if fork is None or fork.detached:
                 return none, None, None
-            if any(
-                record.request.get(field, False if field == "fast" else None)
-                != carried.get(field, False if field == "fast" else None)
-                for field in FORK_PROFILE_FIELDS
-            ):
+            if launch_profile(record.request) != launch_profile(carried):
                 raise ValueError("A branched turn must use its source launch profile.")
             return (
                 {field: carried.get(field) for field in _FORK_FIELDS},
@@ -2428,11 +2421,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
             or record.request.get("node_id") != fork.node_id
         ):
             raise ValueError("The branched conversation must keep its graph target and scope.")
-        if any(
-            record.request.get(field, False if field == "fast" else None)
-            != source_request.get(field, False if field == "fast" else None)
-            for field in FORK_PROFILE_FIELDS
-        ):
+        if launch_profile(record.request) != launch_profile(source_request):
             raise ValueError("A branched turn must use its source launch profile.")
         return (
             {
@@ -2648,8 +2637,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
                             "request": {
                                 **record.request,
                                 **{
-                                    key: previous.get(key, False if key == "fast" else None)
-                                    for key in _WAKE_FOLLOWS_CHAT
+                                    key: launch_profile(previous)[key] for key in _WAKE_FOLLOWS_CHAT
                                 },
                             },
                         }

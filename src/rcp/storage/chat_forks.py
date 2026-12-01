@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -67,6 +68,13 @@ class ChatForkRefused(ValueError):
 
 # The source turn's launch profile a fork's first turn keeps.
 FORK_PROFILE_FIELDS = ("provider", "model", "reasoning", "fast", "run_on")
+
+
+def launch_profile(request: Mapping[str, object]) -> dict[str, object]:
+    """A stored request's launch profile; a record from before Fast mode ran without it."""
+    return {field: request.get(field) for field in FORK_PROFILE_FIELDS} | {
+        "fast": bool(request.get("fast"))
+    }
 
 
 def migrate_chat_forks(connection: sqlite3.Connection) -> None:
