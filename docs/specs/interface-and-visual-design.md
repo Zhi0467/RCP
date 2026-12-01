@@ -554,7 +554,8 @@ Inside a project, Agents opens the member's original project thread, which
 leads the conversation list and counts in its filters. Its mark leads its meta
 line, where team rows show their provider, so every title starts in one column.
 The member's branch threads follow it, indented, each with a menu of Rename and
-Archive; an archived branch moves to the Archived filter. A branch's meta line
+Archive; an archived branch moves to the Archived filter, and archiving the open
+branch, from its row or its chat menu, opens the original. A branch's meta line
 names its graph branch when that is not main. The team's board conversations
 stay in that list.
 
