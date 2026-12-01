@@ -516,7 +516,7 @@ def test_branch_thread_keeps_its_child_question_parent(manifest, tmp_path, monke
     store.complete_agent_task("source-turn", applied_revision=None, result={})
     response = member.client.post(
         f"/api/projects/{member.project_id}/chats/{source.thread_id}/branch",
-        json={"graph_target": {"kind": "main"}, "request_id": str(uuid.uuid4())},
+        json={"operation_id": "source-turn", "request_id": str(uuid.uuid4())},
     )
     assert response.status_code == 200, response.text
     branch_id = response.json()["chat_id"]
