@@ -1798,7 +1798,7 @@ class AgentLauncher:
                     fork_session_id=fork_session_id,
                     fork_cut_point=fork_cut_point,
                     fork_source_cwd=fork_source_cwd,
-                    fork_binary=resolved_binary,
+                    fork_binary=resolved_binary if fork_session_id else None,
                 )
             local_cwd: str | None = str(cwd)
             if host:
