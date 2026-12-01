@@ -555,7 +555,7 @@ def test_served_space_fork_from_first_turn_retry_and_restore(manifest, monkeypat
     from tests.helpers import store_test_claude_token, wait_until
     from tests.test_space_chat_runtime import _served_space_client
 
-    with TemporaryDirectory(prefix="rcp-space-fork-", dir="/private/tmp") as directory:
+    with TemporaryDirectory(prefix="rcp-space-fork-", dir="/tmp") as directory:
         app = create_named_app(str(manifest.path), data_dir=Path(directory))
         store = app.state.background_tasks.store
         store_test_claude_token(store)

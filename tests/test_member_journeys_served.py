@@ -137,7 +137,7 @@ def test_parent_question_handover_refreshes_two_served_clients(manifest, monkeyp
     from .test_episode_mailbox_relay import _orchestrator_question, _started
     from .test_work_episode_controls import _Member
 
-    with TemporaryDirectory(dir="/private/tmp", prefix="rcp-parent-questions-") as directory:
+    with TemporaryDirectory(dir="/tmp", prefix="rcp-parent-questions-") as directory:
         member = _Member(manifest, Path(directory), monkeypatch)
         member.provider_ready()
         member.settling_orchestrator()
