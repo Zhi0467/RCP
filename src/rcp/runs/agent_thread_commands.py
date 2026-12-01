@@ -355,8 +355,11 @@ def sent_thread_agent(
     fork = store.pending_chat_fork_profile(thread.project_id or store.space_id, thread.thread_id)
     if fork is not None:
         return {
-            key: _optional_text(fork.get(key))
-            for key in ("provider", "model", "reasoning", "run_on")
+            "provider": _optional_text(fork.get("provider")),
+            "model": _optional_text(fork.get("model")),
+            "reasoning": _optional_text(fork.get("reasoning")),
+            "fast": bool(fork.get("fast")),
+            "run_on": _optional_text(fork.get("run_on")),
         }
     if isinstance(sent.get("provider"), str):
         store.set_agent_thread_pick(
