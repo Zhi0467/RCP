@@ -118,7 +118,7 @@ class _OpenCodeRunTurn(_JsonlProviderTurn):
         if request.capability == "discuss" and request.invocation_gate is not None:
             self.command[self.command.index("--agent") + 1] = _agent_name(permission)
         self.environment = profile.launch_environment(request, permission=permission)
-        self._session_seen = False
+        self._session_id: str | None = None
         self._completed = False
 
     def receive_line(self, line: str) -> ProviderRuntimeStep:
@@ -132,7 +132,7 @@ class _OpenCodeRunTurn(_JsonlProviderTurn):
             return ProviderRuntimeStep(events=(ProviderStreamEvent(event="raw", text=line),))
         events: list[ProviderStreamEvent] = []
         session_id = value.get("sessionID")
-        if not self._session_seen and isinstance(session_id, str) and session_id:
+        if self._session_id is None and isinstance(session_id, str) and session_id:
             if session_id == self._fork_session_id:
                 self.last_error = (
                     "OpenCode fork returned the source session instead of a new session."
@@ -144,11 +144,15 @@ class _OpenCodeRunTurn(_JsonlProviderTurn):
                     explicit_terminal=True,
                     stop_process=True,
                 )
-            self._session_seen = True
+            self._session_id = session_id
             events.append(ProviderStreamEvent(event="session", session_id=session_id))
         event = self._profile.decode_event(value, line)
         part = value.get("part")
-        if isinstance(part, dict) and isinstance(part.get("messageID"), str):
+        if (
+            session_id == self._session_id
+            and isinstance(part, dict)
+            and isinstance(part.get("messageID"), str)
+        ):
             event = replace(event, cut_point=part["messageID"])
         events.append(event)
         if event.event == "error":

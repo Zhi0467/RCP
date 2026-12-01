@@ -62,13 +62,17 @@ def test_codex_exec_refuses_cut(tmp_path):
         )
 
 
-def test_opencode_captures_assistant_part(tmp_path):
+def test_opencode_captures_only_its_own_session_part(tmp_path):
     profile = profile_for("opencode")
     turn = profile.runtime(profile.legacy_runtime_id).turn(request(tmp_path))
-    step = turn.receive_line(
-        json.dumps({"type": "text", "part": {"text": "answer", "messageID": "cut"}})
-    )
-    assert step.events[-1].cut_point == "cut"
+
+    def cut(session: str, message: str) -> str | None:
+        part = {"text": "answer", "messageID": message}
+        line = json.dumps({"type": "text", "sessionID": session, "part": part})
+        return turn.receive_line(line).events[-1].cut_point
+
+    assert cut("own", "cut") == "cut"
+    assert cut("subagent", "child-cut") is None
 
 
 @pytest.mark.parametrize("prepared", ["child", "", None])
