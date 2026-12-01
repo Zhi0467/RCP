@@ -455,6 +455,9 @@ def test_agent_cards_follow_main_graphs_of_open_project_threads(endpoint, monkey
     endpoint.catalog.projects[endpoint.forbidden] = "forbidden-moved"
     assert heartbeat()["agent_cards"] == seated["agent_cards"]
 
+    from tests.helpers import as_branch_thread
+
+    as_branch_thread(store, opened.thread_id)
     store.set_chat_archived(endpoint.project, opened.thread_id, endpoint.member, archived=True)
     archived = heartbeat()
     assert archived["agent_cards"] != seated["agent_cards"]

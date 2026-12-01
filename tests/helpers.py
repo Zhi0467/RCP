@@ -1107,3 +1107,9 @@ def auto_research_verbs(
             can_self_name=can_self_name,
         ),
     ).ordered_verbs
+
+
+def as_branch_thread(store: Any, thread_id: str) -> None:
+    """Make a test thread a branch: only branches archive, an original thread never does."""
+    with store.connection() as connection:
+        connection.execute("UPDATE agent_threads SET is_default=0 WHERE thread_id=?", (thread_id,))
