@@ -139,9 +139,9 @@ def _branch_chat(
 
 def _branch_refusal(exc: ChatForkRefused) -> HTTPException:
     return HTTPException(
-        status_code=409 if str(exc) == "chat_branch_request_reused" else 422,
+        status_code=409 if exc.code == "chat_branch_request_reused" else 422,
         detail={
-            "code": str(exc),
+            "code": exc.code,
             "message": "This turn's agent session is unavailable for branching.",
         },
     )

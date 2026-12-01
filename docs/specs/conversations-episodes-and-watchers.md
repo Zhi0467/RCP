@@ -620,7 +620,11 @@ and machine), and launches nothing. Until its first turn runs, the branch keeps
 that profile: the picker is read-only and a thread pick is refused. A replay of the same
 `request_id` returns the same conversation; reusing it for another turn returns
 409 `chat_branch_request_reused`. Ineligible creation returns 422
-`chat_turn_not_branchable`; an expired session returns 422 `chat_session_expired`.
+`chat_turn_not_branchable`; an expired session returns 422 `chat_session_expired`;
+a turn its session moved past without a cut returns 422 `chat_fork_source_moved`.
+One store rule decides eligibility for creation, first-turn admission and the
+task view's `can_branch` offer; a provider profile without session forks is
+never eligible.
 The new conversation shows only its origin link, not inherited messages. Private
 branches keep their member and place and are never defaults. A thread transcript
 or send that names no graph target uses the one the thread records, so a private
@@ -628,8 +632,8 @@ branch on a graph branch keeps reading and sending there. A missing source
 node on the current target makes the new conversation project-scoped.
 
 The pinned turn must have a usable native session and stage, must not be an
-origin-bound artifact edit, imported history or recovery-abandoned, and must not
-use Antigravity. A recorded cut point permits branching even after the source
+origin-bound artifact edit, imported history or recovery-abandoned, and its
+provider must support session forks (Antigravity does not). A recorded cut point permits branching even after the source
 continues. Without a cut, the pinned turn must remain the session's last turn,
 including queued and running continuations, ordered by creation time and row id.
 Artifact edits and rows naming the session only as a fork source do not advance

@@ -316,6 +316,7 @@ _AUTOCOMPACT_MIN_TOKENS = 30_000
 class AgyProfile(ProviderProfile):
     id = "agy"
     label = "Antigravity"
+    supports_session_fork = False
     install_paths = (".local/bin/agy",)
     native_update = ProviderNativeUpdate(
         self_update_args=("update",),

@@ -58,7 +58,11 @@ class ChatForkRecord(BaseModel):
 
 
 class ChatForkRefused(ValueError):
-    """A forking turn's source moved or lost its session; the code is the refusal."""
+    """A fork the store refuses; `code` names why."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
 
 
 # The source turn's launch profile a fork's first turn keeps.
@@ -86,23 +90,6 @@ class ChatForkStoreMixin(StoreMixinBase):
         ).fetchone()
         return row[0] if row else None
 
-    def chat_session_last_operation_ids(
-        self, project_id: str, native_session_ids: list[str]
-    ) -> set[str]:
-        with self.connection() as connection:
-            return {
-                row[0]
-                for row in connection.execute(
-                    "SELECT operation_id FROM (SELECT operation_id, ROW_NUMBER() OVER "
-                    "(PARTITION BY native_session_id ORDER BY created_at DESC, rowid DESC) AS rank "
-                    "FROM graph_runs WHERE project_id = ? AND native_session_id IN "
-                    "(SELECT value FROM json_each(?)) AND COALESCE("
-                    "json_extract(request_json, '$.artifact_edit.origin_bound'), 0) = 0) "
-                    "WHERE rank = 1",
-                    (project_id, json.dumps(native_session_ids)),
-                )
-            }
-
     def _chat_fork_source(
         self,
         connection: sqlite3.Connection,
@@ -110,18 +97,16 @@ class ChatForkStoreMixin(StoreMixinBase):
         source_chat_id: str,
         operation_id: str,
     ) -> sqlite3.Row:
-        row = cast("AppStore", self)._usable_chat_fork_source(connection, operation_id)
+        store = cast("AppStore", self)
+        row = store._chat_turn_row(connection, operation_id)
         if (
-            row["project_id"] != project_id
+            row is None
+            or row["project_id"] != project_id
             or json.loads(row["request_json"]).get("chat_id") != source_chat_id
         ):
-            raise ValueError("The pinned turn does not belong to the source chat.")
-        if (
-            not row["native_cut_point"]
-            and self._latest_session_turn_id(connection, project_id, row["native_session_id"])
-            != operation_id
-        ):
-            raise ChatForkRefused("chat_fork_source_moved")
+            raise ChatForkRefused("chat_turn_not_branchable")
+        if refusal := store._chat_turn_branch_refusal(connection, row):
+            raise ChatForkRefused(refusal)
         return row
 
     def _chat_fork_record(
@@ -151,12 +136,8 @@ class ChatForkStoreMixin(StoreMixinBase):
             )
         except ChatForkRefused as exc:
             return (
-                "chat_fork_source_moved"
-                if str(exc) == "chat_fork_source_moved"
-                else "chat_fork_source_unavailable"
+                exc.code if exc.code == "chat_fork_source_moved" else "chat_fork_source_unavailable"
             )
-        except ValueError:
-            return "chat_fork_source_unavailable"
         return None
 
     def chat_fork_launch_refusal(self, operation_id: str) -> str | None:
@@ -280,14 +261,7 @@ class ChatForkStoreMixin(StoreMixinBase):
                 if record.origin.source_operation_id != operation_id:
                     raise ChatForkRefused("chat_branch_request_reused")
                 return record
-            try:
-                source = self._chat_fork_source(
-                    connection, project_id, source_chat_id, operation_id
-                )
-            except ValueError as exc:
-                if str(exc) == "chat_session_expired":
-                    raise
-                raise ChatForkRefused("chat_turn_not_branchable") from exc
+            source = self._chat_fork_source(connection, project_id, source_chat_id, operation_id)
             request = json.loads(source["request_json"])
             source_target = GraphTargetRef.model_validate_json(source["graph_target_json"])
             graph_target = source_target

@@ -10,6 +10,7 @@ from rcp.api.dependencies import get_graph_service
 from rcp.core.transition_models import GraphTargetRef
 from rcp.runs.tasks.discuss import stream_discuss_run
 from rcp.runs.tasks.work import stream_work_run
+from rcp.storage.chat_forks import ChatForkRefused
 from tests.helpers import (
     changed_values,
     create_named_app,
@@ -933,13 +934,16 @@ def test_create_refuses_unbranchable_turn_with_offer_code(manifest, tmp_path, so
             "later",
         )
         store.checkpoint_agent_task("later", native_session_id="source-session")
-    with pytest.raises(ValueError, match="chat_turn_not_branchable"):
+    with pytest.raises(ChatForkRefused) as refused:
         store.create_chat_fork(
             app.state.default_project_id,
             source_id,
             "source-turn" if source == "moved" else "missing",
             str(uuid4()),
         )
+    assert refused.value.code == (
+        "chat_fork_source_moved" if source == "moved" else "chat_turn_not_branchable"
+    )
 
 
 def test_session_expiry_discovered_by_artifact_edit_blocks_fork(manifest, tmp_path):

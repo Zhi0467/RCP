@@ -543,6 +543,11 @@ def test_task_views_offer_branch_at_recorded_cut_and_session_tail(manifest, tmp_
     listed = {task["operation_id"]: task for task in client.get(base).json()}
     assert listed[first.operation_id]["can_branch"] is True
     assert listed[second.operation_id]["can_branch"] is True
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE graph_runs SET history_only=1 WHERE operation_id=?", (second.operation_id,)
+        )
+    assert client.get(f"{base}/{second.operation_id}").json()["can_branch"] is False
 
 
 def test_served_space_fork_from_first_turn_retry_and_restore(manifest, monkeypatch, caplog):
@@ -704,10 +709,15 @@ def test_branch_route_refusal_contract(manifest, tmp_path, kind):
             }
         )
     )
-    for operation in ("missing", "wrong-chat", "wrong-scope", source.operation_id):
+    for operation, code in (
+        ("missing", "chat_turn_not_branchable"),
+        ("wrong-chat", "chat_turn_not_branchable"),
+        ("wrong-scope", "chat_turn_not_branchable"),
+        (source.operation_id, "chat_fork_source_moved"),
+    ):
         refused = client.post(url, json={"operation_id": operation, "request_id": str(uuid4())})
         assert refused.status_code == 422, refused.text
-        assert refused.json()["detail"]["code"] == "chat_turn_not_branchable"
+        assert refused.json()["detail"]["code"] == code
     with store.connection() as connection:
         connection.execute(
             "UPDATE graph_runs SET status='running' WHERE operation_id=?", (later.operation_id,)

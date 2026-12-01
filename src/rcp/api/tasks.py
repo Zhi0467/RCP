@@ -264,22 +264,12 @@ def _agent_task_response(
     edit_outcomes: Mapping[str, list[AgentTaskReceiptRecord]] | None = None,
     session_resolutions: Mapping[str, AgentTaskReceiptRecord] | None = None,
     followup_question_ids: Mapping[str, str] | None = None,
-    session_last_operation_ids: set[str] | None = None,
+    branchable: set[str] | None = None,
 ) -> dict[str, object]:
     response = record.model_dump(mode="json")
-    if session_last_operation_ids is None:
-        session_last_operation_ids = store.chat_session_last_operation_ids(
-            record.project_id, [record.native_session_id] if record.native_session_id else []
-        )
-    artifact_edit = record.request.get("artifact_edit")
-    response["can_branch"] = bool(
-        record.kind in SESSION_TASK_KINDS
-        and record.status == "succeeded"
-        and record.native_session_id
-        and record.request.get("provider") != "agy"
-        and not (isinstance(artifact_edit, dict) and artifact_edit.get("origin_bound"))
-        and (record.native_cut_point or record.operation_id in session_last_operation_ids)
-    )
+    if branchable is None:
+        branchable = store.branchable_chat_turns([record.operation_id])
+    response["can_branch"] = record.operation_id in branchable
     provider = record.request.get("provider")
     response["can_compact_first"] = bool(
         isinstance(provider, str)
@@ -796,9 +786,7 @@ def agent_tasks(
     )
     user = get_identity_access(request).acting_user(request)
     records = store.agent_tasks(project_id, graph_target=target, user_id=user.user_id)
-    session_last_operation_ids = store.chat_session_last_operation_ids(
-        project_id, [record.native_session_id for record in records if record.native_session_id]
-    )
+    branchable = store.branchable_chat_turns([record.operation_id for record in records])
     degradations = store.agent_task_degradations([record.operation_id for record in records])
     discoveries = store.agent_task_artifact_discoveries([record.operation_id for record in records])
     edit_outcomes = store.agent_task_artifact_edit_outcomes(
@@ -831,7 +819,7 @@ def agent_tasks(
                 edit_outcomes,
                 session_resolutions,
                 followup_question_ids,
-                session_last_operation_ids,
+                branchable,
             )
         )
         for record in records
