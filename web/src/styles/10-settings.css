@@ -956,7 +956,8 @@ button.agent-provider-label {
   width: min(300px, calc(100vw - 24px));
 }
 .chat-header-menu-list > .chat-browser-control,
-.chat-header-menu-list > .chat-limit-resume-control {
+.chat-header-menu-list > .chat-limit-resume-control,
+.chat-header-menu-list > .chat-fast-control {
   padding: 6px 10px;
 }
 .chat-header-menu-list .browser-consent {

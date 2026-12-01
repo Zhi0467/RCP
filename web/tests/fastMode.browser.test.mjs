@@ -26,7 +26,7 @@ test("the menu offers Fast only on supported models, the chip shows it, and a mo
       `http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/fastMode.html`,
     );
     const menu = page.getByRole("button", { name: "Chat menu" });
-    const fast = page.locator("[data-fast-mode]").and(page.getByRole("menuitemcheckbox"));
+    const fast = page.locator(".chat-fast-control input");
     const bolt = page.locator('.agent-config-chip [data-fast-mode="on"]');
     const config = async () => JSON.parse(await page.locator("output").textContent());
     await menu.click();
@@ -34,8 +34,7 @@ test("the menu offers Fast only on supported models, the chip shows it, and a mo
     await fast.click();
     assert.equal((await config()).fast, true);
     await bolt.waitFor();
-    await menu.click();
-    assert.equal(await fast.getAttribute("aria-checked"), "true");
+    assert.equal(await fast.isChecked(), true);
     await page.keyboard.press("Escape");
     await page.getByRole("combobox", { name: "Model", exact: true }).selectOption("standard");
     assert.equal((await config()).fast, false);

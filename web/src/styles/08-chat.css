@@ -2375,7 +2375,8 @@
   gap: 3px;
 }
 .chat-browser-control,
-.chat-limit-resume-control {
+.chat-limit-resume-control,
+.chat-fast-control {
   align-items: center;
   display: flex;
   gap: 6px;

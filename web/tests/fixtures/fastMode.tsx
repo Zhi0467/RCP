@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AgentConfigChip, AgentConfigControls } from "../../src/core/AgentConfigControls";
-import { fastToggleItem } from "../../src/chat/fastToggle";
+import { FastToggle } from "../../src/chat/fastToggle";
 import type { AgentRunConfig } from "../../src/core/types";
 import { OverflowMenu } from "../../src/ui/OverflowMenu";
 import "../../src/styles.css";
@@ -28,7 +28,6 @@ function Fixture() {
     fast: false,
     run_on: "local",
   });
-  const fast = fastToggleItem(source, value, "", false, setValue);
   return (
     <main style={{ padding: 12 }}>
       <AgentConfigChip
@@ -38,7 +37,15 @@ function Fixture() {
         label="Chat agent"
         onToggle={() => {}}
       />
-      <OverflowMenu label="Chat menu" items={fast ? [fast] : []} />
+      <OverflowMenu label="Chat menu" items={[]}>
+        <FastToggle
+          source={source}
+          config={value}
+          effectiveModel=""
+          disabled={false}
+          pick={setValue}
+        />
+      </OverflowMenu>
       <AgentConfigControls project={source} value={value} onChange={setValue} compact />
       <output style={{ overflowWrap: "anywhere" }}>{JSON.stringify(value)}</output>
     </main>

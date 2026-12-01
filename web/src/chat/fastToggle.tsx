@@ -1,6 +1,5 @@
 import { providerModels, type AgentConfigSource } from "../core/AgentConfigControls";
 import type { AgentRunConfig } from "../core/types";
-import type { OverflowMenuItem } from "../ui/OverflowMenu";
 
 function modelTakesFast(
   source: AgentConfigSource | null,
@@ -26,20 +25,36 @@ export function runnableConfig(
     : config;
 }
 
-/** The header menu's Fast row, offered only while the shown model supports it. */
-export function fastToggleItem(
-  source: AgentConfigSource | null,
-  config: AgentRunConfig,
-  effectiveModel: string,
-  disabled: boolean,
-  pick: (next: AgentRunConfig) => void,
-): OverflowMenuItem | null {
+/** The header menu's Fast switch, offered only while the shown model supports it. */
+export function FastToggle({
+  source,
+  config,
+  effectiveModel,
+  disabled,
+  pick,
+}: {
+  source: AgentConfigSource | null;
+  config: AgentRunConfig;
+  effectiveModel: string;
+  disabled: boolean;
+  pick: (next: AgentRunConfig) => void;
+}) {
   if (!modelTakesFast(source, config, effectiveModel)) return null;
-  return {
-    label: "Fast",
-    checked: config.fast,
-    data: { "data-fast-mode": config.fast ? "on" : "off" },
-    disabled,
-    onSelect: () => pick({ ...config, fast: !config.fast }),
-  };
+  return (
+    <div className="chat-fast-control">
+      <div className="browser-consent">
+        <label className="browser-consent-switch">
+          <input
+            type="checkbox"
+            role="switch"
+            data-fast-mode={config.fast ? "on" : "off"}
+            checked={config.fast}
+            disabled={disabled}
+            onChange={(event) => pick({ ...config, fast: event.target.checked })}
+          />{" "}
+          Fast
+        </label>
+      </div>
+    </div>
+  );
 }
