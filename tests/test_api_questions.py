@@ -47,6 +47,33 @@ def _question(
     )
 
 
+def _child_of_chat(store, project_id, chat_id, episode_id="child"):
+    from rcp.storage import AgentTaskRecord
+
+    now = store.now()
+    for operation_id, request in (
+        ("kickoff", {"chat_id": chat_id, "message": "go"}),
+        ("root", {"started_from_operation_id": "kickoff"}),
+    ):
+        store.create_agent_task(
+            AgentTaskRecord(
+                operation_id=operation_id,
+                project_id=project_id,
+                kind="project_chat",
+                status="failed",
+                request=request,
+                created_at=now,
+                updated_at=now,
+                status_message="failed",
+            )
+        )
+    store.create_episode(_episode(store, episode_id, project_id=project_id))
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE episodes SET root_operation_id='root' WHERE episode_id=?", (episode_id,)
+        )
+
+
 @pytest.mark.parametrize("capability", ["work_auto", "discuss"])
 def test_list_answer_retry_conflict_and_dismiss(questions_api, capability):
     app, client, store, project_id = questions_api
@@ -476,3 +503,20 @@ def test_parent_held_question_prevents_ended_chain_continuation(questions_api, m
     answered = client.post(f"{base}/questions/{human.question_id}/answer", json={"answer": "a"})
     assert answered.status_code == 200, answered.text
     continuation.assert_not_called()
+
+
+@pytest.mark.parametrize("archived", [False, True])
+def test_child_question_goes_to_the_human_when_its_parent_cannot_take_a_turn(
+    questions_api, archived
+):
+    _, _client, store, project_id = questions_api
+    _child_of_chat(store, project_id, "parent-chat")
+    if archived:
+        with store.connection() as connection:
+            connection.execute(
+                "INSERT INTO chat_display(project_id,chat_id,archived_at) VALUES(?,?,?) "
+                "ON CONFLICT(project_id,chat_id) DO UPDATE SET archived_at=excluded.archived_at",
+                (project_id, "parent-chat", store.now()),
+            )
+    question = _question(store, project_id, owner_kind="episode", owner_id="child")
+    assert question.held_by == ("human" if archived else "parent")

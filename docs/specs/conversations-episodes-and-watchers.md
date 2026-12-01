@@ -1185,8 +1185,9 @@ A wake that fails or is interrupted gives its claimed mail back, at settlement a
 startup, so the next turn or wake delivers it; delivery is at least once.
 
 A child question has one row and one holder. Creation that writes parent mail
-sets `held_by=parent`; every member surface hides it. Other questions begin with
-the human. Migration 101 leaves old rows human-held and retires pending legacy
+sets `held_by=parent` while the parent chat can take a turn; every member surface
+hides it. A closed or archived parent cannot answer, so its child's question and
+all other questions begin with the human. Migration 101 leaves old rows human-held and retires pending legacy
 relay copies as withdrawn history. The chain root's starting chat is the parent,
 including when that chat is a branch thread. Parent read context includes the
 choices, multiple selection, details, holder, Send back status and shown wording.

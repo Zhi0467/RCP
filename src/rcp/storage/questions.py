@@ -203,8 +203,12 @@ class QuestionStoreMixin(StoreMixinBase):
                 ),
             )
             if origin.owner_kind == "episode":
-                from rcp.storage.episodes import append_episode_parent_mail
+                from rcp.storage.chat_display import ChatDisplayStoreMixin
+                from rcp.storage.episodes import EpisodeStoreMixin, append_episode_parent_mail
 
+                parent = EpisodeStoreMixin._episode_started_from_chats(
+                    connection, [origin.owner_id]
+                ).get(origin.owner_id)
                 inserted = append_episode_parent_mail(
                     connection,
                     origin.owner_id,
@@ -214,7 +218,14 @@ class QuestionStoreMixin(StoreMixinBase):
                     record.created_at,
                     origin.operation_id,
                 )
-                if inserted:
+                if (
+                    inserted
+                    and parent is not None
+                    and ChatDisplayStoreMixin.chat_turn_refusal_in(
+                        connection, origin.project_id, parent.chat_id
+                    )
+                    is None
+                ):
                     connection.execute(
                         "UPDATE questions SET held_by='parent',held_at=? WHERE question_id=?",
                         (record.created_at, record.question_id),

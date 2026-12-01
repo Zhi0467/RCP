@@ -745,7 +745,7 @@ def test_agy_task_does_not_offer_branch(manifest, tmp_path):
 def test_private_parent_owns_send_back_and_its_wording(manifest, tmp_path):
     import json
 
-    from tests.test_episode_storage import _episode
+    from tests.test_api_questions import _child_of_chat
 
     app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
     store = app.state.background_tasks.store
@@ -756,26 +756,7 @@ def test_private_parent_owns_send_back_and_its_wording(manifest, tmp_path):
         for t in store.ensure_agent_threads("another-member", [project_id], default_names=("Pip",))
         if t.project_id == project_id
     )
-    now = store.now()
-    for operation_id, request in (
-        ("kickoff", {"chat_id": thread.thread_id, "message": "go"}),
-        ("root", {"started_from_operation_id": "kickoff"}),
-    ):
-        store.create_agent_task(
-            AgentTaskRecord(
-                operation_id=operation_id,
-                project_id=project_id,
-                kind="project_chat",
-                status="failed",
-                request=request,
-                created_at=now,
-                updated_at=now,
-                status_message="failed",
-            )
-        )
-    store.create_episode(_episode(store, "child", project_id=project_id))
-    with store.connection() as connection:
-        connection.execute("UPDATE episodes SET root_operation_id='root' WHERE episode_id='child'")
+    _child_of_chat(store, project_id, thread.thread_id)
     question = _question(store, project_id, owner_kind="episode", owner_id="child")
     store.escalate_question(
         question.question_id, shown_question="Private rewording", shown_details="Private context"
