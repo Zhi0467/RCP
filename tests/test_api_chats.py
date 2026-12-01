@@ -87,6 +87,7 @@ def test_chat_summary_carries_the_newest_turns_setup(manifest, tmp_path):
         "provider": "claude",
         "model": None,
         "reasoning": "high",
+        "fast": False,
         "run_on": "laptop",
         "selected_at": now,
     }

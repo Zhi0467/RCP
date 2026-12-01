@@ -1626,7 +1626,7 @@ def test_child_profile_pick_and_catalog_use_authorizer_added_login(manifest, tmp
     context = SimpleNamespace(
         child_graph_target=None,
         episode=SimpleNamespace(graph_target=GraphTargetRef(), authorized_by=human),
-        request=SimpleNamespace(run_truth_scope=[]),
+        request=SimpleNamespace(run_truth_scope=[], fast=False),
     )
     request = _auto_research_worker_request(
         service,

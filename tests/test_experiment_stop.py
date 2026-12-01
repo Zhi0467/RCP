@@ -559,6 +559,7 @@ def test_control_state_exposes_the_operational_block_without_the_session_id(loop
         "provider": "codex",
         "model": "gpt-5",
         "reasoning": "medium",
+        "fast": False,
         "run_on": BACKEND_MACHINE_ID,
         "run_truth_scope": ["repo-a"],
         "native_session_bound": True,
