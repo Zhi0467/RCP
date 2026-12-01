@@ -714,6 +714,19 @@ def space_reference(
     return SpaceReference(project_id=matches[0])
 
 
+def _recorded_branch_id(
+    store: AppStore, project_id: str, thread_id: str, branch_id: str | None
+) -> str | None:
+    """A thread request without a graph target reads and sends on the one the thread records."""
+    if branch_id is not None:
+        return branch_id
+    try:
+        target = store.chat_graph_target(project_id, thread_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return target.branch_id if target is not None else None
+
+
 @router.get(
     "/api/agent-threads/{thread_id}/transcript",
     response_model=ChatTranscript,
@@ -734,7 +747,13 @@ def thread_transcript(
         store, thread_id, identity_access.acting_user(request).user_id, project_id
     )
     if owner.project_id is not None:
-        return chat(owner.project_id, thread_id, catalog=catalog, store=store, branch_id=branch_id)
+        return chat(
+            owner.project_id,
+            thread_id,
+            catalog=catalog,
+            store=store,
+            branch_id=_recorded_branch_id(store, owner.project_id, thread_id, branch_id),
+        )
     thread = owned_space_thread(store, thread_id, identity_access.acting_user(request).user_id)
     title = store.chat_name(store.space_id, thread_id, "")
     with store.connection() as connection:
@@ -1391,7 +1410,7 @@ def space_turn(
                 attachment_store=attachment_store,
                 background_tasks=background_tasks,
                 idempotency_key=idempotency_key,
-                branch_id=branch_id,
+                branch_id=_recorded_branch_id(store, owner.project_id, thread_id, branch_id),
             )
     try:
         payload = SpaceTurnBody.model_validate(body)

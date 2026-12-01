@@ -622,7 +622,9 @@ that profile: the picker is read-only and a thread pick is refused. A replay of 
 409 `chat_branch_request_reused`. Ineligible creation returns 422
 `chat_turn_not_branchable`; an expired session returns 422 `chat_session_expired`.
 The new conversation shows only its origin link, not inherited messages. Private
-branches keep their member and place and are never defaults. A missing source
+branches keep their member and place and are never defaults. A thread transcript
+or send that names no graph target uses the one the thread records, so a private
+branch on a graph branch keeps reading and sending there. A missing source
 node on the current target makes the new conversation project-scoped.
 
 The pinned turn must have a usable native session and stage, must not be an
