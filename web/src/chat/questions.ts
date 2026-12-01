@@ -26,15 +26,13 @@ export function toggleQuestionChoice(selected: string[], choice: string): string
     : [...selected, choice];
 }
 
-/** Keeps transcript order and slots each resolved question before the first later line. */
+/** Keeps transcript order and slots each question before the first later line. */
 export function questionTranscript<T extends { timestamp: string }>(
   lines: T[],
   questions: AgentQuestion[],
 ) {
   type Entry = { kind: "line"; line: T } | { kind: "question"; question: AgentQuestion };
-  const pending = questions
-    .filter((question) => !questionIsOpen(question) || question.withdrawn_readonly)
-    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const pending = [...questions].sort((a, b) => a.created_at.localeCompare(b.created_at));
   const entries: Entry[] = [];
   for (const line of lines) {
     const at = Date.parse(line.timestamp);

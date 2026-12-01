@@ -1682,9 +1682,9 @@ function shownState(html) {
   };
 }
 
-test("the dock, the compact card, and Runs show one run in the same phase, label, and tone", async () => {
+test("the chat card, the compact card, and Runs show one run in the same phase, label, and tone", async () => {
   const { RUN_STATE_CASES } = await import("./fixtures/runStates.mjs");
-  const { ApprovalCardStack, dockStackCards } = await server.ssrLoadModule(
+  const { ChatCardView, relayedChatCards } = await server.ssrLoadModule(
     "/src/agents/ApprovalCardStack.tsx",
   );
   const { TaskCardHeader } = await server.ssrLoadModule("/src/agents/TaskCardHeader.tsx");
@@ -1713,22 +1713,24 @@ test("the dock, the compact card, and Runs show one run in the same phase, label
         React.createElement(TaskCardHeader, { compact: true, presentation, icon: "span" }),
       ),
     );
-    const dock = shownState(
-      renderMarkup(
-        React.createElement(ApprovalCardStack, {
-          stackKey: `shared:${state.name}`,
-          cards: dockStackCards(
-            [],
-            [{ episode: answered.episode, title: "Run", link: "#/run", questions: [] }],
-            [],
-          ),
-          onDecided() {},
-          onResolved() {},
-          onAnswered() {},
-          onChanged() {},
-        }),
-      ),
+    const [card] = relayedChatCards(
+      [],
+      [{ episode: answered.episode, title: "Run", link: "#/run", questions: [] }],
+      [],
     );
+    const inChat =
+      card &&
+      shownState(
+        renderMarkup(
+          React.createElement(ChatCardView, {
+            card,
+            onDecided() {},
+            onResolved() {},
+            onAnswered() {},
+            onChanged() {},
+          }),
+        ),
+      );
     assert.deepEqual({ phase: runs.phase, tone: runs.tone }, state.shows, `${state.name} on Runs`);
     assert.equal(runs.text, presentation.label, state.name);
     assert.deepEqual(
@@ -1737,7 +1739,7 @@ test("the dock, the compact card, and Runs show one run in the same phase, label
       `${state.name} compact`,
     );
     assert.equal(compact.text, presentation.state_line, state.name);
-    if (state.shows.phase === "needs_you") assert.deepEqual(dock, compact, state.name);
-    else assert.equal(dock, null, `${state.name} stays out of the dock`);
+    if (state.shows.phase === "needs_you") assert.deepEqual(inChat, compact, state.name);
+    else assert.equal(inChat, undefined, `${state.name} stays out of the chat`);
   }
 });

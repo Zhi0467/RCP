@@ -3,7 +3,7 @@ import test from "node:test";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
-test("a paused Experiment in the dock resumes its unused turns past its Blocker from one compact row", async () => {
+test("a paused Experiment in a chat resumes its unused turns past its Blocker from one compact row", async () => {
   const server = await createServer({
     root: new URL("..", import.meta.url).pathname,
     logLevel: "silent",
@@ -31,7 +31,7 @@ test("a paused Experiment in the dock resumes its unused turns past its Blocker 
     );
     assert.equal(await page.locator(".episode-run-card .campaign-reauthorize input").count(), 0);
     const rows = await page.evaluate(() =>
-      [".approval-see", ".approval-later", ".experiment-continue-button"].map(
+      [".approval-see", ".experiment-continue-button"].map(
         (selector) =>
           document.querySelector(`.episode-run-card ${selector}`).getBoundingClientRect().top,
       ),
@@ -53,7 +53,7 @@ test("a paused Experiment in the dock resumes its unused turns past its Blocker 
   }
 });
 
-test("a running run stays out of the dock, and its controls draw as one menu", async () => {
+test("a running run stays out of the chat cards, and its controls draw as one menu", async () => {
   const server = await createServer({
     root: new URL("..", import.meta.url).pathname,
     logLevel: "silent",

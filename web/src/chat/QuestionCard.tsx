@@ -16,7 +16,7 @@ export function AskedTime({ at }: { at: string }) {
 
 type QuestionDraft = { text: string; choices: string[]; turns: string };
 
-/** Unsent answers by question, so a card the dock stack sets aside keeps its draft. */
+/** Unsent answers by question, so a card that unmounts keeps its draft. */
 const drafts = new Map<string, QuestionDraft>();
 
 export function QuestionCard({
@@ -25,7 +25,6 @@ export function QuestionCard({
   onResolved,
   continueChat = false,
   origin,
-  onLater,
 }: {
   question: AgentQuestion;
   apiBase: string;
@@ -33,7 +32,6 @@ export function QuestionCard({
   continueChat?: boolean;
   /** Where a relayed question came from, after its state. */
   origin?: ReactNode;
-  onLater?: () => void;
 }) {
   const labelId = useId();
   const draft = drafts.get(question.question_id);
@@ -111,11 +109,6 @@ export function QuestionCard({
         </span>
         {origin}
         <AskedTime at={question.created_at} />
-        {open && onLater && (
-          <button className="approval-later" type="button" onClick={onLater}>
-            Later
-          </button>
-        )}
         {open && (
           <button
             className="question-dismiss"

@@ -1,7 +1,7 @@
 import { ResourceRuntime } from "./resourceRuntime";
 import { createRoot } from "react-dom/client";
-import { ApprovalCardStack, dockStackCards } from "../../src/agents/ApprovalCardStack";
-import { EpisodePlanCardView } from "../../src/agents/EpisodePlanCard";
+import { ChatCardView, relayedChatCards } from "../../src/agents/ApprovalCardStack";
+import { EpisodePlanCardView, EpisodePlanDraftProvider } from "../../src/agents/EpisodePlanCard";
 import "../../src/styles.css";
 
 const profile = { provider: "codex", model: "m", reasoning: "low", run_on: "local" };
@@ -52,26 +52,30 @@ window.planDecisions = [];
 
 createRoot(document.getElementById("root")!).render(
   <ResourceRuntime>
-    <ApprovalCardStack
-      stackKey="draft-test"
-      cards={dockStackCards(questions, [], [])}
-      onDecided={() => undefined}
-      onResolved={() => undefined}
-      onAnswered={() => undefined}
-      onChanged={async () => undefined}
-      renderPlanCard={(question) => (
-        <EpisodePlanCardView
-          question={question}
-          snapshot={snapshot}
-          staged={() => false}
-          onPlanChanged={() => undefined}
-          onSettled={() => undefined}
-          resolve={async (id, decision) => {
-            window.planDecisions.push({ id, decision });
-            return { outcome: "approved" };
-          }}
+    <EpisodePlanDraftProvider questionIds={questions.map((question) => question.question_id)}>
+      {relayedChatCards(questions, [], []).map((card) => (
+        <ChatCardView
+          key={card.key}
+          card={card}
+          onDecided={() => undefined}
+          onResolved={() => undefined}
+          onAnswered={() => undefined}
+          onChanged={async () => undefined}
+          renderPlanCard={(question) => (
+            <EpisodePlanCardView
+              question={question}
+              snapshot={snapshot}
+              staged={() => false}
+              onPlanChanged={() => undefined}
+              onSettled={() => undefined}
+              resolve={async (id, decision) => {
+                window.planDecisions.push({ id, decision });
+                return { outcome: "approved" };
+              }}
+            />
+          )}
         />
-      )}
-    />
+      ))}
+    </EpisodePlanDraftProvider>
   </ResourceRuntime>,
 );

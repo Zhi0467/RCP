@@ -64,10 +64,8 @@ interface Props {
   continuedTaskIds: Set<string>;
   latestGraphReceiptLineIds: Set<string>;
   renderQuestion?: (question: AgentQuestion) => ReactNode;
-  /** Card questions the owner shows elsewhere; their typed answers stay hidden here too. */
-  shownElsewhere?: ReadonlySet<string>;
-  /** Shows each position's cards as one unit; without it each asked card uses `renderQuestion`. */
-  renderCards?: (entry: AgentWindowCardsEntry) => ReactNode;
+  /** The owner's cards that are not this transcript's questions, such as relayed ones. */
+  cards?: readonly TranscriptCard[];
   /** An Experiment plan card, drawn inside its turn's answer so reply comments reach its text. */
   renderPlanCard?: (question: AgentQuestion) => ReactNode;
   lineLead?: (line: TaskTranscriptLine, task: AgentTask | undefined) => ReactNode;
@@ -108,7 +106,8 @@ interface Props {
 }
 const NO_NODES: Readonly<Record<string, GraphNode>> = {};
 const NO_ERRORS = new Map<string, string>();
-const NONE_ELSEWHERE: ReadonlySet<string> = new Set();
+const NONE_IN_ANSWERS: ReadonlySet<string> = new Set();
+const NO_CARDS: readonly TranscriptCard[] = [];
 const NO_PLANS: ReadonlyMap<string, AgentQuestion[]> = new Map();
 
 /** Shared turn bodies; owners supply their questions, progress, and controls. */
@@ -122,8 +121,7 @@ export function AgentWindowTranscript({
   continuedTaskIds,
   latestGraphReceiptLineIds,
   renderQuestion,
-  shownElsewhere = NONE_ELSEWHERE,
-  renderCards,
+  cards = NO_CARDS,
   renderPlanCard,
   lineLead,
   lineClassName,
@@ -178,9 +176,7 @@ export function AgentWindowTranscript({
     const timer = window.setInterval(() => setExpiryClock(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, [transcript]);
-  const plansByLine = renderPlanCard
-    ? planCardPlacement(transcript, questions, shownElsewhere)
-    : NO_PLANS;
+  const plansByLine = renderPlanCard ? planCardPlacement(transcript, questions) : NO_PLANS;
   const liveRows = agentProgress
     ? []
     : relatedTasks
@@ -206,9 +202,8 @@ export function AgentWindowTranscript({
   const entries = agentWindowEntries(
     shownLines,
     questions,
-    plansByLine.size
-      ? new Set([...shownElsewhere, ...[...plansByLine.values()].flat().map((q) => q.question_id)])
-      : shownElsewhere,
+    cards,
+    new Set([...plansByLine.values()].flat().map((question) => question.question_id)),
   );
   const dividers = timeDividers(entries);
   const now = new Date();
@@ -224,23 +219,16 @@ export function AgentWindowTranscript({
   return (
     <>
       {entries.map((entry) => {
-        if (entry.kind === "cards") {
-          const plans = renderPlanCard ? entry.asked.filter(isPlanCardQuestion) : [];
-          const asked = entry.asked.filter((question) => !plans.includes(question));
+        if (entry.kind === "card")
           return (
             <Fragment key={entry.key}>
-              {asked.length > 0 &&
-                (renderCards
-                  ? renderCards({ ...entry, asked })
-                  : asked.map((question) => (
-                      <Fragment key={question.question_id}>{renderQuestion?.(question)}</Fragment>
-                    )))}
-              {plans.map((question) => (
-                <Fragment key={question.question_id}>{renderPlanCard?.(question)}</Fragment>
-              ))}
+              {entry.question
+                ? renderPlanCard && isPlanCardQuestion(entry.question)
+                  ? renderPlanCard(entry.question)
+                  : renderQuestion?.(entry.question)
+                : entry.node}
             </Fragment>
           );
-        }
         if (entry.kind === "question")
           return (
             <Fragment key={entry.question.question_id}>{renderQuestion?.(entry.question)}</Fragment>
@@ -605,12 +593,11 @@ export function lineTapShowsTime(
 export function planCardPlacement(
   lines: TaskTranscriptLine[],
   questions: AgentQuestion[],
-  shownElsewhere: ReadonlySet<string> = NONE_ELSEWHERE,
 ): Map<string, AgentQuestion[]> {
   const placed = new Map<string, AgentQuestion[]>();
   const byAge = [...questions].sort((a, b) => a.created_at.localeCompare(b.created_at));
   for (const question of byAge) {
-    if (!isPlanCardQuestion(question) || shownElsewhere.has(question.question_id)) continue;
+    if (!isPlanCardQuestion(question)) continue;
     const owner = lines
       .filter(
         (line) =>
@@ -625,31 +612,35 @@ export function planCardPlacement(
   return placed;
 }
 
-/** The cards that share one transcript position; an owner may show them as one stack. */
-export type AgentWindowCardsEntry = {
-  kind: "cards";
+/**
+ * A card its owner draws in the transcript. One whose turn is in this transcript sits
+ * after that turn; any other sits at `at`, when it became the member's.
+ */
+export type TranscriptCard = {
   key: string;
-  asked: AgentQuestion[];
+  turnId: string | null;
+  at: string;
+  node: ReactNode;
 };
 
 type PlacedCard = {
   kind: "card";
-  turnId: string;
+  key: string;
+  turnId: string | null;
   at: string;
-  question: AgentQuestion;
+  question?: AgentQuestion;
+  node?: ReactNode;
 };
 
 /** Cards remain inside their owning turn, even when settlement stamps both messages together. */
 export function agentWindowEntries(
   lines: TaskTranscriptLine[],
   questions: AgentQuestion[],
-  shownElsewhere: ReadonlySet<string> = NONE_ELSEWHERE,
+  placed: readonly TranscriptCard[] = [],
+  inAnswers: ReadonlySet<string> = NONE_IN_ANSWERS,
 ) {
   const cardIds = new Set(
     questions.filter((question) => question.card).map((question) => question.question_id),
-  );
-  const asked = questions.filter(
-    (question) => question.card && !shownElsewhere.has(question.question_id),
   );
   const visible = lines.filter(
     (line) => !(line.role === "human" && line.questionId && cardIds.has(line.questionId)),
@@ -660,20 +651,30 @@ export function agentWindowEntries(
     visible,
     questions.filter((question) => !question.card),
   );
-  const cards: PlacedCard[] = asked.map((question) => ({
-    kind: "card" as const,
-    turnId: question.operation_id,
-    at: question.created_at,
-    question,
-  }));
-  for (const card of cards.sort((a, b) => a.at.localeCompare(b.at))) {
+  const cards: PlacedCard[] = [
+    ...questions
+      .filter((question) => question.card && !inAnswers.has(question.question_id))
+      .map((question) => ({
+        kind: "card" as const,
+        key: question.question_id,
+        turnId: question.operation_id,
+        at: question.created_at,
+        question,
+      })),
+    ...placed.map((card) => ({ kind: "card" as const, ...card })),
+  ];
+  for (const card of cards.sort((a, b) => a.at.localeCompare(b.at) || a.key.localeCompare(b.key))) {
     const ownerLines = entries.flatMap((entry, index) =>
       entry.kind === "line" && entry.line.taskId === card.turnId ? [index] : [],
     );
-    const answers = ownerLines.filter((index) => {
-      const entry = entries[index];
-      return entry.kind === "line" && entry.line.role === "agent" && entry.line.source !== "voice";
-    });
+    const answers = card.question
+      ? ownerLines.filter((index) => {
+          const entry = entries[index];
+          return (
+            entry.kind === "line" && entry.line.role === "agent" && entry.line.source !== "voice"
+          );
+        })
+      : [];
     const laterAnswer = answers.find((index) => {
       const entry = entries[index];
       return entry.kind === "line" && Date.parse(entry.line.timestamp) >= Date.parse(card.at);
@@ -692,27 +693,7 @@ export function agentWindowEntries(
     }
     entries.splice(index, 0, card);
   }
-  const grouped: Array<
-    ReturnType<typeof questionTranscript<TaskTranscriptLine>>[number] | AgentWindowCardsEntry
-  > = [];
-  const groupsAfterLine = new Map<string, number>();
-  let anchor = "start";
-  for (const entry of entries) {
-    if (entry.kind !== "card") {
-      if (entry.kind === "line") anchor = entry.line.lineId;
-      grouped.push(entry);
-      continue;
-    }
-    let group = grouped.at(-1);
-    if (group?.kind !== "cards") {
-      const seen = groupsAfterLine.get(anchor) ?? 0;
-      groupsAfterLine.set(anchor, seen + 1);
-      group = { kind: "cards", key: `cards:${anchor}:${seen}`, asked: [] };
-      grouped.push(group);
-    }
-    group.asked.push(entry.question);
-  }
-  return grouped;
+  return entries;
 }
 export function InlineTaskProgress({
   task,

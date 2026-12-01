@@ -417,9 +417,6 @@ const renderServer = await createServer({
   optimizeDeps: { noDiscovery: true },
 });
 const { FreshSessionMarker } = await renderServer.ssrLoadModule("/src/chat/agentViewPieces.tsx");
-const { stackIndex, stackLater, stackOrder } = await renderServer.ssrLoadModule(
-  "/src/agents/ApprovalCardStack.tsx",
-);
 const { AskedApprovalCard } = await renderServer.ssrLoadModule("/src/agents/ApprovalCard.tsx");
 after(() => renderServer.close());
 
@@ -478,38 +475,6 @@ test("the header names the pinned Proposal's title", () => {
   onBranch.action.branch_id = "branch-7";
   assert.ok(approvalCardTitle(onBranch).includes("branch-7"));
   assert.ok(!named.includes("branch"));
-});
-
-test("Later puts the front card away, and a refetch keeps survivors' order and appends new cards", () => {
-  let memory = { order: [], index: 0, later: [] };
-  memory = stackLater(memory, ["a", "b", "c"]);
-  assert.deepEqual(memory.order, ["b", "c"]);
-  assert.deepEqual(memory.later, ["a"]);
-  assert.deepEqual(stackOrder(memory.order, ["b", "c", "d"]), ["b", "c", "d"]);
-  assert.deepEqual(stackOrder(memory.order, ["d", "c"]), ["c", "d"]);
-  assert.deepEqual(stackOrder([], ["x", "y"]), ["x", "y"]);
-  const last = stackLater({ order: ["a", "b"], index: 1, later: [] }, ["a", "b"]);
-  assert.deepEqual(last.order, ["a"]);
-  assert.equal(last.index, 0);
-});
-
-test("a refetch keeps the front card by key and falls back to the nearest when it leaves", () => {
-  const memory = { order: ["a", "b", "c"], index: 1, front: "b", later: [] };
-  assert.equal(stackIndex(memory, stackOrder(memory.order, ["b", "c", "d"])), 0);
-  assert.equal(stackIndex(memory, stackOrder(memory.order, ["a", "b", "c", "d"])), 1);
-  assert.equal(stackIndex(memory, stackOrder(memory.order, ["a", "c", "d"])), 1);
-  assert.equal(stackIndex(memory, stackOrder(memory.order, ["a"])), 0);
-  const asking = stackOrder(memory.order, ["a", "b", "c", "plan"]);
-  assert.equal(stackIndex(memory, asking, new Set(["plan"])), 3);
-  assert.equal(stackIndex({ ...memory, order: asking }, asking, new Set(["plan"])), 1);
-});
-
-test("Later on the last open card leaves every card put away, and a decided card drops out", () => {
-  const away = stackLater({ order: ["a", "b"], index: 0, later: ["a"] }, ["a", "b"]);
-  assert.deepEqual(away.order, []);
-  assert.deepEqual(away.later, ["a", "b"]);
-  const decided = stackLater({ order: ["b"], index: 0, later: ["a"] }, ["b"]);
-  assert.deepEqual(decided.later, ["b"]);
 });
 
 test("a settled asked card reads its stored outcome, including why its Proposal stayed pending", () => {

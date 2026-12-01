@@ -659,7 +659,7 @@ test("thread windows share artifact rendering, comments, uploads, and in-place c
       await projectFrame.getAttribute("src"),
       /\/api\/projects\/p1\/tasks\/op-moss\/artifacts\/report\/viewer/,
     );
-    assert.equal(await project.locator(".approval-dock .approval-card").count(), 1);
+    assert.equal(await project.locator(".agent-chat-view-lines .approval-card").count(), 1);
     await project.getByRole("button", { name: "Approve", exact: true }).click();
     await project.locator(".approval-card[data-state='approved']").waitFor();
     assert.equal(await project.locator(".agent-chat-view-line.human").count(), 1);
@@ -2083,10 +2083,6 @@ async function serveCards(page, served) {
 }
 
 /** Screenshots use the theme the mockups were judged in. */
-function focusedCard(page) {
-  return page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? null);
-}
-
 async function shoot(page, name) {
   if (!shots) return;
   await page.evaluate(() => {
@@ -2097,7 +2093,7 @@ async function shoot(page, name) {
   await page.screenshot({ path: `${shots}/${name}.png` });
 }
 
-test("a project thread docks its Proposal cards in one stack and decides them in place", async () => {
+test("a project thread shows its Proposal cards in their turn and decides each in place", async () => {
   await withFixture(async (browser, base) => {
     for (const width of [1440, 390]) {
       const page = await browser.newPage({
@@ -2133,65 +2129,60 @@ test("a project thread docks its Proposal cards in one stack and decides them in
       });
       await page.goto(`${base}#/agent/moss`);
       const thread = page.getByRole("region", { name: "Moss" });
-      const stack = thread.locator(".approval-dock .approval-stack");
-      await stack.waitFor();
-      assert.equal(await thread.locator(".approval-stack").count(), 1);
-      assert.equal(await stack.locator(".approval-card").count(), 1);
-      assert.equal(await stack.locator(".approval-stack-nav").count(), 1);
-      const front = () => stack.locator(".approval-card").getAttribute("aria-label");
-      const first = await front();
-      assert.ok(first.includes("H2 standing"));
+      const lines = thread.locator(".agent-chat-view-lines");
+      const proposal = (title) => lines.locator(`.approval-card[aria-label*="${title}"]`);
+      await proposal("Merge").waitFor();
+      assert.equal(await lines.locator(".approval-card").count(), 3);
+      assert.equal(await thread.locator(".approval-card").count(), 3);
+      const inTurn = await lines.evaluate((element) => {
+        const turn = [...element.querySelectorAll('.agent-chat-view-line[data-task-id="op-moss"]')];
+        const cards = [...element.querySelectorAll(".approval-card")];
+        const follows = (a, b) =>
+          Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+        return cards.every((card) => follows(turn[0], card));
+      });
+      assert.ok(inTurn);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
-      await shoot(page, `cards-stack-${width}`);
+      await shoot(page, `cards-in-turn-${width}`);
 
-      await stack.getByRole("button", { name: "Next card" }).click();
-      assert.ok((await front()).includes("Retire"));
-      assert.equal(await focusedCard(page), await front());
-      if (width === 390)
-        for (const box of await stack
-          .locator(".approval-stack-nav button")
-          .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height)))
-          assert.ok(box >= 44);
-      await stack.getByRole("button", { name: "Next card" }).click();
-      assert.ok((await front()).includes("Merge"));
-      await stack.getByRole("button", { name: "Previous card" }).click();
-      assert.ok((await front()).includes("Retire"));
-
+      const retire = proposal("Retire");
       answer = () => ({
         status: 409,
         json: { detail: { code: "write_admission", message: "Writes to this project are paused" } },
       });
-      await stack.getByRole("button", { name: "Approve" }).click();
-      const refusal = stack.getByRole("alert");
+      await retire.getByRole("button", { name: "Approve" }).click();
+      const refusal = retire.getByRole("alert");
       await refusal.waitFor();
       assert.equal(await refusal.textContent(), "Writes to this project are paused");
-      assert.equal(await stack.getByRole("button", { name: "Approve" }).isEnabled(), true);
+      assert.equal(await retire.getByRole("button", { name: "Approve" }).isEnabled(), true);
 
       answer = () => ({ status: 503, json: { detail: "State unavailable" } });
-      await stack.getByRole("button", { name: "Approve" }).click();
+      await retire.getByRole("button", { name: "Approve" }).click();
       await page.waitForFunction(() => {
-        const text = document.querySelector(".approval-stack .approval-error")?.textContent;
+        const text = document.querySelector(
+          '.approval-card[aria-label*="Retire"] .approval-error',
+        )?.textContent;
         return Boolean(text) && text !== "Writes to this project are paused";
       });
-      assert.equal(await stack.getByRole("button", { name: "Approve" }).isEnabled(), true);
+      assert.equal(await retire.getByRole("button", { name: "Approve" }).isEnabled(), true);
 
       answer = () => null;
-      await stack.getByRole("button", { name: "Approve" }).click();
-      await thread.locator(".approval-card[data-state='approved']").waitFor();
-      await shoot(page, `cards-after-decision-${width}`);
-      const reserved = () =>
-        stack.evaluate(async (node) => {
-          await Promise.all(
-            node.getAnimations({ subtree: true }).map((animation) => animation.finished),
+      const top = () =>
+        retire.evaluate((card) => {
+          const scroller = card.closest(".agent-chat-view-lines");
+          return (
+            card.getBoundingClientRect().top -
+            scroller.getBoundingClientRect().top +
+            scroller.scrollTop
           );
-          const box = node.getBoundingClientRect();
-          const card = node.querySelector(".approval-stack-front > *").getBoundingClientRect();
-          return [card.top - box.top, box.bottom - card.bottom];
         });
-      const two = await reserved();
-      await stack.getByRole("button", { name: "Decline" }).click();
+      const before = await top();
+      await retire.getByRole("button", { name: "Approve" }).click();
+      await thread.locator(".approval-card[data-state='approved']").waitFor();
+      assert.equal(await top(), before);
+      await shoot(page, `cards-after-decision-${width}`);
+      await proposal("Merge").getByRole("button", { name: "Decline" }).click();
       await thread.locator(".approval-card[data-state='rejected']").waitFor();
-      assert.deepEqual(await reserved(), two);
       assert.deepEqual(
         decisions.slice(-2).map(({ url, body }) => [url, body.decision]),
         [
@@ -2199,19 +2190,7 @@ test("a project thread docks its Proposal cards in one stack and decides them in
           ["/api/approval-cards/proposals/p1/proposal%2Fc", "rejected"],
         ],
       );
-
-      await stack.getByRole("button", { name: "Later" }).click();
-      const fold = thread.locator(".approval-fold");
-      await fold.waitFor();
-      assert.ok(await fold.evaluate((node) => node === document.activeElement));
-      assert.equal(await thread.locator(".approval-card[data-state='pending']").count(), 0);
-      const card = await thread.locator(".approval-card").first().boundingBox();
-      const line = await fold.boundingBox();
-      assert.ok(Math.abs(line.width - card.width) < 1);
-      await shoot(page, `cards-folded-${width}`);
-      await fold.click();
-      await thread.locator(".approval-card[data-state='pending']").waitFor();
-      assert.equal(await focusedCard(page), await front());
+      assert.equal(await proposal("H2 standing").getAttribute("data-state"), "pending");
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
       assert.deepEqual(errors, []);
       await page.close();
@@ -2219,7 +2198,7 @@ test("a project thread docks its Proposal cards in one stack and decides them in
   });
 });
 
-test("deciding the front card keeps its stack, its result and the focus through the version it bumps", async () => {
+test("a decided card keeps its result through the version it bumps, then leaves", async () => {
   await withFixture(async (browser, base) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await mockApi(page, []);
@@ -2244,17 +2223,13 @@ test("deciding the front card keeps its stack, its result and the focus through 
     });
     await page.goto(`${base}#/agent/moss`);
     const thread = page.getByRole("region", { name: "Moss" });
-    const stack = thread.locator(".approval-stack");
-    await stack.waitFor();
-    await stack.evaluate((node) => (node.dataset.probe = "kept"));
-    await stack.getByRole("button", { name: "Approve" }).click();
+    const proposal = (title) => thread.locator(`.approval-card[aria-label*="${title}"]`);
+    await proposal("H2 standing").getByRole("button", { name: "Approve" }).click();
     await thread.locator(".approval-card[data-state='approved']").waitFor();
     await page.waitForTimeout(3000);
     assert.equal(await thread.locator(".approval-card[data-state='approved']").count(), 1);
-    assert.equal(await stack.getAttribute("data-probe"), "kept");
-    assert.ok((await focusedCard(page)).includes("Retire"));
 
-    await stack.getByRole("button", { name: "Approve" }).click();
+    await proposal("Retire").getByRole("button", { name: "Approve" }).click();
     await page.waitForFunction(
       () =>
         !document.querySelector(".approval-card[data-state='pending']") &&
@@ -2271,7 +2246,7 @@ test("deciding the front card keeps its stack, its result and the focus through 
   });
 });
 
-test("an out-of-date Proposal stays out of the dock and a failed card read hides only the cards", async () => {
+test("an out-of-date Proposal stays out of the chat and a failed card read hides only the cards", async () => {
   await withFixture(async (browser, base) => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await mockApi(page, []);
@@ -2290,7 +2265,7 @@ test("an out-of-date Proposal stays out of the dock and a failed card read hides
     const thread = page.getByRole("region", { name: "Moss" });
     await read;
     await page.waitForTimeout(300);
-    assert.equal(await thread.locator(".approval-dock").count(), 0);
+    assert.equal(await thread.locator(".approval-card").count(), 0);
     assert.equal(await thread.locator(".approval-quiet").count(), 0);
     await page.close();
 
@@ -2335,7 +2310,7 @@ test("an out-of-date Proposal stays out of the dock and a failed card read hides
     );
     await moss.getByRole("button", { name: "Approve" }).click();
     assert.equal((await cardsRead).status(), 500);
-    await moss.locator(".approval-stack, .approval-quiet, .approval-card").first().waitFor({
+    await moss.locator(".approval-quiet, .approval-card").first().waitFor({
       state: "detached",
     });
     assert.ok(await moss.locator(".chat-annotatable-answer").count());
@@ -2349,7 +2324,7 @@ test("an out-of-date Proposal stays out of the dock and a failed card read hides
   });
 });
 
-test("Pip docks every open card above its composer, decides them in place, and hides when empty", async () => {
+test("Pip shows every relayed card in its scroll at its time and decides each in place", async () => {
   await withFixture(async (browser, base) => {
     for (const width of [1440, 390]) {
       const page = await browser.newPage({
@@ -2387,32 +2362,39 @@ test("Pip docks every open card above its composer, decides them in place, and h
         location.hash = "#/agent/space";
       });
       const pip = page.getByRole("region", { name: "Pip" });
-      const dock = pip.locator(".approval-dock");
-      await dock.waitFor();
-      assert.equal(await dock.locator(".approval-stack-nav").count(), 1);
-      assert.ok(
-        (await dock.locator(".approval-card").getAttribute("aria-label")).includes("Warmup"),
+      const lines = pip.locator(".agent-chat-view-lines");
+      await warmup(lines).waitFor();
+      assert.deepEqual(
+        await lines
+          .locator(".approval-card")
+          .evaluateAll((cards) => cards.map((card) => card.getAttribute("aria-label"))),
+        await pip
+          .locator(".approval-card")
+          .evaluateAll((cards) => cards.map((card) => card.getAttribute("aria-label"))),
       );
-      assert.equal(await dock.locator(".entity-chip.project").count(), 1);
-      const dockBox = await dock.boundingBox();
-      const composer = await pip.locator(".chat-composer").boundingBox();
-      assert.ok(dockBox.y + dockBox.height <= composer.y + 1);
-      assert.ok(dockBox.x >= 0 && dockBox.x + dockBox.width <= width);
+      const order = await lines
+        .locator(".approval-card")
+        .evaluateAll((cards) => cards.map((card) => card.getAttribute("aria-label")));
+      assert.equal(order.length, 2);
+      assert.ok(order[0].includes("Warmup"));
+      assert.equal(await lines.locator(".entity-chip.project").count(), 2);
+      const box = await warmup(lines).boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= width);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
-      await shoot(page, `pip-dock-${width}`);
+      await shoot(page, `pip-cards-${width}`);
 
-      await dock.getByRole("button", { name: "Approve" }).click();
-      await dock.locator(".approval-card[data-state='approved']").waitFor();
-      await dock.locator(".approval-card[data-state='pending']").waitFor();
-      await dock.getByRole("button", { name: "Approve" }).click();
-      const failed = dock.locator(".approval-card[data-state='failed']");
+      await warmup(lines).getByRole("button", { name: "Approve" }).click();
+      await lines.locator(".approval-card[data-state='approved']").waitFor();
+      await lines
+        .locator(".approval-card[data-state='pending']")
+        .getByRole("button", { name: "Approve" })
+        .click();
+      const failed = lines.locator(".approval-card[data-state='failed']");
       await failed.waitFor();
       assert.ok((await failed.textContent()).includes(reason));
-      assert.equal(await dock.locator(".approval-card[data-state='pending']").count(), 0);
+      assert.equal(await lines.locator(".approval-card[data-state='pending']").count(), 0);
       assert.ok(writes.some((write) => write.path === "/api/approval-cards/q1"));
-      await shoot(page, `pip-dock-failed-${width}`);
-      await dock.locator(".approval-card[data-state='approved']").waitFor({ state: "hidden" });
-      assert.ok(await failed.isVisible());
+      await shoot(page, `pip-cards-failed-${width}`);
 
       const mossCards = page.waitForResponse((response) =>
         new URL(response.url()).search.includes("thread_id=moss"),
@@ -2429,14 +2411,14 @@ test("Pip docks every open card above its composer, decides them in place, and h
       });
       await pip.locator(".chat-composer").waitFor();
       await page.waitForTimeout(100);
-      assert.equal(await pip.locator(".approval-dock").count(), 0);
+      assert.equal(await pip.locator(".approval-card").count(), 0);
       assert.deepEqual(errors, []);
       await page.close();
     }
   });
 });
 
-test("Pip's own card for a branch Proposal names the branch and decides in its dock", async () => {
+test("Pip's own card for a branch Proposal names the branch and decides in its scroll", async () => {
   await withFixture(async (browser, base) => {
     for (const width of [1440, 390]) {
       const page = await browser.newPage({
@@ -2467,9 +2449,9 @@ test("Pip's own card for a branch Proposal names the branch and decides in its d
       });
 
       await page.goto(`${base}#/agent/space`);
-      const dock = page.getByRole("region", { name: "Pip" }).locator(".approval-dock");
-      await dock.waitFor();
+      const dock = page.getByRole("region", { name: "Pip" }).locator(".agent-chat-view-lines");
       const shown = dock.locator(".approval-card[data-state='pending']");
+      await shown.waitFor();
       assert.ok((await shown.getAttribute("aria-label")).includes(branchId));
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
       await shoot(page, `pip-branch-card-${width}`);
@@ -2482,7 +2464,7 @@ test("Pip's own card for a branch Proposal names the branch and decides in its d
   });
 });
 
-test("Pip's dock relays a project question with its origin and time, and answering it removes the card", async () => {
+test("Pip's scroll relays a project question with its origin and time, and answering it removes the card", async () => {
   await withFixture(async (browser, base) => {
     for (const width of [1440, 390]) {
       const page = await browser.newPage({
@@ -2522,16 +2504,25 @@ test("Pip's dock relays a project question with its origin and time, and answeri
       });
 
       await page.goto(`${base}#/agent/space`);
-      const dock = page.getByRole("region", { name: "Pip" }).locator(".approval-dock");
-      await dock.waitFor();
+      const dock = page.getByRole("region", { name: "Pip" }).locator(".agent-chat-view-lines");
       const asked = dock.locator(".approval-card[data-state='pending']");
+      await asked.waitFor();
       assert.equal(
         await asked.locator("time.card-asked").getAttribute("datetime"),
         card.created_at,
       );
-      await dock.getByRole("button", { name: "Next card" }).click();
       const question = dock.locator(".question-card[data-question-id='q-relay']");
       await question.waitFor();
+      assert.ok(
+        await question.evaluate(
+          (node, other) =>
+            Boolean(
+              node.compareDocumentPosition(document.querySelector(other)) &
+              Node.DOCUMENT_POSITION_FOLLOWING,
+            ),
+          ".agent-chat-view-lines .approval-card",
+        ),
+      );
       assert.equal(
         await question.locator(".question-origin .entity-chip.project").getAttribute("href"),
         "#/projects/p2",
@@ -2546,7 +2537,7 @@ test("Pip's dock relays a project question with its origin and time, and answeri
       const box = await question.boundingBox();
       assert.ok(box.x >= 0 && box.x + box.width <= width);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
-      await shoot(page, `pip-dock-question-${width}`);
+      await shoot(page, `pip-question-${width}`);
 
       await question.getByRole("button", { name: "3e-4" }).click();
       await question.waitFor({ state: "detached" });
@@ -2562,7 +2553,7 @@ test("Pip's dock relays a project question with its origin and time, and answeri
   });
 });
 
-test("Moss docks its own cards, its own open questions and relayed questions above its composer", async () => {
+test("Moss shows its own cards, its own open questions and relayed questions in its scroll, once each", async () => {
   await withFixture(async (browser, base) => {
     for (const width of [1440, 390]) {
       const page = await browser.newPage({
@@ -2611,32 +2602,28 @@ test("Moss docks its own cards, its own open questions and relayed questions abo
       });
       await page.goto(`${base}?view=project`);
       const thread = page.getByRole("region", { name: "Moss" });
-      const dock = thread.locator(".approval-dock");
-      const question = dock.locator(".question-card[data-question-id='q-project-relay']");
-      await dock.locator(".approval-card").waitFor();
+      const lines = thread.locator(".agent-chat-view-lines");
+      const question = lines.locator(".question-card[data-question-id='q-project-relay']");
+      await lines.locator(".approval-card").first().waitFor();
       releaseQuestions();
-      await dock.locator(".approval-stack-nav", { hasText: "of 4" }).waitFor();
-      const fronts = new Set();
-      for (let step = 0; step < 4; step += 1) {
-        assert.equal(
-          await thread.locator(".question-card").count(),
-          await dock.locator(".question-card").count(),
-        );
-        const front = dock.locator(".question-card");
-        if (await front.count()) fronts.add(await front.getAttribute("data-question-id"));
-        await dock.getByRole("button", { name: "Next card" }).click();
-      }
-      assert.deepEqual([...fronts].sort(), ["q-own", "q-project-relay"]);
-      while (!(await question.count())) {
-        await dock.getByRole("button", { name: "Next card" }).click();
-      }
+      await lines.locator(".question-card[data-question-id='q-own']").waitFor();
+      const shown = () =>
+        thread
+          .locator(".approval-card, .question-card")
+          .evaluateAll((cards) =>
+            cards.map((card) => card.dataset.questionId ?? card.dataset.taskCard ?? card.className),
+          );
+      const all = await shown();
+      assert.equal(all.length, 4);
+      assert.equal(all.filter((id) => id.startsWith("q-")).length, 2);
+      assert.equal(await lines.locator(".approval-card, .question-card").count(), 4);
       assert.match(await question.locator(".question-origin").textContent(), /Validation sweep/);
       assert.equal(
         await question.locator(".entity-chip.project").getAttribute("href"),
         "#/projects/p1",
       );
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
-      await shoot(page, `moss-dock-question-${width}`);
+      await shoot(page, `moss-question-${width}`);
       await question.getByRole("button", { name: "3e-4" }).click();
       await question.waitFor({ state: "detached" });
       assert.deepEqual(writes.at(-1), {
@@ -2644,11 +2631,7 @@ test("Moss docks its own cards, its own open questions and relayed questions abo
         answer: "",
         choices: ["3e-4"],
       });
-      await dock.locator(".approval-stack-nav", { hasText: "of 3" }).waitFor();
-      assert.equal(
-        await thread.locator(".question-card").count(),
-        await dock.locator(".question-card").count(),
-      );
+      assert.equal((await shown()).length, 3);
       assert.deepEqual(errors, []);
       await page.close();
     }
@@ -2866,13 +2849,14 @@ test("only the newest card read counts, and a stale read never revives a decided
       });
       await dock
         .locator(".approval-card[data-state='pending']")
+        .first()
         .getByRole("button", { name: "Approve" })
         .click();
       await read;
     };
     await page.goto(`${base}#/agent/space`);
-    const dock = page.getByRole("region", { name: "Pip" }).locator(".approval-dock");
-    await dock.locator(".approval-card[data-state='pending']").waitFor();
+    const dock = page.getByRole("region", { name: "Pip" }).locator(".agent-chat-view-lines");
+    await dock.locator(".approval-card[data-state='pending']").first().waitFor();
     const settledTitles = () =>
       dock
         .locator(".approval-card[data-state='approved']")

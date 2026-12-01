@@ -50,7 +50,7 @@ after(() => runtime.scheduler.stop());
 const renderMarkup = (element) =>
   renderToStaticMarkup(React.createElement(ResourceRuntime, null, element));
 const { AutoResearchEpisodeCard } = await server.ssrLoadModule("/src/experiments/CampaignRuns.tsx");
-const { ApprovalCardStack, dockStackCards } = await server.ssrLoadModule(
+const { ChatCardView, relayedChatCards } = await server.ssrLoadModule(
   "/src/agents/ApprovalCardStack.tsx",
 );
 const { AutoResearchDialog } = await server.ssrLoadModule(
@@ -852,56 +852,68 @@ test("ended orchestrator messages expose an editable continuation budget and ref
   assert.match(refused, /<textarea[^>]*disabled/);
 });
 
-function renderDock(cards) {
+function renderCards(cards) {
   return renderMarkup(
-    React.createElement(ApprovalCardStack, {
-      stackKey: `dock:${Math.random()}`,
-      cards,
-      onDecided() {},
-      onResolved() {},
-      onAnswered() {},
-      onChanged() {},
-      renderPlanCard: (question) =>
-        React.createElement("div", { "data-plan": question.question_id }),
-    }),
+    React.createElement(
+      React.Fragment,
+      null,
+      cards.map((card) =>
+        React.createElement(ChatCardView, {
+          key: card.key,
+          card,
+          onDecided() {},
+          onResolved() {},
+          onAnswered() {},
+          onChanged() {},
+          renderPlanCard: (question) =>
+            React.createElement("div", { "data-plan": question.question_id }),
+        }),
+      ),
+    ),
   );
 }
 
-test("a chat dock puts decisions first: plans, questions, then only the runs that need the member", () => {
-  const relayed = (id) => ({ question_id: id, project_id: "p", state: "pending" });
+test("relayed cards are plans, open questions and only the runs that need the member, each at its time", () => {
+  const relayed = (id, extra = {}) => ({
+    question_id: id,
+    project_id: "p",
+    state: "pending",
+    created_at: `asked:${id}`,
+    ...extra,
+  });
   const run = (id, questions, health = "active") => ({
     episode: withEpisodeAnswers({ ...episode, episode_id: id, health }),
     title: id,
     link: `#/${id}`,
-    questions: questions.map(relayed),
+    questions: questions.map((question) => relayed(question)),
   });
-  const cards = dockStackCards(
-    [{ question_id: "plan" }],
+  const cards = relayedChatCards(
+    [relayed("plan")],
     [
-      run("first", ["asked-1", "asked-2"]),
+      run("first", ["asked-1"]),
       run("second", [], "needs_action"),
       run("third", ["asked-3"], "completed"),
     ],
-    [relayed("other")],
+    [relayed("held", { held_at: "handed:held" })],
   );
+  const second = cards.find((card) => card.kind === "run").run.episode;
   assert.deepEqual(
-    cards.map((card) => [card.kind, card.key]),
+    cards.map((card) => [card.key, card.at]),
     [
-      ["plan", "plan:plan"],
-      ["question", "question:asked-1"],
-      ["question", "question:asked-2"],
-      ["question", "question:asked-3"],
-      ["question", "question:other"],
-      ["run", "run:second"],
+      ["plan:plan", "asked:plan"],
+      ["question:asked-1", "asked:asked-1"],
+      ["question:asked-3", "asked:asked-3"],
+      ["question:held", "handed:held"],
+      ["run:second", second.ended_at ?? second.created_at],
     ],
   );
-  assert.match(renderDock(cards.slice(0, 1)), /data-plan="plan"/);
+  assert.match(renderCards(cards.slice(0, 1)), /data-plan="plan"/);
 });
 
-test("a dock run card offers what its presentation offers and links its run and report", () => {
+test("a run card offers what its presentation offers and links its run and report", () => {
   const card = (state) =>
-    renderDock(
-      dockStackCards(
+    renderCards(
+      relayedChatCards(
         [],
         [
           {

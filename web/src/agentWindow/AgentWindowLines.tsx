@@ -11,6 +11,7 @@ export function AgentWindowLines({
   linesRef,
   transcript,
   questions,
+  cards,
   scroll,
   children,
 }: {
@@ -18,10 +19,11 @@ export function AgentWindowLines({
   linesRef: RefObject<HTMLDivElement | null>;
   transcript: unknown;
   questions: unknown;
+  cards: unknown;
   scroll?: Ref<AgentWindowScroll>;
   children: ReactNode;
 }) {
-  const handle = useAgentWindowScroll(scrollKey, linesRef, transcript, questions);
+  const handle = useAgentWindowScroll(scrollKey, linesRef, transcript, questions, cards);
   useImperativeHandle(scroll, () => handle);
   return (
     <div
