@@ -779,8 +779,11 @@ five-minute waits.
 An answer is received only after client acknowledgement and successful settlement
 on its original session and authority binding. Before creating a follow-up, RCP
 may steer it into a compatible running chat turn when no ask call is waiting or
-has just returned that answer. Only an acknowledged steer becomes its transcript
-projection. Acknowledgement precedes projection, so reconciliation repairs a
+has just returned that answer. The steer carries the answer's question snapshot
+entry, as a fresh launch would show it: the question id and answer, and for a
+card its action and result, so the running turn learns which card settled and
+which episode a Start created. Only an acknowledged steer becomes its transcript
+projection, which shows the answer text. Acknowledgement precedes projection, so reconciliation repairs a
 failed write without delivering again. Refused/unknown steering leaves ordinary
 follow-up eligible and shows no false refusal for the answer.
 

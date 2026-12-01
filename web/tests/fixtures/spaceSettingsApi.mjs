@@ -20,6 +20,21 @@ export async function routeSpaceSettingsApi(
 ) {
   await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
   await page.route("**/api/space/machines", (route) => route.fulfill({ json: { machines: [] } }));
+  await page.route("**/api/space/machines/*/dependencies", (route) =>
+    route.fulfill({
+      json: {
+        outcome: "ready",
+        platform: null,
+        distribution: null,
+        tested: true,
+        missing: [],
+        install_command: null,
+        install_notes: [],
+        reason: null,
+        checked_at: new Date().toISOString(),
+      },
+    }),
+  );
   await page.route("**/api/service-connections", (route) =>
     route.fulfill({ json: { dictation: "", connections: [] } }),
   );

@@ -115,36 +115,49 @@ def question_snapshot(
             item.question_id,
         )
     )
-    from rcp.runs.questions import answer_provenance
-
     for item in records:
         if not _eligible(item, delivery_operations):
             continue
         if len(entries) >= QUESTION_SNAPSHOT_MAX_RECORDS:
             omitted += 1
             continue
-        entry: dict[str, object] = {
-            "question_id": item.question_id,
-            "key": item.key,
-            "state": item.state,
-            **answer_provenance(item),
-            "question": item.question,
-            "choices": item.choices,
-            "multiple": item.multiple,
-        }
-        if item.state == "answered":
-            entry.update(
-                answer_revision=item.answer_revision,
-                answer=item.answer,
-                chosen_choices=item.chosen_choices,
-            )
-        if card := cards.get(item.question_id):
-            entry["card"] = card
         if item.state == "dismissed":
             dismissals.append(item.question_id)
-        entries.append(entry)
+        entries.append(_entry(item, cards.get(item.question_id)))
     text = json.dumps({"questions": entries, "omitted": omitted}, ensure_ascii=False)
     return QuestionSnapshot(text=text, dismissal_ids=tuple(dismissals))
+
+
+def answered_question_part(store: AppStore, question: QuestionRecord) -> str:
+    """One answer as its snapshot entry, so a running turn learns which question and card
+    it settles and what the card started."""
+    entry = _entry(question, _card_entry(store, question.question_id))
+    return "Operational question answer (human input, not new authority):\n" + json.dumps(
+        entry, ensure_ascii=False
+    )
+
+
+def _entry(item: QuestionRecord, card: dict[str, object] | None) -> dict[str, object]:
+    from rcp.runs.questions import answer_provenance
+
+    entry: dict[str, object] = {
+        "question_id": item.question_id,
+        "key": item.key,
+        "state": item.state,
+        **answer_provenance(item),
+        "question": item.question,
+        "choices": item.choices,
+        "multiple": item.multiple,
+    }
+    if item.state == "answered":
+        entry.update(
+            answer_revision=item.answer_revision,
+            answer=item.answer,
+            chosen_choices=item.chosen_choices,
+        )
+    if card is not None:
+        entry["card"] = card
+    return entry
 
 
 def _eligible(item: QuestionRecord, delivery_operations: set[str]) -> bool:

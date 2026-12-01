@@ -509,8 +509,10 @@
 .task-row[data-open] .task-row-main strong {
   white-space: normal;
 }
-.task-row > .approval-card {
+.task-row .task-card-frame {
   animation: agent-pane-unfold 0.16s ease-out;
+}
+.task-row .approval-card {
   background: none;
   border-color: var(--line);
   border-radius: 0;
@@ -521,17 +523,17 @@
   margin: 0;
   padding: 10px 12px;
 }
-.task-row > .approval-card > .approval-head {
+.task-row .approval-card > .approval-head {
   display: none;
 }
-.task-row > .approval-card .approval-sub {
+.task-row .approval-card .approval-sub {
   margin: 0;
   padding-left: 0;
 }
 @media (prefers-reduced-motion: reduce) {
   .agent-pane,
   .agent-pane-section > ul,
-  .task-row > .approval-card,
+  .task-row .task-card-frame,
   .question-more-body {
     animation: none;
   }

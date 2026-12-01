@@ -625,45 +625,11 @@ def test_an_answer_steers_the_running_turn_before_queueing_a_new_one(
     that received it, and the chat shows the answer once.
     """
     from rcp.runs import steering
-    from rcp.storage.question_models import QuestionOrigin
 
     run = running_chat
     store = run.background.store
-    task = store.agent_task(run.operation_id)
-    store.checkpoint_agent_task(
-        run.operation_id,
-        native_session_id="live-session",
-        stage_machine_id=BACKEND_MACHINE_ID,
-        stage_root=task.stage_root or "/stage",
-    )
-    task = store.agent_task(run.operation_id)
-    with store.connection() as connection:
-        row = dict(
-            connection.execute(
-                "SELECT * FROM graph_runs WHERE operation_id = ?", (run.operation_id,)
-            ).fetchone()
-        )
-        row.update(operation_id="earlier-turn", status="succeeded")
-        connection.execute(
-            f"INSERT INTO graph_runs ({','.join(row)}) VALUES ({','.join('?' * len(row))})",
-            tuple(row.values()),
-        )
-    asker = store.agent_task("earlier-turn")
     question = store.create_or_get_question(
-        origin=QuestionOrigin(
-            owner_kind="chat",
-            project_id=run.project_id,
-            owner_id=run.chat_id,
-            operation_id=asker.operation_id,
-            provider="codex",
-            native_session_id="live-session",
-            stage_root=task.stage_root,
-            stage_machine_id=task.stage_machine_id,
-            capability=task.dispatch_authority.task_contract,
-            graph_target=task.graph_target,
-        ),
-        key="route",
-        question="Which route?",
+        origin=_earlier_turn_origin(run), key="route", question="Which route?"
     )
     if delivery == "refused":
         run.defer().set_result(ProviderSteerReceipt("refused", "Turn ended."))
@@ -684,7 +650,7 @@ def test_an_answer_steers_the_running_turn_before_queueing_a_new_one(
     )
 
     assert response.status_code == 200, response.text
-    steered = [(turn, text) for turn, _id, text in run.receipts]
+    steered = [(turn, _steered_entry(text)["answer"]) for turn, _id, text in run.receipts]
     assert steered == ([] if delivery.startswith("ask_") else [("owned-turn", "Use route A")])
     monkeypatch.undo()
     run.finish()
@@ -720,6 +686,86 @@ def test_an_answer_steers_the_running_turn_before_queueing_a_new_one(
     else:
         assert settled.client_receipt_revision is None
         assert (answer.operation_id, answer.steering) == (settled.followup_operation_id, None)
+
+
+def _earlier_turn_origin(run):
+    """A settled earlier turn of the running chat, bound like it, that asked the questions."""
+    from rcp.storage.question_models import QuestionOrigin
+
+    store = run.background.store
+    task = store.agent_task(run.operation_id)
+    store.checkpoint_agent_task(
+        run.operation_id,
+        native_session_id="live-session",
+        stage_machine_id=BACKEND_MACHINE_ID,
+        stage_root=task.stage_root or "/stage",
+    )
+    task = store.agent_task(run.operation_id)
+    with store.connection() as connection:
+        row = dict(
+            connection.execute(
+                "SELECT * FROM graph_runs WHERE operation_id = ?", (run.operation_id,)
+            ).fetchone()
+        )
+        row.update(operation_id="earlier-turn", status="succeeded")
+        connection.execute(
+            f"INSERT INTO graph_runs ({','.join(row)}) VALUES ({','.join('?' * len(row))})",
+            tuple(row.values()),
+        )
+    return QuestionOrigin(
+        owner_kind="chat",
+        project_id=run.project_id,
+        owner_id=run.chat_id,
+        operation_id="earlier-turn",
+        provider="codex",
+        native_session_id="live-session",
+        stage_root=task.stage_root,
+        stage_machine_id=task.stage_machine_id,
+        capability=task.dispatch_authority.task_contract,
+        graph_target=task.graph_target,
+    )
+
+
+def _steered_entry(text):
+    return json.loads(text.split("\n", 1)[1])
+
+
+def test_quick_successive_starts_each_reach_the_running_turn_with_their_episode(running_chat):
+    run = running_chat
+    store = run.background.store
+    origin = _earlier_turn_origin(run)
+    cards = [
+        store.create_or_get_question(
+            origin=origin,
+            key=f"plan-{index}",
+            question="Start this plan?",
+            choices=["Start", "Decline"],
+            card={
+                "action": {
+                    "kind": "experiment_start",
+                    "project_id": run.project_id,
+                    "node_id": f"node-{index}",
+                    "goal": f"Study {index}",
+                    "invocation_ceiling": 1,
+                },
+                "pinned": {},
+            },
+        )
+        for index in range(3)
+    ]
+    for index, card in enumerate(cards):
+        assert store.claim_approval_card(card.question_id)
+        store.settle_approval_card(
+            card.question_id,
+            {"outcome": "approved", "result": {"episode_id": f"episode-{index}"}},
+        )
+        run.app.state.reconcile_question_answers(run.project_id)
+
+    started = {
+        (entry["question_id"], entry["card"]["result"]["result"]["episode_id"])
+        for entry in (_steered_entry(text) for _turn, _id, text in run.receipts)
+    }
+    assert started == {(card.question_id, f"episode-{i}") for i, card in enumerate(cards)}
 
 
 def test_steer_saved_threads_and_replay(running_chat):

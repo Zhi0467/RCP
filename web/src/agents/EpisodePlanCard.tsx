@@ -360,7 +360,8 @@ export interface CardProps {
   question: AgentQuestion;
   glossaryIndex?: GlossaryIndex;
   onOpenNode?: (nodeId: string) => void;
-  onSettled: (result: ApprovalCardResult | null) => void;
+  /** Settles once the card and its run are read again; the tap stays busy until then. */
+  onSettled: (result: ApprovalCardResult | null) => void | Promise<unknown>;
   branchNamesInUse?: readonly string[];
 }
 export function EpisodePlanCard({
@@ -466,7 +467,6 @@ function usePlanTaps(
     request: Parameters<typeof tapPlanCard>[1],
   ): Promise<PlanTapOutcome> => {
     const outcome = await tapPlanCard(question.question_id, request, resolve);
-    setBusy(null);
     if (outcome.kind === "kept") {
       plan.adopt(outcome.revision.pinned_sha256);
       if (decision === "park") {
@@ -475,7 +475,10 @@ function usePlanTaps(
         plan.parked();
       }
     }
-    onSettled(outcome.kind === "settled" ? outcome.result : null);
+    await Promise.resolve(onSettled(outcome.kind === "settled" ? outcome.result : null)).catch(
+      () => undefined,
+    );
+    setBusy(null);
     return outcome;
   };
   return {

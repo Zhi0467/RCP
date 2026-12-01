@@ -424,7 +424,7 @@ export function AgentChatView({
     ? {
         questions: feed.questions,
         error: null,
-        refresh: () => void feed.refresh(),
+        refresh: () => feed.refresh(),
       }
     : chatQuestions;
   const [steeringMessages, setSteeringMessages] = useState<{
@@ -609,8 +609,8 @@ export function AgentChatView({
     feed ? revision : null,
   );
   const cardsChanged = async () => {
-    questionState.refresh();
     await cards.refetch();
+    await questionState.refresh();
   };
   const ownQuestionIds = new Set(questionState.questions.map((question) => question.question_id));
   const relayedPlans = cards.plans.filter(

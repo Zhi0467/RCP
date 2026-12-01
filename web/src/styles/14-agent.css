@@ -827,6 +827,27 @@
   justify-content: center;
   min-width: 92px;
 }
+.approval-actions .button[aria-busy="true"] {
+  --busy-ink: var(--ink);
+  color: transparent;
+  opacity: 1;
+  position: relative;
+}
+.approval-actions .button.primary[aria-busy="true"] {
+  --busy-ink: var(--accent-ink);
+}
+.approval-actions .button[aria-busy="true"]::after {
+  animation: spin 0.9s linear infinite;
+  border: 2px solid var(--busy-ink);
+  border-radius: 50%;
+  border-right-color: transparent;
+  content: "";
+  height: 14px;
+  inset: 0;
+  margin: auto;
+  position: absolute;
+  width: 14px;
+}
 /* A settled card shrinks to one receipt line. */
 .approval-card:not([data-state="pending"]) {
   box-shadow: none;
@@ -868,6 +889,17 @@
 .approval-changes strong {
   font-weight: 600;
   margin-right: 6px;
+}
+
+.smooth-height,
+.smooth-height-content {
+  display: flow-root;
+}
+.task-card-frame {
+  animation: agent-pop-in 0.18s ease-out;
+}
+.task-card-frame .approval-card {
+  animation: none;
 }
 
 /* ---------- Experiment plan card: inline in its turn's answer, always open ---------- */
@@ -1354,7 +1386,11 @@ button.approval-head {
   .upcoming-popover,
   .approval-card,
   .approval-quiet,
+  .task-card-frame,
   .thread-welcome {
+    animation: none;
+  }
+  .approval-actions .button[aria-busy="true"]::after {
     animation: none;
   }
   .thread-queue-row {

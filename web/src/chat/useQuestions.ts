@@ -17,9 +17,10 @@ export function useQuestions(
   const profile = ownerId ? questionsProfile(projectIdFromApiBase(apiBase), kind, ownerId) : null;
   const view = useProjectResource(profile);
   const id = profile ? resourceKeyId(profile.key) : null;
-  const refresh = useCallback(() => {
-    if (id) store.invalidate(id);
-  }, [store, id]);
+  const refresh = useCallback(
+    (): Promise<void> => (id ? store.refresh(id) : Promise.resolve()),
+    [store, id],
+  );
   return {
     questions: view.value ?? [],
     error: view.error
