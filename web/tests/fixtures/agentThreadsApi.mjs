@@ -9,6 +9,7 @@ export const threads = [
   {
     thread_id: "space",
     kind: "space",
+    is_default: true,
     project_id: null,
     project_name: null,
     agent_name: "Pip",
@@ -20,6 +21,7 @@ export const threads = [
   {
     thread_id: "moss",
     kind: "project",
+    is_default: true,
     project_id: "p1",
     project_name: "Sparse attention",
     agent_name: "Moss",
@@ -33,6 +35,7 @@ export const threads = [
   {
     thread_id: "biscuit",
     kind: "project",
+    is_default: true,
     project_id: "p2",
     project_name: "Tokenizer ablations",
     agent_name: "Biscuit",
@@ -44,6 +47,7 @@ export const threads = [
   {
     thread_id: "juniper",
     kind: "project",
+    is_default: true,
     project_id: "p3",
     project_name: "Long-context eval",
     agent_name: "Juniper",
@@ -55,6 +59,7 @@ export const threads = [
   {
     thread_id: "gone",
     kind: "project",
+    is_default: true,
     project_id: "p4",
     project_name: "Left project",
     agent_name: "Orlando",

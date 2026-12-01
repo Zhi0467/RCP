@@ -2,11 +2,10 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ResourceRuntime } from "./resourceRuntime";
 import { AgentChatView } from "../../src/chat/AgentChatView";
-import { ChatBranchPicker } from "../../src/chat/ChatBranchPicker";
 import { loadChatTranscript } from "../../src/chat/chatApi";
 import { api } from "../../src/core/api";
 import { graphTargetFromHash } from "../../src/core/graphTarget";
-import type { ChatTranscript } from "../../src/core/types";
+import type { AgentTask, ChatTranscript } from "../../src/core/types";
 import "../../src/styles.css";
 
 const profile = {
@@ -36,23 +35,60 @@ const project = {
   state_repository: "repo",
   machines: [{ alias: "local", host: null }],
 };
+const turns = [
+  ["turn-1", "First question", "A retained answer", true],
+  ["turn-2", "Second question", "An answer whose session moved on", false],
+  ["turn-3", "Third question", "The newest answer", true],
+] as const;
+const at = (index: number, second: number) =>
+  new Date(Date.UTC(2026, 10, 1, 9, index, second)).toISOString();
 const source = {
   chat_id: "source",
   graph_target: { kind: "main" },
   title: "Source chat",
   graph_title: "main",
-  messages: [
+  messages: turns.flatMap(([operationId, question, answer], index) => [
     {
-      message_id: "message",
-      operation_id: "source-turn",
-      role: "assistant",
-      text: "A retained answer",
-      timestamp: "2026-09-05T10:00:00Z",
-      mode: "discuss",
+      message_id: `${operationId}:human`,
+      operation_id: operationId,
+      role: "user",
+      text: question,
+      timestamp: at(index, 0),
+      mode: "work",
       attachments: [],
     },
-  ],
+    {
+      message_id: `${operationId}:agent`,
+      operation_id: operationId,
+      role: "assistant",
+      text: answer,
+      timestamp: at(index, 30),
+      mode: "work",
+      attachments: [],
+      native_session_id: "session",
+    },
+  ]),
 } as unknown as ChatTranscript;
+const sourceTasks = turns.map(([operationId, , , canBranch], index) => ({
+  operation_id: operationId,
+  kind: "project_chat",
+  status: "succeeded",
+  active: false,
+  settled: true,
+  finished: true,
+  paused: false,
+  can_resume: false,
+  can_retry: false,
+  can_steer: false,
+  can_branch: canBranch,
+  steer_turn_id: null,
+  status_message: "Done",
+  native_session_id: "session",
+  created_at: at(index, 0),
+  updated_at: at(index, 30),
+  request: { chat_id: "source", chat_scope: "project", mode: "work" },
+  events: [],
+})) as unknown as AgentTask[];
 
 const headerActions = [{ label: "Rename", onSelect: () => {} }];
 
@@ -85,15 +121,8 @@ function Fixture() {
         graphTarget={chat.graph_target}
         header={<strong>{chat.title}</strong>}
         headerActions={headerActions}
-        headerMenuItems={
-          <ChatBranchPicker
-            projectId="project"
-            chatId={chat.chat_id}
-            graphTarget={chat.graph_target}
-          />
-        }
         origin={chat.origin}
-        tasks={[]}
+        tasks={chat.chat_id === "source" ? sourceTasks : []}
         historyMessages={chat.messages}
         chatId={chat.chat_id}
         presentation="workspace"

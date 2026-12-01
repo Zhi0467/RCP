@@ -30,11 +30,13 @@ const isSpace = (thread: AgentThread) => thread.kind === "space";
 
 function RailRow({
   thread,
+  branch,
   active,
   now,
   onOpen,
 }: {
   thread: AgentThread;
+  branch: boolean;
   active: boolean;
   now: number;
   onOpen: () => void;
@@ -43,7 +45,7 @@ function RailRow({
   const subtitle = space ? "Space" : (thread.project_name ?? "");
   const unread = threadShowsUnread(thread, active ? thread.thread_id : null);
   return (
-    <div className="agent-row thread-row">
+    <div className={`agent-row thread-row${branch ? " is-branch" : ""}`}>
       <button
         type="button"
         role="option"
@@ -55,7 +57,7 @@ function RailRow({
         onClick={onOpen}
       >
         <span className="thread-row-icon" aria-hidden="true">
-          {space ? (
+          {space && !branch ? (
             <LayoutGrid size={15} />
           ) : threadIsLive(thread) ? (
             <LoaderCircle className="spin" size={14} />
@@ -69,7 +71,7 @@ function RailRow({
         </span>
         <span className="agent-row-body">
           <span className="agent-row-title">{thread.agent_name}</span>
-          <span className="agent-row-meta">{subtitle}</span>
+          {!branch && <span className="agent-row-meta">{subtitle}</span>}
         </span>
         <time className={threadIsLive(thread) ? "live" : undefined}>
           {threadTimeLabel(thread, now)}
@@ -106,9 +108,18 @@ export function AgentHome({
     window.addEventListener("keydown", toggle);
     return () => window.removeEventListener("keydown", toggle);
   }, [narrow]);
-  const rail = threads ? railThreads(threads) : [];
+  const rows = threads ? railThreads(threads) : [];
   // A phone opens a thread only when the address names one; a desktop always shows one.
-  const open = narrow && !threadId ? null : chosenThread(rail, threadId);
+  const open =
+    narrow && !threadId
+      ? null
+      : chosenThread(
+          rows.map((row) => row.thread),
+          threadId,
+        );
+  const rail = rows.filter(
+    (row) => !row.branch || !row.thread.archived || row.thread.thread_id === open?.thread_id,
+  );
   const now = useMinuteClock();
   const showRail = narrow ? open === null : !folded;
   return (
@@ -151,15 +162,16 @@ export function AgentHome({
           </p>
         )}
         <div role="listbox" aria-label="Threads">
-          {rail.map((thread, index) => (
+          {rail.map(({ thread, branch }, index) => (
             <div key={thread.thread_id}>
               <RailRow
                 thread={thread}
+                branch={branch}
                 active={thread.thread_id === open?.thread_id}
                 now={now}
                 onOpen={() => (window.location.hash = agentThreadHash(thread.thread_id))}
               />
-              {isSpace(thread) && index < rail.length - 1 && (
+              {isSpace(thread) && index < rail.length - 1 && !isSpace(rail[index + 1].thread) && (
                 <div className="thread-rail-divider" aria-hidden="true" />
               )}
             </div>
@@ -178,7 +190,10 @@ export function AgentHome({
             revision={revision}
             voice={voice}
             onThreadChanged={patch}
-            headerTools={isSpace(open) && <RunningPopover />}
+            headerTools={isSpace(open) && open.is_default && <RunningPopover />}
+            onBranched={(transcript) =>
+              (window.location.hash = agentThreadHash(transcript.chat_id))
+            }
             leading={
               narrow ? (
                 <button

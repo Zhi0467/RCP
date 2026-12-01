@@ -38,6 +38,7 @@ import type {
   AgentThreadQueueItem,
   AgentThreadTurnRequest,
   ChatMessage,
+  ChatOrigin,
   ProjectSnapshot,
   ProviderReadiness,
   WatcherRecord,
@@ -73,6 +74,8 @@ const NO_QUEUE: AgentThreadQueueItem[] = [];
 /** A transcript as loaded for one thread. */
 type LoadedThread = {
   messages: ChatMessage[];
+  /** The turn a branch was cut from; null for an original. */
+  origin: ChatOrigin | null;
   questions: AgentQuestion[];
   latest: AgentTask | null;
   queue: AgentThreadQueueItem[];
@@ -94,6 +97,7 @@ export interface AgentThreadFeed {
   /** The thread's project, when it has one. */
   project: ProjectSnapshot | null;
   messages: ChatMessage[] | null;
+  origin: ChatOrigin | null;
   questions: AgentQuestion[];
   tasks: AgentTask[];
   latest: AgentTask | null;
@@ -339,6 +343,7 @@ export function useAgentThread({
       setView((previous) => {
         const next = {
           messages: unchanged(previous?.messages, transcript.messages),
+          origin: unchanged(previous?.origin ?? undefined, transcript.origin ?? null),
           questions: unchanged(previous?.questions, asked),
           latest: unchanged(previous?.latest ?? undefined, latestTask),
           queue: unchanged(previous?.queue, waiting.items),
@@ -347,6 +352,7 @@ export function useAgentThread({
         const same =
           previous &&
           next.messages === previous.messages &&
+          next.origin === previous.origin &&
           next.questions === previous.questions &&
           next.latest === previous.latest &&
           next.queue === previous.queue &&
@@ -560,9 +566,10 @@ export function useAgentThread({
         : { kind: "space", threadId: threadId ?? "" },
     [projectId, threadId],
   );
+  const original = thread?.is_default ?? true;
   const cardSource = useMemo<CardSource>(
-    () => ({ threadId: projectId ? threadId : null }),
-    [projectId, threadId],
+    () => ({ threadId: projectId || !original ? threadId : null }),
+    [projectId, original, threadId],
   );
 
   if (!thread || !endpoints) return null;
@@ -582,6 +589,7 @@ export function useAgentThread({
     endpoints,
     project: snapshot,
     messages,
+    origin: view?.origin ?? null,
     questions: view?.questions ?? NO_QUESTIONS,
     tasks,
     latest,
@@ -594,7 +602,7 @@ export function useAgentThread({
     picker,
     skillSource: projectId ? snapshot : spaceSkills,
     cardSource,
-    cardsRelayed: !projectId,
+    cardsRelayed: !projectId && original,
     commentScope,
     draftKey: memberDraftKey(actorId, `agent-window:${endpoints.scopeKey}`),
     referencesKey: memberDraftKey(actorId, `agent-window-references:${endpoints.scopeKey}`),

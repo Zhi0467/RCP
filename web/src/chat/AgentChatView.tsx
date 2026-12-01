@@ -1,5 +1,10 @@
 import { useAgentUpcoming } from "../agents/useAgentUpcoming";
-import { queueThreadTurn, removeQueuedTurn, threadPath } from "../agents/agentThreadsApi";
+import {
+  queueThreadTurn,
+  removeQueuedTurn,
+  setThreadArchived,
+  threadPath,
+} from "../agents/agentThreadsApi";
 import {
   AgentWindowTranscript,
   InlineTaskProgress,
@@ -14,15 +19,15 @@ import { AgentWindowLines } from "../agentWindow/AgentWindowLines";
 import type { AgentWindowScroll } from "../agentWindow/useAgentWindowScroll";
 import { projectAgentWindowEndpoints } from "../agentWindow/agentWindowEndpoints";
 import { ProviderSwitchHint } from "./ProviderSwitchHint";
-import { ChatBranchPicker, ChatOriginLink } from "./ChatBranchPicker";
+import { ChatOriginLink } from "./ChatOriginLink";
 import { ChatComposer, ComposerField } from "./ChatComposer";
 import { AgentPane, useAgentPaneLayout, useChatArtifacts } from "./AgentPane";
 import { ChatHeaderMenu, type ChatHeaderAction } from "./ChatHeaderMenu";
 import { LimitTaskRow } from "../agents/LimitTaskRow";
 import { LimitResumeToggle } from "./LimitResumeToggle";
 import { AgentHeader, AgentPickRow } from "./AgentHeader";
-import type { ChatAgentSetup, ChatOrigin } from "../core/types";
-import { MAIN_GRAPH, sameGraphTarget } from "../core/graphTarget";
+import type { ChatAgentSetup, ChatOrigin, ChatTranscript } from "../core/types";
+import { MAIN_GRAPH, projectViewHash, sameGraphTarget } from "../core/graphTarget";
 import { EpisodePlanDraftProvider } from "../agents/EpisodePlanCard";
 import { isPlanCardQuestion, planCardAction, planGraphTarget } from "../agents/experimentPlanModel";
 import { TaskCard, TaskCardRow } from "../agents/TaskCard";
@@ -79,10 +84,10 @@ import {
 import {
   api,
   ApiError,
+  branchChat,
   loadServiceConnections,
   loadConnectionModels,
   setChatTitle,
-  setChatArchived,
   transcribeAudio,
 } from "../core/api";
 import {
@@ -94,7 +99,7 @@ import {
   resumablePausedChatTask,
   stoppedByMember,
 } from "../agents/agentTasks";
-import { handoffReport, localClock } from "../agents/agentThreadModel";
+import { agentThreadHash, handoffReport, localClock } from "../agents/agentThreadModel";
 import { useAgentThread } from "../agents/useAgentThread";
 import { AgentThreadWelcome } from "../agents/AgentThreadWelcome";
 import {
@@ -256,6 +261,8 @@ interface Props {
   headerTools?: ReactNode;
   /** The space voice agent; it takes the mic in place of dictation. */
   voice?: VoiceAgent | null;
+  /** Opens a chat branched from one of this chat's turns; by default its project or agent link. */
+  onBranched?: (transcript: ChatTranscript) => void;
 }
 
 export { pendingTurnShownByHistory } from "../agentWindow/useAgentWindowLines";
@@ -369,6 +376,7 @@ export function AgentChatView({
   leading,
   headerTools,
   voice = null,
+  onBranched,
 }: Props) {
   const chatLinesRef = useRef<HTMLDivElement | null>(null);
   const scroll = useRef<AgentWindowScroll>(null);
@@ -1670,8 +1678,19 @@ export function AgentChatView({
   };
 
   const archiveThread = async (value: boolean) => {
-    await setChatArchived(apiBase, chatId, value);
+    await setThreadArchived(chatId, value);
     if (feed) onThreadChanged?.({ ...feed.thread, archived: value });
+  };
+  const shownOrigin = origin ?? feed?.origin ?? null;
+  const branchTurn = async (operationId: string, requestId: string) => {
+    const branched = await branchChat(chatId, operationId, requestId);
+    if (onBranched) onBranched(branched);
+    else
+      window.location.hash = project
+        ? projectViewHash(project.id, branched.graph_target, "chats", {
+            chatId: branched.chat_id,
+          })
+        : agentThreadHash(branched.chat_id);
   };
 
   const headerChips = (
@@ -1706,7 +1725,7 @@ export function AgentChatView({
       actions={[
         ...(renameTitle ? [{ label: "Rename", onSelect: () => setRenaming(true) }] : []),
         ...headerActions,
-        ...(feed && project
+        ...(feed && !feed.thread.is_default
           ? [
               {
                 label: isArchived ? "Restore" : "Archive",
@@ -1721,14 +1740,6 @@ export function AgentChatView({
       ]}
     >
       {headerMenuItems}
-      {feed && project && !isArchived && (
-        <ChatBranchPicker
-          projectId={project.id}
-          chatId={chatId}
-          graphTarget={graphTarget}
-          disabled={relatedActive || !sessionId}
-        />
-      )}
       {feed ? (
         <div className="chat-browser-control">
           <BrowserToggle
@@ -2067,7 +2078,9 @@ export function AgentChatView({
             }}
           />
         )}
-        {origin && project && <ChatOriginLink projectId={project.id} origin={origin} />}
+        {shownOrigin && (project || feed) && (
+          <ChatOriginLink projectId={project?.id ?? null} origin={shownOrigin} />
+        )}
         <AgentWindowTranscript
           transcript={shownLines}
           replyLinkGraphTarget={
@@ -2182,6 +2195,7 @@ export function AgentChatView({
           onRetryTask={retryTask}
           onDeclineLimitResume={declineLimitResume}
           onInspectTask={onInspectTask}
+          onBranchTurn={branchTurn}
           onOpenInbox={onOpenInbox}
           onRepairGraphUpdate={repairGraphUpdate}
         />
