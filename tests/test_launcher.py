@@ -1916,3 +1916,30 @@ def test_provider_stderr_drops_terminal_colors():
 
     colored = "\x1b[2m2026-11-01T00:00:00Z\x1b[0m \x1b[31mERROR\x1b[0m out of credits"
     assert "\x1b" not in _meaningful_stderr(colored)
+
+
+@pytest.mark.parametrize("runs", [True, False])
+def test_discovered_executable_is_recorded_only_when_it_runs(monkeypatch, tmp_path, runs) -> None:
+    from rcp.agents import launcher as launcher_module
+    from rcp.agents.provider_accounts import ProviderAccounts
+    from rcp.storage import AppStore
+
+    store = AppStore(tmp_path / "rcp.sqlite3")
+    store.ensure_space_machines([("", "", "laptop")])
+    binary = tmp_path / "codex"
+    binary.write_text(f"#!/bin/sh\necho codex-cli 0.1.0\nexit {0 if runs else 1}\n")
+    binary.chmod(0o755)
+    monkeypatch.setattr(launcher_module, "_discover_local_provider", lambda _: str(binary))
+    launcher = AgentLauncher(accounts=ProviderAccounts.for_store(store))
+    login = LoginKey("codex", BACKEND_MACHINE_ID, MACHINE_LOGIN_ID)
+
+    readiness = launcher.readiness(login)
+
+    recorded = launcher.provider_binary("codex", BACKEND_MACHINE_ID)
+    if runs:
+        assert recorded == str(binary)
+        assert readiness.path_state == "resolved"
+        assert launcher.cached_readiness(login, binary=recorded) is not None
+    else:
+        assert recorded is None
+        assert readiness.path_state == "unconfigured"

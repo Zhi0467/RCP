@@ -1927,9 +1927,13 @@ class ProjectCatalog:
         return snapshot
 
     def provider_targets(self) -> list[tuple[ProviderId, str, str | None]]:
-        """Unique configured provider capabilities known to this app process."""
+        """Unique provider capabilities of every space machine card and project machine."""
 
-        targets: set[tuple[ProviderId, str, str | None]] = set()
+        targets: set[tuple[ProviderId, str, str | None]] = {
+            (provider, machine.machine_id, machine.provider_paths.get(provider))
+            for machine in self.store.space_machines()
+            for provider in PROVIDER_IDS
+        }
         for record in self.store.projects():
             try:
                 manifest = load_manifest(record.locator)

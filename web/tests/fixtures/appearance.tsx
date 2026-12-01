@@ -98,7 +98,7 @@ function Fixture() {
       }}
       identityError={null}
       onRequestIdentityName={noop}
-      onOpenSpaceSettings={noop}
+      onOpenSpaceSettings={(section) => Object.assign(window, { openedSection: section ?? null })}
       onRefresh={resolved}
       cliUpdate={new URLSearchParams(window.location.search).has("cli-update")}
     />

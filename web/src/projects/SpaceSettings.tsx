@@ -29,7 +29,7 @@ import { TranscriptionSettings } from "../voice/TranscriptionSettings";
 import { ReleaseCheckRow } from "../desktop/UpdateNotice";
 import { errorMessage } from "../core/errors";
 import { useSpaceMachines } from "./useSpaceMachines";
-import { machineHostLabel } from "./spaceMachines";
+import { cliUpdateOffered, machineHostLabel } from "./spaceMachines";
 import {
   AppearancePicker,
   type AppearancePickerProps,
@@ -89,6 +89,7 @@ export function SpaceSettings({
   // Polls while Space Settings is open. A personal space keeps This Mac in the
   // rail while the status loads, so a caller that opens it never sees another pane.
   const machinePower = useMachinePower(spaceKind);
+  const spaceMachines = useSpaceMachines();
   const sections: SettingsSection[] = [
     {
       id: "appearance",
@@ -132,8 +133,10 @@ export function SpaceSettings({
       id: "machines",
       label: "Machines",
       icon: <Server size={16} />,
+      attention: cliUpdateOffered(spaceMachines.machines ?? []),
       content: (
         <SpaceMachineList
+          list={spaceMachines}
           spaceKind={spaceKind}
           writesDisabled={writesDisabled}
           viewerUserId={viewerUserId}
@@ -182,19 +185,21 @@ export function SpaceSettings({
 }
 
 function SpaceMachineList({
+  list,
   spaceKind,
   writesDisabled,
   viewerUserId,
   focusSignIns,
   onLoginChanged,
 }: {
+  list: ReturnType<typeof useSpaceMachines>;
   spaceKind: "personal" | "team";
   writesDisabled: boolean;
   viewerUserId: string | null;
   focusSignIns: { provider: string; machine_id: string } | null;
   onLoginChanged?: () => void;
 }) {
-  const { machines, error, replace, remove } = useSpaceMachines();
+  const { machines, error, replace, remove } = list;
   const signIns = useProviderSignIns(viewerUserId);
   const [adding, setAdding] = useState(false);
   const focusedMachine = focusSignIns?.machine_id;

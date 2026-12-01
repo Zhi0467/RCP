@@ -3,6 +3,7 @@ import { after, before, test } from "node:test";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
+import { spaceMachine } from "./fixtures/signInRows.mjs";
 import { MACHINE_POWER_UNSUPPORTED, routeSpaceSettingsApi } from "./fixtures/spaceSettingsApi.mjs";
 
 let server;
@@ -160,6 +161,18 @@ test("This Mac waits in the rail while its status loads and leaves only when uns
       assert.deepEqual(await shownPanes(page), [first]);
     }
   }
+});
+
+test("Machines carries a dot in the rail while a CLI update is offered", async (t) => {
+  const record = spaceMachine();
+  record.provider_readiness.codex.update_available = "0.132.0";
+  const page = await openRail(t, {
+    configure: (page) =>
+      page.route("**/api/space/machines", (route) =>
+        route.fulfill({ json: { machines: [record] } }),
+      ),
+  });
+  await page.locator('.settings-rail-item.has-update[data-settings-section="machines"]').waitFor();
 });
 
 const ceiling = (page) => page.locator(".agent-auto-research-default input");

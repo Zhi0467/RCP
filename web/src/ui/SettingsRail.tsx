@@ -8,6 +8,8 @@ export interface SettingsSection {
   content: ReactNode;
   /** The pane holds fields staged for a page-level Save. */
   drafts?: boolean;
+  /** Something in the pane waits on the member, such as an offered update. */
+  attention?: boolean;
 }
 
 interface SettingsRailProps {
@@ -57,7 +59,7 @@ export function SettingsRail({ sections, initialSection, children }: SettingsRai
         {sections.map((section) => (
           <button
             key={section.id}
-            className="settings-rail-item"
+            className={`settings-rail-item${section.attention ? " has-update" : ""}`}
             type="button"
             data-settings-section={section.id}
             aria-current={section === selected ? "true" : undefined}

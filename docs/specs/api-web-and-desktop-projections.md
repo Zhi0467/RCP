@@ -1886,7 +1886,9 @@ re-checks them before it returns, so the returned card shows the new routes.
 `POST /api/space/machines/{machine_id}/compute/check` re-runs the route probes
 and reach now. Both settle an undecided job manager, even on a card no project
 uses yet. `POST /api/space/machines/{machine_id}/providers/{provider}/resolve`
-finds the executable on the machine and records it on the card. A card carries a boolean
+finds the executable on the machine and records it on the card. Any readiness
+probe of a card with no recorded path records a discovered executable that
+answers `--version`, so Resolve only re-finds a moved CLI. A card carries a boolean
 `deletable`: true only when every project can be read and no repository
 lives on it in any project, including as a project's base. Delete detaches
 the machine from every listing project before deleting the card. If detaching

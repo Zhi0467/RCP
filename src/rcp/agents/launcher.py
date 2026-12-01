@@ -918,9 +918,9 @@ class AgentLauncher:
         """Return one app-scoped capability, probing only when it is not known.
 
         Configured capabilities are keyed by their exact executable. Discovery
-        without a configured path is a separate entry; an installed and
-        authenticated discovered executable is still launchable, while the
-        ``unconfigured`` state tells settings that no stable path is saved yet.
+        without a configured path records a working executable on the machine
+        card and answers under both keys; ``unconfigured`` remains only when
+        nothing runnable was found or no card store is attached.
         """
 
         key = self._readiness_key(login, binary)
@@ -979,6 +979,9 @@ class AgentLauncher:
                 and result.path_state != "unreachable"
             ):
                 self._readiness_cache[key] = result.model_copy(deep=True)
+                if binary is None and result.path_state == "resolved":
+                    recorded = self._readiness_key(login, result.binary_path)
+                    self._readiness_cache[recorded] = result.model_copy(deep=True)
             probe.result = result.model_copy(deep=True)
             if self._readiness_probes.get(probe_key) is probe:
                 self._readiness_probes.pop(probe_key, None)
@@ -1153,7 +1156,10 @@ class AgentLauncher:
             )
         version_lines = (version_result.stdout or version_result.stderr).strip().splitlines()
         version = version_lines[-1] if version_result.returncode == 0 and version_lines else None
-        path_state: ProviderPathState = "resolved" if configured else "unconfigured"
+        recorded = configured or (
+            version is not None and self._record_discovered_path(login, candidate)
+        )
+        path_state: ProviderPathState = "resolved" if recorded else "unconfigured"
         if not refresh and version is not None and self.readiness_snapshots is not None:
             snapshot = self.readiness_snapshots.provider_readiness_snapshot(login, candidate)
             if snapshot is not None and snapshot.version == version:
@@ -1235,7 +1241,7 @@ class AgentLauncher:
             reason=login_reason
             or (
                 f"{login.provider} was found at {candidate}; using the discovered path until a saved path is provided."
-                if authenticated and not configured
+                if authenticated and not recorded
                 else (
                     None
                     if authenticated
@@ -2300,6 +2306,18 @@ class AgentLauncher:
         if self.accounts is None:
             return None
         return card(self.accounts.store, machine_id).provider_paths.get(provider)
+
+    def _record_discovered_path(self, login: LoginKey, path: str) -> bool:
+        """Save a discovered executable on a card that records none; True once one is saved."""
+
+        if self.accounts is None:
+            return False
+        store = self.accounts.store
+        machine = card(store, login.machine_id)
+        if login.provider not in machine.provider_paths:
+            store.settle_legacy_machine_settings([machine.host])
+            store.update_space_machine(machine.machine_id, provider_paths={login.provider: path})
+        return True
 
     def shell_timeout_seconds(self, provider: str, machine_id: str) -> int | None:
         """Resolve the configured timeout once; None preserves the provider default."""
