@@ -246,15 +246,14 @@ def test_a_fresh_fork_links_to_its_bound_target(team) -> None:
             created_at=now,
             updated_at=now,
             status_message="running",
-            graph_target=GraphTargetRef(),
+            graph_target=GraphTargetRef(kind="branch", branch_id=branch),
         )
     )
     store.checkpoint_agent_task(
         "source-turn", native_session_id="source-session", stage_root="/stage/source"
     )
     store.complete_agent_task("source-turn", applied_revision=None, result={})
-    target = GraphTargetRef(kind="branch", branch_id=branch)
-    fork = store.create_chat_fork(project, source, target, str(uuid.uuid4()))
+    fork = store.create_chat_fork(project, source, "source-turn", str(uuid.uuid4()))
     body = _resolve(client, _token(_copy(client, project, "chat", fork.chat_id))).json()
     assert body["link"] == f"#/projects/{project}/targets/{branch}/chat/{fork.chat_id}"
 
