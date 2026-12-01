@@ -266,7 +266,7 @@ export function AgentConfigControls({
                   providerModels(project, value.run_on, event.target.value),
                   event.target.value,
                   value.reasoning,
-                  value.fast ?? false,
+                  value.fast,
                 ),
               );
               // The runtime belongs to the provider, so it moves with it. Only
@@ -308,7 +308,7 @@ export function AgentConfigControls({
             value={shownModel}
             disabled={locked}
             onChange={(event) =>
-              update(modelChange(models, event.target.value, value.reasoning, value.fast ?? false))
+              update(modelChange(models, event.target.value, value.reasoning, value.fast))
             }
           >
             {!shownModel && <option value="" disabled />}

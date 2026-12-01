@@ -3552,7 +3552,7 @@ function MemberApp({
                   provider: launchConfig.provider,
                   model: launchConfig.model || null,
                   reasoning: launchConfig.reasoning,
-                  fast: launchConfig.fast ?? false,
+                  fast: launchConfig.fast,
                 }
               : {}),
           },

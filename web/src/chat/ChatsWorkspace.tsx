@@ -236,7 +236,13 @@ function agentMeta(
 }
 
 const NO_EPISODES: readonly Episode[] = [];
-const NO_RUN_CONFIG: AgentRunConfig = { provider: "", model: "", reasoning: "", run_on: "" };
+const NO_RUN_CONFIG: AgentRunConfig = {
+  provider: "",
+  model: "",
+  reasoning: "",
+  fast: false,
+  run_on: "",
+};
 const NO_NODES: Record<string, GraphNode> = {};
 const NO_WATCHERS: WatcherRecord[] = [];
 const NO_GLOSSARY = buildGlossaryIndex({});

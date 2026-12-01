@@ -75,7 +75,7 @@ export function taskRetryRequestBody(
     provider: config.provider,
     model: config.model,
     reasoning: config.reasoning,
-    fast: config.fast ?? false,
+    fast: config.fast,
   };
   return task.episode_id ? rebound : { ...rebound, run_on: config.run_on };
 }

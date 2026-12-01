@@ -25,6 +25,7 @@ function Fixture() {
     provider: "codex",
     model: "supported",
     reasoning: "low",
+    fast: false,
     run_on: "local",
   });
   const fast = fastToggleItem(source, value, "", false, setValue);

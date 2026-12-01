@@ -2,6 +2,30 @@ import { providerModels, type AgentConfigSource } from "../core/AgentConfigContr
 import type { AgentRunConfig } from "../core/types";
 import type { OverflowMenuItem } from "../ui/OverflowMenu";
 
+function modelTakesFast(
+  source: AgentConfigSource | null,
+  config: AgentRunConfig,
+  effectiveModel: string,
+): boolean {
+  return Boolean(
+    source &&
+    providerModels(source, config.run_on, config.provider).find(
+      (model) => model.id === (config.model || effectiveModel),
+    )?.fast,
+  );
+}
+
+/** The config a chat sends: Fast only while the shown model supports it. */
+export function runnableConfig(
+  source: AgentConfigSource | null,
+  config: AgentRunConfig,
+  effectiveModel: string,
+): AgentRunConfig {
+  return config.fast && !modelTakesFast(source, config, effectiveModel)
+    ? { ...config, fast: false }
+    : config;
+}
+
 /** The header menu's Fast row, offered only while the shown model supports it. */
 export function fastToggleItem(
   source: AgentConfigSource | null,
@@ -10,18 +34,12 @@ export function fastToggleItem(
   disabled: boolean,
   pick: (next: AgentRunConfig) => void,
 ): OverflowMenuItem | null {
-  const supported =
-    source &&
-    providerModels(source, config.run_on, config.provider).find(
-      (model) => model.id === (config.model || effectiveModel),
-    )?.fast;
-  if (!supported) return null;
-  const on = Boolean(config.fast);
+  if (!modelTakesFast(source, config, effectiveModel)) return null;
   return {
     label: "Fast",
-    checked: on,
-    data: { "data-fast-mode": on ? "on" : "off" },
+    checked: config.fast,
+    data: { "data-fast-mode": config.fast ? "on" : "off" },
     disabled,
-    onSelect: () => pick({ ...config, fast: !on }),
+    onSelect: () => pick({ ...config, fast: !config.fast }),
   };
 }

@@ -184,7 +184,7 @@ import type {
   WorktreeIntegrationOption,
 } from "../core/types";
 import { launchProviderReady, profileRunConfig } from "../core/AgentConfigControls";
-import { fastToggleItem } from "./fastToggle";
+import { fastToggleItem, runnableConfig } from "./fastToggle";
 import { useSkillPicker } from "../core/SkillPicker";
 import { EMPTY_SKILL_SELECTION, skillInvocationFields } from "../core/skillPickerModel";
 import { AgentStatusStrip } from "./AgentStatusStrip";
@@ -321,7 +321,13 @@ const SYSTEM_DICTATION_ELSEWHERE =
 const NO_NODES: Readonly<Record<string, GraphNode>> = {};
 
 const NO_TASKS: AgentTask[] = [];
-const BLANK_CONFIG: AgentRunConfig = { provider: "", model: "", reasoning: "", run_on: "" };
+const BLANK_CONFIG: AgentRunConfig = {
+  provider: "",
+  model: "",
+  reasoning: "",
+  fast: false,
+  run_on: "",
+};
 
 export function AgentChatView({
   project: requestedProject = null,
@@ -486,12 +492,18 @@ export function AgentChatView({
     !relatedTasks.some((task) => task.native_session_id) &&
     !historyMessages.some((message) => message.native_session_id),
   );
-  const config = useMemo(
+  const picked = useMemo(
     () =>
       configOverride?.chatId === chatId
         ? { ...configOverride.config, run_on: derivedConfig.run_on }
         : derivedConfig,
     [chatId, configOverride, derivedConfig],
+  );
+  const effectiveModel =
+    profile && picked.provider === profile.provider ? profile.effective_model : "";
+  const config = useMemo(
+    () => runnableConfig(configSource, picked, effectiveModel),
+    [configSource, picked, effectiveModel],
   );
   const worktreeRepositories = project ? worktreeRepositoryChoices(project, config.run_on) : [];
   const [worktreeRepositoryPick, setWorktreeRepositoryPick] = useState<{
@@ -1430,7 +1442,7 @@ export function AgentChatView({
                 ? {
                     provider: submission.config.provider,
                     ...(submission.config.model ? { model: submission.config.model } : {}),
-                    fast: submission.config.fast ?? false,
+                    fast: submission.config.fast,
                     ...(submission.config.reasoning
                       ? { reasoning: submission.config.reasoning }
                       : {}),
@@ -1628,8 +1640,6 @@ export function AgentChatView({
     </button>
   );
 
-  const effectiveModel =
-    profile && config.provider === profile.provider ? profile.effective_model : "";
   const hasHistory = relatedTasks.length > 0 || Boolean(historyMessages?.length);
   const renameTitle = feed
     ? feed.rename

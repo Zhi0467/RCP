@@ -290,7 +290,7 @@ export async function inspectProjectConversation(
       last_runtime_used: latestTask?.runtime_id ?? null,
       model: config.model || "provider-default",
       reasoning: config.reasoning,
-      fast: config.fast ?? false,
+      fast: config.fast,
       run_on: config.run_on,
       provider_ready: providerReady,
       workflows_total: enabledWorkflows.length,
