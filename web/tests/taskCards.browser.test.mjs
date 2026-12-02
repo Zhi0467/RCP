@@ -291,18 +291,8 @@ test("Park folds the card into the pane, and Delete takes it out", async () => {
       1,
     );
     await shot(page, "pane-parked");
-    const requests = [];
-    page.on("request", (request) => requests.push(`${request.method()} ${new URL(request.url()).pathname}`));
     await card.getByRole("button", { name: "Delete", exact: true }).click();
-    try {
-      await row.waitFor({ state: "detached", timeout: 10_000 });
-    } catch (error) {
-      console.log("DIAG decisions", JSON.stringify(log.decisions));
-      console.log("DIAG question", JSON.stringify(state.questions.map((q) => [q.state, q.card.state, q.answer])));
-      console.log("DIAG requests", JSON.stringify(requests));
-      console.log("DIAG card", await card.evaluate((node) => node.outerHTML.slice(0, 1500)));
-      throw error;
-    }
+    await row.waitFor({ state: "detached" });
     assert.deepEqual(
       log.decisions.map((sent) => [sent.decision, sent.pinned_sha256]),
       [
