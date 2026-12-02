@@ -263,6 +263,7 @@ def decode_recorded_turn(
                 event=item.event,
                 text=item.text,
                 session_id=item.session_id,
+                cut_point=item.cut_point,
                 usage=item.usage,
                 rate_limit=item.rate_limit,
                 status=item.status,

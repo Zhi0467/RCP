@@ -171,6 +171,7 @@ def begin_episode_report_wrapup(
                 "provider": continuation.request.get("provider"),
                 "model": continuation.request.get("model"),
                 "reasoning": continuation.request.get("reasoning"),
+                "fast": bool(continuation.request.get("fast", False)),
                 "run_on": continuation.request.get("run_on"),
                 "session_id": continuation.native_session_id,
             }

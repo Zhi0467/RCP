@@ -15,6 +15,7 @@ from fastapi.responses import Response
 from pydantic import UUID4, BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 from rcp.agents.agent_owner import (
+    RetryProfileOverrides,
     limit_resume_eligible,
     resolve_agent_task,
     task_retry_overrides,
@@ -100,6 +101,7 @@ from rcp.storage import (
     AgentTaskRecord,
     AppStore,
 )
+from rcp.storage.agent_tasks import SESSION_TASK_KINDS
 from rcp.storage.client_requests import ClientRequestConflict
 from rcp.transport import StateUnavailable
 from rcp.watchers import WatcherDelivery
@@ -126,6 +128,7 @@ class RetryAgentTaskRequest(BaseModel):
     provider: str | None = None
     model: str | None = None
     reasoning: str | None = None
+    fast: bool | None = None
     run_on: str | None = None
 
 
@@ -261,8 +264,12 @@ def _agent_task_response(
     edit_outcomes: Mapping[str, list[AgentTaskReceiptRecord]] | None = None,
     session_resolutions: Mapping[str, AgentTaskReceiptRecord] | None = None,
     followup_question_ids: Mapping[str, str] | None = None,
+    branchable: set[str] | None = None,
 ) -> dict[str, object]:
     response = record.model_dump(mode="json")
+    if branchable is None:
+        branchable = store.branchable_chat_turns([record.operation_id])
+    response["can_branch"] = record.operation_id in branchable
     provider = record.request.get("provider")
     response["can_compact_first"] = bool(
         isinstance(provider, str)
@@ -779,6 +786,7 @@ def agent_tasks(
     )
     user = get_identity_access(request).acting_user(request)
     records = store.agent_tasks(project_id, graph_target=target, user_id=user.user_id)
+    branchable = store.branchable_chat_turns([record.operation_id for record in records])
     degradations = store.agent_task_degradations([record.operation_id for record in records])
     discoveries = store.agent_task_artifact_discoveries([record.operation_id for record in records])
     edit_outcomes = store.agent_task_artifact_edit_outcomes(
@@ -811,6 +819,7 @@ def agent_tasks(
                 edit_outcomes,
                 session_resolutions,
                 followup_question_ids,
+                branchable,
             )
         )
         for record in records
@@ -1346,7 +1355,7 @@ def resume_task(
 def retry_task_as(
     previous: AgentTaskRecord,
     authorized_by: AuthorizedHuman,
-    overrides: dict[str, str],
+    overrides: RetryProfileOverrides,
     *,
     catalog: ProjectCatalog,
     background_tasks: BackgroundAgentTasks,
@@ -1555,7 +1564,11 @@ def retry_agent_task(
                 previous,
                 authorized_by,
                 task_retry_overrides(
-                    previous, body.model_dump(exclude_none=True) if body is not None else {}, store
+                    previous,
+                    cast(RetryProfileOverrides, body.model_dump(exclude_none=True))
+                    if body is not None
+                    else {},
+                    store,
                 ),
                 catalog=catalog,
                 background_tasks=background_tasks,
@@ -1657,7 +1670,7 @@ def _read_agent_artifact_bytes(
         record is None
         or record.project_id != project_id
         or not (
-            record.kind in {"node_chat", "project_chat", "space_chat"}
+            record.kind in SESSION_TASK_KINDS
             or (record.kind == "artifact_edit" and isinstance(edit, dict))
         )
     ):

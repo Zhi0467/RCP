@@ -42,17 +42,13 @@ const card = (extra = {}) => ({
   ...extra,
 });
 const keys = (entries) =>
-  entries.flatMap((entry) =>
+  entries.map((entry) =>
     entry.kind === "line"
-      ? [entry.line.lineId]
+      ? entry.line.lineId
       : entry.kind === "question"
-        ? [entry.question.question_id]
-        : entry.asked.map((question) => question.question_id),
+        ? entry.question.question_id
+        : entry.key,
   );
-const groups = (entries) =>
-  entries
-    .filter((entry) => entry.kind === "cards")
-    .map((entry) => entry.asked.map((question) => question.question_id));
 
 test("approval stays after its request and before its answer when both records use settlement time", () => {
   const lines = [
@@ -80,7 +76,7 @@ test("only a typed delivery for an approval card is hidden, regardless of answer
     "plain-question",
   ]);
 });
-test("running cards and reconstructed replies use their owning turn, while ordinary open questions remain footer controls", () => {
+test("running cards and reconstructed replies use their owning turn, and an open question sits at its time", () => {
   const lines = [
     line("request", "human", "op1", "00"),
     line("answer", "agent", "op1", "00"),
@@ -88,8 +84,38 @@ test("running cards and reconstructed replies use their owning turn, while ordin
   ];
   assert.deepEqual(
     keys(agentWindowEntries(lines, [card(), card({ question_id: "plain", card: null })])),
-    ["request", "q1", "answer", "later"],
+    ["request", "q1", "answer", "plain", "later"],
   );
+});
+
+test("a relayed card sits at its time, and one whose turn is here sits after that turn", () => {
+  const lines = [
+    line("request", "human", "op1", "00"),
+    line("answer", "agent", "op1", "30"),
+    line("later", "human", "op2", "50"),
+  ];
+  const placed = (key, turnId, second) => ({
+    key,
+    turnId,
+    at: `2026-11-01T10:00:${second}Z`,
+    node: null,
+  });
+  assert.deepEqual(
+    keys(
+      agentWindowEntries(
+        lines,
+        [],
+        [placed("relayed", "elsewhere", "40"), placed("own", "op1", "10")],
+      ),
+    ),
+    ["request", "answer", "own", "relayed", "later"],
+  );
+  assert.deepEqual(keys(agentWindowEntries(lines, [], [placed("relayed", null, "55")])), [
+    "request",
+    "answer",
+    "later",
+    "relayed",
+  ]);
 });
 test("project and Space endpoints keep capabilities and encoded owner routes separate", () => {
   const project = projectAgentWindowEndpoints("project/a", "chat/b");
@@ -404,24 +430,7 @@ test("reconstructed replies show when they finished and nothing while running", 
   );
 });
 
-test("a card group keeps its key when an earlier group of the same turn empties", () => {
-  const lines = [
-    line("request", "human", "op1", "00"),
-    line("first", "agent", "op1", "10"),
-    line("second", "agent", "op1", "20"),
-  ];
-  const early = card();
-  const late = card({ question_id: "q2", created_at: "2026-11-01T10:00:15Z" });
-  const stackKeys = (questions) =>
-    agentWindowEntries(lines, questions)
-      .filter((entry) => entry.kind === "cards")
-      .map((entry) => entry.key);
-  const both = stackKeys([early, late]);
-  assert.equal(new Set(both).size, 2);
-  assert.deepEqual(stackKeys([late]), [both[1]]);
-});
-
-test("without renderCards each asked card renders through renderQuestion", () => {
+test("each asked card renders through renderQuestion, and an owner's card draws its node", () => {
   const props = (extra) => ({
     transcript: [line("request", "human", "op1", "00"), line("answer", "agent", "op1", "30")],
     tasks: [],
@@ -439,22 +448,25 @@ test("without renderCards each asked card renders through renderQuestion", () =>
   });
   const plain = renderToStaticMarkup(React.createElement(AgentWindowTranscript, props({})));
   assert.match(plain, /<i data-question="q1"><\/i><i data-question="q2"><\/i>/);
-  const stacked = renderToStaticMarkup(
+  const relayed = renderToStaticMarkup(
     React.createElement(
       AgentWindowTranscript,
       props({
-        renderCards: (entry) =>
-          React.createElement("b", {
-            "data-stack": entry.asked.map((item) => item.question_id).join(","),
-          }),
+        cards: [
+          {
+            key: "relayed",
+            turnId: null,
+            at: "2026-11-01T10:00:40Z",
+            node: React.createElement("b", { "data-relayed": "" }),
+          },
+        ],
       }),
     ),
   );
-  assert.match(stacked, /<b data-stack="q1,q2"><\/b>/);
-  assert.doesNotMatch(stacked, /data-question/);
+  assert.ok(relayed.indexOf("data-relayed") > relayed.indexOf(">answer<"));
 });
 
-test("a plan card draws inside its turn's last answer, outside the card stacks", () => {
+test("a plan card draws inside its turn's last answer, other cards in their place", () => {
   const plan = card({
     question_id: "plan",
     card: { state: "pending", action: { kind: "experiment_start", node_id: "exp/a" } },
@@ -481,10 +493,8 @@ test("a plan card draws inside its turn's last answer, outside the card stacks",
       continuedTaskIds: new Set(),
       latestGraphReceiptLineIds: new Set(),
       readOnly: true,
-      renderCards: (entry) =>
-        React.createElement("b", {
-          "data-stack": entry.asked.map((item) => item.question_id).join(","),
-        }),
+      renderQuestion: (question) =>
+        React.createElement("b", { "data-question": question.question_id }),
       renderPlanCard: (question) => React.createElement("i", { "data-plan": question.question_id }),
     }),
   );
@@ -495,7 +505,7 @@ test("a plan card draws inside its turn's last answer, outside the card stacks",
   const region = markup.lastIndexOf("chat-annotatable-answer", plan_at);
   assert.ok(region > markup.indexOf(">first<"));
   assert.doesNotMatch(markup.slice(region, plan_at), /<\/div>/);
-  assert.match(markup, /<b data-stack="other"><\/b>/);
+  assert.match(markup, /<b data-question="other"><\/b>/);
 });
 
 test("a plan card whose turn has no answer keeps the card place, still as a plan card", () => {
@@ -515,12 +525,12 @@ test("a plan card whose turn has no answer keeps the card place, still as a plan
       continuedTaskIds: new Set(),
       latestGraphReceiptLineIds: new Set(),
       readOnly: true,
-      renderCards: () => React.createElement("b", { "data-stack": "" }),
+      renderQuestion: () => React.createElement("b", { "data-question": "" }),
       renderPlanCard: (question) => React.createElement("i", { "data-plan": question.question_id }),
     }),
   );
   assert.match(markup, /data-plan="plan"/);
-  assert.doesNotMatch(markup, /data-stack/);
+  assert.doesNotMatch(markup, /data-question/);
 });
 
 test("a paused turn offers only the controls its task allows", () => {

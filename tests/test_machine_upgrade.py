@@ -717,7 +717,18 @@ def test_local_question_origin_repair_requires_asking_task_provenance(
             expected_origin["stage_machine_id"] = BACKEND
         assert json.loads(after.pop("origin_json")) == expected_origin
         before.pop("origin_json")
-        assert after == {**before, "relays_question_id": None}
+        assert after == {
+            **before,
+            "relays_question_id": None,
+            "held_by": "human",
+            "held_at": None,
+            "sent_back": 0,
+            "handed_by": None,
+            "shown_question": None,
+            "shown_details": None,
+            "details": None,
+            "resolved_via": None,
+        }
         from rcp.machine_upgrade import migrate_local_question_origins
 
         snapshot = connection.execute("SELECT origin_json FROM questions").fetchone()[0]

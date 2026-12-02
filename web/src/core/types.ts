@@ -191,6 +191,7 @@ export interface ProjectProvisioningRepositoryRequest {
 }
 
 export interface ProjectProvisioningProviderRequest {
+  fast?: boolean;
   profile: AgentExecutionProfile;
   provider: ProviderId;
   runtime_id: string;
@@ -347,6 +348,7 @@ export interface ProjectProvisioningDeployKeyGrant {
 export type ProviderCheckNeeds = "install" | "update" | "sign_in" | "settings" | "connection";
 
 export interface ProjectProvisioningProviderProjection {
+  fast?: boolean;
   profile: AgentExecutionProfile | LegacyAgentTaskKind;
   provider: ProviderId;
   provider_label: string;
@@ -828,6 +830,7 @@ export interface DecisionDrift {
 }
 
 export interface ExperimentSessionBinding {
+  fast?: boolean;
   provider: string | null;
   model: string | null;
   reasoning: string | null;
@@ -2109,6 +2112,7 @@ export type ProviderId = string;
 
 /** One model a provider accepts, with the reasoning efforts that model supports. */
 export interface ModelChoice {
+  fast?: boolean;
   id: string;
   label: string;
   reasoning: string[];
@@ -2121,6 +2125,7 @@ export interface ProviderRuntimeChoice {
 }
 
 export interface AgentProfile {
+  fast?: boolean;
   provider: ProviderId;
   runtime: string;
   /** The manifest value; empty when the profile names no model. */
@@ -2142,6 +2147,7 @@ export interface AgentProfile {
 }
 
 export interface AgentRunConfig {
+  fast: boolean;
   provider: ProviderId;
   model: string;
   reasoning: string;
@@ -2170,6 +2176,7 @@ export interface AgentTaskContract {
 }
 
 export interface AgentTaskRequest {
+  fast?: boolean;
   /** Compact the resumed native session before this turn's message. */
   compact_first?: boolean;
   code_worktree?: boolean;
@@ -2564,6 +2571,8 @@ export interface AgentTurnMessage {
 }
 
 export interface AgentStatus {
+  fast_mode_state?: "on" | "off" | null;
+  fast_mode_disabled_reason?: string | null;
   context_tokens: number | null;
   context_window: number | null;
   autocompact_tokens: number | null;
@@ -2638,6 +2647,8 @@ export interface AgentTask {
   limit_reset?: LimitReset | null;
   /** The backend's decision that this task's unavailable graph update may be applied again. */
   can_apply_again?: boolean;
+  /** Whether a new chat may branch from this finished turn. */
+  can_branch?: boolean;
   steer_visible: boolean;
   can_steer: boolean;
   steer_unavailable_reason: string | null;
@@ -3059,6 +3070,7 @@ export type StartAgentTask = (
 ) => Promise<AgentTask>;
 
 export interface ChatOrigin {
+  fast?: boolean;
   source_chat_id: string;
   source_operation_id: string;
   source_graph_target: GraphTargetRef;
@@ -3073,6 +3085,7 @@ export interface ChatOrigin {
 
 /** The provider, model, effort, and machine of a chat's newest turn, and when it started. */
 export interface ChatAgentSetup {
+  fast?: boolean;
   provider: string;
   model: string | null;
   reasoning: string | null;
@@ -3157,6 +3170,7 @@ export interface ChatArtifactComments {
 }
 
 export interface ChatMessage {
+  fast?: boolean;
   /** The question this member delivery answers; approval cards show its outcome in place. */
   question_id?: string | null;
   turn_outcome: TurnOutcome | null;
@@ -3637,6 +3651,7 @@ export interface MachineDirectoryListing {
 }
 
 export interface SetupAgentProfile {
+  fast?: boolean;
   provider: ProviderId;
   runtime: string;
   model: string;
@@ -4022,6 +4037,18 @@ export interface AgentQuestion {
   owner_id: string;
   operation_id: string;
   question: string;
+  /** Background shown folded under the question: the parent's when it gave any, else the asker's. */
+  details: string | null;
+  /** The child's own question, set only when the parent reworded it. */
+  asked_question: string | null;
+  /** The asker's details, set only when the parent's replaced them. */
+  asked_details: string | null;
+  held_by: "human" | "parent";
+  held_at: string | null;
+  /** `rcp`: the time bound handed it over without the agent's review. */
+  handed_by: "parent" | "rcp" | null;
+  answered_by: "human" | "parent" | null;
+  can_send_back: boolean;
   choices: string[];
   multiple: boolean;
   state: "pending" | "parked" | "answered" | "dismissed";
@@ -4031,7 +4058,6 @@ export interface AgentQuestion {
   resolved_at: string | null;
   withdrawn_readonly: boolean;
   /** The child question this relays; answering that one withdraws this copy. */
-  relays_question_id?: string | null;
   can_answer: boolean;
   created_at: string;
   /** Set on an approval card's question; its outcome is the answer. */
@@ -4194,6 +4220,8 @@ export interface AgentThread {
   archived: boolean;
   thread_id: string;
   kind: AgentThreadKind;
+  /** The place's fixed original thread; every other thread of the place is a branch. */
+  is_default: boolean;
   project_id: string | null;
   project_name: string | null;
   agent_name: string;
@@ -4206,7 +4234,7 @@ export interface AgentThread {
   latest_operation_id: string | null;
   browser_requested: boolean;
   /** The member's agent pick, which every turn of the thread runs; null until one is made. */
-  agent: AgentRunConfig | null;
+  agent: (Omit<AgentRunConfig, "fast"> & { fast?: boolean }) | null;
   /** What this kind's agent can do, one line per capability of its granted verbs. */
   capabilities: string[];
 }
@@ -4217,6 +4245,7 @@ export interface AgentThreadList {
 
 /** A turn sent to a thread; the timezone is the browser's IANA name. */
 export interface AgentThreadTurnRequest {
+  fast?: boolean;
   references?: ProjectReferenceSelector[];
   attachment_set_id?: string;
   attachment_client_id?: string;
@@ -4337,6 +4366,7 @@ export type ApprovalCardAction =
       provider?: ProviderId | null;
       model?: string | null;
       reasoning?: string | null;
+      fast?: boolean;
       run_truth_scope?: string[] | null;
     }
   | {
@@ -4350,6 +4380,7 @@ export type ApprovalCardAction =
       provider?: ProviderId | null;
       model?: string | null;
       reasoning?: string | null;
+      fast?: boolean;
     }
   | { kind: "merge_branch"; project_id: string; branch_id: string }
   | {
@@ -4408,6 +4439,7 @@ export interface ApprovalCardReviser {
 }
 
 export interface ExperimentStartOverrides {
+  fast?: boolean;
   kind: "experiment_start";
   goal: string;
   invocation_ceiling: number;
@@ -4419,6 +4451,7 @@ export interface ExperimentStartOverrides {
 }
 
 export interface AutoResearchStartOverrides {
+  fast?: boolean;
   kind: "auto_research";
   starting_instruction: string;
   invocation_ceiling: number;

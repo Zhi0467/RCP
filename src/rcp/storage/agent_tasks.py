@@ -57,11 +57,11 @@ from rcp.limits import (
     WRITING_SESSIONS_PER_PROJECT,
 )
 from rcp.machine_cards import BACKEND_MACHINE_ID
-from rcp.providers import ProviderUsage, classify_terminal_error, require_runtime_id
+from rcp.providers import PROVIDERS, ProviderUsage, classify_terminal_error, require_runtime_id
 from rcp.providers.live_status import AgentStatus
 from rcp.storage.agents import AgentSessionRecord, bind_session, ensure_turn_agent
 from rcp.storage.branch_names import _chain_root
-from rcp.storage.chat_forks import FORK_PROFILE_FIELDS, ChatForkRefused
+from rcp.storage.chat_forks import ChatForkRefused, launch_profile
 from rcp.storage.chat_names import initialize_task_chat_name
 from rcp.storage.client_requests import record_client_request
 from rcp.storage.digest import append_task_failed
@@ -102,7 +102,7 @@ from rcp.storage.models import (
     _retention_reference_time,
     conversation_kinds,
 )
-from rcp.storage.question_models import QuestionRecord
+from rcp.storage.question_models import PARENT_HELD_SQL, QuestionRecord
 from rcp.storage.request_compat import stored_dispatch_authority
 from rcp.storage.wake_inputs import wake_caused_sql
 from rcp.turn_outcomes import TurnOutcome
@@ -249,7 +249,7 @@ def _completed_graph_status_message(graph_update: object) -> str:
 
 
 # The chat's agent a wake continues, taken from its current turn.
-_WAKE_FOLLOWS_CHAT = ("provider", "model", "reasoning")
+_WAKE_FOLLOWS_CHAT = ("provider", "model", "reasoning", "fast")
 
 
 @dataclass(frozen=True)
@@ -533,19 +533,25 @@ class AgentTaskStoreMixin(StoreMixinBase):
     ) -> dict[str, str]:
         """Why each item cannot wake its chat; an item absent from the result may.
 
-        A wake-caused sender, the recipient chat's own turn, a child chain that used
-        its wake budget, and an already resolved question never wake the chat; the
-        item still rides along in the chat's next ordinary turn.
+        Parent-held questions may wake the parent even from wake-caused senders.
+        The recipient's own turns, spent chain budgets and non-parent-held questions
+        remain suppressed; their mail rides along in the next ordinary turn.
         """
         senders = sorted({row["sender_task_id"] for row in rows} - {None})
         caused = {
             found[0]
             for found in connection.execute(
                 "SELECT operation_id FROM graph_runs WHERE operation_id IN "
-                f"({','.join('?' for _ in senders)}) AND ({wake_caused_sql('graph_runs')} "
-                "OR (project_id=? AND episode_id IS NULL "
-                "AND kind IN ('node_chat','project_chat') "
-                "AND json_extract(request_json,'$.chat_id')=?))",
+                f"({','.join('?' for _ in senders)}) AND {wake_caused_sql('graph_runs')}",
+                (*senders,),
+            )
+        }
+        own_turns = {
+            found[0]
+            for found in connection.execute(
+                "SELECT operation_id FROM graph_runs WHERE operation_id IN "
+                f"({','.join('?' for _ in senders)}) AND project_id=? AND episode_id IS NULL "
+                "AND kind IN ('node_chat','project_chat') AND json_extract(request_json,'$.chat_id')=?",
                 (*senders, project_id, chat_id),
             )
         }
@@ -554,7 +560,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
             found[0]
             for found in connection.execute(
                 f"SELECT question_id FROM questions WHERE question_id IN "
-                f"({','.join('?' for _ in refs)}) AND state='pending' AND withdrawn_readonly=0",
+                f"({','.join('?' for _ in refs)}) AND {PARENT_HELD_SQL}",
                 tuple(refs),
             )
         }
@@ -576,7 +582,10 @@ class AgentTaskStoreMixin(StoreMixinBase):
                     (project_id, chat_id, chain_id),
                 ).fetchone()[0]
                 spent[chain_id] = used >= ceiling
-            if row["sender_task_id"] in caused:
+            if row["sender_task_id"] in own_turns or (
+                row["sender_task_id"] in caused
+                and not (row["item_kind"] == "question" and row["source_ref"] in open_questions)
+            ):
                 reasons[row["message_id"]] = "chat_wake_self_caused"
             elif spent[chain_id]:
                 reasons[row["message_id"]] = "chat_wake_chain_limit"
@@ -2209,8 +2218,8 @@ class AgentTaskStoreMixin(StoreMixinBase):
             row = self._current_chat_session_row(connection, project_id, kind, chat_id)
         if row is None:
             return None
-        request = json.loads(row["request_json"])
-        return {key: request.get(key) for key in ("run_on", *_WAKE_FOLLOWS_CHAT)}
+        profile = launch_profile(json.loads(row["request_json"]))
+        return {key: profile[key] for key in ("run_on", *_WAKE_FOLLOWS_CHAT)}
 
     def _dropped_chat_session_reason(
         self, connection: sqlite3.Connection, row: sqlite3.Row
@@ -2229,32 +2238,74 @@ class AgentTaskStoreMixin(StoreMixinBase):
             return "session_stale"
         return row["session_dropped"]
 
-    def _usable_chat_fork_source(
-        self, connection: sqlite3.Connection, operation_id: str | None
-    ) -> sqlite3.Row:
-        """The settled, usable native session a branched chat forks.
+    def _chat_turn_branch_refusal(
+        self, connection: sqlite3.Connection, row: sqlite3.Row
+    ) -> str | None:
+        """Why a member cannot branch this turn now, or None when they can.
 
-        Branch creation and the branched chat's first-turn admission both check it.
+        `row` carries the session-drop columns. Branch creation, a branch's first
+        turn, and the task view's branch offer all ask this one question.
         """
 
-        row = connection.execute(
+        request = json.loads(row["request_json"])
+        provider = request.get("provider")
+        if (
+            row["kind"] not in SESSION_TASK_KINDS
+            or provider not in PROVIDERS
+            or not PROVIDERS[provider].supports_session_fork
+            or bool((request.get("artifact_edit") or {}).get("origin_bound"))
+            or not row["native_session_id"]
+            or not row["stage_root"]
+            or row["status"] in ACTIVE_AGENT_TASK_STATUSES | {"paused"}
+            or row["history_only"]
+            or row["recovery_abandoned"]
+            or not request.get("run_on")
+        ):
+            return "chat_turn_not_branchable"
+        latest = connection.execute(
+            "SELECT run.*, " + _SESSION_DROP_COLUMNS + " FROM graph_runs AS run "
+            "WHERE project_id = ? AND native_session_id = ? "
+            "ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            (row["project_id"], row["native_session_id"]),
+        ).fetchone()
+        if self._dropped_chat_session_reason(connection, row) is not None or (
+            latest is not None and self._dropped_chat_session_reason(connection, latest) is not None
+        ):
+            return "chat_session_expired"
+        if (
+            not row["native_cut_point"]
+            and cast("AppStore", self)._latest_session_turn_id(
+                connection, row["project_id"], row["native_session_id"]
+            )
+            != row["operation_id"]
+        ):
+            return "chat_fork_source_moved"
+        return None
+
+    def _chat_turn_row(
+        self, connection: sqlite3.Connection, operation_id: str
+    ) -> sqlite3.Row | None:
+        return connection.execute(
             "SELECT run.*, " + _SESSION_DROP_COLUMNS + " FROM graph_runs AS run "
             "WHERE operation_id = ?",
             (operation_id,),
         ).fetchone()
-        if (
-            row is None
-            or not row["native_session_id"]
-            or not row["stage_root"]
-            or row["status"] in {"queued", "running", "pausing", "paused"}
-            or row["history_only"]
-            or row["recovery_abandoned"]
-            or not all(json.loads(row["request_json"]).get(key) for key in ("provider", "run_on"))
-        ):
-            raise ValueError("The source chat turn has no settled, usable native session.")
-        if self._dropped_chat_session_reason(connection, row) is not None:
-            raise ChatForkRefused("chat_session_expired")
-        return row
+
+    def branchable_chat_turns(self, operation_ids: list[str]) -> set[str]:
+        """The listed turns a member can branch now."""
+
+        with self.connection() as connection:
+            rows = connection.execute(
+                "SELECT run.*, " + _SESSION_DROP_COLUMNS + " FROM graph_runs AS run "
+                "WHERE operation_id IN (SELECT value FROM json_each(?)) AND kind IN "
+                "(SELECT value FROM json_each(?)) AND native_session_id IS NOT NULL",
+                (json.dumps(operation_ids), json.dumps(sorted(SESSION_TASK_KINDS))),
+            ).fetchall()
+            return {
+                row["operation_id"]
+                for row in rows
+                if self._chat_turn_branch_refusal(connection, row) is None
+            }
 
     def current_chat_session(
         self, project_id: str, kind: str, chat_id: str
@@ -2331,11 +2382,9 @@ class AgentTaskStoreMixin(StoreMixinBase):
     ) -> tuple[dict[str, str | None], str | None, str | None]:
         """The fork a branched chat's turn launches, its source turn, and any refusal.
 
-        Only the chat's first turn reads the fork origin and the source session; it
-        records the fork and the source chat's latest turn in its own request. Later
-        turns carry that record until the chat has its own native session, then
-        never fork again. A carried fork is refused once the source chat has moved
-        on, so after the first message the chat no longer depends on its source.
+        The first turn records the pinned source session and operation. Later
+        turns carry them until the chat has its own session. A cut permits the
+        source to continue; without a cut the source session must not have moved.
         """
 
         none: dict[str, str | None] = dict.fromkeys(_FORK_FIELDS)
@@ -2354,9 +2403,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
             fork = cast("AppStore", self)._chat_fork_record(connection, record.project_id, chat_id)
             if fork is None or fork.detached:
                 return none, None, None
-            if any(
-                record.request.get(field) != carried.get(field) for field in FORK_PROFILE_FIELDS
-            ):
+            if launch_profile(record.request) != launch_profile(carried):
                 raise ValueError("A branched turn must use its source launch profile.")
             return (
                 {field: carried.get(field) for field in _FORK_FIELDS},
@@ -2374,9 +2421,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
             or record.request.get("node_id") != fork.node_id
         ):
             raise ValueError("The branched conversation must keep its graph target and scope.")
-        if any(
-            record.request.get(field) != source_request.get(field) for field in FORK_PROFILE_FIELDS
-        ):
+        if launch_profile(record.request) != launch_profile(source_request):
             raise ValueError("A branched turn must use its source launch profile.")
         return (
             {
@@ -2449,6 +2494,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
             continuation_cause == "handoff"
             and record.request.get("session_id") is None
             and record.parent_operation_id is not None
+            and not record.request.get("fork_source_operation_id")
             and connection.execute(
                 "SELECT 1 FROM graph_run_receipts WHERE operation_id = ? AND category = ?",
                 (record.parent_operation_id, "codex_resume_refused"),
@@ -2590,7 +2636,9 @@ class AgentTaskStoreMixin(StoreMixinBase):
                             "runtime_id": current["runtime_id"],
                             "request": {
                                 **record.request,
-                                **{key: previous.get(key) for key in _WAKE_FOLLOWS_CHAT},
+                                **{
+                                    key: launch_profile(previous)[key] for key in _WAKE_FOLLOWS_CHAT
+                                },
                             },
                         }
                     )
@@ -6595,6 +6643,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
         applied_revision: int | None,
         result: dict[str, object],
         remote_pid_file: str | None = None,
+        native_cut_point: str | None = None,
     ) -> None:
         now = self.now()
         result_json = self._bounded_result_json(result)
@@ -6634,7 +6683,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
                 assignments=(
                     "updated_at = ?, finished_at = ?, status_message = ?, error = NULL, "
                     "applied_revision = ?, result_json = ?, phase = 'complete', "
-                    "last_activity_at = ?"
+                    "last_activity_at = ?, native_cut_point = ?"
                 ),
                 parameters=(
                     now,
@@ -6643,6 +6692,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
                     applied_revision,
                     result_json,
                     now,
+                    native_cut_point,
                 ),
             )
             self._require_agent_task_transition(operation_id, transition)

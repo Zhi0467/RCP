@@ -344,6 +344,9 @@ def record_plan_card(
                 "provider": plan.provider,
                 "model": plan.model,
                 "reasoning": plan.reasoning,
+                "fast": plan.fast
+                if plan.fast is not None
+                else bool(task.request.get("fast", False)),
                 **(
                     {
                         "code_worktree": plan.code_worktree,
@@ -463,6 +466,7 @@ def raise_plan_cards(execution: AgentTaskExecution, catalog: ProjectCatalog) -> 
                     "provider": payload["provider"],
                     "model": payload["model"],
                     "reasoning": payload["reasoning"],
+                    "fast": bool(payload.get("fast", False)),
                     "run_truth_scope": task.request.get("run_truth_scope"),
                 }
             )

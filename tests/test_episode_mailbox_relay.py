@@ -77,6 +77,17 @@ def test_orchestrator_question_relays_once_and_the_first_answer_wins(
     assert [open_["question_id"] for open_ in child["open_questions"]] == [  # type: ignore[union-attr]
         question.question_id
     ]
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE questions SET shown_question='Reworded' WHERE question_id=?",
+            (question.question_id,),
+        )
+    [child] = store.chat_child_episode_status(THREAD_CHAT, member.project_id)
+    [open_question] = child["open_questions"]  # type: ignore[misc]
+    assert (open_question["question"], open_question["shown_question"]) == (
+        question.question,
+        "Reworded",
+    )
     stale = _orchestrator_question(member, episode_id, root_id, "stale")
     with store.connection() as connection:
         connection.execute(
@@ -272,59 +283,182 @@ def _chat_ask(member: _Member, operation_id: str, key: str, **arguments: object)
     return response
 
 
-def test_a_human_answer_to_the_child_withdraws_only_an_old_linked_relay(
-    manifest, tmp_path: Path, monkeypatch
-) -> None:
-    member = _Member(manifest, tmp_path, monkeypatch)
-    store = member.store
-    member.provider_ready()
-    member.settling_orchestrator()
-    episode_id = _started(member)
-    root_id = store.episode(episode_id).root_operation_id  # type: ignore[union-attr]
-    assert root_id is not None
-    wait_for_task(store, root_id, expect="succeeded")
-    _settled(member)
-    question = _orchestrator_question(member, episode_id, root_id, "dataset")
-    wait_until(lambda: _chat_wakes(store, THREAD_CHAT))
-    [wake] = _chat_wakes(store, THREAD_CHAT)
-    wait_until(
-        lambda: (
-            store.agent_task(wake["operation_id"]).status  # type: ignore[union-attr]
-            not in {"queued", "running"}
-        )
-    )
-    _settled(member)
-
-    chat_origin = question.origin.model_copy(
-        update={"owner_kind": "chat", "owner_id": THREAD_CHAT, "operation_id": wake["operation_id"]}
-    )
-    old_relay = store.create_or_get_question(
-        origin=chat_origin, key="relay", question="Which dataset?"
-    )
-    with store.connection() as connection:
-        connection.execute(
-            "UPDATE questions SET relays_question_id=? WHERE question_id=?",
-            (question.question_id, old_relay.question_id),
-        )
-    same_wake = store.create_or_get_question(
-        origin=chat_origin, key="other", question="Anything else?"
-    )
-
-    answered = signed_in_client(member.app).post(
-        f"/api/projects/{member.project_id}/questions/{question.question_id}/answer",
-        json={"answer": "The small one"},
-    )
-
-    assert answered.status_code == 200, answered.text
-    relay_record = store.get_question(old_relay.question_id)
-    other_record = store.get_question(same_wake.question_id)
-    assert relay_record is not None and relay_record.withdrawn_readonly
-    assert other_record is not None and not other_record.withdrawn_readonly
-
-
 def test_the_client_has_no_relay_option(tmp_path: Path) -> None:
     from rcp.agents.staged_command_client import ClientInputError, _parser
 
     args = ["--broker", "broker", "--timeout", "1", "--workspace", str(tmp_path), "ask"]
     with pytest.raises(ClientInputError):
         _parser().parse_args([*args, "--key", "relay", "--question", "Which?", "--relays", "q1"])
+
+
+def test_parent_hold_uses_the_production_deferred_pass(manifest, tmp_path, monkeypatch):
+    from datetime import datetime, timedelta
+    from threading import Timer
+
+    from rcp.runs.episode_mailbox import reconcile_parent_holds
+    from rcp.runs.questions import handle_ask
+
+    member = _Member(manifest, tmp_path, monkeypatch)
+    member.provider_ready()
+    member.settling_orchestrator()
+    episode_id = _started(member)
+    store = member.store
+    root_id = store.episode(episode_id).root_operation_id
+    wait_for_task(store, root_id, expect="succeeded")
+    _settled(member)
+    member.turn("busy-parent")
+    clock = datetime.fromisoformat(store.now())
+    monkeypatch.setattr(store, "now", lambda: clock.isoformat())
+    monkeypatch.setattr(Timer, "start", lambda self: None)
+    origin = QuestionOrigin(
+        owner_kind="episode",
+        project_id=member.project_id,
+        owner_id=episode_id,
+        operation_id=root_id,
+        provider="codex",
+        native_session_id="orchestrator-session",
+        stage_root=str(member.stage),
+        stage_machine_id=BACKEND_MACHINE_ID,
+        capability="orchestrate",
+        write_scope_fingerprint="a" * 64,
+        graph_target=store.agent_task(root_id).graph_target,
+    )
+    request = AskCommandRequest.model_validate(
+        {
+            "mailbox_id": "a" * 32,
+            "request_id": uuid.uuid4().hex,
+            "credential": "b" * 64,
+            "verb": "ask",
+            "idempotency_key": "bounded",
+            "arguments": {"question": "Which dataset?"},
+        }
+    )
+    response = handle_ask(store, request, origin)
+    question_id = response.result["question_id"]
+    assert store.get_question(question_id).held_by == "parent"
+    assert question_id not in {
+        q.question_id for q in store.list_questions(project_id=member.project_id, open_only=True)
+    }
+    timers = member.background._deferred_pass_timers
+    [key] = [key for key in timers if key.startswith("parent_question_holds:")]
+    timer = timers[key]
+    assert timer.interval == 600
+    clock += timedelta(seconds=600)
+    timer.function()
+    question = store.get_question(question_id)
+    assert (question.held_by, question.handed_by) == ("human", "rcp")
+    assert key not in timers
+    reconcile_parent_holds(member.background)
+    assert not any(key.startswith("parent_question_holds:") for key in timers)
+
+
+@pytest.mark.parametrize("elapsed", [30, 601])
+def test_continuation_rearms_a_restored_parent_hold(manifest, tmp_path, monkeypatch, elapsed):
+    from datetime import datetime, timedelta
+    from threading import Timer
+
+    member = _Member(manifest, tmp_path, monkeypatch)
+    member.provider_ready()
+    member.settling_orchestrator()
+    episode_id = _started(member)
+    store = member.store
+    episode = store.episode(episode_id)
+    wait_for_task(store, episode.root_operation_id, expect="succeeded")
+    _settled(member)
+    member.turn("busy-parent")
+    clock = datetime.fromisoformat(store.now())
+    monkeypatch.setattr(store, "now", lambda: clock.isoformat())
+    monkeypatch.setattr(Timer, "start", lambda self: None)
+    question = _orchestrator_question(member, episode_id, episode.root_operation_id, "restore")
+    store.request_episode_stop(episode_id)
+    store.mark_episode_stop_skipped(episode_id)
+    assert store.get_question(question.question_id).withdrawn_readonly
+    member.background._deferred_pass_timers.clear()
+    clock += timedelta(seconds=elapsed)
+    store.create_episode(
+        episode.model_copy(
+            update={
+                "episode_id": "continued-hold",
+                "continues_episode_id": episode_id,
+                "status": "queued",
+                "root_operation_id": None,
+                "invocations_used": 0,
+                "created_at": store.now(),
+                "updated_at": store.now(),
+            }
+        )
+    )
+    restored = store.get_question(question.question_id)
+    assert not restored.withdrawn_readonly
+    timers = member.background._deferred_pass_timers
+    if elapsed > 600:
+        assert (restored.held_by, restored.handed_by) == ("human", "rcp")
+        assert not any(key.startswith("parent_question_holds:") for key in timers)
+    else:
+        assert restored.held_by == "parent"
+        [timer] = [
+            timer for key, timer in timers.items() if key.startswith("parent_question_holds:")
+        ]
+        assert timer.interval == 600 - elapsed
+        clock += timedelta(seconds=600 - elapsed)
+        timer.function()
+        assert store.get_question(question.question_id).held_by == "human"
+
+
+def test_restart_and_earlier_restored_hold_arm_distinct_deadlines(manifest, tmp_path, monkeypatch):
+    from datetime import datetime, timedelta
+    from threading import Timer
+
+    from rcp.runs.episode_mailbox import reconcile_parent_holds
+    from rcp.storage import AppStore
+
+    member = _Member(manifest, tmp_path, monkeypatch)
+    member.provider_ready()
+    member.settling_orchestrator()
+    episode_id = _started(member)
+    store = member.store
+    root_id = store.episode(episode_id).root_operation_id
+    wait_for_task(store, root_id, expect="succeeded")
+    _settled(member)
+    member.turn("busy-parent")
+    clock = datetime.fromisoformat(store.now())
+    monkeypatch.setattr(store, "now", lambda: clock.isoformat())
+    monkeypatch.setattr(Timer, "start", lambda self: None)
+    earlier = _orchestrator_question(member, episode_id, root_id, "earlier")
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE questions SET withdrawn_readonly=1 WHERE question_id=?", (earlier.question_id,)
+        )
+    member.background._deferred_pass_timers.clear()
+    clock += timedelta(seconds=60)
+    later = _orchestrator_question(member, episode_id, root_id, "later")
+    store.mark_auto_research_messages_delivered(
+        [item.message_id for item in store.pending_episode_mail("chat", THREAD_CHAT)],
+        operation_id="busy-parent",
+    )
+    assert store.pending_episode_mail("chat", THREAD_CHAT) == []
+    member.background._deferred_pass_timers.clear()
+    restarted = AppStore(store.path)
+    restarted.on_wake_input = store.on_wake_input
+    monkeypatch.setattr(restarted, "now", lambda: clock.isoformat())
+    monkeypatch.setattr(member.background, "store", restarted)
+    store = restarted
+    reconcile_parent_holds(member.background)
+    timers = member.background._deferred_pass_timers
+    [later_key] = [key for key in timers if key.startswith("parent_question_holds:")]
+    with store.connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        store.set_episode_chain_questions_withdrawn_in_connection(
+            connection, episode_id, withdrawn=False
+        )
+    keys = [key for key in timers if key.startswith("parent_question_holds:")]
+    assert len(keys) == 2
+    earlier_key = min(keys)
+    assert earlier_key != later_key
+    clock += timedelta(seconds=540)
+    timers[earlier_key].function()
+    assert store.get_question(earlier.question_id).held_by == "human"
+    assert store.get_question(later.question_id).held_by == "parent"
+    clock += timedelta(seconds=60)
+    timers[later_key].function()
+    assert store.get_question(later.question_id).held_by == "human"

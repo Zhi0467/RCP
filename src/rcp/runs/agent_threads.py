@@ -175,6 +175,7 @@ def thread_projections(
         rows.append(
             {
                 "thread_id": thread_id,
+                "is_default": thread.is_default,
                 "kind": thread.kind,
                 "project_id": thread.project_id,
                 "project_name": project_name,
@@ -183,7 +184,7 @@ def thread_projections(
                 "unread": bool(finished and (not read_through or finished > read_through)),
                 # Mark read sends this back: message times precede their turn's finish.
                 "last_finished_at": finished,
-                "last_activity_at": task["updated_at"],
+                "last_activity_at": task["updated_at"] or thread.created_at,
                 "live_state": state,
                 "live_label": _live_label(store, state, task, watchers),
                 "watching": watchers,
@@ -636,6 +637,7 @@ async def _summarize_thread_session(
                 cwd=Path(summary_cwd),
                 model=request.model,
                 reasoning=request.reasoning,
+                fast=bool(request.fast),
                 session_id=None if fork_session_id else source.native_session_id,
                 fork_session_id=fork_session_id,
                 fork_source_cwd=str(workspace) if fork_session_id else None,

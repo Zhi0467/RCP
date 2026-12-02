@@ -11,7 +11,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Literal
 
-WakeInputKind = Literal["chat_mail", "bulletin_mention"]
+WakeInputKind = Literal["chat_mail", "bulletin_mention", "parent_question_holds"]
 
 _PENDING: dict[int, list[tuple[str, WakeInputKind, str]]] = {}
 

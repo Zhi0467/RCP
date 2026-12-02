@@ -620,6 +620,7 @@ class BackupManifestAgentProfile(_StrictBackupModel):
     runtime: str
     model: str
     reasoning: str
+    fast: bool = Field(default=False, exclude_if=lambda value: not value)
     permissions: BackupAgentPermissions
 
     @field_validator("permissions", mode="before")
@@ -733,6 +734,7 @@ class BackupManifestConfiguration(_StrictBackupModel):
                     runtime=manifest.agent_profile(profile).runtime,
                     model=manifest.agent_profile(profile).model,
                     reasoning=manifest.agent_profile(profile).reasoning,
+                    fast=manifest.agent_profile(profile).fast,
                     permissions=manifest.agent_profile(profile).permissions,
                 )
                 for profile in AGENT_EXECUTION_PROFILES

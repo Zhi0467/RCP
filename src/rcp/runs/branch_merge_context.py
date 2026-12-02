@@ -110,6 +110,7 @@ def preview_merge_planning_context(
         provider=profile.provider,
         model=profile.model,
         reasoning=profile.reasoning,
+        fast=profile.fast,
         run_on=service.manifest.base_machine,
         run_truth_scope=context.run_truth_scope,
         chat_scope="project",

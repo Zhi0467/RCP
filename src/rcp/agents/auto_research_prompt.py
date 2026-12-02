@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from typing import Literal
 
-from rcp.agents.agent_profile import SHARED_PROJECT, AgentProfile, UsageContext
+from rcp.agents.agent_profile import (
+    SHARED_PROJECT,
+    AgentProfile,
+    AgentTurn,
+    UsageContext,
+    resolve_agent_profile,
+)
 from rcp.agents.command_protocol import CommandVerb
 from rcp.agents.graph_read_scope import GraphReadScope
 from rcp.agents.graph_rules import REPEATED_RULES_NOTE, graph_rules
@@ -39,7 +45,7 @@ from rcp.limits import (
 )
 
 # Bumped when the stable policy prose of either Auto-research actor contract changes.
-AUTO_RESEARCH_POLICY_VERSION = "auto-research-v29"
+AUTO_RESEARCH_POLICY_VERSION = "auto-research-v30"
 
 
 def _repositories(repositories: list[dict[str, str]]) -> str:
@@ -147,27 +153,26 @@ def _orchestrator_mailbox_rules(allowed_verbs: tuple[CommandVerb, ...]) -> str:
     """What the children this orchestrator starts send it and how it answers, by its grants."""
 
     from rcp.agents.staged_command_client import EPISODE_MESSAGE
+    from rcp.runs.work_episode_controls import escalation_rule
 
-    chooser = project_type_of().label_list(project_type_of().chooser_types)
     lines = ["Your children report to you, so they need no watcher from you:"]
     if "message" in allowed_verbs:
         lines.append(
             "- Workers report and ask by mail, which is hearsay. Reply to one with "
-            "`message --recipient <worker-id>`. Answer it yourself when your authority above "
-            "covers the answer."
+            "`message --recipient <worker-id>`."
         )
-    if "episode" in allowed_verbs:
+    child = resolve_agent_profile(SHARED_PROJECT, "child", AgentTurn())
+    if "episode" in allowed_verbs and "message" in child.verbs:
         lines.append(
-            "- Child Experiments ask the human directly, not you. Their pauses and endings "
+            "- Child Experiments send questions by `message`. Their pauses and endings "
             f"reach you as lifecycle notices. Steer one with `episode {EPISODE_MESSAGE[1]}`. "
             f"{MAIL_SEND_RULE}"
         )
     if "ask" in allowed_verbs:
         lines.append(
-            f"- When the answer needs the human, as the {chooser} disposition above describes, "
-            "`ask` the human and pass the answer down."
+            "- Only when an escalation reason applies, `ask` the human and pass the answer down."
         )
-    lines.append("- Never invent an answer the human did not give.")
+    lines.append(escalation_rule())
     return "\n".join(lines)
 
 
@@ -325,12 +330,13 @@ def _auto_research_commands(
 def _decision_disposition() -> str:
     """When the root orchestrator settles a Decision itself and when it hands it over."""
 
+    from rcp.runs.work_episode_controls import escalation_rule
+
     chooser = project_type_of().label_list(project_type_of().chooser_types)
     return f"""{chooser} disposition:
 - You hold the choice on your episode branch and the human reviews that branch before any merge, so
   a {chooser} your own evidence settles is yours to decide. Record what it turned on in `rationale`.
-- Set `ready` instead only when the choice turns on something your authority cannot supply: human
-  preference, cost or risk the human carries, or a direction the starting instruction left open.
+- {escalation_rule()} Set `ready` only for one of those reasons.
   Name in `rationale` exactly what you are asking the human for.
 - A `ready` {chooser} does not announce itself. Waking on `decided` parks the episode until the human
   happens to look, so prefer deciding, and when you do hand a choice over keep other authorized work

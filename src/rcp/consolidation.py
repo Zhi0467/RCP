@@ -427,6 +427,7 @@ class ConsolidationPoller:
             provider=profile.provider,
             model=profile.model,
             reasoning=profile.reasoning,
+            fast=profile.fast,
             run_on=service.manifest.base_machine,
             run_truth_scope=write_repositories(
                 service.for_graph_target(graph_target, initialize=False).history.state()

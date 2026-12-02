@@ -284,3 +284,9 @@ preferences and provider limit resets (migration 98). Exact source
 chat's version (migration 99). Exact source
 `3317d4b9122445a7fe7e4fc2fe7976f7319b4819` upgrades a copy of
 `pre-limits-resume-v55-2d5c7ee` through the existing fixture builder.
+
+`pre-parent-first-v57-368950c` freezes migration 99 before chat forks gain cut
+points (migration 100), questions gain parent holders (migration 101), and
+threads gain fast mode (migration 102). Exact source
+`368950cae32968dd12bc02fad040cd40dcd1d280` upgrades a copy of
+`pre-agent-mail-v56-3317d4b` through the existing fixture builder.

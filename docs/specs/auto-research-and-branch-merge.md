@@ -372,8 +372,9 @@ cleanup. History is retained.
 Every Work chat turn is a graph writer, so a live Work turn on the source branch
 blocks a merge from starting, and while a merge runs, a new Work turn on that
 branch is refused with 409 and the merge-fence reason. The member sends again
-after the merge settles. Discuss turns write no graph, so they neither block a
-merge nor are refused by one.
+after the merge settles. New chat turns are Work. A task that cannot write the
+graph, such as an artifact edit or a historical Discuss run, neither blocks a
+merge nor is refused by one.
 **Why:** merges take seconds to minutes, and a Work turn could write the graph
 the merge is rebuilding.
 

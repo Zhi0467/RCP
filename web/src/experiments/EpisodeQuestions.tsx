@@ -1,13 +1,11 @@
 import { useQuestions } from "../chat/useQuestions";
 import { QuestionCard } from "../chat/QuestionCard";
-import { questionIsOpen } from "../chat/questions";
+import { questionNeedsHuman } from "../chat/questions";
 
 export function EpisodeQuestions({ apiBase, episodeId }: { apiBase: string; episodeId: string }) {
   const { questions, error, refresh } = useQuestions(apiBase, "episode", episodeId);
   const newestFirst = [...questions].sort((a, b) => b.created_at.localeCompare(a.created_at));
-  const openCount = questions.filter(
-    (question) => questionIsOpen(question) && !question.withdrawn_readonly,
-  ).length;
+  const openCount = questions.filter(questionNeedsHuman).length;
   return (
     <div className="episode-questions">
       {error && <div role="alert">{error}</div>}

@@ -7,7 +7,7 @@ from rcp.history import HistoryManager
 from rcp.machine_cards import LoginKey
 from rcp.paper import PaperService
 from rcp.providers import ModelChoice
-from rcp.service import ProjectService
+from rcp.service import ProjectService, RunRequest
 from rcp.setup import ProjectSetupRequest
 from rcp.storage import AppStore
 from tests.helpers import unchecked_write_authority
@@ -162,3 +162,47 @@ def test_empty_model_resolves_to_the_first_catalogued_model(manifest, tmp_path) 
         "orchestrator",
     }
     assert probed[0] == ("codex", manifest.base_machine, None)
+
+
+def test_fast_follows_the_profile_unless_picked_and_drops_where_the_model_lacks_it(
+    manifest, tmp_path
+) -> None:
+    stored = manifest.agent_profile("project_chat")
+    manifest.agent.project_chat = stored.model_copy(
+        update={"provider": "codex", "model": "gpt-5.5", "fast": True}
+    )
+    history = HistoryManager(manifest, write_authority=unchecked_write_authority())
+    store = AppStore(tmp_path / "rcp.sqlite3")
+    paper = PaperService(manifest, store, history.workspace, project_id="project")
+    service = ProjectService(manifest, history, paper, data_dir=tmp_path / "data")
+    catalogs = {
+        "codex": [
+            ModelChoice(id="gpt-5.5", label="GPT-5.5", fast=True),
+            ModelChoice(id="gpt-5.5-mini", label="GPT-5.5 mini"),
+        ],
+        "opencode": [ModelChoice(id="opencode/big-pickle", label="Big Pickle")],
+    }
+    service.launcher.cached_readiness = lambda login, *, binary=None: (  # type: ignore[method-assign]
+        ProviderReadiness(
+            provider=login.provider,
+            installed=True,
+            authenticated=True,
+            models=catalogs[login.provider],
+        )
+        if login.provider in catalogs
+        else None
+    )
+
+    def fast(**pick: object) -> bool:
+        return service.resolve_agent_profile(
+            "project_chat",
+            fast=RunRequest.model_validate(pick).fast,
+            **{key: value for key, value in pick.items() if key != "fast"},
+        ).fast
+
+    assert fast() is True
+    assert fast(fast=False) is False
+    assert fast(model="gpt-5.5-mini") is False
+    assert fast(provider="opencode", fast=True) is False
+    assert fast(provider="opencode", model="opencode/big-pickle", fast=True) is False
+    assert fast(provider="claude", fast=True) is True

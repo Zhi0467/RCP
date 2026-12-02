@@ -46,6 +46,7 @@ export function taskRetryConfig(task: AgentTask, project: ProjectSnapshot): Agen
     provider: task.request.provider || profile.provider,
     model: task.request.model ?? profile.model,
     reasoning: task.request.reasoning || profile.reasoning,
+    fast: task.request.fast ?? false,
     run_on: task.request.run_on || project.run_on,
   };
 }
@@ -74,6 +75,7 @@ export function taskRetryRequestBody(
     provider: config.provider,
     model: config.model,
     reasoning: config.reasoning,
+    fast: config.fast,
   };
   return task.episode_id ? rebound : { ...rebound, run_on: config.run_on };
 }

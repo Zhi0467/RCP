@@ -3,15 +3,7 @@ import test from "node:test";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
-async function toFront(page, id) {
-  const card = page.locator(`.approval-dock [data-question-id="${id}"]`);
-  for (let step = 0; step < 10 && !(await card.isVisible()); step += 1) {
-    await page.getByRole("button", { name: "Next card", exact: true }).click();
-  }
-  await card.waitFor();
-}
-
-test("chat question answers stay separate from steering and resolved cards enter the transcript", async () => {
+test("chat question answers stay separate from steering and every card stays in the transcript", async () => {
   const server = await createServer({
     root: new URL("..", import.meta.url).pathname,
     logLevel: "silent",
@@ -85,39 +77,51 @@ test("chat question answers stay separate from steering and resolved cards enter
     });
     await page.waitForTimeout(150);
     assert.equal(questionReads, 1);
-    await toFront(page, "single");
+    assert.equal(
+      await page
+        .locator('.agent-chat-view-lines [data-question-id][data-question-state="pending"]')
+        .count(),
+      4,
+    );
     await page
-      .locator('.approval-dock [data-question-id="single"][data-agent-waiting="true"]')
+      .locator('.agent-chat-view-lines [data-question-id="single"][data-agent-waiting="true"]')
       .waitFor();
     questions[0].agent_waiting = false;
     await page.evaluate(() => window.refreshQuestions("project", "v1"));
     await page
-      .locator('.approval-dock [data-question-id="single"][data-agent-waiting="false"]')
+      .locator('.agent-chat-view-lines [data-question-id="single"][data-agent-waiting="false"]')
       .waitFor();
     await single.getByRole("button", { name: "a", exact: true }).click();
     await page
       .locator('.agent-chat-view-lines [data-question-id="single"][data-question-state="answered"]')
       .waitFor();
-    await toFront(page, "multiple");
     const multi = page.locator('[data-question-id="multiple"]');
     await multi.getByRole("button", { name: "a", exact: true }).click();
     await multi.getByRole("button", { name: "b", exact: true }).click();
     assert.equal(mutations.length, 1);
     await multi.getByRole("textbox").fill("detail");
     await multi.getByRole("textbox").press("ControlOrMeta+Enter");
-    await page.locator('.agent-chat-view-lines [data-question-id="multiple"]').waitFor();
-    await toFront(page, "dismiss");
+    await page
+      .locator(
+        '.agent-chat-view-lines [data-question-id="multiple"][data-question-state="answered"]',
+      )
+      .waitFor();
     await page
       .locator('[data-question-id="dismiss"]')
       .getByRole("button", { name: "Dismiss", exact: true })
       .click();
-    await page.locator('.agent-chat-view-lines [data-question-id="dismiss"]').waitFor();
+    await page
+      .locator(
+        '.agent-chat-view-lines [data-question-id="dismiss"][data-question-state="dismissed"]',
+      )
+      .waitFor();
     // An ended episode's last card names the turns its answer adds.
-    await toFront(page, "turns");
     const turns = page.locator('[data-question-id="turns"]');
     await turns.getByRole("spinbutton", { name: "Turns this answer adds" }).fill("4");
     await turns.getByRole("button", { name: "b", exact: true }).click();
-    await page.locator('.agent-chat-view-lines [data-question-id="turns"]').waitFor();
+    await page
+      .locator('.agent-chat-view-lines [data-question-id="turns"][data-question-state="answered"]')
+      .waitFor();
     const continued = mutations.pop();
     assert.match(continued.body.request_id, /^[0-9a-f-]{36}$/);
     assert.deepEqual(continued, {
@@ -135,7 +139,7 @@ test("chat question answers stay separate from steering and resolved cards enter
       { id: "multiple", action: "answer", body: { answer: "detail", choices: ["a", "b"] } },
       { id: "dismiss", action: "dismiss", body: {} },
     ]);
-    // Resolved cards are read-only; open cards also end the transcript now.
+    // Resolved cards are read-only.
     assert.equal(
       await page
         .locator(
@@ -180,18 +184,20 @@ test("chat question answers stay separate from steering and resolved cards enter
         steer_visible: false,
       }),
     );
-    await toFront(page, "parked");
     await page
       .locator('[data-question-id="parked"]')
       .getByRole("button", { name: "Answer and continue", exact: true })
       .waitFor();
     questions.push({ ...questions[4], question_id: "discuss", capability: "discuss" });
     await page.evaluate(() => window.refreshQuestions("project", "v4"));
-    await toFront(page, "discuss");
     const discuss = page.locator('[data-question-id="discuss"]');
     await discuss.getByRole("textbox").fill("Discuss this route");
     await discuss.getByRole("button", { name: "Answer and continue Discuss", exact: true }).click();
-    await page.locator('.agent-chat-view-lines [data-question-id="discuss"]').waitFor();
+    await page
+      .locator(
+        '.agent-chat-view-lines [data-question-id="discuss"][data-question-state="answered"]',
+      )
+      .waitFor();
     assert.deepEqual(mutations.at(-1), {
       id: "discuss",
       action: "answer",

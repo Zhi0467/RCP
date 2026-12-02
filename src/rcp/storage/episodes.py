@@ -46,6 +46,7 @@ from rcp.storage.models import (
     EpisodeWrapupRecord,
     _required_timestamp,
 )
+from rcp.storage.question_models import HUMAN_OPEN_SQL
 from rcp.storage.rows import _agent_task_control_flags
 from rcp.storage.wake_inputs import queue_wake_input
 
@@ -177,7 +178,7 @@ class EpisodeStoreMixin(StoreMixinBase):
             questions: dict[str, list[dict[str, object]]] = {key: [] for key in statuses}
             placeholders = ",".join("?" for _ in chains)
             for row in connection.execute(
-                f"SELECT question_id,owner_id,question FROM questions "
+                f"SELECT question_id,owner_id,question,choices_json,multiple,details,held_by,sent_back,shown_question,shown_details FROM questions "
                 f"WHERE owner_kind='episode' AND state='pending' AND withdrawn_readonly=0 "
                 f"AND owner_id IN ({placeholders}) ORDER BY created_at,question_id LIMIT ?",
                 (*chains, CHAT_CHILD_EPISODE_CONTEXT_LIMIT),
@@ -188,6 +189,16 @@ class EpisodeStoreMixin(StoreMixinBase):
                         {
                             "question_id": row["question_id"],
                             "question": row["question"],
+                            "choices": json.loads(row["choices_json"]),
+                            "multiple": bool(row["multiple"]),
+                            "details": row["details"],
+                            "held_by": row["held_by"],
+                            "sent_back": bool(row["sent_back"]),
+                            **{
+                                key: row[key]
+                                for key in ("shown_question", "shown_details")
+                                if row[key] is not None
+                            },
                         }
                     )
             held: dict[str, dict[str, int]] = {key: {} for key in statuses}
@@ -791,7 +802,7 @@ class EpisodeStoreMixin(StoreMixinBase):
                         f"""
                         WITH RECURSIVE attention(episode_id, project_id) AS (
                             SELECT owner_id, project_id FROM questions
-                            WHERE owner_kind='episode' AND state='pending' AND withdrawn_readonly=0
+                            WHERE owner_kind='episode' AND {HUMAN_OPEN_SQL}
                             UNION
                             SELECT episode.episode_id, episode.project_id FROM episodes AS episode
                             JOIN attention ON episode.continues_episode_id=attention.episode_id
@@ -3676,10 +3687,12 @@ def append_episode_parent_mail(
     body: str,
     created_at: str,
     sender_task_id: str | None = None,
-) -> None:
+    *,
+    message_suffix: str | None = None,
+) -> bool:
     parent = EpisodeStoreMixin._episode_started_from_chats(connection, [episode_id]).get(episode_id)
     if parent is None:
-        return
+        return False
     mode, project_id = connection.execute(
         "SELECT mode,project_id FROM episodes WHERE episode_id=?", (episode_id,)
     ).fetchone()
@@ -3689,7 +3702,8 @@ def append_episode_parent_mail(
          item_kind,source_ref,body,created_at)
         VALUES (?,?,?,?, 'chat',?,?,?,?,?)""",
         (
-            f"episode:{episode_id}:{item_kind}:{source_ref}",
+            f"episode:{episode_id}:{item_kind}:{source_ref}"
+            + (f":{message_suffix}" if message_suffix else ""),
             episode_id,
             "orchestrator" if mode == "auto_research" else "worker",
             sender_task_id,
@@ -3702,3 +3716,4 @@ def append_episode_parent_mail(
     ).rowcount
     if inserted:
         queue_wake_input(connection, project_id, "chat_mail", parent.chat_id)
+    return bool(inserted)

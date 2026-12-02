@@ -152,6 +152,23 @@ Readiness exports choices and the explicit default. Settings validates the pair,
 profiles always resolve a runtime, and task requests cannot override it. One
 profile's runtime covers all its capabilities, including Discuss and Work.
 
+Fast mode is a launch-profile boolean, defaulting to off. Thread picks persist it;
+forks retain the source turn's value, wakes follow the current chat pick, and child
+episodes inherit their initiating agent. A request that names no Fast pick follows
+its Settings profile. Profile resolution turns Fast off when the cached catalog lists
+the resolved model without fast support, so a child on such a provider still runs.
+Retry and continuation requests carry the resolved value. Missing values in saved
+profiles, old picks and old stored requests mean off, including fork-profile
+comparisons.
+
+Codex model choices advertise fast support only when their catalog lists the
+`priority` service tier. App-server start, resume and fork requests explicitly send
+`serviceTier: "priority"` when enabled and `"default"` when disabled. Exec passes the
+same choice through `-c service_tier`. Off is explicit because provider defaults may
+select the paid priority tier. Claude advertises support for every model and merges
+`fastMode: true` into its single settings JSON when enabled; account eligibility is
+reported by the provider. OpenCode and Antigravity refuse fast requests.
+
 The current profile preference applies on every invocation, even when resuming
 a native session. Tasks record the actual runtime.
 Codex app-server uses one fresh stdio process per turn, with shared local/SSH
@@ -168,30 +185,39 @@ failing the human's turn. The capability, stage and scope do not change.
 Binding it to a session would prevent configuration changes taking effect on
 resume. The prompt-delivery boundary prevents fallback from duplicating work.
 
-A branched chat's first message records the source chat's latest native session
-on its turn when that message is admitted; the **Branch this chat** action itself
-records only the origin
-([lifecycle](conversations-episodes-and-watchers.md#branch-this-chat)). The launch
-carries that fork fact separately from normal resume identity; it retains the
-source provider, model, reasoning and execution machine and uses the new chat's own stage and graph target. The source cwd is the
-one the source's own launches used (a remote stage's workspace; a local stage's
-recorded layout). The launcher validates the fork contract once (no resume, a
-source cwd, a supervised remote host) before building a command; the execution
-host prepares the fork, and provider commands receive only the session id. Like a
-resume, a fork uses the profile's current runtime. Provider profiles
-render Codex `thread/fork` (with `excludeTurns: true`) or `exec fork`, Claude
-`--resume … --fork-session`, and OpenCode `--session … --fork`. The returned
-native session must differ from the source; subsequent turns resume that new
-identity. A failed fork keeps its source binding, except for the explicit Codex
-transcript refusal recovery below.
+A branched chat pins a source turn, whose native session, cwd and execution
+machine are carried at first-message admission. Launch reads the immutable
+`native_cut_point` from that pinned row, separately from normal resume identity.
+It retains the source provider, model and reasoning, using the new conversation's
+own stage and recorded graph target. Admission and launch follow
+[Branch this chat](conversations-episodes-and-watchers.md#branch-this-chat).
 
-Before Claude launches, its session-format owner copies the source transcript
-into the new cwd's native project directory on the execution host. The source
-transcript and stage remain untouched. Once the source chat admits a newer turn,
-a carried fork is refused rather than retried (`chat_fork_source_moved`). The
-ordinary continuation prompt names the new graph target and refreshes its staged context;
-branching onto an existing target also warns that its graph may differ from the
-conversation's previous context.
+Provider events carry optional `cut_point` through both live and journal bridges.
+Consumers capture the last non-empty cut before filtering events. Only successful
+completion persists it on `graph_runs`; later correction passes replace earlier
+cuts. Claude captures top-level assistant UUIDs and adds `--resume-session-at` to
+`--resume … --fork-session`. Its execution-host transcript copy drops a partial
+last line and reuses an existing copy. Codex app-server captures the completed
+turn id and supplies `lastTurnId` to `thread/fork`. Exec records no cut and refuses
+a cut fork. Compaction turns supply no cut.
+
+OpenCode captures the last assistant part's `messageID`. For cut forks its
+session-format preparation starts an authenticated, loopback-only temporary
+server using the resolved binary and launch environment. It finds the cut,
+translates it to the successor's exclusive id and forks. Without a successor it
+forks the whole session and checks the retained message count.
+An append race deletes the incorrect child and retries once; another mismatch
+fails. The resulting session id is atomically staged for launch and reused on
+Retry. The preparation has one bounded timeout and always stops its server.
+Locally `_opencode-session-fork` runs as a controlled child process, including in
+the frozen backend; remotely the host supervisor owns it. Stop and shutdown end
+preparation before a prompt launches. Without a cut, ordinary provider fork
+arguments remain available.
+
+A child session must differ from its source. Failure before naming it preserves
+the source binding and cut for Retry, including encrypted-content refusal; refusal
+recovery never adopts the source as the child's session. After naming the child,
+normal child-session refusal handling applies.
 
 App-server usage is the change in a thread's `tokenUsage.total` between its
 pre-turn resume snapshot (zero when fresh) and active turn's final snapshot.
@@ -1036,10 +1062,19 @@ and bound to their filename.
 (which requires choices). It binds immutable origin and arguments; identical
 keys reuse a question, changed arguments fail. Its result carries `question_id`
 and `pending`, `answered`, `dismissed`, `parked` or `withdrawn`; answered includes
-text and choices, and `withdrawn` means the human answered the run's question
-that an older relay copy repeated. Fresh transport ids poll the same key under one deadline. Once any round
+text, choices, `answered_by` and any `answered_question` wording; `withdrawn`
+means the question is read-only, including retired legacy relay copies. Fresh transport ids poll the same key under one deadline. Once any round
 delivered, later transport failure stays `unknown`. At deadline the agent may
 repeat exactly or end its turn.
+
+New plain asks accept at most 300 characters in the decision and 80 per choice.
+`--details-file` reads at most 16 KiB of nonblank Markdown once through the turn's
+mailbox, including Discuss. A turn without a mailbox refuses details. Approval
+cards retain their own bodies and reject the flag. Stored/schema limits remain
+8,000 and 1,000 characters; existing keyed polls bypass creation-only checks and
+file reads. A filename joins the argument hash only when supplied. Readability
+refusals give their code, measured length and limit, directing background to the
+details file. `limits.py` owns these limits.
 
 Human chat turns, human Experiment episodes and the orchestrator may ask;
 viewer edits, workers and child Work/Experiments may not. The handler's resolved
@@ -1054,8 +1089,7 @@ and [Auto-research](auto-research-and-branch-merge.md).
 
 **Why:** The command channel already owns authentication, idempotency, events
 and delivery. Provider ask tools differ or are unavailable in unattended modes;
-a separate ask MCP server would duplicate those mechanisms. Answers are human
-input, never authority to change scope, budget or protected beliefs.
+a separate ask MCP server would duplicate those mechanisms. Answers retain human or parent provenance, never authority to change scope, budget or protected beliefs.
 
 Work and Experiment, including correction, bind their broker to the live provider
 process tree on the execution host. Prior turns cannot gain new authority;
@@ -1113,6 +1147,12 @@ compactions as `contextCompaction` items, and subagents as
 `subAgentActivity` and `collabAgentToolCall` items. Codex exec reports none of these, so its chats show
 no context. When the machine card's auto-compact value is a token count, the
 launcher adds it to the snapshot.
+
+The status snapshot also records the latest reported fast-mode state and disabled
+reason. Claude init and result events supply both; the latest report replaces the
+prior one. Codex app-server derives on/off from the thread response's service tier.
+Exec leaves the state absent because it cannot confirm the tier. These fields are
+display-only and never grant graph authority.
 
 The snapshot also keeps the turn's in-between messages: finished assistant text
 the agent acted after. The provider runtime holds the latest top-level assistant

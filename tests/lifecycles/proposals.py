@@ -72,6 +72,7 @@ from rcp.storage.question_models import QuestionRecord
 from rcp.storage.questions import QuestionStoreMixin
 from rcp.storage.restore_detachment import RestoreDetachmentStoreMixin
 from tests import test_api_questions as api_fixtures
+from tests.lifecycles.catalog import PARENT_QUESTION_WRITERS
 from tests.lifecycles.engine import RESTART, Action, Clock, Goal, Memory, Safety, Step
 
 HYP = "hyp/replanning-restores-plasticity"
@@ -333,7 +334,7 @@ class Proposals:
         insert_approval_card,
         QuestionStoreMixin.create_or_get_question,
         QuestionStoreMixin._resolve_question,
-        QuestionStoreMixin._withdraw_relayed_copies,
+        *PARENT_QUESTION_WRITERS,
         QuestionStoreMixin.claim_question_followup,
         QuestionStoreMixin.mark_question_answer_projected,
         QuestionStoreMixin.mark_question_dismissal_delivered,
@@ -354,7 +355,7 @@ class Proposals:
         "dismissed": "a card question cannot be dismissed; the route refuses plain resolution",
     }
     _DELIVERY = "answer delivery runs in reconcile_question_answers, which boot replaces"
-    _EPISODE = "episode questions belong to Experiment episodes; the episode explorer drives them"
+    _EPISODE = "episode questions are not modeled; storage and mailbox tests drive them"
     unreached_writers = {
         ApprovalCardStoreMixin.revise_approval_card: (
             "only an Experiment or Auto-research plan card is revised or parked; the Work "
@@ -363,9 +364,7 @@ class Proposals:
         QuestionStoreMixin._resolve_question: (
             "a card is answered only by its tap; the route refuses a plain answer or dismissal"
         ),
-        QuestionStoreMixin._withdraw_relayed_copies: (
-            "a relay copy is a chat question, never a card; the mailbox relay tests drive it"
-        ),
+        **PARENT_QUESTION_WRITERS,
         QuestionStoreMixin.claim_question_followup: _DELIVERY,
         QuestionStoreMixin.mark_question_answer_projected: _DELIVERY,
         QuestionStoreMixin.mark_question_dismissal_delivered: _DELIVERY,

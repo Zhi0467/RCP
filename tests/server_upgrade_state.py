@@ -431,3 +431,52 @@ def check_queued_launches(data_dir: Path) -> dict:
     assert refusal is None, refusal
     assert not effects, effects
     return {"validated": queued, "consolidation_queued": consolidation, "admitted": admitted}
+
+
+def seed_pending_chat_fork(store, project_id: str, chat_id: str, operation_id: str) -> str | None:
+    """The previous writer leaves a no-cut session and an unsent fork for upgrade."""
+    with store.connection() as connection:
+        if (
+            connection.execute("SELECT 1 FROM sqlite_master WHERE name='chat_forks'").fetchone()
+            is None
+        ):
+            return None
+        row = connection.execute(
+            "SELECT request_json, graph_target_json FROM graph_runs WHERE operation_id=?",
+            (operation_id,),
+        ).fetchone()
+        request = json.loads(row[0])
+        request.update(provider="codex", model="", reasoning="medium", run_on="backend")
+        connection.execute(
+            "UPDATE graph_runs SET request_json=?, native_session_id=? WHERE operation_id=?",
+            (json.dumps(request), f"upgrade-session-{operation_id}", operation_id),
+        )
+        fork_id = str(uuid.uuid4())
+        target = json.loads(row[1])
+        record = {
+            "project_id": project_id,
+            "chat_id": fork_id,
+            "graph_target": target,
+            "kind": "project_chat",
+            "node_id": None,
+            "created_at": store.now(),
+            "origin": {
+                "source_chat_id": chat_id,
+                "source_operation_id": operation_id,
+                "source_graph_target": target,
+                "source_title": "Upgrade source turn",
+                "provider": "codex",
+                "model": "",
+                "reasoning": "medium",
+                "run_on": "backend",
+            },
+        }
+        connection.execute(
+            "INSERT INTO chat_forks(project_id,chat_id,record_json) VALUES(?,?,?)",
+            (project_id, fork_id, json.dumps(record)),
+        )
+        connection.execute(
+            "INSERT INTO chat_display(project_id,chat_id,title) VALUES(?,?,?)",
+            (project_id, fork_id, "Upgrade source turn"),
+        )
+        return fork_id

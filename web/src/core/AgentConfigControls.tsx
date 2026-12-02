@@ -5,6 +5,7 @@ import {
   LockKeyhole,
   RefreshCw,
   TriangleAlert,
+  Zap,
 } from "lucide-react";
 import { useState, type ReactNode, type Ref } from "react";
 import {
@@ -89,6 +90,7 @@ export function profileRunConfig(profile: AgentProfile, baseMachine: string): Ag
     provider: profile.provider,
     model: profile.model,
     reasoning: profile.reasoning,
+    fast: profile.fast ?? false,
     run_on: baseMachine,
   };
 }
@@ -152,6 +154,9 @@ export function AgentConfigChip({
       <span className="agent-config-chip-text">
         {[providerName, shownModel, effort].filter(Boolean).join(" · ")}
       </span>
+      {value.fast ? (
+        <Zap className="agent-config-chip-fast" size={12} aria-label="Fast" data-fast-mode="on" />
+      ) : null}
       {optionCount ? <strong className="agent-config-chip-count">{optionCount}</strong> : null}
       {readiness === undefined ? (
         <LoaderCircle className="spin" size={12} aria-label="Checking provider" />
@@ -261,6 +266,7 @@ export function AgentConfigControls({
                   providerModels(project, value.run_on, event.target.value),
                   event.target.value,
                   value.reasoning,
+                  value.fast,
                 ),
               );
               // The runtime belongs to the provider, so it moves with it. Only
@@ -301,7 +307,9 @@ export function AgentConfigControls({
           <select
             value={shownModel}
             disabled={locked}
-            onChange={(event) => update(modelChange(models, event.target.value, value.reasoning))}
+            onChange={(event) =>
+              update(modelChange(models, event.target.value, value.reasoning, value.fast))
+            }
           >
             {!shownModel && <option value="" disabled />}
             {modelChoices.map(({ id, label }) => (

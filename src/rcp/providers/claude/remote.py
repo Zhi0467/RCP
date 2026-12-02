@@ -69,7 +69,16 @@ class ClaudeSessionFormat(SessionFormat):
     default_thread_source = "user"
     default_source_kind = "claude"
 
-    def prepare_session_fork(self, *, source_session_id: str, source_cwd: Path, cwd: Path) -> None:
+    def prepare_session_fork(
+        self,
+        *,
+        source_session_id: str,
+        source_cwd: Path,
+        cwd: Path,
+        cut: str | None = None,
+        binary: str | None = None,
+        environment: dict[str, str] | None = None,
+    ) -> None:
         # Claude resolves --resume within the current project directory. Copy
         # the transcript, never move it or launch from the source stage.
         uuid.UUID(source_session_id)
@@ -106,6 +115,17 @@ class ClaudeSessionFormat(SessionFormat):
         try:
             with source.open("rb") as reader, temporary.open("xb") as writer:
                 shutil.copyfileobj(reader, writer)
+            with temporary.open("r+b") as snapshot:
+                last_offset = 0
+                last_line = b""
+                for line in snapshot:
+                    last_offset = snapshot.tell() - len(line)
+                    last_line = line
+                if last_line and not last_line.endswith(b"\n"):
+                    try:
+                        json.loads(last_line)
+                    except (ValueError, UnicodeDecodeError):
+                        snapshot.truncate(last_offset)
             temporary.replace(target)
         finally:
             temporary.unlink(missing_ok=True)

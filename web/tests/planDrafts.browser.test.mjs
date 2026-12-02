@@ -3,7 +3,7 @@ import test from "node:test";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
-test("plan edits survive stack navigation and are sent by question id", async () => {
+test("edits on two plan cards in one chat stay apart and are sent by question id", async () => {
   const server = await createServer({
     root: new URL("..", import.meta.url).pathname,
     logLevel: "silent",
@@ -19,24 +19,23 @@ test("plan edits survive stack navigation and are sent by question id", async ()
     await page.goto(
       `http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/planDrafts.html`,
     );
-    await page.getByRole("button", { name: "Edit handoff", exact: true }).click();
-    await page.getByRole("textbox", { name: "Handoff", exact: true }).fill("Edited study goal");
-    await page.getByRole("spinbutton", { name: "Turn limit", exact: true }).fill("12");
-    await page.getByRole("button", { name: /^Experiment agent:/ }).click();
-    await page.locator(".agent-config-fields select").first().selectOption("claude");
-    await page.getByRole("button", { name: "Next card", exact: true }).click();
-    await page.getByRole("button", { name: "Edit instruction", exact: true }).click();
-    await page
+    const study = page.locator('[data-task-card="q0"]');
+    const explore = page.locator('[data-task-card="q1"]');
+    await study.getByRole("button", { name: "Edit handoff", exact: true }).click();
+    await study.getByRole("textbox", { name: "Handoff", exact: true }).fill("Edited study goal");
+    await study.getByRole("spinbutton", { name: "Turn limit", exact: true }).fill("12");
+    await study.getByRole("button", { name: /^Experiment agent:/ }).click();
+    await study.locator(".agent-config-fields select").first().selectOption("claude");
+    await explore.getByRole("button", { name: "Edit instruction", exact: true }).click();
+    await explore
       .getByRole("textbox", { name: "Starting instruction", exact: true })
       .fill("Edited exploration");
-    await page.getByRole("spinbutton", { name: "Turn limit", exact: true }).fill("9");
-    await page.getByRole("button", { name: /^Orchestrator agent:/ }).click();
-    await page.locator(".agent-config-fields select").first().selectOption("claude");
-    await page.getByRole("button", { name: "Previous card", exact: true }).click();
-    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await explore.getByRole("spinbutton", { name: "Turn limit", exact: true }).fill("9");
+    await explore.getByRole("button", { name: /^Orchestrator agent:/ }).click();
+    await explore.locator(".agent-config-fields select").first().selectOption("claude");
+    await study.getByRole("button", { name: "Start", exact: true }).click();
     await page.waitForFunction(() => window.planDecisions.length === 1);
-    await page.getByRole("button", { name: "Next card", exact: true }).click();
-    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await explore.getByRole("button", { name: "Start", exact: true }).click();
     await page.waitForFunction(() => window.planDecisions.length === 2);
     const sent = await page.evaluate(() => window.planDecisions);
     assert.equal(sent[0].id, "q0");

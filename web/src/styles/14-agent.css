@@ -134,7 +134,7 @@
 .thread-row [role="option"] time.live {
   color: var(--slate);
 }
-.thread-row [role="option"].has-unread time:not(.live) {
+.thread-row:not(.is-branch) [role="option"].has-unread time:not(.live) {
   background: var(--teal);
   color: var(--accent-ink);
   font-weight: 800;
@@ -351,10 +351,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.question-header .approval-later {
-  font-size: 12px;
-  padding: 2px 4px;
-}
 
 /* ---------- Agent view lines ---------- */
 /* One reading column shared by every turn, card and the composer; its gutter
@@ -368,7 +364,6 @@
 .chat-dock.workspace .agent-chat-view-line,
 .chat-dock.workspace .agent-chat-view-lines > .question-card,
 .chat-dock.workspace .approval-card,
-.chat-dock.workspace .approval-stack,
 .chat-dock.workspace .approval-quiet {
   max-width: var(--thread-column);
 }
@@ -394,11 +389,24 @@
 .chat-dock.workspace .agent-chat-view-line:has(.chat-turn-details) {
   position: relative;
 }
-.chat-dock.workspace .chat-answer-annotations:has(> .chat-turn-details) {
+.chat-dock.workspace .agent-chat-view-line.agent:has(> .chat-line-time),
+.chat-dock.workspace .agent-chat-view-line.agent:has(> .chat-answer-annotations > *) {
+  margin-bottom: 40px;
+}
+.chat-dock.workspace .chat-answer-annotations:has(> .chat-turn-details),
+.chat-dock.workspace .chat-answer-annotations:has(> .chat-turn-branch-anchor) {
+  gap: 6px;
   margin: 0;
   position: absolute;
   right: 3px;
   top: calc(100% + 1px);
+}
+.chat-dock.workspace .chat-answer-annotation-button.chat-turn-branch {
+  clip-path: none;
+  height: auto;
+  padding: 2px;
+  position: static;
+  width: auto;
 }
 .chat-dock.workspace .chat-answer-annotation-button.chat-turn-details {
   clip-path: none;
@@ -412,6 +420,19 @@
 .chat-dock.workspace .chat-answer-annotation-button.chat-turn-details:focus-visible {
   opacity: 1;
   pointer-events: auto;
+}
+@media (hover: hover) and (min-width: 561px) {
+  .chat-dock.workspace .chat-answer-annotation-button.chat-turn-branch {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.16s ease;
+  }
+  .chat-dock.workspace .agent-chat-view-line:hover .chat-turn-branch,
+  .chat-dock.workspace .agent-chat-view-line:focus-within .chat-turn-branch,
+  .chat-dock.workspace .chat-turn-branch[aria-expanded="true"] {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 @media (hover: hover) {
   .chat-dock.workspace .agent-chat-view-line:hover .chat-turn-details,
@@ -855,17 +876,6 @@
   font-weight: 500;
 }
 
-.approval-later {
-  background: none;
-  border: 0;
-  border-radius: 6px;
-  color: var(--muted);
-  font-size: var(--type-sm);
-  padding: 6px 10px;
-}
-.approval-later:hover {
-  color: var(--ink);
-}
 .approval-details dl.approval-prose > div {
   display: grid;
   gap: 2px;
@@ -1147,53 +1157,7 @@ button.approval-head {
   text-align: right;
 }
 
-/* A stack shows its front card with two offset edges behind it. */
-.approval-stack {
-  margin: 0 auto 24px;
-  max-width: 820px;
-  width: 100%;
-}
-.approval-stack .approval-card,
-.approval-stack .approval-quiet {
-  margin: 0;
-}
-.approval-stack[data-held] .approval-stack-front {
-  padding: 0 12px 12px 0;
-}
-.approval-stack[data-held]:not([data-stacked]) .approval-stack-nav {
-  visibility: hidden;
-}
-.approval-stack[data-stacked] .approval-stack-front > * {
-  box-shadow:
-    6px 6px 0 -1px var(--surface),
-    6px 6px 0 0 color-mix(in srgb, var(--mustard) 45%, transparent),
-    12px 12px 0 -1px var(--surface),
-    12px 12px 0 0 color-mix(in srgb, var(--mustard) 22%, transparent);
-}
-.approval-stack-nav {
-  align-items: center;
-  color: var(--muted);
-  display: flex;
-  font-size: var(--type-xs);
-  font-variant-numeric: tabular-nums;
-  gap: 6px;
-  justify-content: flex-end;
-  margin: 0 12px 6px 0;
-}
-.approval-stack-nav button {
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  color: inherit;
-  display: grid;
-  height: 26px;
-  place-items: center;
-  width: 26px;
-}
-.approval-stack-nav button:hover {
-  color: var(--ink);
-}
-/* A folded stack or an out-of-date card: one quiet line as wide as a card. */
+/* An out-of-date card: one quiet line as wide as a card. */
 .approval-quiet {
   align-items: center;
   animation: agent-pop-in 0.18s ease-out;
@@ -1221,69 +1185,6 @@ button.approval-head {
   font-weight: 600;
   text-decoration: none;
 }
-.approval-fold:hover {
-  color: var(--ink);
-}
-/* Pip's dock: the member's open cards, directly above the composer. */
-.approval-dock {
-  margin: 0 auto 10px;
-  max-height: 45vh;
-  overflow-y: auto;
-  width: min(var(--thread-column, 820px), calc(100% - 36px));
-}
-.approval-dock .approval-card,
-.approval-dock .approval-stack,
-.approval-dock .approval-quiet {
-  margin: 0 0 8px;
-  max-width: none;
-}
-.approval-dock .approval-stack .approval-card,
-.approval-dock .approval-stack .approval-quiet,
-.approval-dock .approval-stack .question-card {
-  margin: 0;
-}
-.approval-dock .question-card {
-  grid-template-columns: minmax(0, 1fr);
-}
-.approval-dock .question-header > :not(.question-origin) {
-  flex: none;
-}
-.approval-dock > .approval-card:not([data-state="pending"], [data-state="failed"]) {
-  animation:
-    agent-pop-in 0.18s ease-out,
-    approval-dock-leave 0.3s ease-in 2.5s forwards;
-  overflow: hidden;
-}
-.approval-dock:not(
-  :has(
-    > .approval-stack,
-    > .approval-fold,
-    > .approval-card[data-state="pending"],
-    > .approval-card[data-state="failed"]
-  )
-) {
-  animation: approval-dock-settle 0.3s ease-in 2.5s forwards;
-}
-@keyframes approval-dock-leave {
-  from {
-    max-height: 240px;
-  }
-  to {
-    border-width: 0;
-    margin-bottom: 0;
-    max-height: 0;
-    opacity: 0;
-    padding-bottom: 0;
-    padding-top: 0;
-    visibility: hidden;
-  }
-}
-@keyframes approval-dock-settle {
-  to {
-    margin-bottom: 0;
-  }
-}
-
 /* What waits for a project thread: one quiet line each, in the dock's column.
    Each line grows in and collapses out, so the transcript above never jumps. */
 .thread-queue {
@@ -1420,6 +1321,46 @@ button.approval-head {
   color: var(--accent-ink);
 }
 
+/* A finished turn's branch icon opens a one-item card above it, over its own answer. */
+.chat-turn-branch-anchor {
+  display: inline-flex;
+  position: relative;
+}
+.chat-answer-annotation-button.chat-turn-branch[aria-expanded="true"] {
+  color: var(--ink);
+}
+.turn-branch-menu {
+  animation: agent-pop-in 0.16s ease-out;
+  bottom: calc(100% + 4px);
+  right: -3px;
+  top: auto;
+  white-space: nowrap;
+  z-index: 20;
+}
+.turn-branch-error {
+  color: var(--coral);
+  font-size: var(--type-2xs);
+  margin: 2px 10px 4px;
+  max-width: min(260px, calc(100vw - 64px));
+  white-space: normal;
+}
+
+/* A place's branch threads sit indented under its original. */
+.thread-row.is-branch {
+  padding-left: 18px;
+}
+.thread-row .graph-branch {
+  align-items: center;
+  display: inline-flex;
+  font-family: var(--mono);
+  font-size: var(--type-3xs);
+  gap: 3px;
+  max-width: 100%;
+  overflow: hidden;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
 /* ---------- Inside a project: your thread, roomy, with the team list one press away ---------- */
 .your-thread-row [role="option"] {
   border-color: var(--cobalt);
@@ -1458,9 +1399,6 @@ button.approval-head {
   .approval-actions .button[aria-busy="true"]::after {
     animation: none;
   }
-  .approval-dock > .approval-card:not([data-state="pending"], [data-state="failed"]) {
-    animation: approval-dock-leave 0.01s 2.5s forwards;
-  }
   .thread-queue-row {
     animation: none;
   }
@@ -1473,10 +1411,7 @@ button.approval-head {
   .agent-mode .landing-main {
     width: 100%;
   }
-  .approval-dock .question-header {
-    flex-wrap: wrap;
-  }
-  .approval-dock .question-origin {
+  .question-origin {
     flex: 1 1 100%;
   }
   /* Title, toggle, settings, and account share one line; an open project tab
@@ -1549,10 +1484,6 @@ button.approval-head {
   .approval-card {
     padding: 12px;
   }
-  .approval-dock {
-    margin: 0 16px 8px;
-    width: calc(100% - 32px);
-  }
   .thread-queue {
     margin: 0 16px;
     width: calc(100% - 32px);
@@ -1567,15 +1498,8 @@ button.approval-head {
     min-height: 44px;
     min-width: 44px;
   }
-  .approval-later {
-    min-height: 44px;
-  }
-  .approval-stack-nav button {
-    height: 44px;
-    width: 44px;
-  }
   .approval-card[data-state="pending"] .question-state,
-  .approval-dock .question-card .question-state {
+  .question-card:has(.question-origin) .question-state {
     display: none;
   }
   .approval-card.episode-run-card .question-state,

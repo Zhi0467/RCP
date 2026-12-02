@@ -138,10 +138,13 @@ def answered_question_part(store: AppStore, question: QuestionRecord) -> str:
 
 
 def _entry(item: QuestionRecord, card: dict[str, object] | None) -> dict[str, object]:
+    from rcp.runs.questions import answer_provenance
+
     entry: dict[str, object] = {
         "question_id": item.question_id,
         "key": item.key,
         "state": item.state,
+        **answer_provenance(item),
         "question": item.question,
         "choices": item.choices,
         "multiple": item.multiple,

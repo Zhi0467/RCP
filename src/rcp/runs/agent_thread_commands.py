@@ -35,7 +35,12 @@ from rcp.regular_file_reader import RegularFileTooLargeError, read_local_regular
 from rcp.runs.agent_names import DEFAULT_AGENT_NAMES
 from rcp.runs.provider_login import AdmissionRefused, auth_retry_candidates
 from rcp.storage import AgentTaskAdmissionConflict, AgentTaskRecord, AppStore
-from rcp.storage.agent_threads import AgentHandoffRecord, AgentThreadRecord, bound_thread
+from rcp.storage.agent_threads import (
+    AgentHandoffRecord,
+    AgentThreadRecord,
+    ThreadAgentPick,
+    bound_thread,
+)
 from rcp.turn_outcomes import TurnOutcome
 
 logger = logging.getLogger(__name__)
@@ -313,7 +318,7 @@ _SOURCE_REFUSAL = "source_turn_"
 _TRANSIENT_DELIVERY = (AgentTaskAdmissionConflict, AdmissionRefused, OSError, RuntimeError)
 
 
-def thread_agent(store: AppStore, thread: AgentThreadRecord) -> dict[str, str | None]:
+def thread_agent(store: AppStore, thread: AgentThreadRecord) -> ThreadAgentPick:
     """One place resolves the agent a thread's turn runs: its stored pick, else the default.
 
     An empty result leaves a project thread on its project's Settings Work profile.
@@ -328,11 +333,13 @@ def thread_agent(store: AppStore, thread: AgentThreadRecord) -> dict[str, str | 
         provider=pick.get("provider"),
         model=pick.get("model"),
         reasoning=pick.get("reasoning"),
+        fast=bool(pick.get("fast", False)),
     )
     return {
         "provider": profile.provider,
         "model": profile.model,
         "reasoning": profile.reasoning,
+        "fast": profile.fast,
         "run_on": BACKEND_MACHINE_ID,
     }
 
@@ -343,14 +350,24 @@ def _optional_text(value: object) -> str | None:
 
 def sent_thread_agent(
     store: AppStore, thread: AgentThreadRecord, sent: Mapping[str, object]
-) -> dict[str, str | None]:
+) -> ThreadAgentPick:
     """A send that carries a pick makes it the thread's agent; admission checks it."""
+    fork = store.pending_chat_fork_profile(thread.project_id or store.space_id, thread.thread_id)
+    if fork is not None:
+        return {
+            "provider": _optional_text(fork.get("provider")),
+            "model": _optional_text(fork.get("model")),
+            "reasoning": _optional_text(fork.get("reasoning")),
+            "fast": bool(fork.get("fast")),
+            "run_on": _optional_text(fork.get("run_on")),
+        }
     if isinstance(sent.get("provider"), str):
         store.set_agent_thread_pick(
             thread.thread_id,
             provider=str(sent["provider"]),
             model=_optional_text(sent.get("model")),
             reasoning=_optional_text(sent.get("reasoning")),
+            fast=bool(sent.get("fast", False)),
             run_on=_optional_text(sent.get("run_on")),
         )
         thread = store.agent_thread(thread.thread_id) or thread
@@ -365,6 +382,7 @@ def store_thread_pick(
     provider: str,
     model: str | None = None,
     reasoning: str | None = None,
+    fast: bool = False,
     run_on: str | None = None,
     wait_for_sign_in: bool = False,
 ) -> None:
@@ -373,7 +391,10 @@ def store_thread_pick(
     A member's own pick may name a provider that is not signed in yet
     (`wait_for_sign_in`): it is kept, the picker shows the provider's readiness,
     and a launch is checked when it runs. An agent's handoff pick must run now.
+    A branch keeps its source turn's profile until its first turn runs.
     """
+    if store.pending_chat_fork_profile(thread.project_id or store.space_id, thread.thread_id):
+        raise ValueError("A branch runs its first turn with its source turn's agent.")
     if thread.project_id is None:
         run_on = BACKEND_MACHINE_ID
     else:
@@ -397,7 +418,12 @@ def store_thread_pick(
                     f"{provider} cannot run that pick on this project's machine: {exc.reason}"
                 ) from exc
     store.set_agent_thread_pick(
-        thread.thread_id, provider=provider, model=model, reasoning=reasoning, run_on=run_on
+        thread.thread_id,
+        provider=provider,
+        model=model,
+        reasoning=reasoning,
+        fast=fast,
+        run_on=run_on,
     )
 
 
@@ -818,6 +844,7 @@ def _project_delivered_handoff_messages(store: AppStore, catalog: ProjectCatalog
                             "provider": request.provider,
                             "model": request.model,
                             "reasoning": request.reasoning,
+                            "fast": bool(request.fast),
                             "executionMachine": request.run_on,
                         }
                     ],

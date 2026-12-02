@@ -1,5 +1,10 @@
 import { useAgentUpcoming } from "../agents/useAgentUpcoming";
-import { queueThreadTurn, removeQueuedTurn, threadPath } from "../agents/agentThreadsApi";
+import {
+  queueThreadTurn,
+  removeQueuedTurn,
+  setThreadArchived,
+  threadPath,
+} from "../agents/agentThreadsApi";
 import {
   AgentWindowTranscript,
   InlineTaskProgress,
@@ -14,7 +19,7 @@ import { AgentWindowLines } from "../agentWindow/AgentWindowLines";
 import type { AgentWindowScroll } from "../agentWindow/useAgentWindowScroll";
 import { projectAgentWindowEndpoints } from "../agentWindow/agentWindowEndpoints";
 import { ProviderSwitchHint } from "./ProviderSwitchHint";
-import { ChatBranchPicker, ChatOriginLink } from "./ChatBranchPicker";
+import { ChatOriginLink } from "./ChatOriginLink";
 import { ChatComposer, ComposerField } from "./ChatComposer";
 import { AgentPane, useAgentPaneLayout, useChatArtifacts } from "./AgentPane";
 import { ChatHeaderMenu, type ChatHeaderAction } from "./ChatHeaderMenu";
@@ -22,7 +27,7 @@ import { LimitTaskRow } from "../agents/LimitTaskRow";
 import { LimitResumeToggle } from "./LimitResumeToggle";
 import { AgentHeader, AgentPickRow } from "./AgentHeader";
 import type { ChatAgentSetup, ChatOrigin } from "../core/types";
-import { MAIN_GRAPH, sameGraphTarget } from "../core/graphTarget";
+import { MAIN_GRAPH, projectViewHash, sameGraphTarget } from "../core/graphTarget";
 import { EpisodePlanDraftProvider } from "../agents/EpisodePlanCard";
 import { isPlanCardQuestion, planCardAction, planGraphTarget } from "../agents/experimentPlanModel";
 import { TaskCard, TaskCardRow } from "../agents/TaskCard";
@@ -37,19 +42,17 @@ import {
 import { flyToPane } from "./paneFlight";
 import {
   AgentCardsUnavailable,
-  ApprovalCardStack,
-  askedCardKey,
-  dockStackCards,
-  ownQuestionCardKey,
-  proposalCardKey,
+  askedChatCard,
+  ChatCardView,
+  proposalChatCard,
+  relayedChatCards,
   useAgentCards,
-  type StackCard,
 } from "../agents/ApprovalCardStack";
+import { AskedApprovalCard } from "../agents/ApprovalCard";
 import { useComposerAttachments } from "./composerAttachments";
 import { referenceDraftKey } from "../core/projectReferences";
 import { QuestionCard } from "./QuestionCard";
 import { useQuestions } from "./useQuestions";
-import { questionIsOpen } from "./questions";
 import { ExternalJobRow } from "../experiments/ExternalJobRow";
 import {
   CalendarClock,
@@ -79,10 +82,10 @@ import {
 import {
   api,
   ApiError,
+  branchChat,
   loadServiceConnections,
   loadConnectionModels,
   setChatTitle,
-  setChatArchived,
   transcribeAudio,
 } from "../core/api";
 import {
@@ -94,7 +97,7 @@ import {
   resumablePausedChatTask,
   stoppedByMember,
 } from "../agents/agentTasks";
-import { handoffReport, localClock } from "../agents/agentThreadModel";
+import { agentThreadHash, handoffReport, localClock } from "../agents/agentThreadModel";
 import { useAgentThread } from "../agents/useAgentThread";
 import { AgentThreadWelcome } from "../agents/AgentThreadWelcome";
 import {
@@ -117,7 +120,6 @@ import {
   type ConversationTurnSubmission,
   type StartConversationTask,
 } from "./chatWorkspace";
-import { SmoothHeight } from "../ui/SmoothHeight";
 import { arrowScrollsTranscript, returnSends } from "../ui/composerKeys";
 import { replaceTextSpan } from "./chatInput";
 import { useReplyComments } from "./ReplyComments";
@@ -172,7 +174,6 @@ import type {
   AgentTask,
   AgentThread,
   ChatMessage,
-  ProposalCardView,
   SteerRequest,
   GraphNode,
   GraphTargetRef,
@@ -183,6 +184,7 @@ import type {
   WorktreeIntegrationOption,
 } from "../core/types";
 import { launchProviderReady, profileRunConfig } from "../core/AgentConfigControls";
+import { FastToggle, runnableConfig } from "./fastToggle";
 import { useSkillPicker } from "../core/SkillPicker";
 import { EMPTY_SKILL_SELECTION, skillInvocationFields } from "../core/skillPickerModel";
 import { AgentStatusStrip } from "./AgentStatusStrip";
@@ -204,8 +206,6 @@ interface Props {
   header?: ReactNode;
   /** Chat actions the host adds to the header menu, before New session. */
   headerActions?: readonly ChatHeaderAction[];
-  /** Controls the host adds to the header menu after its actions. */
-  headerMenuItems?: ReactNode;
   headerState?: string;
   tasks?: AgentTask[];
   watchers?: WatcherRecord[];
@@ -257,6 +257,10 @@ interface Props {
   headerTools?: ReactNode;
   /** The space voice agent; it takes the mic in place of dictation. */
   voice?: VoiceAgent | null;
+  /** Reloads the member's thread list, so a new branch is listed before it opens. */
+  reloadThreads?: () => Promise<unknown>;
+  /** Archives or restores this branch thread; the host's list owns where the view goes. */
+  onArchive?: (archived: boolean) => Promise<void>;
 }
 
 export { pendingTurnShownByHistory } from "../agentWindow/useAgentWindowLines";
@@ -317,7 +321,13 @@ const SYSTEM_DICTATION_ELSEWHERE =
 const NO_NODES: Readonly<Record<string, GraphNode>> = {};
 
 const NO_TASKS: AgentTask[] = [];
-const BLANK_CONFIG: AgentRunConfig = { provider: "", model: "", reasoning: "", run_on: "" };
+const BLANK_CONFIG: AgentRunConfig = {
+  provider: "",
+  model: "",
+  reasoning: "",
+  fast: false,
+  run_on: "",
+};
 
 export function AgentChatView({
   project: requestedProject = null,
@@ -329,7 +339,6 @@ export function AgentChatView({
   conversationTitle,
   header,
   headerActions = NO_HEADER_ACTIONS,
-  headerMenuItems,
   headerState,
   tasks = NO_TASKS,
   watchers: hostWatchers = EMPTY_WATCHERS,
@@ -370,6 +379,8 @@ export function AgentChatView({
   leading,
   headerTools,
   voice = null,
+  reloadThreads,
+  onArchive,
 }: Props) {
   const chatLinesRef = useRef<HTMLDivElement | null>(null);
   const scroll = useRef<AgentWindowScroll>(null);
@@ -475,17 +486,24 @@ export function AgentChatView({
     chatId: string;
     config: AgentRunConfig;
   } | null>(null);
+  const shownOrigin = origin ?? feed?.origin ?? null;
   const pendingFork = Boolean(
-    origin?.pending &&
+    shownOrigin?.pending &&
     !relatedTasks.some((task) => task.native_session_id) &&
     !historyMessages.some((message) => message.native_session_id),
   );
-  const config = useMemo(
+  const picked = useMemo(
     () =>
       configOverride?.chatId === chatId
         ? { ...configOverride.config, run_on: derivedConfig.run_on }
         : derivedConfig,
     [chatId, configOverride, derivedConfig],
+  );
+  const effectiveModel =
+    profile && picked.provider === profile.provider ? profile.effective_model : "";
+  const config = useMemo(
+    () => runnableConfig(configSource, picked, effectiveModel),
+    [configSource, picked, effectiveModel],
   );
   const worktreeRepositories = project ? worktreeRepositoryChoices(project, config.run_on) : [];
   const [worktreeRepositoryPick, setWorktreeRepositoryPick] = useState<{
@@ -611,61 +629,25 @@ export function AgentChatView({
   const relayedPlans = cards.plans.filter(
     (question) => !ownQuestionIds.has(question.question_id) && question.owner_id !== chatId,
   );
-  const shownInDock = new Set([
-    ...cards.asked.map((question) => question.question_id),
-    ...(cards.loading
-      ? questionState.questions.flatMap((question) =>
-          question.card && !isPlanCardQuestion(question) && question.state === "pending"
-            ? [question.question_id]
-            : [],
-        )
-      : []),
-  ]);
   const openPlanIds = [...questionState.questions, ...relayedPlans].flatMap((question) =>
     isPlanCardQuestion(question) && taskCardView(question.card).open ? [question.question_id] : [],
   );
   const relayed = feed?.cardsRelayed ?? false;
-  const proposalStackCard = (view: ProposalCardView): StackCard => ({
-    kind: "proposal",
-    key: proposalCardKey(view),
-    view,
-    decided: cards.decisionOf(view),
-    showProject: relayed,
-  });
-  const askedStackCard = (question: AgentQuestion, projectName: string | null): StackCard => ({
-    kind: "asked",
-    key: askedCardKey(question),
-    question,
-    projectName,
-  });
-  const runsNeedingMember = cards.episodes.filter((run) => run.episode.presentation.needs_you);
-  const ownQuestionCards: StackCard[] = questionApiBase
-    ? questionState.questions
-        .filter(
-          (question) => questionIsOpen(question) && !question.card && !question.withdrawn_readonly,
-        )
-        .map((question) => ({
-          kind: "own-question",
-          key: ownQuestionCardKey(question),
-          question,
-          apiBase: questionApiBase,
-          continueChat:
-            !readOnly && !questionEpisodeId && question.state === "parked" && !relatedActive,
-        }))
-    : [];
-  const dockCards: StackCard[] = [
-    ...cards.proposals.filter((view) => !view.stale).map(proposalStackCard),
-    ...cards.asked.map((question) =>
-      askedStackCard(question, relayed ? question.project_name : null),
-    ),
-    ...ownQuestionCards,
-    ...dockStackCards(relayedPlans, runsNeedingMember, [
-      ...cards.episodes
-        .filter((run) => !runsNeedingMember.includes(run))
-        .flatMap((run) => run.questions),
-      ...cards.questions,
-    ]),
+  const readsOwnQuestions = !feed || Boolean(feed.thread.project_id);
+  const chatCards = [
+    ...cards.proposals.filter((view) => !view.stale).map((view) => proposalChatCard(view, relayed)),
+    ...cards.asked
+      .filter((question) => !readsOwnQuestions || question.owner_id !== chatId)
+      .map((question) => askedChatCard(question, relayed ? question.project_name : null)),
+    ...relayedChatCards(relayedPlans, cards.episodes, cards.questions),
   ];
+  const cardsShape = [
+    cards.unread,
+    ...chatCards.map(
+      (card) =>
+        `${card.key}:${card.kind === "proposal" ? "" : card.kind === "run" ? card.run.episode.presentation.phase : card.question.state}`,
+    ),
+  ].join("\n");
   const pane = agentPaneContent(cards.episodes, questionState.questions, chatArtifacts);
   const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const scrollToCard = (selector: string): boolean => {
@@ -1460,6 +1442,7 @@ export function AgentChatView({
                 ? {
                     provider: submission.config.provider,
                     ...(submission.config.model ? { model: submission.config.model } : {}),
+                    fast: submission.config.fast,
                     ...(submission.config.reasoning
                       ? { reasoning: submission.config.reasoning }
                       : {}),
@@ -1657,8 +1640,6 @@ export function AgentChatView({
     </button>
   );
 
-  const effectiveModel =
-    profile && config.provider === profile.provider ? profile.effective_model : "";
   const hasHistory = relatedTasks.length > 0 || Boolean(historyMessages?.length);
   const renameTitle = feed
     ? feed.rename
@@ -1670,9 +1651,20 @@ export function AgentChatView({
     else setConfigOverride({ chatId, config: next });
   };
 
-  const archiveThread = async (value: boolean) => {
-    await setChatArchived(apiBase, chatId, value);
-    if (feed) onThreadChanged?.({ ...feed.thread, archived: value });
+  const archiveThread =
+    onArchive ??
+    (async (value: boolean) => {
+      await setThreadArchived(chatId, value);
+      if (feed) onThreadChanged?.({ ...feed.thread, archived: value });
+    });
+  const branchTurn = async (operationId: string, requestId: string) => {
+    const branched = await branchChat(chatId, operationId, requestId);
+    await reloadThreads?.();
+    window.location.hash = project
+      ? projectViewHash(project.id, branched.graph_target, "chats", {
+          chatId: branched.chat_id,
+        })
+      : agentThreadHash(branched.chat_id);
   };
 
   const headerChips = (
@@ -1707,7 +1699,7 @@ export function AgentChatView({
       actions={[
         ...(renameTitle ? [{ label: "Rename", onSelect: () => setRenaming(true) }] : []),
         ...headerActions,
-        ...(feed && project
+        ...(feed && !feed.thread.is_default
           ? [
               {
                 label: isArchived ? "Restore" : "Archive",
@@ -1721,15 +1713,13 @@ export function AgentChatView({
           : []),
       ]}
     >
-      {headerMenuItems}
-      {feed && project && !isArchived && (
-        <ChatBranchPicker
-          projectId={project.id}
-          chatId={chatId}
-          graphTarget={graphTarget}
-          disabled={relatedActive || !sessionId}
-        />
-      )}
+      <FastToggle
+        source={configSource}
+        config={config}
+        effectiveModel={effectiveModel}
+        disabled={readOnly || pendingFork}
+        pick={pickConfig}
+      />
       {feed ? (
         <div className="chat-browser-control">
           <BrowserToggle
@@ -2038,6 +2028,7 @@ export function AgentChatView({
         linesRef={chatLinesRef}
         transcript={transcript}
         questions={questionState.questions}
+        cards={cardsShape}
         scroll={scroll}
       >
         {feed && feed.messages === null && !feed.loadError && (
@@ -2068,7 +2059,9 @@ export function AgentChatView({
             }}
           />
         )}
-        {origin && project && <ChatOriginLink projectId={project.id} origin={origin} />}
+        {shownOrigin && (project || feed) && (
+          <ChatOriginLink projectId={project?.id ?? null} origin={shownOrigin} />
+        )}
         <AgentWindowTranscript
           transcript={shownLines}
           replyLinkGraphTarget={
@@ -2090,28 +2083,38 @@ export function AgentChatView({
           continuedTaskIds={continuedTaskIds}
           latestGraphReceiptLineIds={latestGraphReceiptLineIds}
           renderQuestion={(question) =>
-            questionApiBase ? (
+            question.card ? (
+              <AskedApprovalCard
+                question={question}
+                card={question.card}
+                projectName={feed?.thread.project_name ?? null}
+                onResolved={cardsChanged}
+              />
+            ) : questionApiBase ? (
               <QuestionCard
                 question={question}
                 apiBase={questionApiBase}
-                onResolved={questionState.refresh}
+                continueChat={
+                  !readOnly && !questionEpisodeId && question.state === "parked" && !relatedActive
+                }
+                onResolved={() => void cardsChanged()}
               />
             ) : null
           }
           renderPlanCard={renderPlanCard}
-          shownElsewhere={shownInDock}
-          renderCards={(entry) => (
-            <ApprovalCardStack
-              stackKey={`${chatId}:${entry.key}`}
-              cards={entry.asked.map((question) =>
-                askedStackCard(question, feed?.thread.project_name ?? null),
-              )}
-              onDecided={cards.markDecided}
-              onResolved={cards.markResolved}
-              onAnswered={cards.markAnswered}
-              onChanged={cardsChanged}
-            />
-          )}
+          cards={chatCards.map((card) => ({
+            key: card.key,
+            turnId: card.turnId,
+            at: card.at,
+            node: (
+              <ChatCardView
+                card={card}
+                onSettled={cards.settle}
+                onChanged={cardsChanged}
+                renderPlanCard={renderPlanCard}
+              />
+            ),
+          }))}
           lineClassName={(line) =>
             line.trigger === "schedule" && line.role === "human" ? "agent schedule-wake" : line.role
           }
@@ -2183,6 +2186,7 @@ export function AgentChatView({
           onRetryTask={retryTask}
           onDeclineLimitResume={declineLimitResume}
           onInspectTask={onInspectTask}
+          onBranchTurn={branchTurn}
           onOpenInbox={onOpenInbox}
           onRepairGraphUpdate={repairGraphUpdate}
         />
@@ -2234,6 +2238,7 @@ export function AgentChatView({
             </div>
           )
         )}
+        {cards.unavailable && <AgentCardsUnavailable />}
         {questionState.error && (
           <div className="agent-chat-view-line error" role="alert">
             {questionState.error}
@@ -2245,22 +2250,6 @@ export function AgentChatView({
           </div>
         )}
       </AgentWindowLines>
-      <SmoothHeight className="approval-dock-frame">
-        {(dockCards.length > 0 || cards.unavailable) && (
-          <div className="approval-dock">
-            {cards.unavailable && <AgentCardsUnavailable />}
-            <ApprovalCardStack
-              stackKey={`${chatId}:dock`}
-              cards={dockCards}
-              onDecided={cards.markDecided}
-              onResolved={cards.markResolved}
-              onAnswered={cards.markAnswered}
-              onChanged={cardsChanged}
-              renderPlanCard={renderPlanCard}
-            />
-          </div>
-        )}
-      </SmoothHeight>
       {queue && <ThreadQueue items={queue} onRemove={removeQueued} />}
       {isArchived ? (
         <div className="chat-composer" role="status">

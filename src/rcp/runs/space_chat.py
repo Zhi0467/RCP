@@ -24,7 +24,7 @@ from rcp.keyed_locks import KeyedLocks
 from rcp.limits import PATCH_SELF_CHECK_TIMEOUT_SECONDS, TURN_OUTCOME_REASON_MAX_CHARS
 from rcp.machine_cards import BACKEND_MACHINE_ID
 from rcp.projects import ProjectCatalog
-from rcp.providers import ProviderId
+from rcp.providers import ProviderId, configured_runtime_id
 from rcp.service import (
     ChatTranscript,
     ProjectService,
@@ -114,10 +114,16 @@ class SpaceThreadOwner:
         provider: ProviderId | None = None,
         model: str | None = None,
         reasoning: str | None = None,
+        fast: bool | None = None,
         run_on: str | None = None,
     ) -> AgentSurfaceConfig:
         return space_agent_profile(
-            self.store, provider=provider, model=model, reasoning=reasoning, run_on=run_on
+            self.store,
+            provider=provider,
+            model=model,
+            reasoning=reasoning,
+            fast=fast,
+            run_on=run_on,
         )
 
 
@@ -127,6 +133,7 @@ def space_agent_profile(
     provider: ProviderId | None = None,
     model: str | None = None,
     reasoning: str | None = None,
+    fast: bool | None = None,
     run_on: str | None = None,
 ) -> AgentSurfaceConfig:
     """The Space thread's agent: the named pick, else the backend default.
@@ -138,6 +145,7 @@ def space_agent_profile(
         provider=provider or "codex",
         model=model or "",
         reasoning=reasoning or "medium",
+        fast=fast or False,
     )
 
 
@@ -264,6 +272,7 @@ def append_space_message(
         "provider": request.provider,
         "model": request.model,
         "reasoning": request.reasoning,
+        "fast": bool(request.fast),
         "executionMachine": "local",
         "nativeSessionId": session_id,
     }
@@ -300,13 +309,18 @@ async def stream_space_chat_run(
 
     _require_space_binding(owner, request, execution)
     profile = owner.resolve_agent_profile(
-        provider=request.provider, model=request.model, reasoning=request.reasoning
+        provider=request.provider,
+        model=request.model,
+        reasoning=request.reasoning,
+        fast=request.fast,
     )
+    execution.runtime_id = configured_runtime_id(profile.provider, profile.runtime)
     request = request.model_copy(
         update={
             "provider": profile.provider,
             "model": profile.model,
             "reasoning": profile.reasoning,
+            "fast": profile.fast,
             "run_on": BACKEND_MACHINE_ID,
         }
     )
@@ -724,7 +738,7 @@ def _space_browser(turn: _SpaceTurn):
 
 
 # Bumped by hand when the Space master's framing changes; its content digest also keys it.
-SPACE_MASTER_POLICY = "space-master-v10"
+SPACE_MASTER_POLICY = "space-master-v11"
 
 
 def render_space_prompt(
@@ -826,6 +840,7 @@ def _space_turn_parts(
     from rcp.agents.prompts import PromptFactory, invoked_package_pointers
     from rcp.runs.agent_names import stage_agent_name_pointer
     from rcp.runs.agent_schedules import schedule_instructions
+    from rcp.runs.chat import conversation_fork_value
     from rcp.runs.operational_context import member_memory_pointer
 
     results = (
@@ -840,6 +855,14 @@ def _space_turn_parts(
         # Per turn, because it carries the member's clock.
         schedule_instructions(turn.owner.store, turn.execution.operation_id),
         results,
+        (
+            json.dumps(
+                {"conversation_fork": conversation_fork_value(turn.execution, space=True)},
+                ensure_ascii=False,
+            )
+            if turn.request.fork_session_id
+            else ""
+        ),
         seed,
         _artifact_comment_part(turn),
         PromptFactory.work_turn_prompt(

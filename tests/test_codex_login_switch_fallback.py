@@ -124,6 +124,9 @@ async def test_refused_native_turn_records_host_transcript(
     assert launched[0][1]["host"] == host
     assert launched[0][1]["fork_session_id" if fork else "session_id"] == session
     receipts = [r for r in accounts.store.agent_task_receipts("refused") if r.category == REFUSAL]
+    if fork:
+        assert receipts == []
+        return
     assert len(receipts) == 1
     assert receipts[0].payload == {
         "reason": "login_switch",

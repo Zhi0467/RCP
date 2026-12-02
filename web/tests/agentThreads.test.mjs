@@ -42,10 +42,12 @@ import {
   threadTasksPath,
 } from "../src/agents/agentThreadsApi.ts";
 import { ApiError } from "../src/core/api.ts";
+import { turnFromHash } from "../src/core/graphTarget.ts";
 
 const thread = (overrides) => ({
   thread_id: "t",
   kind: "project",
+  is_default: true,
   project_id: "p",
   project_name: "Project",
   agent_name: "Moss",
@@ -64,8 +66,8 @@ test("the rail leads with the Space thread and leaves closed threads out", () =>
     thread({ thread_id: "a" }),
     space,
     thread({ thread_id: "gone", live_state: "closed" }),
-    thread({ thread_id: "b" }),
-  ]);
+    thread({ thread_id: "b", project_id: "q" }),
+  ]).map((row) => row.thread);
   assert.deepEqual(
     rows.map((row) => row.thread_id),
     ["space", "a", "b"],
@@ -73,6 +75,30 @@ test("the rail leads with the Space thread and leaves closed threads out", () =>
   assert.equal(chosenThread(rows, null).thread_id, "space");
   assert.equal(chosenThread(rows, "b").thread_id, "b");
   assert.equal(chosenThread(rows, "missing").thread_id, "space");
+});
+
+test("each place's branches nest under its original, and the default is the original Space thread", () => {
+  const spaceBranch = { ...space, thread_id: "space-branch", is_default: false };
+  const rows = railThreads([
+    thread({ thread_id: "a-branch", is_default: false }),
+    spaceBranch,
+    thread({ thread_id: "b", project_id: "q" }),
+    thread({ thread_id: "a" }),
+    space,
+    thread({ thread_id: "b-branch", project_id: "q", is_default: false }),
+  ]);
+  assert.deepEqual(
+    rows.map((row) => [row.thread.thread_id, row.branch]),
+    [
+      ["space", false],
+      ["space-branch", true],
+      ["b", false],
+      ["b-branch", true],
+      ["a", false],
+      ["a-branch", true],
+    ],
+  );
+  assert.equal(chosenThread([spaceBranch, space], null).thread_id, "space");
 });
 
 test("a handoff wake reads as its report; any other line is not one", () => {
@@ -99,6 +125,8 @@ test("a working thread reads live; an idle one reads how long ago it moved", () 
 test("an agent deep link round-trips and other hashes are not agent routes", () => {
   assert.deepEqual(parseAgentHash(agentThreadHash(null)), { threadId: null });
   assert.deepEqual(parseAgentHash(agentThreadHash("a b/c")), { threadId: "a b/c" });
+  assert.deepEqual(parseAgentHash(agentThreadHash("a", "op 1")), { threadId: "a" });
+  assert.equal(turnFromHash(agentThreadHash("a", "op 1")), "op 1");
   assert.equal(parseAgentHash("#/projects/p"), null);
   assert.equal(parseAgentHash("#/agent/%E0"), null);
 });
@@ -308,7 +336,7 @@ test("project and Space threads use the same agent route family", async () => {
   await loadThreadTranscript(project, request);
   await loadThreadTranscript(space, request);
   await sendThreadTurn(project, { message: "Go", timezone: "UTC" }, "key", request);
-  await sendThreadTurn(space, { message: "Go", timezone: "UTC" }, "key", request);
+  await sendThreadTurn(space, { message: "Go", fast: true, timezone: "UTC" }, "key", request);
   assert.deepEqual(await loadThreadQuestions(space, request), []);
   await loadThreadQuestions(project, request);
   assert.deepEqual(
@@ -328,7 +356,7 @@ test("project and Space threads use the same agent route family", async () => {
     message: "Go",
     timezone: "UTC",
   });
-  assert.deepEqual(calls[3].body, { message: "Go", timezone: "UTC" });
+  assert.deepEqual(calls[3].body, { message: "Go", fast: true, timezone: "UTC" });
   assert.equal(threadTasksPath(space), "/api/agent-threads/space/tasks");
 });
 
@@ -354,6 +382,7 @@ test("a project thread queues the send body with its picks under its key, reads 
     provider: "claude",
     model: "opus",
     reasoning: "high",
+    fast: false,
     invoked_workflow_ids: ["flow"],
     invoked_skill_ids: ["skill"],
     invoked_provider_skill_names: ["native"],
@@ -386,6 +415,7 @@ test("a project thread queues the send body with its picks under its key, reads 
     provider: "claude",
     model: "opus",
     reasoning: "high",
+    fast: false,
     invoked_workflow_ids: ["flow"],
     invoked_skill_ids: ["skill"],
     invoked_provider_skill_names: ["native"],
@@ -417,9 +447,6 @@ const renderServer = await createServer({
   optimizeDeps: { noDiscovery: true },
 });
 const { FreshSessionMarker } = await renderServer.ssrLoadModule("/src/chat/agentViewPieces.tsx");
-const { stackIndex, stackLater, stackOrder } = await renderServer.ssrLoadModule(
-  "/src/agents/ApprovalCardStack.tsx",
-);
 const { AskedApprovalCard } = await renderServer.ssrLoadModule("/src/agents/ApprovalCard.tsx");
 after(() => renderServer.close());
 
@@ -478,38 +505,6 @@ test("the header names the pinned Proposal's title", () => {
   onBranch.action.branch_id = "branch-7";
   assert.ok(approvalCardTitle(onBranch).includes("branch-7"));
   assert.ok(!named.includes("branch"));
-});
-
-test("Later puts the front card away, and a refetch keeps survivors' order and appends new cards", () => {
-  let memory = { order: [], index: 0, later: [] };
-  memory = stackLater(memory, ["a", "b", "c"]);
-  assert.deepEqual(memory.order, ["b", "c"]);
-  assert.deepEqual(memory.later, ["a"]);
-  assert.deepEqual(stackOrder(memory.order, ["b", "c", "d"]), ["b", "c", "d"]);
-  assert.deepEqual(stackOrder(memory.order, ["d", "c"]), ["c", "d"]);
-  assert.deepEqual(stackOrder([], ["x", "y"]), ["x", "y"]);
-  const last = stackLater({ order: ["a", "b"], index: 1, later: [] }, ["a", "b"]);
-  assert.deepEqual(last.order, ["a"]);
-  assert.equal(last.index, 0);
-});
-
-test("a refetch keeps the front card by key and falls back to the nearest when it leaves", () => {
-  const memory = { order: ["a", "b", "c"], index: 1, front: "b", later: [] };
-  assert.equal(stackIndex(memory, stackOrder(memory.order, ["b", "c", "d"])), 0);
-  assert.equal(stackIndex(memory, stackOrder(memory.order, ["a", "b", "c", "d"])), 1);
-  assert.equal(stackIndex(memory, stackOrder(memory.order, ["a", "c", "d"])), 1);
-  assert.equal(stackIndex(memory, stackOrder(memory.order, ["a"])), 0);
-  const asking = stackOrder(memory.order, ["a", "b", "c", "plan"]);
-  assert.equal(stackIndex(memory, asking, new Set(["plan"])), 3);
-  assert.equal(stackIndex({ ...memory, order: asking }, asking, new Set(["plan"])), 1);
-});
-
-test("Later on the last open card leaves every card put away, and a decided card drops out", () => {
-  const away = stackLater({ order: ["a", "b"], index: 0, later: ["a"] }, ["a", "b"]);
-  assert.deepEqual(away.order, []);
-  assert.deepEqual(away.later, ["a", "b"]);
-  const decided = stackLater({ order: ["b"], index: 0, later: ["a"] }, ["b"]);
-  assert.deepEqual(decided.later, ["b"]);
 });
 
 test("a settled asked card reads its stored outcome, including why its Proposal stayed pending", () => {

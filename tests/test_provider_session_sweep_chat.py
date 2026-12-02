@@ -36,7 +36,7 @@ def test_a_swept_chat_starts_fresh_and_refuses_branching(manifest, tmp_path):
         assert task["status"] == "succeeded", task.get("error")
         return task
 
-    send()
+    source = send()
     old = (datetime.now(UTC) - timedelta(days=31)).isoformat()
     with store.connection() as connection:
         connection.execute("UPDATE graph_runs SET created_at = ?, updated_at = ?", (old, old))
@@ -44,22 +44,12 @@ def test_a_swept_chat_starts_fresh_and_refuses_branching(manifest, tmp_path):
     assert [target.session_id for target in targets] == [SESSION]
     assert store.mark_provider_sessions_swept(targets, store.now())
 
-    branch_id = str(uuid4())
-    created = client.post(
-        f"/api/projects/{project_id}/graph-refs", json={"request_id": branch_id, "at": "main@0"}
-    )
-    assert created.status_code == 201, created.text
-    probe = client.get(f"/api/projects/{project_id}/chats/{chat_id}/branch")
     branched = client.post(
         f"/api/projects/{project_id}/chats/{chat_id}/branch",
-        json={
-            "graph_target": {"kind": "branch", "branch_id": branch_id},
-            "request_id": str(uuid4()),
-        },
+        json={"operation_id": source["operation_id"], "request_id": str(uuid4())},
     )
-    for response in (probe, branched):
-        assert response.status_code == 422
-        assert response.json()["detail"]["code"] == "chat_session_expired"
+    assert branched.status_code == 422
+    assert branched.json()["detail"]["code"] == "chat_session_expired"
 
     launcher.native_session_id = "019a0000-0000-7000-8000-0000000000bb"
     send()

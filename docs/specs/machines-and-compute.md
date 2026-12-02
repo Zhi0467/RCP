@@ -30,10 +30,11 @@ configures neither. A card's job manager starts undecided. A card check, a save 
 the card's compute fields, or a project's re-check or startup route check turns
 Slurm on when the account has `sbatch`, `squeue` and `scancel`; the operator
 probe never decides a job manager. The check turns Slurm off when those commands are
-missing. An unreachable machine stays undecided. A human's choice is never
-overridden. Slurm adds direct scheduler submission. Independently, the helper
-resolves `systemd_user` on Linux with a reachable user manager or `launchd` on
-macOS. If no OS owner is available, launch refuses before creating job files.
+missing. An unreachable machine stays undecided. Detection decides only while the
+job manager is undecided, so a later check never revisits a probe's on or off,
+and a human's choice is never overridden. Slurm adds direct scheduler
+submission. Independently, the helper resolves `systemd_user` on Linux with a
+reachable user manager or `launchd` on macOS. If no OS owner is available, launch refuses before creating job files.
 There is no fallback to a detached process or an SSH session.
 
 Each job manager owns its instructions and readiness. Slurm is the first choice

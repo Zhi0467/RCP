@@ -7,10 +7,13 @@ import {
 } from "../agents/agentThreadModel";
 import type { VoiceAgent } from "../voice/useVoiceAgent";
 import type { AgentThread } from "../core/types";
-import { ChatBranchPicker, ChatOriginLink } from "./ChatBranchPicker";
+import { ChatOriginLink } from "./ChatOriginLink";
+import { renameThread, setThreadArchived } from "../agents/agentThreadsApi";
+import { errorMessage } from "../core/errors";
 import {
   Circle,
   Ellipsis,
+  GitBranch,
   Kanban,
   LoaderCircle,
   MessageCircle,
@@ -133,10 +136,13 @@ interface Props {
 
 export interface OwnThread {
   thread: AgentThread;
+  /** The member's other threads here, each branched from a turn; listed under the original. */
+  branches: readonly AgentThread[];
   /** The member's agent-thread watermark, which reloads the open thread. */
   revision: string | null;
   voice: VoiceAgent | null;
   onThreadChanged: (thread: AgentThread) => void;
+  reload: () => Promise<unknown>;
 }
 
 const chatListCollapsedStorageKey = (projectId: string) => `rcp:chat-list-collapsed:${projectId}`;
@@ -144,8 +150,29 @@ const chatListCollapsedStorageKey = (projectId: string) => `rcp:chat-list-collap
 const readChatListCollapsed = (projectId: string) =>
   readPref(chatListCollapsedStorageKey(projectId)) === "true";
 
+function ownThreadNamed(ownThread: OwnThread | null, chatId: string | null): AgentThread | null {
+  if (!ownThread || chatId === null) return null;
+  return (
+    [ownThread.thread, ...ownThread.branches].find((thread) => thread.thread_id === chatId) ?? null
+  );
+}
+
 function showingOwnThreadAtEntry(ownThread: OwnThread | null, selectedChatId: string | null) {
-  return ownThread !== null && ownThread.thread.thread_id === selectedChatId;
+  return ownThreadNamed(ownThread, selectedChatId) !== null;
+}
+
+function ThreadStateIcon({ thread, unread }: { thread: AgentThread; unread: boolean }) {
+  return (
+    <span className="thread-row-icon" aria-hidden="true">
+      {threadIsLive(thread) ? (
+        <LoaderCircle className="spin" size={12} />
+      ) : unread ? (
+        <span className="unread-dot" />
+      ) : (
+        <MessageCircle size={12} />
+      )}
+    </span>
+  );
 }
 
 type AgentFilter = "all" | "working" | "archived";
@@ -209,7 +236,13 @@ function agentMeta(
 }
 
 const NO_EPISODES: readonly Episode[] = [];
-const NO_RUN_CONFIG: AgentRunConfig = { provider: "", model: "", reasoning: "", run_on: "" };
+const NO_RUN_CONFIG: AgentRunConfig = {
+  provider: "",
+  model: "",
+  reasoning: "",
+  fast: false,
+  run_on: "",
+};
 const NO_NODES: Record<string, GraphNode> = {};
 const NO_WATCHERS: WatcherRecord[] = [];
 const NO_GLOSSARY = buildGlossaryIndex({});
@@ -258,7 +291,8 @@ interface AgentMenuProps {
   onToggle: () => void;
   onRemove: () => void;
   onRename: () => void;
-  onPin: () => void;
+  /** Absent for a row that cannot be pinned, such as the member's own branch. */
+  onPin?: () => void;
   onArchive: () => void;
 }
 
@@ -298,7 +332,7 @@ function AgentMenu({
               <button type="button" role="menuitem" onClick={onRename}>
                 Rename
               </button>
-              {!archived && (
+              {!archived && onPin && (
                 <button type="button" role="menuitem" onClick={onPin}>
                   {pinned ? "Unpin" : "Pin"}
                 </button>
@@ -401,17 +435,19 @@ export function ChatsWorkspace({
     .map((conversation) => `${conversation.chatId}\u0000${conversation.title}`)
     .join("\u0001");
   useEffect(() => setRenamed({}), [summaryNames]);
-  const ownThreadId = ownThread?.thread.thread_id ?? null;
-  const showingOwnThread = ownThreadId !== null && selectedChatId === ownThreadId;
+  const shownOwnThread = ownThreadNamed(ownThread, selectedChatId);
+  const showingOwnThread = shownOwnThread !== null;
+  const ownThreadKey = ownThread
+    ? [ownThread.thread, ...ownThread.branches].map((thread) => thread.thread_id).join("\n")
+    : "";
   const ownThreadUnread =
-    ownThread !== null &&
-    threadShowsUnread(ownThread.thread, showingOwnThread ? ownThreadId : null);
+    ownThread !== null && threadShowsUnread(ownThread.thread, shownOwnThread?.thread_id ?? null);
   const conversations = useMemo(
     () =>
       withEpisodeAttention(
         storedConversations
-          // The member's own thread leads the list on its own row, never in a group.
-          .filter((conversation) => conversation.chatId !== ownThreadId)
+          // The member's own threads lead the list on their own rows, never in a group.
+          .filter((conversation) => !ownThreadKey.split("\n").includes(conversation.chatId))
           .map((conversation) =>
             renamed[conversation.chatId]
               ? { ...conversation, title: renamed[conversation.chatId] }
@@ -419,7 +455,7 @@ export function ChatsWorkspace({
           ),
         orchestratorEpisodes,
       ),
-    [storedConversations, renamed, orchestratorEpisodes, ownThreadId],
+    [storedConversations, renamed, orchestratorEpisodes, ownThreadKey],
   );
   const filteredConversations = listedAgentConversations(
     conversations,
@@ -435,9 +471,12 @@ export function ChatsWorkspace({
   const listed = filteredConversations.filter(
     (conversation) => archivedChatIds.has(conversation.chatId) === showingArchived,
   );
-  const archivedCount = filteredConversations.filter((conversation) =>
-    archivedChatIds.has(conversation.chatId),
-  ).length;
+  const activeBranches = ownThread?.branches.filter((thread) => !thread.archived) ?? [];
+  const archivedBranches = ownThread?.branches.filter((thread) => thread.archived) ?? [];
+  const liveBranches = activeBranches.filter(threadIsLive);
+  const archivedCount =
+    filteredConversations.filter((conversation) => archivedChatIds.has(conversation.chatId))
+      .length + archivedBranches.length;
   // Pins lead only the All view; a filter shows each pinned chat in its status group.
   const groups = groupConversationAgents(
     listed,
@@ -453,11 +492,17 @@ export function ChatsWorkspace({
   );
   const allCount =
     Object.values(activeGroups).reduce((total, rows) => total + rows.length, 0) +
-    (ownThread ? 1 : 0);
+    (ownThread ? 1 : 0) +
+    activeBranches.length;
   // The member's own thread counts in All, and in Working while its turn runs.
   const ownThreadLive = ownThread !== null && threadIsLive(ownThread.thread);
   const ownThreadListed =
     ownThread !== null && (filter === "all" || (filter === "working" && ownThreadLive));
+  const listedBranches = showingArchived
+    ? archivedBranches
+    : filter === "working"
+      ? liveBranches
+      : activeBranches;
   const pinnedChatIds = new Set(display.pinned);
   const visibleGroups = AGENT_LIST_SECTIONS.filter(
     (group) => filter === "all" || showingArchived || group === filter,
@@ -533,6 +578,31 @@ export function ChatsWorkspace({
     return updateDisplay(() => setChatArchived(apiBase, chatId, archived)).then(() =>
       onArchiveChange?.(),
     );
+  };
+  const archiveBranch = async (branch: AgentThread, archived: boolean) => {
+    const response = await setThreadArchived(branch.thread_id, archived);
+    setDisplay(response);
+    ownThread?.onThreadChanged({ ...branch, archived });
+    if (archived && ownThread && shownOwnThread?.thread_id === branch.thread_id)
+      onSelect(ownThread.thread.thread_id);
+  };
+  const archiveBranchRow = async (branch: AgentThread, archived: boolean) => {
+    setMenuChatId(null);
+    setArchiveError(null);
+    try {
+      await archiveBranch(branch, archived);
+    } catch (failure) {
+      setArchiveError(errorMessage(failure));
+    }
+  };
+  const renameBranch = async (branch: AgentThread, title: string | null) => {
+    setRenamingChatId(null);
+    if (title === null || title === branch.agent_name) return;
+    try {
+      ownThread?.onThreadChanged(await renameThread(branch.thread_id, title));
+    } catch (failure) {
+      setArchiveError(errorMessage(failure));
+    }
   };
   const pin = (chatId: string, pinned: boolean) =>
     updateDisplay(() => setChatPinned(apiBase, chatId, pinned));
@@ -735,10 +805,6 @@ export function ChatsWorkspace({
   );
   const selectedArchived = selected !== null && archivedChatIds.has(selected.chatId);
   const selectedWorking = selectedStatus?.state === "working";
-  // Only a chat with a native session can branch; a branched chat has none before its first turn.
-  const selectedHasSession =
-    selected?.tasks.some((task) => task.native_session_id) ||
-    selectedHistory?.some((message) => message.native_session_id);
   const headerActions =
     selected && (selected.tasks.length > 0 || selected.updatedAt)
       ? [
@@ -750,15 +816,6 @@ export function ChatsWorkspace({
           },
         ]
       : [];
-  const headerMenuItems =
-    headerActions.length > 0 && !selectedArchived && selected ? (
-      <ChatBranchPicker
-        projectId={project.id}
-        chatId={selected.chatId}
-        graphTarget={selected.graphTarget ?? MAIN_GRAPH}
-        disabled={selectedWorking || !selectedHasSession}
-      />
-    ) : undefined;
   const conversationHeading =
     selected && selectedStatus ? (
       <>
@@ -999,7 +1056,7 @@ export function ChatsWorkspace({
                   ? archivedCount
                   : value === "all"
                     ? allCount
-                    : activeGroups[value].length + (ownThreadLive ? 1 : 0);
+                    : activeGroups[value].length + (ownThreadLive ? 1 : 0) + liveBranches.length;
               return (
                 <button
                   type="button"
@@ -1043,15 +1100,7 @@ export function ChatsWorkspace({
                   <span className="agent-row-title">{ownThread.thread.agent_name}</span>
                   {/* The state mark leads the meta line, where team rows show their provider. */}
                   <span className="agent-row-meta">
-                    <span className="thread-row-icon" aria-hidden="true">
-                      {threadIsLive(ownThread.thread) ? (
-                        <LoaderCircle className="spin" size={12} />
-                      ) : ownThreadUnread ? (
-                        <span className="unread-dot" />
-                      ) : (
-                        <MessageCircle size={12} />
-                      )}
-                    </span>
+                    <ThreadStateIcon thread={ownThread.thread} unread={ownThreadUnread} />
                     You
                   </span>
                 </span>
@@ -1061,6 +1110,74 @@ export function ChatsWorkspace({
               </button>
             </div>
           )}
+          {listedBranches.map((branch) => {
+            const shown = branch.thread_id === shownOwnThread?.thread_id;
+            const unread = threadShowsUnread(branch, shownOwnThread?.thread_id ?? null);
+            const summary = storedConversations.find((item) => item.chatId === branch.thread_id);
+            const graphName = summary?.graphTarget?.kind === "branch" ? summary.graphTitle : null;
+            const menuOpen = menuChatId === branch.thread_id;
+            return (
+              <div
+                className={`agent-row thread-row your-thread-row is-branch${menuOpen ? " menu-open" : ""}`}
+                key={branch.thread_id}
+              >
+                {renamingChatId === branch.thread_id ? (
+                  <AgentRename
+                    title={branch.agent_name}
+                    onDone={(title) => void renameBranch(branch, title)}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={shown}
+                    aria-current={shown ? "page" : undefined}
+                    aria-label={`${branch.agent_name}, your agent${unread ? ", unread" : ""}`}
+                    className={`${shown ? "active" : ""}${unread ? " has-unread" : ""}`}
+                    onClick={() => {
+                      onSelect(branch.thread_id);
+                      if (narrow) setMobileListOpen(false);
+                    }}
+                  >
+                    <span className="agent-row-body">
+                      <span className="agent-row-title">{branch.agent_name}</span>
+                      <span className="agent-row-meta">
+                        <ThreadStateIcon thread={branch} unread={unread} />
+                        {graphName ? (
+                          <span className="graph-branch">
+                            <GitBranch size={11} aria-hidden="true" />
+                            {graphName}
+                          </span>
+                        ) : (
+                          "You"
+                        )}
+                      </span>
+                    </span>
+                    <time className={threadIsLive(branch) ? "live" : undefined}>
+                      {threadTimeLabel(branch, now)}
+                    </time>
+                  </button>
+                )}
+                {renamingChatId !== branch.thread_id && (
+                  <AgentMenu
+                    title={branch.agent_name}
+                    open={menuOpen}
+                    draft={false}
+                    archived={branch.archived}
+                    pinned={false}
+                    working={threadIsLive(branch)}
+                    onToggle={() => setMenuChatId(menuOpen ? null : branch.thread_id)}
+                    onRemove={() => undefined}
+                    onRename={() => {
+                      setMenuChatId(null);
+                      setRenamingChatId(branch.thread_id);
+                    }}
+                    onArchive={() => void archiveBranchRow(branch, !branch.archived)}
+                  />
+                )}
+              </div>
+            );
+          })}
           {visibleGroups.map((group) =>
             groups[group].length === 0 ? null : (
               <div
@@ -1167,17 +1284,19 @@ export function ChatsWorkspace({
         />
       </div>
       <div className="conversation-surface" id="conversation-surface-panel">
-        {showingOwnThread && ownThread ? (
+        {shownOwnThread && ownThread ? (
           <AgentChatView
-            key={ownThread.thread.thread_id}
-            thread={ownThread.thread}
-            chatId={ownThread.thread.thread_id}
+            key={shownOwnThread.thread_id}
+            thread={shownOwnThread}
+            chatId={shownOwnThread.thread_id}
             presentation="workspace"
             actorId={actorId}
             project={project}
             revision={ownThread.revision}
             voice={ownThread.voice}
             onThreadChanged={ownThread.onThreadChanged}
+            reloadThreads={ownThread.reload}
+            onArchive={(archived) => archiveBranch(shownOwnThread, archived)}
             leading={
               narrow ? (
                 <button
@@ -1247,7 +1366,6 @@ export function ChatsWorkspace({
             glossaryIndex={selectedOffGraph ? NO_GLOSSARY : glossaryIndex}
             header={conversationHeading}
             headerActions={headerActions}
-            headerMenuItems={headerMenuItems}
             headerState={selectedStatus?.state}
             tasks={selectedOrchestratorTurns?.tasks ?? []}
             historyMessages={selectedOrchestratorTurns?.history}
@@ -1299,7 +1417,6 @@ export function ChatsWorkspace({
             conversationTitle={selected.kind === "node_chat" ? selected.title : undefined}
             header={conversationHeading}
             headerActions={headerActions}
-            headerMenuItems={headerMenuItems}
             headerState={selectedStatus?.state}
             tasks={tasks}
             watchers={watchers}

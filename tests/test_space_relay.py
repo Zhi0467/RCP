@@ -159,7 +159,7 @@ def test_running_lists_live_episodes_and_the_members_own_active_thread(
         "needs_you": False,
         "label": "",
         "watching": 1,
-        "at": None,
+        "at": store.agent_thread(thread_id).created_at,
         "link": f"#/agent/{thread_id}",
     }
     assert rows[thread_id]["label"]
@@ -272,12 +272,11 @@ def test_dock_relays_the_members_plain_questions_and_takes_their_answers(
     assert set(dock()) == {shared.question_id}
     later = _question(store, project_id, owner_id=thread["thread_id"], key="later")
     assert later.question_id in dock()
-    store.set_chat_archived(
-        project_id,
-        thread["thread_id"],
-        store.agent_thread(thread["thread_id"]).user_id,
-        archived=True,
-    )
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE chat_display SET archived_at=? WHERE chat_id=?",
+            (store.now(), thread["thread_id"]),
+        )
     assert set(dock()) == {shared.question_id}
     named = client.get("/api/agent-threads/cards", params={"thread_id": thread["thread_id"]})
     assert named.json()["questions"] == []

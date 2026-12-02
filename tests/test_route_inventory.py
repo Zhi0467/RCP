@@ -105,7 +105,6 @@ _FROZEN_ROUTE_INVENTORY: tuple[RouteEntry, ...] = (
     (("POST",), "/api/agent-threads/{thread_id}/read"),
     (("GET",), "/api/agent-threads/{thread_id}/browser"),
     (("POST",), "/api/agent-threads/{thread_id}/archive"),
-    (("GET",), "/api/agent-threads/{thread_id}/branch"),
     (("POST",), "/api/agent-threads/{thread_id}/branch"),
     (("PUT",), "/api/agent-threads/{thread_id}/browser"),
     (("POST",), "/api/agent-threads/{thread_id}/turns"),
@@ -224,7 +223,6 @@ _FROZEN_ROUTE_INVENTORY: tuple[RouteEntry, ...] = (
     (("GET",), "/api/projects/{project_id}/chats/{chat_id}/browser"),
     (("PUT",), "/api/projects/{project_id}/chats/{chat_id}/browser"),
     (("POST",), "/api/projects/{project_id}/chats/{chat_id}/archive"),
-    (("GET",), "/api/projects/{project_id}/chats/{chat_id}/branch"),
     (("POST",), "/api/projects/{project_id}/chats/{chat_id}/branch"),
     (("POST",), "/api/projects/{project_id}/chats/{chat_id}/title"),
     (("GET",), "/api/projects/{project_id}/chat-reads"),
@@ -273,6 +271,7 @@ _FROZEN_ROUTE_INVENTORY: tuple[RouteEntry, ...] = (
     (("GET",), "/api/projects/{project_id}/chats/{chat_id}/cards"),
     (("POST",), "/api/projects/{project_id}/questions/{question_id}/answer"),
     (("POST",), "/api/projects/{project_id}/questions/{question_id}/dismiss"),
+    (("POST",), "/api/projects/{project_id}/questions/{question_id}/send-back"),
     (("GET",), "/api/projects/{project_id}/chats/{chat_id}/worktree"),
     (("DELETE",), "/api/projects/{project_id}/chats/{chat_id}/worktree"),
     (("GET",), "/api/projects/{project_id}/episodes"),
@@ -414,7 +413,6 @@ _LEGACY_AGENT_ROUTES: frozenset[RouteEntry] = frozenset(
         (("GET",), "/api/projects/{project_id}/chats/{chat_id}/browser"),
         (("PUT",), "/api/projects/{project_id}/chats/{chat_id}/browser"),
         (("POST",), "/api/projects/{project_id}/chats/{chat_id}/archive"),
-        (("GET",), "/api/projects/{project_id}/chats/{chat_id}/branch"),
         (("POST",), "/api/projects/{project_id}/chats/{chat_id}/branch"),
         (("POST",), "/api/projects/{project_id}/chats/{chat_id}/title"),
         (("POST",), "/api/projects/{project_id}/chats/{chat_id}/read"),
@@ -516,8 +514,8 @@ def test_frozen_route_inventory(route_app: FastAPI) -> None:
     entries = tuple(_route_entry(route) for route in routes)
 
     assert len(entries) == len(_FROZEN_ROUTE_INVENTORY)
-    assert len(_FROZEN_ROUTE_INVENTORY) == 362
+    assert len(_FROZEN_ROUTE_INVENTORY) == 361
     assert frozenset(entries) == frozenset(_FROZEN_ROUTE_INVENTORY)
 
-    assert sum(isinstance(route, APIRoute) for route in routes) == 358
+    assert sum(isinstance(route, APIRoute) for route in routes) == 357
     assert len(routes) - sum(isinstance(route, APIRoute) for route in routes) == 4

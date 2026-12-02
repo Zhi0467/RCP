@@ -1229,6 +1229,7 @@ class ExperimentStoreMixin(StoreMixinBase):
             "chat_id": request.get("chat_id"),
             "model": request.get("model"),
             "reasoning": _optional_str(request.get("reasoning")),
+            "fast": request.get("fast", False),
         }
         actual = {
             "project_id": episode["project_id"],
@@ -1241,6 +1242,7 @@ class ExperimentStoreMixin(StoreMixinBase):
             "chat_id": episode["chat_id"],
             "model": binding_request.get("model"),
             "reasoning": _optional_str(binding_request.get("reasoning")),
+            "fast": binding_request.get("fast", False),
         }
         mismatched = sorted(key for key, value in expected.items() if actual[key] != value)
         if mismatched:
@@ -2861,6 +2863,7 @@ class ExperimentStoreMixin(StoreMixinBase):
             or _optional_str(binding_request.get("provider")),
             model=picked_model if isinstance(picked_model, str) else None,
             reasoning=_optional_str(pick_request.get("reasoning")),
+            fast=bool(pick_request.get("fast", False)),
             workflow_ids=binding_request.get("workflow_ids") or [],
             skill_ids=binding_request.get("skill_ids") or [],
             resolved_skill_packages=binding_request.get("resolved_skill_packages") or [],

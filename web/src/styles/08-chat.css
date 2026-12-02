@@ -533,7 +533,8 @@
 @media (prefers-reduced-motion: reduce) {
   .agent-pane,
   .agent-pane-section > ul,
-  .task-row .task-card-frame {
+  .task-row .task-card-frame,
+  .question-more-body {
     animation: none;
   }
   .agent-pane-fold svg {
@@ -1950,6 +1951,7 @@
 }
 .question-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -1969,6 +1971,46 @@
 .question-card[data-agent-waiting="true"] .question-state {
   background: var(--cobalt-soft);
   color: var(--cobalt-dark);
+}
+.question-unreviewed {
+  justify-self: start;
+  margin-top: -4px;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: help;
+}
+.question-more {
+  min-width: 0;
+  font-size: 13px;
+}
+.question-more > summary {
+  width: fit-content;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.question-more > summary:hover {
+  color: var(--ink);
+}
+.question-more-body {
+  display: grid;
+  gap: 8px;
+  max-height: 240px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  overflow-y: auto;
+  border-left: 2px solid var(--line);
+  line-height: 1.45;
+  animation: agent-pane-unfold 0.16s ease-out;
+}
+.question-asked {
+  display: grid;
+  gap: 4px;
+}
+.question-asked-label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
 }
 .question-dismiss {
   padding: 2px 4px;
@@ -2333,7 +2375,8 @@
   gap: 3px;
 }
 .chat-browser-control,
-.chat-limit-resume-control {
+.chat-limit-resume-control,
+.chat-fast-control {
   align-items: center;
   display: flex;
   gap: 6px;

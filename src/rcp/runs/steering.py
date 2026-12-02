@@ -199,6 +199,7 @@ def _record_steer(
         "provider": request.provider,
         "model": request.model or "provider-default",
         "reasoning": request.reasoning,
+        "fast": bool(request.fast),
         "executionMachine": request.run_on,
         "cwd": str(service.catalog.data_dir)
         if isinstance(service, SpaceThreadOwner)

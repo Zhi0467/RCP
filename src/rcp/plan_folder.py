@@ -42,7 +42,8 @@ def plan_folder_contract() -> str:
         "this chat is there as <card id>.json, written from the card as it stands, so it "
         "shows the human's edits. Fields: kind (experiment or auto_research), node (an "
         "experiment's node id), goal (the handoff), invocation_limit, and optional provider, "
-        "model, reasoning; an auto_research plan may add code_worktree, worktree_repository, "
+        "model, reasoning, fast (true or false; absent inherits this turn); an auto_research "
+        "plan may add code_worktree, worktree_repository, "
         "branch_name. state (waiting or parked) and version are RCP's. A new file proposes a "
         "new card and edits to a card's file revise that card when this turn ends; deleting a "
         "file changes nothing. The human's edit made during this turn wins over yours. When "
@@ -64,6 +65,7 @@ class PlanFile(BaseModel):
     provider: ProviderId | None = None
     model: str | None = Field(default=None, min_length=1, max_length=200)
     reasoning: str | None = Field(default=None, min_length=1, max_length=100)
+    fast: bool | None = None
     code_worktree: bool | None = None
     worktree_repository: str | None = Field(default=None, min_length=1, max_length=200)
     branch_name: str | None = Field(default=None, min_length=1, max_length=200)
@@ -109,6 +111,7 @@ def _plan(card: dict[str, Any]) -> PlanFile:
         provider=action.get("provider"),
         model=action.get("model"),
         reasoning=action.get("reasoning"),
+        fast=action.get("fast", False),
         code_worktree=action.get("code_worktree") if auto else None,
         worktree_repository=action.get("worktree_repository") if auto else None,
         branch_name=action.get("branch_name") if auto else None,

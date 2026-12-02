@@ -27,7 +27,7 @@ from rcp.runs.approval_cards import PLAN_CARD_KINDS
 from rcp.runs.auto_research_delivery import deliver_pending_auto_research_mail
 from rcp.runs.auto_research_questions import record_auto_research_question_answer
 from rcp.storage import AppStore
-from rcp.storage.models import EpisodeRecord
+from rcp.storage.models import EpisodeRecord, EpisodeStartedFromChat
 from rcp.storage.question_models import QuestionRecord, QuestionStateConflict
 
 logger = logging.getLogger(__name__)
@@ -59,6 +59,14 @@ class QuestionResponse(BaseModel):
     operation_id: str
     capability: str
     question: str
+    details: str | None
+    asked_question: str | None
+    asked_details: str | None
+    held_by: Literal["human", "parent"]
+    held_at: str | None
+    handed_by: Literal["parent", "rcp"] | None
+    answered_by: Literal["human", "parent"] | None
+    can_send_back: bool
     choices: list[str]
     multiple: bool
     state: Literal["pending", "parked", "answered", "dismissed"]
@@ -67,7 +75,6 @@ class QuestionResponse(BaseModel):
     resolved_by: AuthorizedHuman | None
     resolved_at: str | None
     withdrawn_readonly: bool
-    relays_question_id: str | None = None
     can_answer: bool
     agent_waiting: bool
     # "turns": answering continues the ended episode and names its turns;
@@ -78,10 +85,6 @@ class QuestionResponse(BaseModel):
 
 
 _ENDED_EPISODE_STATUSES = frozenset({"completed", "failed", "needs_action", "stopped"})
-
-
-def _can_answer(question: QuestionRecord) -> bool:
-    return question.state == "pending" and not question.withdrawn_readonly
 
 
 def _newest_episode(store: AppStore, question: QuestionRecord) -> EpisodeRecord | None:
@@ -117,20 +120,67 @@ def _answer_continues(
     else:
         return None
     others_open = any(
-        other.question_id != question.question_id and _can_answer(other)
+        other.question_id != question.question_id
+        and other.state == "pending"
+        and not other.withdrawn_readonly
         for other in store.episode_questions(question.origin.project_id, episode.episode_id)
     )
     return None if others_open else state
+
+
+def _parent_chat(store: AppStore, question: QuestionRecord) -> EpisodeStartedFromChat | None:
+    return (
+        store.episode_started_from_chat(question.origin.owner_id)
+        if question.origin.owner_kind == "episode"
+        else None
+    )
+
+
+def _hides_parent_wording(store: AppStore, question: QuestionRecord, viewer_id: str) -> bool:
+    """A private parent's rewording came from its owner's context; only that owner sees it."""
+    if question.shown_question is None and question.shown_details is None:
+        return False
+    parent = _parent_chat(store, question)
+    owner = store.private_chat_owner(parent.chat_id) if parent is not None else None
+    return owner is not None and owner != viewer_id
+
+
+def _send_back_refusal(
+    store: AppStore,
+    question: QuestionRecord,
+    viewer_id: str,
+    continues: Literal["turns", "ending"] | None | Literal[False] = False,
+) -> str | None:
+    """``continues`` is the caller's judgment of `_answer_continues`; False means unjudged."""
+    parent = _parent_chat(store, question)
+    if parent is None:
+        return "question_not_child"
+    if store.private_chat_owner(parent.chat_id) not in {None, viewer_id}:
+        return "question_private"
+    if not question.human_open:
+        return "question_with_agent"
+    if refusal := store.chat_turn_refusal(question.origin.project_id, parent.chat_id):
+        return refusal
+    if continues is False:
+        continues = _answer_continues(store, question, _newest_episode(store, question))
+    if continues is not None:
+        return "question_needs_continuation"
+    return None
 
 
 def _serialize(
     store: AppStore,
     question: QuestionRecord,
     *,
+    viewer_id: str,
     continues: Literal["turns", "ending"] | None = None,
 ) -> QuestionResponse:
     return _serialize_all(
-        store, [question], continues_id=question.question_id, continues=continues
+        store,
+        [question],
+        viewer_id=viewer_id,
+        continues_id=question.question_id,
+        continues=continues,
     )[0]
 
 
@@ -138,6 +188,7 @@ def _serialize_all(
     store: AppStore,
     questions: list[QuestionRecord],
     *,
+    viewer_id: str,
     continues_id: str | None = None,
     continues: Literal["turns", "ending"] | None = None,
 ) -> list[QuestionResponse]:
@@ -147,8 +198,9 @@ def _serialize_all(
         _response(
             store,
             question,
+            viewer_id,
             cards.get(question.question_id),
-            continues if question.question_id == continues_id else None,
+            continues if question.question_id == continues_id else False,
         )
         for question in questions
     ]
@@ -184,8 +236,9 @@ def _card_response(store: AppStore, card: dict[str, Any]) -> dict[str, Any]:
 def _response(
     store: AppStore,
     question: QuestionRecord,
+    viewer_id: str,
     card: dict[str, Any] | None,
-    continues: Literal["turns", "ending"] | None,
+    continues: Literal["turns", "ending"] | None | Literal[False],
 ) -> QuestionResponse:
     if card is not None and card["state"] == "expired" and question.state == "pending":
         # Reading the cards just expired this one and answered its question.
@@ -197,19 +250,32 @@ def _response(
         or task.settled
     ):
         state = "parked"
+    shown = (
+        question.model_copy(update={"shown_question": None, "shown_details": None})
+        if _hides_parent_wording(store, question, viewer_id)
+        else question
+    )
     return QuestionResponse(
-        **question.model_dump(include=set(QuestionResponse.model_fields) - {"state"}),
+        **question.model_dump(
+            include=set(QuestionResponse.model_fields) - {"state", "question", "details"}
+        ),
+        question=shown.display_question,
+        details=shown.display_details,
+        asked_question=question.question if shown.shown_question is not None else None,
+        asked_details=question.details if shown.shown_details is not None else None,
+        answered_by=(question.resolved_via or "human") if question.state == "answered" else None,
+        can_send_back=_send_back_refusal(store, question, viewer_id, continues) is None,
         owner_kind=question.origin.owner_kind,
         owner_id=question.origin.owner_id,
         operation_id=question.origin.operation_id,
         capability=question.origin.capability,
         state=state,
         card=_card_response(store, card) if card else None,
-        can_answer=_can_answer(question),
+        can_answer=question.human_open,
         agent_waiting=(
-            _can_answer(question) and store.question_activity.is_waiting(question.question_id)
+            question.human_open and store.question_activity.is_waiting(question.question_id)
         ),
-        answer_continues=continues,
+        answer_continues=continues or None,
     )
 
 
@@ -225,25 +291,42 @@ def chat_questions(
 ) -> list[QuestionResponse]:
     project_id = catalog.resolve_project_id(project_id)
     require_registered_project(catalog, project_id)
-    _require_question_owner(store, chat_id, identity_access.acting_user(request).user_id)
+    user_id = identity_access.acting_user(request).user_id
+    _require_question_owner(store, chat_id, user_id)
     return _serialize_all(
-        store, store.list_questions(project_id=project_id, owner_kind="chat", owner_id=chat_id)
+        store,
+        store.list_questions(project_id=project_id, owner_kind="chat", owner_id=chat_id),
+        viewer_id=user_id,
     )
 
 
 @router.get("/api/projects/{project_id}/episodes/{episode_id}/questions")
 def episode_questions(
-    project_id: str, episode_id: str, *, store: StoreDependency, catalog: CatalogDependency
+    project_id: str,
+    episode_id: str,
+    request: Request,
+    *,
+    store: StoreDependency,
+    catalog: CatalogDependency,
+    identity_access: IdentityDependency,
 ) -> list[QuestionResponse]:
     project_id = catalog.resolve_project_id(project_id)
     _episode_for_http(store, catalog, project_id, episode_id)
-    questions = store.episode_questions(project_id, episode_id)
+    questions = [
+        question
+        for question in store.episode_questions(project_id, episode_id)
+        if not question.parent_held
+    ]
     # Only a lone open card can carry the turns; judge it once per list.
-    open_cards = [item for item in questions if _can_answer(item)]
+    open_cards = [item for item in questions if item.human_open]
     lone = open_cards[0] if len(open_cards) == 1 else None
     continues = _answer_continues(store, lone, _newest_episode(store, lone)) if lone else None
     return _serialize_all(
-        store, questions, continues_id=lone.question_id if lone else None, continues=continues
+        store,
+        questions,
+        viewer_id=identity_access.acting_user(request).user_id,
+        continues_id=lone.question_id if lone else None,
+        continues=continues,
     )
 
 
@@ -297,6 +380,11 @@ def deliver_question_answer(
         refusal := store.chat_turn_refusal(project_id, current.origin.owner_id)
     ):
         raise HTTPException(status_code=409, detail=refusal)
+    if current.human_open if parent else current.parent_held:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "question_with_human" if parent else "question_with_agent"},
+        )
     newest = _newest_episode(store, current)
     continues = _answer_continues(store, current, newest)
     if current.resolved_at is not None and not (
@@ -340,10 +428,17 @@ def deliver_question_answer(
             answer=body.answer,
             choices=body.choices,
             resolved_by=human,
+            via="parent" if parent else "human",
         )
     except QuestionStateConflict as exc:
         raise HTTPException(
-            status_code=409, detail={"code": "question_already_answered", "message": str(exc)}
+            status_code=409,
+            detail={
+                "code": "question_already_answered"
+                if exc.code == "question_already_resolved"
+                else exc.code,
+                "message": exc.code,
+            },
         ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -427,7 +522,7 @@ def answer_question(
             request.app.state.reconcile_question_answers(project_id)
         except Exception:
             logger.exception("Question %s committed; immediate delivery failed", question_id)
-    return _serialize(store, store.get_question(question_id) or question)
+    return _serialize(store, store.get_question(question_id) or question, viewer_id=human.user_id)
 
 
 @router.post("/api/projects/{project_id}/questions/{question_id}/dismiss")
@@ -446,8 +541,39 @@ def dismiss_question(
     with project_write_admission(project_id, request):
         current = _question_for_http(store, project_id, question_id, human.user_id)
         _refuse_private_or_card(store, current, human.user_id)
+        if current.parent_held:
+            raise HTTPException(status_code=409, detail={"code": "question_with_agent"})
         try:
             question = store.dismiss_question(question_id, resolved_by=human)
         except QuestionStateConflict as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return _serialize(store, question)
+            raise HTTPException(
+                status_code=409,
+                detail={"code": exc.code},
+            ) from exc
+    return _serialize(store, question, viewer_id=human.user_id)
+
+
+@router.post("/api/projects/{project_id}/questions/{question_id}/send-back")
+def send_back_question(
+    project_id: str,
+    question_id: str,
+    request: Request,
+    *,
+    store: StoreDependency,
+    catalog: CatalogDependency,
+    identity_access: IdentityDependency,
+) -> QuestionResponse:
+    project_id = catalog.resolve_project_id(project_id)
+    human = identity_access.require_patch_capable_identity(request)
+    with project_write_admission(project_id, request):
+        current = _question_for_http(store, project_id, question_id, human.user_id)
+        _refuse_private_or_card(store, current, human.user_id)
+        if not (current.parent_held and current.sent_back) and (
+            refusal := _send_back_refusal(store, current, human.user_id)
+        ):
+            raise HTTPException(status_code=409, detail={"code": refusal})
+        try:
+            question = store.send_back_question(question_id)
+        except QuestionStateConflict as exc:
+            raise HTTPException(status_code=409, detail={"code": exc.code}) from exc
+    return _serialize(store, question, viewer_id=human.user_id)

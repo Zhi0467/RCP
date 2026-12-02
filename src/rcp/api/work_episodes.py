@@ -99,6 +99,7 @@ def start_work_auto_research(
                 "provider": start.provider,
                 "model": start.model,
                 "reasoning": start.reasoning,
+                "fast": start.fast if start.fast is not None else source.request.get("fast", False),
             }
         )
         resolved = _resolved_auto_research_start_request(
@@ -319,6 +320,24 @@ class MemberEpisodeControls:
                 raise _refused(exc, "episode_answer_refused") from exc
         if reconcile:
             reconcile_experiment_question_answers(tasks, project_id=episode.project_id)
+
+    def escalate(
+        self, act: WorkEpisodeAct, *, question_id: str, question: str | None, details: str | None
+    ) -> None:
+        from rcp.storage import QuestionStateConflict
+
+        episode, authorizer = self._episode(act)
+        tasks = self.tasks()
+        with self._admitted(episode.project_id, authorizer):
+            current = tasks.store.get_question(question_id)
+            if current is None or current.origin.owner_id != act.episode_id:
+                raise EpisodeRefused("question_not_found", "No such child question.")
+            try:
+                tasks.store.escalate_question(
+                    question_id, shown_question=question, shown_details=details
+                )
+            except QuestionStateConflict as exc:
+                raise EpisodeRefused(exc.code, exc.code) from exc
 
     def message(
         self,

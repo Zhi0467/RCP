@@ -17,7 +17,7 @@ from rcp.storage.comments import readable_comment_target
 from rcp.storage.membership import live_project_member
 from rcp.storage.mixin_base import StoreMixinBase
 from rcp.storage.models import _new_device_pairing_code, _parse_device_pairing_code
-from rcp.storage.question_models import QuestionRecord
+from rcp.storage.question_models import PARENT_HELD_SQL, QuestionRecord
 from rcp.storage.questions import _question_record
 
 if TYPE_CHECKING:
@@ -278,24 +278,31 @@ class NotificationStoreMixin(StoreMixinBase):
                 for row in connection.execute(
                     "SELECT q.question_id FROM questions q LEFT JOIN notification_question_events e "
                     "ON e.question_id=q.question_id WHERE q.project_id=? AND e.question_id IS NULL "
+                    f"AND NOT ({PARENT_HELD_SQL}) "
                     "ORDER BY q.created_at,q.question_id",
                     (project_id,),
                 )
             ]
 
     def observe_notification_question(
-        self, question_id: str, notification: dict[str, Any] | None
+        self, question_id: str, notification: dict[str, Any] | None, *, held_at: str | None = None
     ) -> bool:
-        """Consume creation once, even without subscribers or after receipt expiry."""
+        """Consume the current hand-over once, atomically with its notification."""
         with self.connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            question = connection.execute(
+                "SELECT * FROM questions WHERE question_id=?", (question_id,)
+            ).fetchone()
+            if (
+                question is None
+                or question["held_at"] != held_at
+                or _question_record(question).parent_held
+            ):
+                return False
             inserted = connection.execute(
                 "INSERT OR IGNORE INTO notification_question_events VALUES (?,?)",
                 (question_id, self.now()),
             ).rowcount
-            question = connection.execute(
-                "SELECT * FROM questions WHERE question_id=?", (question_id,)
-            ).fetchone()
             if inserted and notification is not None and question is not None:
                 self.enqueue_notification(
                     connection,

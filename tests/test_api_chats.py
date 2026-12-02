@@ -87,6 +87,7 @@ def test_chat_summary_carries_the_newest_turns_setup(manifest, tmp_path):
         "provider": "claude",
         "model": None,
         "reasoning": "high",
+        "fast": False,
         "run_on": "laptop",
         "selected_at": now,
     }
@@ -762,7 +763,9 @@ def test_an_auto_research_chain_is_one_orchestrator_conversation_on_its_branch(
     assert client.get(f"{url}/{root.episode_id}").status_code == 404
 
 
-def test_private_thread_can_be_archived(manifest, tmp_path):
+def test_private_branch_thread_can_be_archived(manifest, tmp_path):
+    from tests.helpers import as_branch_thread
+
     app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
     client = signed_in_client(app)
     project_id = app.state.default_project_id
@@ -771,6 +774,7 @@ def test_private_thread_can_be_archived(manifest, tmp_path):
         store.local_owner.user_id, [project_id], default_names=("Pip",)
     )
     thread = next(row for row in rows if row.kind == "project")
+    as_branch_thread(store, thread.thread_id)
     response = client.post(
         f"/api/projects/{project_id}/chats/{thread.thread_id}/archive", json={"archived": True}
     )

@@ -103,6 +103,7 @@ const project = {
 const moss: AgentThread = {
   thread_id: "moss",
   kind: "project",
+  is_default: true,
   project_id: "p1",
   project_name: "Sparse attention",
   agent_name: "Moss",
@@ -114,8 +115,19 @@ const moss: AgentThread = {
   agent: null,
 };
 
+const mossBranch: AgentThread = {
+  ...moss,
+  thread_id: "moss-lr",
+  is_default: false,
+  agent_name: "LR ablation",
+  live_state: "idle",
+};
+
 function Project() {
   useLayoutEffect(() => activateProject(project.id), []);
+  const withBranches = new URLSearchParams(location.search).has("branches");
+  const [threads, setThreads] = useState<AgentThread[]>(withBranches ? [moss, mossBranch] : [moss]);
+  const [selected, setSelected] = useState("moss");
   const team = ["Ablate head count at 16k", "Kernel profile for block size 64"].map((title) => ({
     chatId: title,
     title,
@@ -125,13 +137,26 @@ function Project() {
     updatedAt: new Date().toISOString(),
     conversationKind: "chat" as const,
   }));
+  const summaries = withBranches
+    ? [
+        ...team,
+        {
+          ...team[0],
+          chatId: mossBranch.thread_id,
+          title: mossBranch.agent_name,
+          graphTarget: { kind: "branch" as const, branch_id: "b-lr" },
+          graphTitle: "ablation-lr",
+        },
+      ]
+    : team;
+  const [original, ...branches] = threads;
   return (
     <main style={{ height: "100vh" }}>
       <ChatsWorkspace
         project={project}
         actorId="alex"
-        conversations={team}
-        selectedChatId="moss"
+        conversations={summaries}
+        selectedChatId={selected}
         board={false}
         onBoardChange={() => {}}
         nodes={{}}
@@ -142,7 +167,7 @@ function Project() {
         graphChangesDisabled={false}
         unreadChatIds={new Set()}
         chatTranscripts={new Map()}
-        onSelect={() => {}}
+        onSelect={setSelected}
         onStartTask={async () => {}}
         onResumeTask={() => {}}
         onRetryTask={() => {}}
@@ -154,7 +179,17 @@ function Project() {
         onRepairGraphUpdate={async () => {}}
         onNewSession={() => {}}
         onRemoveDraft={() => {}}
-        ownThread={{ thread: moss, revision: null, voice, onThreadChanged: () => {} }}
+        ownThread={{
+          thread: original,
+          branches,
+          revision: null,
+          voice,
+          onThreadChanged: (changed) =>
+            setThreads((current) =>
+              current.map((item) => (item.thread_id === changed.thread_id ? changed : item)),
+            ),
+          reload: async () => undefined,
+        }}
       />
     </main>
   );

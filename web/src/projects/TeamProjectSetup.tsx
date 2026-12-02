@@ -402,6 +402,7 @@ export function TeamProjectSetup({ intentChooser, onCancel, onCreated }: Props) 
         runtime_id: agents[id].runtime,
         model: agents[id].model,
         reasoning: agents[id].reasoning,
+        fast: agents[id].fast ?? false,
         machine_id: canonicalMachine,
       })),
     });

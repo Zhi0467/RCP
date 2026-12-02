@@ -104,6 +104,7 @@ class AutoResearchStartRequest(BaseModel):
     run_truth_scope: list[str] | None = None
     model: str | None = None
     reasoning: str | None = None
+    fast: bool = False
     run_on: str | None = None
     workflow_ids: list[str] | None = None
     skill_ids: list[str] | None = None
@@ -152,6 +153,7 @@ class AutoResearchRunRequest(BaseModel):
     run_truth_scope: list[str] | None = None
     model: str | None = None
     reasoning: str | None = None
+    fast: bool = False
     run_on: str | None = None
     session_id: str | None = None
     actor_operation_id: str | None = None
@@ -2278,7 +2280,11 @@ class AutoResearchCommandDispatcher:
             if role != "orchestrator":
                 raise AutoResearchCommandInvalid("Only the orchestrator may ask the human.")
             response = handle_ask(
-                self.store, request, orchestrator_question_origin(context), parked=True
+                self.store,
+                request,
+                orchestrator_question_origin(context),
+                parked=True,
+                mailbox=self.mailbox,
             )
             question_id = response.result.get("question_id")
             if question_id is not None and self.store.withdraw_episode_question_if_stopped(

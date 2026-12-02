@@ -130,6 +130,7 @@ from rcp.storage.projects import ProjectStoreMixin
 from rcp.storage.provider_logins import ProviderLoginStoreMixin, migrate_per_member_provider_logins
 from rcp.storage.provider_session_sweeps import ProviderSessionSweepStoreMixin
 from rcp.storage.provisioning import ProjectProvisioningStoreMixin
+from rcp.storage.questions import QuestionStoreMixin, migrate_parent_first_questions
 from rcp.storage.restore_detachment import RestoreDetachmentStoreMixin
 from rcp.storage.spaces import SpaceStoreMixin
 from rcp.storage.transfer import ProjectTransferStoreMixin
@@ -166,6 +167,14 @@ def _field(model: type[BaseModel], name: str) -> object:
     """The ``Literal`` type of a status field declared inline on a model."""
 
     return model.model_fields[name].annotation
+
+
+PARENT_QUESTION_WRITERS = {
+    QuestionStoreMixin.escalate_question: "parent to human; storage and mailbox tests cover it",
+    QuestionStoreMixin.send_back_question: "human to parent permanently forbids escalation",
+    QuestionStoreMixin.hand_over_expired: "parent to human at the durable hold deadline",
+    migrate_parent_first_questions: "old rows stay human-held; pending relay copies retire",
+}
 
 
 PROJECT_PROVISIONING = Entry(

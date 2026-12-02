@@ -258,6 +258,7 @@ def start_work_experiment(
             provider=start.provider,
             model=start.model,
             reasoning=reasoning,
+            fast=start.fast if start.fast is not None else source_request.fast,
             run_truth_scope=source_request.run_truth_scope,
             started_from_operation_id=start.source_operation_id,
         )

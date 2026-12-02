@@ -2708,13 +2708,22 @@ function MemberApp({
   // The member's own thread for this project: Agents opens it, full width.
   const agentThreads = useAgentThreads(Boolean(projectId) && view === "chats");
   const pendingOwnThreadProject = useRef<string | null>(null);
-  const ownThread =
-    agentThreads.threads?.find(
-      (thread) =>
-        thread.kind === "project" &&
-        thread.project_id === projectId &&
-        thread.live_state !== "closed",
-    ) ?? null;
+  const ownThreads = useMemo(
+    () =>
+      agentThreads.threads?.filter(
+        (thread) =>
+          thread.kind === "project" &&
+          thread.project_id === projectId &&
+          thread.live_state !== "closed",
+      ) ?? [],
+    [agentThreads.threads, projectId],
+  );
+  const ownThread = ownThreads.find((thread) => thread.is_default) ?? null;
+  const ownBranches = useMemo(
+    () => ownThreads.filter((thread) => !thread.is_default),
+    [ownThreads],
+  );
+  const ownThreadIds = ownThreads.map((thread) => thread.thread_id).join("\n");
 
   /** Returning to Agents reopens the chat left open there; otherwise the member's own thread. */
   const reopenAgents = () => {
@@ -2883,13 +2892,14 @@ function MemberApp({
     );
     // Project-wide, as unread is: an orchestrator opened from main has its turns on its branch.
     // The private thread owns its transcript read marker, including voice lines.
-    if (visibleChatId !== ownThread?.thread_id) markVisibleChatRead(projectTasks, visibleChatId);
+    if (!visibleChatId || !ownThreadIds.split("\n").includes(visibleChatId))
+      markVisibleChatRead(projectTasks, visibleChatId);
     // chatReads is a dependency so a chat already open when the markers load is marked.
   }, [
     agentsBoard,
     chatReads,
     markVisibleChatRead,
-    ownThread?.thread_id,
+    ownThreadIds,
     projectTasks,
     selectedChatId,
     selectedExperimentChatId,
@@ -3359,6 +3369,7 @@ function MemberApp({
             provider: agent.provider,
             model: agent.model || null,
             reasoning: agent.reasoning,
+            fast: agent.fast ?? false,
             run_on: project.run_on,
             ...(isolation?.code_worktree && worktreeRepository
               ? { run_truth_scope: [worktreeRepository] }
@@ -3541,6 +3552,7 @@ function MemberApp({
                   provider: launchConfig.provider,
                   model: launchConfig.model || null,
                   reasoning: launchConfig.reasoning,
+                  fast: launchConfig.fast,
                 }
               : {}),
           },
@@ -5846,9 +5858,11 @@ function MemberApp({
                     ownThread
                       ? {
                           thread: ownThread,
+                          branches: ownBranches,
                           revision: agentThreads.revision,
                           voice,
                           onThreadChanged: agentThreads.patch,
+                          reload: agentThreads.reload,
                         }
                       : null
                   }

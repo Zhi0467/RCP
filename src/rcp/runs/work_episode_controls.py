@@ -18,11 +18,16 @@ from rcp.agents.command_protocol import (
     CommandResponse,
     EpisodeAnswerArguments,
     EpisodeCommandRequest,
+    EpisodeEscalateArguments,
     WorkEpisodeControlArguments,
 )
 from rcp.agents.staged_command_client import (
+    DETAILS_FILE_OPTION,
     EPISODE_ADD_TURNS,
+    EPISODE_ANSWER,
+    EPISODE_ANSWER_FILE,
     EPISODE_BODY,
+    EPISODE_ESCALATE,
     EPISODE_MESSAGE,
     EPISODE_NO_WAKE,
     EPISODE_OVERRIDE_BLOCKERS,
@@ -30,6 +35,7 @@ from rcp.agents.staged_command_client import (
     EPISODE_RESUME,
     EPISODE_STOP,
     KICKOFF_LIMIT,
+    QUESTION_OPTION,
     episode_control_usage,
 )
 from rcp.limits import AUTO_RESEARCH_PROMPT_FILE_MAX_BYTES
@@ -43,6 +49,22 @@ if TYPE_CHECKING:
 
 _AUTO_RESEARCH_RECEIPT = "work_auto_research_kickoff"
 _TURN_CONTROL_RECEIPT = "work_episode_turn_control"
+ESCALATION_REASONS = (
+    "it would spend more turns, compute or money than the approved plan",
+    "it would change an existing protected belief, or the approved goal, hypothesis or success measure",
+    "it cannot be undone or leaves the project: deleting results, merging to main, publishing, sending anything outside",
+    "it is a preference only the human holds, and the chat, the handoff, memory and the graph do not answer it",
+)
+
+
+def escalation_rule() -> str:
+    return (
+        "Answer by default. Escalate only when "
+        + "; or ".join(ESCALATION_REASONS)
+        + ". Anything else is yours to decide, with one line of why. Your answer is your own decision. Never present it as the human's. A sent-back question is yours to answer."
+    )
+
+
 TURN_CONTROL_REFUSALS = {"pause": "episode_not_pausable", "resume": "episode_not_resumable"}
 
 
@@ -76,6 +98,7 @@ class WorkAutoResearchStart:
     provider: str | None
     model: str | None
     reasoning: str | None
+    fast: bool | None = None
 
 
 class WorkEpisodeControls(Protocol):
@@ -103,6 +126,10 @@ class WorkEpisodeControls(Protocol):
 
     def answer(
         self, act: WorkEpisodeAct, *, question_id: str, answer: str, choices: list[str]
+    ) -> None: ...
+
+    def escalate(
+        self, act: WorkEpisodeAct, *, question_id: str, question: str | None, details: str | None
     ) -> None: ...
 
     def message(
@@ -396,11 +423,11 @@ def handle_work_episode_controls(
     execution: AgentTaskExecution,
     mailbox: RunStageMailbox | None,
     request: EpisodeCommandRequest,
-    arguments: WorkEpisodeControlArguments | EpisodeAnswerArguments,
+    arguments: WorkEpisodeControlArguments | EpisodeAnswerArguments | EpisodeEscalateArguments,
 ) -> CommandResponse:
     """Pause, add turns to, or message an episode this chat started."""
 
-    if isinstance(arguments, EpisodeAnswerArguments):
+    if isinstance(arguments, (EpisodeAnswerArguments, EpisodeEscalateArguments)):
         question = execution.store.get_question(arguments.question_id)
         if question is None or question.origin.owner_kind != "episode":
             return _refuse(request, "No such child question.", "question_not_found")
@@ -408,6 +435,36 @@ def handle_work_episode_controls(
         if isinstance(owned, CommandResponse):
             return owned
         controls, act = owned
+        if isinstance(arguments, EpisodeEscalateArguments):
+            from rcp.runs.questions import (
+                QuestionInputRefused,
+                read_question_details,
+                require_readable_question,
+            )
+
+            try:
+                require_readable_question(arguments.question or "", [])
+            except QuestionInputRefused as exc:
+                return exc.response(request.request_id)
+
+            def escalate() -> CommandResponse:
+                try:
+                    details = (
+                        read_question_details(mailbox, arguments.details_file)
+                        if arguments.details_file
+                        else None
+                    )
+                except QuestionInputRefused as exc:
+                    return exc.response(request.request_id)
+                controls.escalate(
+                    act,
+                    question_id=arguments.question_id,
+                    question=arguments.question,
+                    details=details,
+                )
+                return _ok(request, disposition="escalated", question_id=arguments.question_id)
+
+            return _attempt(request, "episode_escalate_refused", escalate)
         if mailbox is None:
             return _unavailable(request, "Episode answers are unavailable for this turn.")
 
@@ -548,8 +605,9 @@ def work_episode_control_usage(client: str) -> str:
     return (
         "Episode controls (Experiments and Auto-research alike):\n"
         f"{EPISODE_MAILBOX_RULES}\n"
-        f"Answer a child question with `{client} episode --answer <question-id> "
-        "--answer-file <filename> [--choice <choice>] --key <key>`.\n"
+        f"{escalation_rule()}\n"
+        f"Answer a child question with `{client} {episode_control_usage(EPISODE_ANSWER, required=(EPISODE_ANSWER_FILE,))} [--choice <choice>]`.\n"
+        f"Escalate with `{client} {episode_control_usage(EPISODE_ESCALATE, optional=(QUESTION_OPTION, DETAILS_FILE_OPTION))}`; reword only an unclear question. question_with_human means the human now holds it; question_sent_back means you must answer.\n"
         "Episode controls act only on episodes this chat started, as the human's Runs card "
         "would; tell the human to use Runs for any other. Pick the control from the "
         "episode's state:\n"

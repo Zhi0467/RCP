@@ -405,7 +405,11 @@ def test_pending_handoff_delivers_on_settle_then_wakes_space_once(
                 connection.execute(
                     "UPDATE graph_runs SET status='succeeded' WHERE operation_id='busy'"
                 )
-            store.set_chat_archived(project_id, target.thread_id, actor.user_id, archived=True)
+            with store.connection() as connection:
+                connection.execute(
+                    "UPDATE chat_display SET archived_at=? WHERE chat_id=?",
+                    (store.now(), target.thread_id),
+                )
         else:
             store.close_agent_thread(target.thread_id, reason="access_lost")
             with store.connection() as connection:

@@ -48,7 +48,16 @@ class SessionFormat:
     #: Whether a file without a working directory is malformed.
     requires_cwd = True
 
-    def prepare_session_fork(self, *, source_session_id: str, source_cwd: Path, cwd: Path) -> None:
+    def prepare_session_fork(
+        self,
+        *,
+        source_session_id: str,
+        source_cwd: Path,
+        cwd: Path,
+        cut: str | None = None,
+        binary: str | None = None,
+        environment: dict[str, str] | None = None,
+    ) -> None:
         """Make a source session discoverable on its execution host before forking."""
 
     def skip_file(self, parts: tuple[str, ...]) -> bool:

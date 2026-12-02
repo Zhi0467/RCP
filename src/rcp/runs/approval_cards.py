@@ -26,7 +26,7 @@ from rcp.core.models import AuthorizedHuman, GraphState, Proposal
 from rcp.core.transition_models import GraphTargetRef, ProposalActionLine
 from rcp.core.validation.proposals import proposal_is_stale
 from rcp.history import ReplayHalted
-from rcp.limits import ASK_MAX_ATTEMPTS, COMMAND_CLIENT_WAIT_SECONDS
+from rcp.limits import ASK_MAX_ATTEMPTS, ASK_QUESTION_MAX_LENGTH, COMMAND_CLIENT_WAIT_SECONDS
 from rcp.runs.experiment_admission import experiment_node
 from rcp.runs.shared import turn_first_attempt
 from rcp.runs.work_episode_controls import sha256_uuid4
@@ -300,6 +300,7 @@ def with_started(store: AppStore, receipt: dict[str, Any]) -> dict[str, Any]:
         "provider": request.get("provider"),
         "model": request.get("model"),
         "reasoning": request.get("reasoning"),
+        "fast": bool(request.get("fast", False)),
     }
     return {**receipt, "started": {key: value for key, value in started.items() if value}}
 
@@ -453,6 +454,7 @@ def approval_card_usage(client: str) -> str:
 def space_card_usage() -> str:
     """The Space thread's ask, rendered from the grant its handler enforces."""
     return (
+        f"Keep the reason within {ASK_QUESTION_MAX_LENGTH} characters. "
         "ask --key <key> --question <reason> --action '<JSON>' (raises an approval card in "
         "this thread's dock. When the member wants to decide, approve or merge something that "
         "would otherwise need a project's Inbox, branch view or Settings, raise its card here "

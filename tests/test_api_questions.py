@@ -47,6 +47,33 @@ def _question(
     )
 
 
+def _child_of_chat(store, project_id, chat_id, episode_id="child"):
+    from rcp.storage import AgentTaskRecord
+
+    now = store.now()
+    for operation_id, request in (
+        ("kickoff", {"chat_id": chat_id, "message": "go"}),
+        ("root", {"started_from_operation_id": "kickoff"}),
+    ):
+        store.create_agent_task(
+            AgentTaskRecord(
+                operation_id=operation_id,
+                project_id=project_id,
+                kind="project_chat",
+                status="failed",
+                request=request,
+                created_at=now,
+                updated_at=now,
+                status_message="failed",
+            )
+        )
+    store.create_episode(_episode(store, episode_id, project_id=project_id))
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE episodes SET root_operation_id='root' WHERE episode_id=?", (episode_id,)
+        )
+
+
 @pytest.mark.parametrize("capability", ["work_auto", "discuss"])
 def test_list_answer_retry_conflict_and_dismiss(questions_api, capability):
     app, client, store, project_id = questions_api
@@ -329,3 +356,170 @@ def test_plan_card_names_its_started_and_current_episode(questions_api):
     shown = cards()
     assert shown[question.question_id]["started_episode_id"] == "started"
     assert shown[question.question_id]["current_episode_id"] == "continued"
+
+
+def test_parent_holder_is_hidden_and_cannot_be_answered_by_human(questions_api):
+    _, client, store, project_id = questions_api
+    store.create_episode(_episode(store, "child", project_id=project_id))
+    question = _question(store, project_id, owner_kind="episode", owner_id="child")
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE questions SET held_by='parent', held_at=? WHERE question_id=?",
+            (store.now(), question.question_id),
+        )
+    base = f"/api/projects/{project_id}"
+    assert client.get(f"{base}/episodes/child/questions").json() == []
+    for action, body in (("answer", {"answer": "a"}), ("dismiss", {})):
+        response = client.post(f"{base}/questions/{question.question_id}/{action}", json=body)
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == "question_with_agent"
+
+
+def test_question_projection_preserves_original_and_answer_provenance(questions_api):
+    _, client, store, project_id = questions_api
+    question = _question(store, project_id)
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE questions SET shown_question=?, details=?, shown_details=? WHERE question_id=?",
+            (
+                "Which dataset best measures recall?",
+                "Original context",
+                "Reviewed context",
+                question.question_id,
+            ),
+        )
+    response = client.get(f"/api/projects/{project_id}/chats/chat/questions").json()[0]
+    assert response["question"] == "Which dataset best measures recall?"
+    assert response["asked_question"] == question.question
+    assert response["details"] == "Reviewed context"
+    assert response["asked_details"] == "Original context"
+    assert response["held_by"] == "human"
+    assert response["answered_by"] is None
+    assert not response["can_send_back"]
+    answered = client.post(
+        f"/api/projects/{project_id}/questions/{question.question_id}/answer", json={"answer": "a"}
+    )
+    assert answered.json()["answered_by"] == "human"
+
+
+def test_send_back_refuses_non_child_question(questions_api):
+    _, client, store, project_id = questions_api
+    question = _question(store, project_id)
+    response = client.post(
+        f"/api/projects/{project_id}/questions/{question.question_id}/send-back", json={}
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "question_not_child"
+
+
+def test_send_back_gates_live_parent_chat_and_legacy_child(manifest, tmp_path, monkeypatch):
+    from .helpers import wait_for_task
+    from .test_episode_mailbox_relay import _orchestrator_question, _started
+    from .test_work_episode_controls import _Member
+
+    member = _Member(manifest, tmp_path, monkeypatch)
+    member.provider_ready()
+    member.settling_orchestrator()
+    store = member.store
+    episode_id = _started(member)
+    episode = store.episode(episode_id)
+    assert episode is not None and episode.root_operation_id is not None
+    wait_for_task(store, episode.root_operation_id, expect="succeeded")
+    question = _orchestrator_question(member, episode_id, episode.root_operation_id, "gates")
+    route = f"/api/projects/{member.project_id}/questions/{question.question_id}/send-back"
+
+    def refused(code):
+        response = member.client.post(route, json={})
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"]["code"] == code
+
+    refused("question_with_agent")
+    store.escalate_question(question.question_id)
+    parent = next(
+        thread
+        for thread in store.ensure_agent_threads(
+            store.local_owner.user_id, [member.project_id], default_names=("Agent",)
+        )
+        if thread.project_id == member.project_id
+    )
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE graph_runs SET request_json=json_set(request_json,'$.chat_id',?) WHERE operation_id='kickoff-turn'",
+            (parent.thread_id,),
+        )
+    store.close_agent_thread(parent.thread_id, reason="test")
+    refused("thread_closed")
+    store.ensure_agent_threads(
+        store.local_owner.user_id, [member.project_id], default_names=("Agent",)
+    )
+    with store.connection() as connection:
+        connection.execute(
+            "INSERT INTO chat_display(project_id,chat_id,archived_at) VALUES(?,?,?) "
+            "ON CONFLICT(project_id,chat_id) DO UPDATE SET archived_at=excluded.archived_at",
+            (member.project_id, parent.thread_id, store.now()),
+        )
+    refused("chat_archived")
+    store.set_chat_archived(
+        member.project_id, parent.thread_id, store.local_owner.user_id, archived=False
+    )
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE questions SET held_at=NULL WHERE question_id=?", (question.question_id,)
+        )
+    sent_back = member.client.post(route, json={})
+    assert sent_back.status_code == 200, sent_back.text
+    assert sent_back.json()["held_by"] == "parent"
+    retried = member.client.post(route, json={})
+    assert retried.status_code == 200, retried.text
+    assert retried.json()["held_at"] == sent_back.json()["held_at"]
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE questions SET held_by='human' WHERE question_id=?", (question.question_id,)
+        )
+    store.end_episode_without_report(episode_id, ending="exhausted")
+    refused("question_needs_continuation")
+
+
+def test_parent_held_question_prevents_ended_chain_continuation(questions_api, monkeypatch):
+    from unittest.mock import Mock
+
+    from rcp.api import questions
+
+    _, client, store, project_id = questions_api
+    continuation = Mock()
+    monkeypatch.setattr(questions, "continue_ended_episode", continuation)
+    store.create_episode(_episode(store, "mixed", project_id=project_id))
+    parent, human = (
+        _question(store, project_id, owner_kind="episode", owner_id="mixed", key=key)
+        for key in ("parent", "human")
+    )
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE questions SET held_by='parent',held_at=? WHERE question_id=?",
+            (store.now(), parent.question_id),
+        )
+    store.end_episode_without_report("mixed", ending="exhausted")
+    base = f"/api/projects/{project_id}"
+    [card] = client.get(f"{base}/episodes/mixed/questions").json()
+    assert card["question_id"] == human.question_id
+    assert card["answer_continues"] is None
+    answered = client.post(f"{base}/questions/{human.question_id}/answer", json={"answer": "a"})
+    assert answered.status_code == 200, answered.text
+    continuation.assert_not_called()
+
+
+@pytest.mark.parametrize("archived", [False, True])
+def test_child_question_goes_to_the_human_when_its_parent_cannot_take_a_turn(
+    questions_api, archived
+):
+    _, _client, store, project_id = questions_api
+    _child_of_chat(store, project_id, "parent-chat")
+    if archived:
+        with store.connection() as connection:
+            connection.execute(
+                "INSERT INTO chat_display(project_id,chat_id,archived_at) VALUES(?,?,?) "
+                "ON CONFLICT(project_id,chat_id) DO UPDATE SET archived_at=excluded.archived_at",
+                (project_id, "parent-chat", store.now()),
+            )
+    question = _question(store, project_id, owner_kind="episode", owner_id="child")
+    assert question.held_by == ("human" if archived else "parent")

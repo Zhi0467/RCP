@@ -8,7 +8,7 @@ import re
 import uuid
 from collections.abc import Callable, Mapping
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypedDict
 
 from pydantic import (
     AfterValidator,
@@ -465,6 +465,7 @@ class TransferRunRequestHistory(_StrictTransferRecord):
     provider: str | None = None
     model: str | None = None
     reasoning: str | None = None
+    fast: bool = Field(default=False, exclude_if=lambda value: not value)
     run_truth_scope: tuple[str, ...] | None = None
     chat_scope: Literal["node", "project"] = "node"
     node_id: str | None = None
@@ -504,6 +505,7 @@ class TransferPaperCoachRequestHistory(_StrictTransferRecord):
     provider: str | None = None
     model: str | None = None
     reasoning: str | None = None
+    fast: bool = Field(default=False, exclude_if=lambda value: not value)
     workflow_ids: tuple[str, ...] = ()
     skill_ids: tuple[str, ...] = ()
     invoked_workflow_ids: tuple[str, ...] = ()
@@ -518,6 +520,7 @@ class TransferAutoResearchRequestHistory(_StrictTransferRecord):
     provider: str | None = None
     model: str | None = None
     reasoning: str | None = None
+    fast: bool = Field(default=False, exclude_if=lambda value: not value)
     run_truth_scope: tuple[str, ...] | None = None
     actor_operation_id: str | None = None
     instruction: str | None = Field(default=None, max_length=16_000)
@@ -539,6 +542,7 @@ class TransferEpisodeReportRequestHistory(_StrictTransferRecord):
     provider: str
     model: str
     reasoning: str
+    fast: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 TransferTaskRequestHistory = Annotated[
@@ -564,11 +568,27 @@ def _string_tuple(value: object) -> tuple[str, ...]:
     return tuple(value)
 
 
-def _request_common(request: Mapping[str, object]) -> dict[str, object]:
+class _RequestCommon(TypedDict):
+    provider: str | None
+    model: str | None
+    reasoning: str | None
+    fast: bool
+    workflow_ids: tuple[str, ...]
+    skill_ids: tuple[str, ...]
+    invoked_workflow_ids: tuple[str, ...]
+    invoked_skill_ids: tuple[str, ...]
+    invoked_provider_skill_names: tuple[str, ...]
+
+
+def _request_common(request: Mapping[str, object]) -> _RequestCommon:
+    fast = request.get("fast", False)
+    if not isinstance(fast, bool):
+        raise ValueError("task request history expected a boolean fast mode")
     return {
         "provider": _optional_string(request.get("provider")),
         "model": _optional_string(request.get("model")),
         "reasoning": _optional_string(request.get("reasoning")),
+        "fast": fast,
         "workflow_ids": _string_tuple(request.get("workflow_ids")),
         "skill_ids": _string_tuple(request.get("skill_ids")),
         "invoked_workflow_ids": _string_tuple(request.get("invoked_workflow_ids")),
@@ -617,6 +637,7 @@ def capture_task_request_history(
             provider=_optional_string(request.get("provider")) or "",
             model=_optional_string(request.get("model")) or "",
             reasoning=_optional_string(request.get("reasoning")) or "",
+            fast=common["fast"],
         )
 
     decision_bundle = request.get("control_decision_bundle")

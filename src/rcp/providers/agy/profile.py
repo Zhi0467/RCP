@@ -316,6 +316,7 @@ _AUTOCOMPACT_MIN_TOKENS = 30_000
 class AgyProfile(ProviderProfile):
     id = "agy"
     label = "Antigravity"
+    supports_session_fork = False
     install_paths = (".local/bin/agy",)
     native_update = ProviderNativeUpdate(
         self_update_args=("update",),
@@ -485,6 +486,8 @@ class AgyProfile(ProviderProfile):
         hidden_read_scope: HiddenReadScope | None = None,
         autocompact: str = "",
         fork_session_id: str | None = None,
+        fork_cut_point: str | None = None,
+        fast: bool = False,
     ) -> list[str]:
         return self._command(
             ProviderTurnRequest(
@@ -493,6 +496,7 @@ class AgyProfile(ProviderProfile):
                 cwd=cwd,
                 model=model,
                 reasoning=reasoning,
+                fast=fast,
                 session_id=session_id,
                 read_dirs=read_dirs,
                 write_dirs=write_dirs,
@@ -507,6 +511,8 @@ class AgyProfile(ProviderProfile):
         )
 
     def _command(self, request: ProviderTurnRequest) -> list[str]:
+        if request.fast:
+            raise ValueError("Antigravity does not support fast mode")
         if request.capability == "session_summary":
             raise ValueError("Antigravity does not support read-only session summaries")
         if request.fork_session_id:

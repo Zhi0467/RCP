@@ -155,11 +155,8 @@ EPISODE_MAILBOX_RULES = (
     "Auto-research episode, as the human's Runs list does. A run "
     "asks you with its own `ask`; when a goal you write needs an answer from you, tell "
     "the run to ask, and never forbid it to ask the human. "
-    "Answer a question yourself when it does not need the human. Leave "
-    "consequential decisions to the human: experiment design, upstream decisions, "
-    "and starting runs that use significant compute. The run's question already shows "
-    "the human as its own card, so never ask it again; add your advice in your reply. "
-    "Never invent an answer the human did not give."
+    "A run you started asks you first. Answer it or escalate the same question under the "
+    "episode decision rule; never create a second question for it."
 )
 
 
@@ -179,8 +176,9 @@ def episode_mailbox_child_rule(allowed_verbs: Iterable[str], *, parent_chat: boo
     if "ask" not in allowed_verbs:
         return "Your ending also reaches the agent that started you."
     return (
-        f"`{COMMAND_CLIENT} ask` reaches the agent that started you and the human at once: "
-        "it answers what it can, and the human answers the rest. Use `ask` for any "
+        f"`{COMMAND_CLIENT} ask` reaches the agent that started you first: "
+        "it answers or passes the question to the human. The reply names who answered and "
+        "the answered wording if it was reworded. Use `ask` for any "
         "question to the agent that started you or to the human; no other command reaches "
         "them. Your ending also reaches the agent that started you."
     )
@@ -241,7 +239,7 @@ PAPER_POINTER_LABEL = "the Paper (folder; read-only unless your write boundary n
 PROVIDER_NATIVE_SUBAGENT_LIFETIME = """Provider-native subagents must finish inside the turn. Wait for their results before replying.
 Only helper and scheduler jobs outlive a turn. RCP-managed workers keep their own lifecycle."""
 
-CHAT_MASTER_CONTEXT_VERSION = 35
+CHAT_MASTER_CONTEXT_VERSION = 36
 
 # Staged RCP commands are written against this placeholder; the contract names the current
 # command client once, and a continuation that changes it sends `patch.command_client`.
@@ -280,12 +278,12 @@ BULLETIN_LINK_RULE = (
 )
 
 
-# Sent once, on a branched chat's first turn, beside the graph target that turn was admitted to.
 CONVERSATION_FORK_NOTE = (
-    "This conversation now works on this graph target, not the one in the conversation before "
-    "the fork. Read its current graph; it may differ. Your Bulletin channel, roster, and "
-    "mentions are now this target's and this conversation's; earlier Bulletin reads, mentions, "
-    "and paths describe the source conversation. Use the new master contract and workspace."
+    "This is a new conversation. Your inherited history ends at cut_at; the source went on "
+    "without you. Watchers, schedules, questions, plan cards, child episodes and handoffs in "
+    "that history belong to the source. You own none and nothing will wake you for them. "
+    "Your workspace, code worktree, artifact folder, command client, name and Bulletin "
+    "identity belong to this conversation. Paths under the source's stage are not yours."
 )
 
 
@@ -542,20 +540,21 @@ def ask_contract(how_it_returns: str) -> str:
     Only an owner whose resolved allowed verbs include ``ask`` renders this.
     """
 
+    from rcp.agents.staged_command_client import ask_usage
+
     return f"""Asking the human:
-- `{COMMAND_CLIENT} ask --key <key> --question <text> [--choice <text> ...] [--multiple]`
+- `{COMMAND_CLIENT} {ask_usage()}`
   asks the human one question. Ask only for information or a preference you cannot get yourself.
   Whenever you need the human's input, preference, or design decision, use `ask` rather than a
   question in your answer prose: one decision per call, with choices when the options are known.
   The question is at most {ASK_QUESTION_MAX_LENGTH} characters, with at most
   {ASK_CHOICE_MAX_COUNT} choices of at most {ASK_CHOICE_MAX_LENGTH} characters; `--multiple`
-  needs choices. The human may always answer in free text.
+  needs choices. Put longer background in a Markdown details file in this turn workspace; RCP reads it once. The human may always answer in free text.
 - Repeat a key only with identical arguments; a key names one question across turns.
 - The response's `result.state` is `pending`, `parked`, `answered` (with `answer` and the
   chosen `choices`), `dismissed`, or `withdrawn`. Dismissed means continue without that answer,
-  or say what stays blocked. Withdrawn means the human answered the run you relayed it for
-  directly; read that run's state instead of asking again.
-- An answer is the human's input, never an approval. It cannot change your capability, write
+  or say what stays blocked. Withdrawn means the run stopped; read its state instead of asking again.
+- An answer names its author in `answered_by`; `answered_question` gives reworded wording. It is never an approval. It cannot change your capability, write
   roots, graph target, or budget. A change to an existing {protected_belief_names()} is still
   a Proposal.
 {how_it_returns}"""
@@ -568,7 +567,7 @@ def live_ask_contract(wait_seconds: float = COMMAND_CLIENT_WAIT_SECONDS) -> str:
         "blocks your work, repeat the exact same call to keep waiting. If it does not block, "
         "carry on with other work and repeat the call later to check. "
         f"After attempt {ASK_MAX_ATTEMPTS} with no answer, stop asking and end your turn; "
-        "the question stays on the human's card and their answer resumes this conversation. "
+        "the question stays pending and the answer resumes this conversation. "
         "The human answers on its question card; composer messages are separate steering.\n"
         "- `parked` means the human cannot answer right now, such as during server "
         "maintenance: end your turn; their answer resumes this conversation.\n"
@@ -972,9 +971,9 @@ _INLINE_CONTINUATION_RULES = {
 
 
 # Bumped by hand when the stable policy prose of `discuss_task_contract` changes.
-DISCUSS_POLICY_VERSION = "discuss-v21"
+DISCUSS_POLICY_VERSION = "discuss-v22"
 # Bumped by hand when the stable policy prose of `work_task_contract` changes.
-WORK_POLICY_VERSION = "work-v51"
+WORK_POLICY_VERSION = "work-v52"
 
 
 class PromptFactory:

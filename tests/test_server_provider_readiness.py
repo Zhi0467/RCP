@@ -790,3 +790,27 @@ def test_an_open_provisioning_request_keeps_its_machine_busy(tmp_path: Path) -> 
         )
     assert store.space_machine_has_work(card)
     assert not store.space_machine_has_work(BACKEND_MACHINE_ID)
+
+
+def test_provider_target_identity_includes_fast_profile_choice() -> None:
+    from rcp.server_ops.provider_readiness import _target
+
+    values = {
+        "number": 1,
+        "profile": "project_chat",
+        "provider": "claude",
+        "runtime_id": "stream-json",
+        "model": "sonnet",
+        "reasoning": "medium",
+        "machine_id": BACKEND_MACHINE_ID,
+        "location": "local",
+        "host": "",
+        "os_account": "worker",
+        "binary_path": None,
+        "provider_index": None,
+    }
+    standard = _target(**values, fast=False)
+    fast = _target(**values, fast=True)
+    assert standard.fast is False
+    assert fast.fast is True
+    assert standard.target_id != fast.target_id

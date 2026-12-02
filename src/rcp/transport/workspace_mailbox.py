@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from rcp.rcp_home import rcp_temp_dir
+from rcp.regular_file_reader import RegularFileTooLargeError
 from rcp.transport.run_stage import RemoteRunStage
 
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -72,7 +73,7 @@ class RunStageMailbox:
             with os.fdopen(descriptor, "rb", closefd=False) as stream:
                 content = stream.read(limit)
             if max_bytes is not None and len(content) > max_bytes:
-                raise ValueError(f"mailbox file exceeds {max_bytes} bytes: {name}")
+                raise RegularFileTooLargeError(f"mailbox file exceeds {max_bytes} bytes: {name}")
             try:
                 return content.decode("utf-8")
             except UnicodeDecodeError as exc:

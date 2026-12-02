@@ -375,6 +375,7 @@ def _reconcile_experiment(
         provider=arguments.provider,
         model=arguments.model,
         reasoning=arguments.reasoning,
+        fast=context.request.fast,
     )
     return _experiment_outcome(action)
 

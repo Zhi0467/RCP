@@ -117,6 +117,7 @@ from rcp.runs.space_chat import admit_space_invocations, space_transcript_lock
 from rcp.runs.turn_attachments import claim_turn_attachments
 from rcp.service import (
     ArtifactContextRequest,
+    ChatOriginView,
     ChatTranscript,
     RunRequest,
     read_space_chat_transcript,
@@ -227,6 +228,18 @@ def agent_thread_cards(
     unreadable project is a 503.
     """
     user_id = identity_access.acting_user(request).user_id
+    if thread_id is not None:
+        named = owned_thread(store, thread_id, user_id)
+        if named.project_id is None:
+            return {
+                "proposal_cards": [],
+                "asked_cards": _asked_cards(store, store.space_id, [thread_id], user_id)
+                if named.closed_at is None and not store.chat_archived(store.space_id, thread_id)
+                else [],
+                "questions": [],
+                "episodes": [],
+                "next_expiry_at": None,
+            }
     card_threads = _card_threads(store, user_id, thread_id)
     by_project: dict[str, list[AgentThreadRecord]] = defaultdict(list)
     for thread in card_threads:
@@ -264,13 +277,18 @@ def agent_thread_cards(
         return {
             "proposal_cards": drawn,
             **chat_dock(
-                store, catalog, user_id, thread.project_id, thread.thread_id, relay_project=True
+                store,
+                catalog,
+                user_id,
+                thread.project_id,
+                thread.thread_id,
+                relay_project=thread.is_default,
             ),
         }
     space = [
         thread
         for thread in store.agent_threads(user_id)
-        if thread.kind == "space" and thread.closed_at is None
+        if thread.kind == "space" and thread.is_default and thread.closed_at is None
     ]
     asked.extend(
         _asked_cards(store, store.space_id, [thread.thread_id for thread in space], user_id)
@@ -297,6 +315,7 @@ def agent_thread_cards(
                 catalog,
                 project,
                 [question for question in relayable if question.question_id not in shown],
+                user_id,
             )
         )
     rows.sort(key=lambda row: row["created_at"], reverse=True)
@@ -383,7 +402,7 @@ def chat_dock(
                 "title": episode.presentation.title,
                 "source": source,
                 "link": _episode_link(project_id, episode.graph_target, episode.episode_id),
-                "questions": _relayed_rows(store, catalog, project, questions),
+                "questions": _relayed_rows(store, catalog, project, questions, user_id),
             }
             for episode, (_record, source, questions) in zip(episodes, children, strict=True)
         ],
@@ -400,6 +419,7 @@ def chat_dock(
                     question.origin.owner_kind == "chat" and question.origin.owner_id == chat_id
                 )
             ],
+            user_id,
         ),
     }
 
@@ -474,7 +494,11 @@ def _relayable_questions(store: AppStore, project_id: str, user_id: str) -> list
 
 
 def _relayed_rows(
-    store: AppStore, catalog: ProjectCatalog, project: ProjectRecord, asked: list[QuestionRecord]
+    store: AppStore,
+    catalog: ProjectCatalog,
+    project: ProjectRecord,
+    asked: list[QuestionRecord],
+    viewer_id: str,
 ) -> list[dict[str, Any]]:
     """Relayed question rows newest first, each naming its project and the chat or episode
     that asked."""
@@ -487,7 +511,12 @@ def _relayed_rows(
     rows = []
     for question in asked:
         episode = _newest_episode(store, question)
-        row = _serialize(store, question, continues=_answer_continues(store, question, episode))
+        row = _serialize(
+            store,
+            question,
+            viewer_id=viewer_id,
+            continues=_answer_continues(store, question, episode),
+        )
         rows.append(
             {
                 **row.model_dump(mode="json"),
@@ -614,7 +643,7 @@ def _asked_cards(
             )
             if question.state == "pending"
         ]
-        for row in _serialize_all(store, pending):
+        for row in _serialize_all(store, pending, viewer_id=user_id):
             if row.card is None or not row.can_answer or row.card["state"] == "parked":
                 continue
             project_id = row.card["action"]["project_id"]
@@ -685,6 +714,19 @@ def space_reference(
     return SpaceReference(project_id=matches[0])
 
 
+def _recorded_branch_id(
+    store: AppStore, project_id: str, thread_id: str, branch_id: str | None
+) -> str | None:
+    """A thread request without a graph target reads and sends on the one the thread records."""
+    if branch_id is not None:
+        return branch_id
+    try:
+        target = store.chat_graph_target(project_id, thread_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return target.branch_id if target is not None else None
+
+
 @router.get(
     "/api/agent-threads/{thread_id}/transcript",
     response_model=ChatTranscript,
@@ -705,9 +747,30 @@ def thread_transcript(
         store, thread_id, identity_access.acting_user(request).user_id, project_id
     )
     if owner.project_id is not None:
-        return chat(owner.project_id, thread_id, catalog=catalog, store=store, branch_id=branch_id)
+        return chat(
+            owner.project_id,
+            thread_id,
+            catalog=catalog,
+            store=store,
+            branch_id=_recorded_branch_id(store, owner.project_id, thread_id, branch_id),
+        )
     thread = owned_space_thread(store, thread_id, identity_access.acting_user(request).user_id)
     title = store.chat_name(store.space_id, thread_id, "")
+    with store.connection() as connection:
+        fork = store._chat_fork_record(connection, store.space_id, thread_id)
+    origin = (
+        ChatOriginView(
+            **{
+                **fork.origin.model_dump(),
+                "source_title": store.chat_name(
+                    store.space_id, fork.origin.source_chat_id, fork.origin.source_title
+                ),
+            },
+            pending=not fork.detached,
+        )
+        if fork is not None
+        else None
+    )
     try:
         # Under the appenders' lock, so a read never sees a half-written record.
         with space_transcript_lock(store, thread_id):
@@ -723,10 +786,11 @@ def thread_transcript(
             if message.role == "user" and task is not None and message.steering is None:
                 message.artifact_comments = _artifact_comments(store, task.request)
         stamp_shown_at(store, transcript.messages, tasks)
-        return transcript
+        return transcript.model_copy(update={"origin": origin})
     return ChatTranscript(
         chat_id=thread_id,
         kind="space_chat",
+        origin=origin,
         node_id=None,
         title=title,
         updated_at=thread.created_at,
@@ -790,6 +854,7 @@ class ThreadAgentBody(BaseModel):
     provider: ProviderId
     model: _PickName | None = None
     reasoning: _PickReasoning | None = None
+    fast: bool = False
     run_on: _PickName | None = None
 
 
@@ -982,6 +1047,7 @@ class QueuedMessageBody(BaseModel):
     provider: ProviderId | None = Field(default=None, exclude_if=lambda value: value is None)
     model: _PickName | None = Field(default=None, exclude_if=lambda value: value is None)
     reasoning: _PickReasoning | None = Field(default=None, exclude_if=lambda value: value is None)
+    fast: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     invoked_workflow_ids: list[_PickName] = Field(
         default_factory=list,
         max_length=AGENT_THREAD_QUEUE_MAX_INVOCATIONS,
@@ -1013,7 +1079,7 @@ class QueuedMessageBody(BaseModel):
             or self.comment_thread_ids
         ):
             raise ValueError("A queued message needs text, files, or comment threads")
-        if self.provider is None and (self.model or self.reasoning):
+        if self.provider is None and (self.model or self.reasoning or self.fast):
             raise ValueError("A queued model or reasoning pick needs its provider")
         return self
 
@@ -1265,6 +1331,7 @@ class SpaceTurnBody(BaseModel):
     provider: ProviderId | None = None
     model: str | None = None
     reasoning: str | None = None
+    fast: bool = False
     timezone: str | None = None
     attachment_set_id: str | None = Field(default=None, min_length=1)
     attachment_client_id: str | None = Field(default=None, min_length=1)
@@ -1343,7 +1410,7 @@ def space_turn(
                 attachment_store=attachment_store,
                 background_tasks=background_tasks,
                 idempotency_key=idempotency_key,
-                branch_id=branch_id,
+                branch_id=_recorded_branch_id(store, owner.project_id, thread_id, branch_id),
             )
     try:
         payload = SpaceTurnBody.model_validate(body)
@@ -1406,6 +1473,9 @@ def space_turn(
                         ),
                     }
                 )
+                fork_profile = store.pending_chat_fork_profile(store.space_id, thread_id)
+                if fork_profile is not None:
+                    turn = turn.model_copy(update={**fork_profile, "session_id": None})
                 operation_id = str(uuid.uuid4())
                 claimed = None
                 if payload.attachment_set_id is not None:

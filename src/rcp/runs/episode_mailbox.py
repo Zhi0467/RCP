@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import logging
 import re
+from datetime import datetime
 from typing import TYPE_CHECKING
 
-from rcp.limits import CHAT_WAKE_MIN_SECONDS
+from rcp.limits import CHAT_WAKE_MIN_SECONDS, PARENT_QUESTION_HOLD_RETRY_SECONDS
 from rcp.storage.models import AgentTaskAdmissionConflict
 
 if TYPE_CHECKING:
@@ -13,6 +14,34 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _RETRIED_LATER = {"chat_wake_busy", "chat_wake_cooldown", "bulletin_wake_cooldown"}
+
+
+def reconcile_parent_holds(background: BackgroundAgentTasks) -> None:
+    """Hand expired questions to the human and rearm the earliest durable hold.
+
+    A failed pass arms a short retry, so the hold bound never loses its timer.
+    """
+    store = background.store
+    try:
+        now = store.now()
+        store.hand_over_expired(now)
+        deadline = store.next_parent_question_deadline()
+    except Exception:
+        background.schedule_deferred_pass(
+            "parent_question_holds:retry",
+            PARENT_QUESTION_HOLD_RETRY_SECONDS,
+            lambda: reconcile_parent_holds(background),
+        )
+        raise
+    if deadline is not None:
+        delay = max(
+            0.0, (datetime.fromisoformat(deadline) - datetime.fromisoformat(now)).total_seconds()
+        )
+        background.schedule_deferred_pass(
+            f"parent_question_holds:{deadline}",
+            delay,
+            lambda: reconcile_parent_holds(background),
+        )
 
 
 def _refusal_code(exc: Exception) -> str:

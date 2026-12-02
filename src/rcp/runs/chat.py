@@ -241,6 +241,7 @@ def chat_prompt_values(
             "provider": request.provider,
             "model": request.model,
             "reasoning": request.reasoning,
+            "fast": bool(request.fast),
             "run_on": request.run_on,
         },
         "current": {
@@ -290,6 +291,49 @@ def _stage_chat_turn_contract(
         role="chat_turn",
     )
     return contract_path
+
+
+def conversation_fork_value(
+    execution: AgentTaskExecution | None, *, space: bool = False
+) -> dict[str, object]:
+    """Describe the pinned history and the fork's independently owned context."""
+    record = execution.store.agent_task(execution.operation_id) if execution else None
+    if record is None or execution is None:
+        raise ValueError("A chat fork requires its admitted turn.")
+    chat_id = record.request.get("chat_id")
+    if not isinstance(chat_id, str):
+        raise ValueError("A chat fork requires its conversation.")
+    with execution.store.connection() as connection:
+        fork = execution.store._chat_fork_record(connection, record.project_id, chat_id)
+    if fork is None:
+        raise ValueError("A chat fork requires its origin.")
+    source_operation_id = record.request.get("fork_source_operation_id")
+    if not isinstance(source_operation_id, str):
+        raise ValueError("A chat fork requires its admitted source turn.")
+    source = execution.store.agent_task(source_operation_id)
+    if source is None:
+        raise ValueError("A chat fork requires its pinned source turn.")
+    value: dict[str, object] = {
+        "source_title": fork.origin.source_title,
+        "cut_at": source.finished_at,
+        "instruction": CONVERSATION_FORK_NOTE,
+    }
+    if not space:
+        value["graph_target"] = fork.graph_target.model_dump(mode="json", exclude_none=True)
+        value["source_graph_target"] = fork.origin.source_graph_target.model_dump(
+            mode="json", exclude_none=True
+        )
+        target_note = (
+            "The graph target is the same."
+            if fork.graph_target == fork.origin.source_graph_target
+            else "The graph target differs from the source graph target."
+        )
+        value["instruction"] = (
+            f"{CONVERSATION_FORK_NOTE} {target_note} Read its current state. It may hold changes "
+            "made after cut_at, including the source's changes. Things the history calls "
+            "pending may already be done."
+        )
+    return value
 
 
 def _chat_master_status(
@@ -422,15 +466,9 @@ def _prepare_chat_prompt_state(
         }
     delta = merge_prepared_graph_observation_delta(delta, execution, request.session_id)
     if request.fork_session_id:
-        record = execution.store.agent_task(execution.operation_id) if execution else None
-        if record is None:
-            raise ValueError("A chat fork requires its admitted graph target.")
         delta = {
             **(delta or {}),
-            "conversation_fork": {
-                "graph_target": record.graph_target.model_dump(mode="json", exclude_none=True),
-                "instruction": CONVERSATION_FORK_NOTE,
-            },
+            "conversation_fork": conversation_fork_value(execution),
         }
 
     # The browser grant is also compared with the last committed turn: the human
@@ -1673,7 +1711,12 @@ def _chat_path(service: ProjectService, request: RunRequest) -> Path:
 
 
 def question_answer_text(question: QuestionRecord) -> str:
-    return question.answer or "\n".join(question.chosen_choices)
+    from rcp.runs.questions import answer_provenance
+
+    provenance = answer_provenance(question)
+    answer = question.answer or "\n".join(question.chosen_choices)
+    wording = provenance.get("answered_question")
+    return f"Answer to: {wording}\n\n{answer}" if wording else answer
 
 
 def question_answer_message_id(question: QuestionRecord) -> str:
@@ -1689,6 +1732,9 @@ def project_chat_question_answer(
     service: ProjectService, store: AppStore, question: QuestionRecord
 ) -> None:
     """Retry canonical projection from SQLite; the stable id makes replay harmless."""
+    from rcp.runs.questions import answer_provenance
+
+    provenance = answer_provenance(question)
     current = store.get_question(question.question_id)
     if current is not None and current.answer_projected_revision >= question.answer_revision:
         return
@@ -1717,6 +1763,7 @@ def project_chat_question_answer(
                         "provider": request.provider,
                         "model": request.model or "provider-default",
                         "reasoning": request.reasoning,
+                        "fast": bool(request.fast),
                         "executionMachine": request.run_on,
                         "cwd": str(service.manifest.research_dir.parent),
                         "timestamp": task.created_at,
@@ -1746,6 +1793,7 @@ def project_chat_question_answer(
                     "provider": question.origin.provider,
                     "model": request.model or "provider-default",
                     "reasoning": request.reasoning,
+                    "fast": bool(request.fast),
                     "executionMachine": request.run_on,
                     "cwd": str(service.manifest.research_dir.parent),
                     "timestamp": question.resolved_at,
@@ -1762,7 +1810,7 @@ def project_chat_question_answer(
                         else None
                     ),
                     "mode": request.mode,
-                    "trigger": "human",
+                    "trigger": "agent" if provenance.get("answered_by") == "parent" else "human",
                     "type": "user",
                     "role": "user",
                     "text": question_answer_text(question),
@@ -1904,6 +1952,7 @@ def _append_chat_exchange(
             "provider": request.provider,
             "model": request.model or "provider-default",
             "reasoning": request.reasoning,
+            "fast": bool(request.fast),
             "executionMachine": request.run_on,
             "cwd": str(service.manifest.research_dir.parent),
             "timestamp": timestamp,
@@ -1973,6 +2022,7 @@ def _append_chat_graph_receipt(
             "provider": request.provider,
             "model": request.model or "provider-default",
             "reasoning": request.reasoning,
+            "fast": bool(request.fast),
             "executionMachine": request.run_on,
             "cwd": str(service.manifest.research_dir.parent),
             "timestamp": datetime.now(UTC).isoformat(),

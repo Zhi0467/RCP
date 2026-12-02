@@ -257,6 +257,7 @@ def _start_queued_turn(
             provider=last.provider,
             model=last.model,
             reasoning=last.reasoning,
+            fast=last.fast,
             run_on=last.run_on,
             browser_requested=store.chat_browser_requested(project_id, thread.agent_id),
         )
@@ -286,6 +287,7 @@ def _start_queued_turn(
                     "provider": row.picks.provider,
                     "model": row.picks.model,
                     "reasoning": row.picks.reasoning,
+                    "fast": row.picks.fast or False,
                 }
                 if row.picks.provider is not None
                 else {}

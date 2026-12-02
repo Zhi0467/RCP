@@ -70,8 +70,10 @@ class _ClaudeStreamTurn(_JsonlProviderTurn):
                 cwd=request.cwd,
                 model=request.model,
                 reasoning=request.reasoning,
+                fast=request.fast,
                 session_id=request.session_id,
                 fork_session_id=request.fork_session_id,
+                fork_cut_point=request.fork_cut_point,
                 read_dirs=request.read_dirs,
                 write_dirs=request.write_dirs,
                 write_scope=request.write_scope,
@@ -217,7 +219,12 @@ class _ClaudeStreamTurn(_JsonlProviderTurn):
                 event = self._profile.decode_event(value, line)
                 window = _claude_context_window(value.get("modelUsage"), self._model)
                 if window is not None:
-                    event = replace(event, status=AgentStatusDelta(context_window=window))
+                    event = replace(
+                        event,
+                        status=(event.status or AgentStatusDelta()).model_copy(
+                            update={"context_window": window}
+                        ),
+                    )
                 if is_claude_task_notice(value, self._generated, finished):
                     return ProviderRuntimeStep(
                         events=(
@@ -332,7 +339,9 @@ _CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 _CLAUDE_EFFORT_HELP = re.compile(r"--effort <[^>]+>(?:(?!--)[^(])*\(([^)]*)\)")
 _CLAUDE_EFFORT_VALUE = re.compile(r"[a-z][a-z0-9_-]*")
 _CLAUDE_MODELS = tuple(
-    ModelChoice(id=slug, label=label, reasoning=_CLAUDE_EFFORTS, default_reasoning="medium")
+    ModelChoice(
+        id=slug, label=label, reasoning=_CLAUDE_EFFORTS, default_reasoning="medium", fast=True
+    )
     for slug, label in (
         ("opus", "Opus"),
         ("sonnet", "Sonnet"),
@@ -484,7 +493,11 @@ class ClaudeProfile(ProviderProfile):
         default = "medium" if "medium" in efforts else efforts[0]
         return [
             ModelChoice(
-                id=model.id, label=model.label, reasoning=efforts, default_reasoning=default
+                id=model.id,
+                label=model.label,
+                reasoning=efforts,
+                default_reasoning=default,
+                fast=True,
             )
             for model in _CLAUDE_MODELS
         ]
@@ -621,6 +634,8 @@ class ClaudeProfile(ProviderProfile):
         hidden_read_scope: HiddenReadScope | None = None,
         autocompact: str = "",
         fork_session_id: str | None = None,
+        fork_cut_point: str | None = None,
+        fast: bool = False,
     ) -> list[str]:
         # Claude accepts `auto` syntactically but non-interactive `--print`
         # normalizes it to `default` and denies both scratch and repository
@@ -705,6 +720,8 @@ class ClaudeProfile(ProviderProfile):
         command.extend(["--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}'])
         if fork_session_id:
             command.extend(["--resume", fork_session_id, "--fork-session"])
+            if fork_cut_point:
+                command.extend(["--resume-session-at", fork_cut_point])
         elif session_id:
             command.extend(["--resume", session_id])
         # Deduplicate while preserving first-seen order: one --add-dir per source
@@ -724,6 +741,15 @@ class ClaudeProfile(ProviderProfile):
             command.extend(["--effort", reasoning])
         if autocompact:
             command.extend(["--autocompact", autocompact])
+        if fast:
+            index = command.index("--settings") + 1 if "--settings" in command else None
+            settings = json.loads(command[index]) if index is not None else {}
+            settings["fastMode"] = True
+            rendered = json.dumps(settings, separators=(",", ":"))
+            if index is None:
+                command.extend(["--settings", rendered])
+            else:
+                command[index] = rendered
         return command
 
     def decode_event(self, value: object, raw: str) -> ProviderStreamEvent:
@@ -759,7 +785,16 @@ class ClaudeProfile(ProviderProfile):
             )
         if isinstance(result, str) and result:
             return ProviderStreamEvent(event="answer", text=result, usage=usage)
-        return ProviderStreamEvent(event="raw", text=raw, usage=usage)
+        return ProviderStreamEvent(
+            event="raw",
+            text=raw,
+            usage=usage,
+            cut_point=str(value["uuid"])
+            if event_type == "assistant"
+            and value.get("uuid")
+            and value.get("parent_tool_use_id") is None
+            else None,
+        )
 
     def decode_usage(self, value: dict[str, object], raw: str) -> ProviderUsage | None:
         # Claude's final result is the query-level accounting boundary. Earlier
@@ -820,9 +855,16 @@ def _claude_status(value: dict[str, object]) -> AgentStatusDelta | None:
             + _usage_int(usage.get("cache_read_input_tokens"))
             + _usage_int(usage.get("cache_creation_input_tokens"))
         )
-    if event_type == "result":
+    if event_type == "result" or (event_type == "system" and subtype == "init"):
         window = _claude_context_window(value.get("modelUsage"), None)
-        return AgentStatusDelta(context_window=window) if window is not None else None
+        fast_state = value.get("fast_mode_state")
+        fast_reason = value.get("fast_mode_disabled_reason")
+        delta = AgentStatusDelta(
+            context_window=window,
+            fast_mode_state=fast_state if fast_state in ("on", "off") else None,
+            fast_mode_disabled_reason=fast_reason if isinstance(fast_reason, str) else None,
+        )
+        return delta if delta.model_dump(exclude_none=True) else None
     if event_type != "system":
         return None
     if subtype == "status":

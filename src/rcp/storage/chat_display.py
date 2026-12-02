@@ -35,6 +35,7 @@ def chat_agent_setup(request: dict[str, Any], selected_at: str) -> dict[str, Any
         # A transcript spells "the provider's default model" as a sentinel.
         "model": None if model in (None, "", "provider-default") else model,
         "reasoning": request.get("reasoning") or None,
+        "fast": bool(request.get("fast", False)),
         "run_on": request.get("run_on") or None,
         "selected_at": selected_at,
     }
@@ -299,6 +300,7 @@ class ChatDisplayStoreMixin(StoreMixinBase):
                 "provider": request.get("provider"),
                 "model": request.get("model"),
                 "reasoning": request.get("reasoning"),
+                "fast": bool(request.get("fast", False)),
                 "execution_machine": request.get("run_on"),
                 "trigger": "human" if human else "orchestrator",
             }
@@ -560,6 +562,14 @@ class ChatDisplayStoreMixin(StoreMixinBase):
     ) -> None:
         with self.connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            if (
+                archived
+                and connection.execute(
+                    "SELECT 1 FROM agent_threads WHERE thread_id=? AND is_default=1",
+                    (chat_id,),
+                ).fetchone()
+            ):
+                raise AgentTaskAdmissionConflict("default_thread_cannot_be_archived")
             # Archive never strands work: the conversation must be quiet first.
             if archived and self._chat_owns_live_work(connection, project_id, chat_id):
                 raise AgentTaskAdmissionConflict("chat_has_live_work")

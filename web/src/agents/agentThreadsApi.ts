@@ -2,6 +2,7 @@ import { threadPath } from "./agentRoutes.ts";
 export { threadPath } from "./agentRoutes.ts";
 import { api, ApiError } from "../core/api.ts";
 import type {
+  ChatDisplay,
   AgentCardList,
   AgentQuestion,
   AgentRunConfig,
@@ -57,6 +58,7 @@ function spaceTurn({
   provider,
   model,
   reasoning,
+  fast,
   timezone,
   attachment_set_id,
   attachment_client_id,
@@ -70,6 +72,7 @@ function spaceTurn({
       provider,
       model,
       reasoning,
+      fast,
       timezone,
       attachment_set_id,
       attachment_client_id,
@@ -120,6 +123,7 @@ export function queueThreadTurn(
     provider,
     model,
     reasoning,
+    fast,
     invoked_workflow_ids,
     invoked_skill_ids,
     invoked_provider_skill_names,
@@ -133,6 +137,7 @@ export function queueThreadTurn(
     | "provider"
     | "model"
     | "reasoning"
+    | "fast"
     | "invoked_workflow_ids"
     | "invoked_skill_ids"
     | "invoked_provider_skill_names"
@@ -153,6 +158,7 @@ export function queueThreadTurn(
         provider,
         model,
         reasoning,
+        fast,
         invoked_workflow_ids,
         invoked_skill_ids,
         invoked_provider_skill_names,
@@ -247,6 +253,18 @@ export function renameThread(
   return request(`${threadPath(threadId)}/title`, {
     method: "POST",
     body: JSON.stringify({ title }),
+  });
+}
+
+/** A branch archives; the place's original thread refuses. */
+export function setThreadArchived(
+  threadId: string,
+  archived: boolean,
+  request: Request = api,
+): Promise<ChatDisplay> {
+  return request(`${threadPath(threadId)}/archive`, {
+    method: "POST",
+    body: JSON.stringify({ archived }),
   });
 }
 

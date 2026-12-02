@@ -519,11 +519,11 @@ Project members read shared questions; private-thread questions are visible only
 to their owner. Reads use
 `GET /api/projects/{project_id}/chats/{chat_id}/questions` and
 `GET /api/projects/{project_id}/episodes/{episode_id}/questions`. Episode lists
-include predecessor questions without changing their origin. Each question
+include predecessor questions without changing their origin, excluding pending
+parent-held questions. Each question
 publishes its id, owner and asking operation, origin capability, text, choices,
 multiple-selection flag, state, answer, chosen choices, human resolver and time,
-creation time, `withdrawn_readonly`, `relays_question_id` (the child question a
-relay copy relays), the server's `can_answer` offer,
+creation time, `withdrawn_readonly`, the server's `can_answer` offer,
 `answer_continues`, and `agent_waiting`. `answer_continues` is `turns` on the last
 open card of an episode that ended other than by Stop, `ending` while that
 episode still settles, and otherwise null. The latter is true for an open, non-withdrawn question whose last
@@ -531,6 +531,28 @@ pending ask round arrived less than 10 seconds ago, using the server's monotonic
 clock. This process-local freshness tolerates the remote mailbox polling cadence.
 Open questions whose asking turn has settled, and orchestrator questions, project
 as `parked`.
+
+The response exposes `held_by`, `held_at`, `handed_by`, `answered_by` and
+`can_send_back`. Display `question` and `details` use the parent's replacements
+when present; `asked_question` and `asked_details` preserve replaced originals.
+A private parent's replacements come from its owner's context, so only that owner
+reads them; other members, and the project digest, see the original.
+`can_answer` requires human holding. Open-card watermarks include holder-change
+time; resource versions track holder and time. Parent-held rows are absent from
+card reads, episode questions, Needs you, Runs health, Bulletin, digest and push.
+Notification observation and delivery verify the current holder and hand-over
+occurrence. Legacy null holder times retain the original outbox identity.
+
+`POST .../questions/{question_id}/send-back` accepts an empty body and uses answer
+access gates. It refuses nonchildren (`question_not_child`), another member's
+private parent (`question_private`), non-human holds
+(`question_with_agent`), closed/archived parents (`thread_closed`, `chat_archived`)
+and required continuation (`question_needs_continuation`), each as 409. The
+transition removes the card from all member surfaces and invalidates its
+notification occurrence. Repeating a completed Send back returns the question
+unchanged, so a retried tap succeeds.
+The [parent mailbox contract](conversations-episodes-and-watchers.md#work-started-episodes) owns the
+hold bound, escalation and answer provenance.
 
 `POST /api/projects/{project_id}/questions/{question_id}/answer` accepts
 `answer` text and `choices`, plus `invocation_ceiling` and a `request_id` that a
@@ -589,10 +611,9 @@ refusals, 403, 404, 422 or 503. The
 [authority spec](authority-and-proposals.md#private-thread-approval-cards) owns
 pinning, admission and delivery.
 
-Node and project chats show resolved cards read-only in transcript order. Every
-open question the member may answer, the chat's own and its runs', sits in one
-place: the dock above the composer, one card in front. The composer retains its
-steering behavior.
+Node and project chats show every question card in the transcript scroll, the
+chat's own in its turn and its runs' at the time they became the member's;
+resolved ones are read-only. The composer retains its steering behavior.
 A single choice submits immediately; multiple choices use toggles and explicit
 submission. Free text remains available with either choice format, and
 Cmd+Enter (Ctrl+Enter) in it submits like the submit control. A parked
@@ -601,8 +622,7 @@ matching the asking turn's capability: Work, or Discuss for a question a
 historical Discuss turn asked.
 Experiment and Auto-research detail show the same cards; a `turns` card adds an
 **Add turns** field beside Answer, and cards a Stop withdrew retain their history
-with an **Episode ended** state. A relay copy withdrawn because its child
-question resolved shows **Answered on the run**. Chat and episode views select
+with an **Episode ended** state, as do legacy relay copies. Chat and episode views select
 questions from the shared project resource, refreshed by its watermark,
 including an episode's status or ending change, and invalidated by question
 commands. Fresh pending rounds show a cobalt **Agent is waiting**
@@ -696,7 +716,9 @@ Without `branch_id` the list carries every target's rows. With `branch_id` it
 carries that target's rows, or every target's with `all_targets=true`, which a
 branch view's Runs uses for sibling loops. `can_stop_watching` is true only for
 a live external observer whose Experiment episode has ended, on whichever target
-it was armed.
+it was armed. `POST /api/projects/{project_id}/watchers/{watcher_id}/stop`
+retires that observer and leaves its job running; any other watcher returns 409,
+and a missing or foreign-project one 404.
 
 `POST /api/projects/{project_id}/watchers/{watcher_id}/cancel` requires project
 write admission and an attributed human. A missing or foreign-project watcher
@@ -1809,7 +1831,10 @@ Settings on the new project's first section. A personal space lists This Mac
 while its power status loads, so an entry point that asks for it never shows
 another pane first. A status that loads as unsupported removes it.
 
-Entry points open a given pane. The gear opens Appearance. The space home's
+Entry points open a given pane. The project shell's gear opens Appearance.
+The project index's gear opens Appearance, or Machines with a dot when a machine
+card offers a CLI update; the Machines rail entry then carries the same
+attention mark. The space home's
 power warning opens This Mac. A sign-in notice opens Machines at that login's
 Sign-ins fold. The voice window's settings button opens Dictation and voice. In
 a project, the Inbox's consolidation renewal row opens Nightly consolidation
@@ -1890,9 +1915,12 @@ finds the executable on the machine and records it on the card. Any readiness
 probe of a card with no recorded path records a discovered executable that
 answers `--version`, so Resolve only re-finds a moved CLI. A card carries a boolean
 `deletable`: true only when every project can be read and no repository
-lives on it in any project, including as a project's base. Delete detaches
-the machine from every listing project before deleting the card. If detaching
-fails, the error is returned and the card stays.
+lives on it in any project, including as a project's base. Delete refuses
+with 409 while the machine has open terminals (`detail.code`
+`machine_has_terminals`), while agent work runs on it, or when a project
+started using it after Delete read the listing projects. Otherwise Delete
+detaches the machine from every listing project before deleting the card. If
+detaching fails, the error is returned and the card stays.
 A `PATCH` of `host` or `os_account` that changes the route runs the one
 [edit check](projects-spaces-and-operations.md#space-machines); a host another
 card holds returns 409.
@@ -2573,7 +2601,8 @@ current text. An unreadable turn, and a file the turn did not change, answer
 ## Agent thread API
 
 `GET /api/agent-threads` returns the acting member's lazily created Space and
-project threads: `thread_id`, `kind`, `project_id`, `project_name`,
+project threads: `thread_id`, `kind`, `is_default` (the place's original
+thread; every other thread of the place is a branch), `project_id`, `project_name`,
 `agent_name`, `unread`, `last_finished_at`, `last_activity_at`, `live_state`,
 `live_label`, `watching`, `latest_operation_id`, `browser_requested`,
 `capabilities`, `archived`, and `agent` (the thread's saved agent pick, or null). The Space
@@ -2604,20 +2633,22 @@ forks and archives, so the view shows those controls without a flag.
 `GET /api/agent-threads/cards`, with optional `thread_id`, returns
 `{proposal_cards, asked_cards, questions, episodes, next_expiry_at}` for the member's open project threads in their
 projects: not closed, not archived, and never ensured by this read. A named
-thread must be the member's own; a Space thread yields an empty response.
+thread must be the member's own; a named Space thread returns only the cards it
+asked, while open and unarchived.
 `proposal_cards` are `ProposalCardView`s (project, thread, the raising turn's
 first attempt and its creation time, the Proposal, `stale`, and attention's
 change lines), newest turn first. `asked_cards` are the threads' pending card
 questions the member can answer, including claimed ones, with `project_name`,
 newest first. The member-wide read's `asked_cards` also include the cards the
-member's open Space thread asked. State comes from each project's local display snapshot, so no
+member's open default Space thread asked; a Space branch's cards never relay. State comes from each project's local display snapshot, so no
 remote read happens. A member-wide read skips and logs a project whose state
 cannot be read; for a named thread that failure is 503.
 
 The member-wide read's `questions` span every member project, except those a
-member project thread's dock already lists under its `episodes`. A named open
+member project thread already lists under its `episodes`. A named open default
 project thread receives only that project's questions, excluding its own chat's
-questions because those already appear inline. Closed, archived and named Space
+questions because those already appear inline; a project branch receives none,
+only its own cards and child runs. Closed, archived and named Space
 threads have no relayed questions. These are pending questions with no card that
 `question_recipients` gives the member, newest first. Each row is the question serialization plus
 `project_id`, `project_name`, `source_label` (the episode's Space Runs title,
@@ -2639,7 +2670,7 @@ failed is listed; ended runs stop at the newest
 unbounded. Each entry is `{episode, title, source, link, questions}`: the Runs
 `EpisodeResponse`, the presentation title, `chat` or `node`, the Runs link, and
 the chain's relayed question rows. An Experiment run that is its node's current
-run carries the Experiment control's `presentation`, so the dock and Runs show
+run carries the Experiment control's `presentation`, so the chat and Runs show
 the same state; an older run of the node keeps its own with the node title, and
 a run whose graph cannot be read keeps the episode presentation, titled by node
 id. The buckets are disjoint by question id: the chat's own questions stay

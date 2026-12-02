@@ -10,6 +10,7 @@ from urllib.parse import quote
 from rcp.limits import DIGEST_LANDING_EVENT_LIMIT
 from rcp.storage.membership import live_project_member
 from rcp.storage.mixin_base import StoreMixinBase
+from rcp.storage.question_models import HUMAN_OPEN_SQL
 
 
 def migrate_digest(connection: sqlite3.Connection) -> None:
@@ -255,19 +256,18 @@ def append_question_attention(connection, row, created_at):
     target_ref = origin["graph_target"]
     target = "main" if target_ref["kind"] == "main" else "branch:" + target_ref["branch_id"]
     active = (
-        row["state"] == "pending"
-        and not row["withdrawn_readonly"]
-        and connection.execute(
-            f"SELECT 1 FROM questions WHERE question_id=? AND {PARKED_CARD_SQL}",
+        connection.execute(
+            f"SELECT 1 FROM questions WHERE question_id=? AND {HUMAN_OPEN_SQL} "
+            f"AND NOT {PARKED_CARD_SQL}",
             (row["question_id"],),
         ).fetchone()
-        is None
+        is not None
     )
     previous = connection.execute(
         "SELECT payload_json FROM digest_events WHERE project_id=? AND kind='question_attention' AND item_id=? ORDER BY seq DESC LIMIT 1",
         (row["project_id"], row["question_id"]),
     ).fetchone()
-    if previous and json.loads(previous[0])["active"] == active:
+    if (not previous and not active) or (previous and json.loads(previous[0])["active"] == active):
         return
     project_link = f"#/projects/{quote(row['project_id'], safe='')}"
     link = (
@@ -282,7 +282,31 @@ def append_question_attention(connection, row, created_at):
         item_id=row["question_id"],
         target=target,
         created_at=created_at,
-        payload={"active": active, "title": row["question"], "deep_link": link},
+        payload={
+            "active": active,
+            "title": row["question"]
+            if _private_parent(connection, row)
+            else row["shown_question"] or row["question"],
+            "deep_link": link,
+        },
+    )
+
+
+def _private_parent(connection: sqlite3.Connection, row: sqlite3.Row) -> bool:
+    """A private parent's rewording stays out of the project-wide digest."""
+    from rcp.storage.episodes import EpisodeStoreMixin
+
+    if row["owner_kind"] != "episode" or row["shown_question"] is None:
+        return False
+    parent = EpisodeStoreMixin._episode_started_from_chats(connection, [row["owner_id"]]).get(
+        row["owner_id"]
+    )
+    return (
+        parent is not None
+        and connection.execute(
+            "SELECT 1 FROM agent_threads WHERE thread_id=?", (parent.chat_id,)
+        ).fetchone()
+        is not None
     )
 
 

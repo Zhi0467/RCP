@@ -41,7 +41,12 @@ from rcp.providers.base import (
     _usage_int,
 )
 from rcp.providers.browser_grant import BrowserGrant
-from rcp.providers.opencode.remote import EXIT_MARKER, OpenCodeRunTurnFence
+from rcp.providers.opencode.remote import (
+    EXIT_MARKER,
+    FORK_SESSION_MARKER,
+    OpenCodeRunTurnFence,
+    OpenCodeSessionFormat,
+)
 
 if TYPE_CHECKING:
     from rcp.agents.invocation_broker import ProviderInvocationGate
@@ -67,8 +72,12 @@ _OUTSIDE_GIT_GUARD = (
 )
 # OpenCode prints no event when a turn ends; a step that stops can be followed
 # by another. Its exit is the end, so the wrapper reports it as the last line.
-_REPORT_EXIT = (
-    f'"$0" "$@"; code=$?; printf \'{{"type":"{EXIT_MARKER}","code":%d}}\\n\' "$code"; exit "$code"'
+_REPORT_CODE = f'code=$?; printf \'{{"type":"{EXIT_MARKER}","code":%d}}\\n\' "$code"; exit "$code"'
+_REPORT_EXIT = '"$0" "$@"; ' + _REPORT_CODE
+_FORKED_REPORT_EXIT = (
+    f'fork=$(cat {FORK_SESSION_MARKER} 2>/dev/null); if [ -n "$fork" ]; then '
+    '"$0" "$@" --session "$fork"; '
+    "else echo 'RCP prepared no OpenCode fork session.' >&2; false; fi; " + _REPORT_CODE
 )
 
 
@@ -83,8 +92,10 @@ class _OpenCodeRunTurn(_JsonlProviderTurn):
                 cwd=request.cwd,
                 model=request.model,
                 reasoning=request.reasoning,
+                fast=request.fast,
                 session_id=request.session_id,
                 fork_session_id=request.fork_session_id,
+                fork_cut_point=request.fork_cut_point,
                 read_dirs=request.read_dirs,
                 write_dirs=request.write_dirs,
                 write_scope=request.write_scope,
@@ -107,7 +118,7 @@ class _OpenCodeRunTurn(_JsonlProviderTurn):
         if request.capability == "discuss" and request.invocation_gate is not None:
             self.command[self.command.index("--agent") + 1] = _agent_name(permission)
         self.environment = profile.launch_environment(request, permission=permission)
-        self._session_seen = False
+        self._session_id: str | None = None
         self._completed = False
 
     def receive_line(self, line: str) -> ProviderRuntimeStep:
@@ -121,7 +132,7 @@ class _OpenCodeRunTurn(_JsonlProviderTurn):
             return ProviderRuntimeStep(events=(ProviderStreamEvent(event="raw", text=line),))
         events: list[ProviderStreamEvent] = []
         session_id = value.get("sessionID")
-        if not self._session_seen and isinstance(session_id, str) and session_id:
+        if self._session_id is None and isinstance(session_id, str) and session_id:
             if session_id == self._fork_session_id:
                 self.last_error = (
                     "OpenCode fork returned the source session instead of a new session."
@@ -133,9 +144,16 @@ class _OpenCodeRunTurn(_JsonlProviderTurn):
                     explicit_terminal=True,
                     stop_process=True,
                 )
-            self._session_seen = True
+            self._session_id = session_id
             events.append(ProviderStreamEvent(event="session", session_id=session_id))
         event = self._profile.decode_event(value, line)
+        part = value.get("part")
+        if (
+            session_id == self._session_id
+            and isinstance(part, dict)
+            and isinstance(part.get("messageID"), str)
+        ):
+            event = replace(event, cut_point=part["messageID"])
         events.append(event)
         if event.event == "error":
             self.last_error = event.text
@@ -153,6 +171,7 @@ class _OpenCodeRunRuntime(ProviderRuntime):
 
 
 class OpenCodeProfile(ProviderProfile):
+    session_format = OpenCodeSessionFormat()
     # The CLI's own login applies: RCP manages no OpenCode credential, and the
     # free OpenCode models need none. No credential failure has been observed.
     id = "opencode"
@@ -289,8 +308,12 @@ class OpenCodeProfile(ProviderProfile):
         hidden_read_scope: HiddenReadScope | None = None,
         autocompact: str = "",
         fork_session_id: str | None = None,
+        fork_cut_point: str | None = None,
+        fast: bool = False,
     ) -> list[str]:
         del prompt, read_dirs, autocompact
+        if fast:
+            raise ValueError("OpenCode does not support fast mode")
         if capability == "session_summary":
             raise ValueError("OpenCode does not support read-only session summaries")
         work_like = capability in {"work_auto", "orchestrate"}
@@ -311,7 +334,7 @@ class OpenCodeProfile(ProviderProfile):
             "--agent",
             _agent_name(permission),
         ]
-        if fork_session_id:
+        if fork_session_id and not fork_cut_point:
             command.extend(["--session", fork_session_id, "--fork"])
         elif session_id:
             command.extend(["--session", session_id])
@@ -319,7 +342,8 @@ class OpenCodeProfile(ProviderProfile):
             command.extend(["--model", model])
         if reasoning:
             command.extend(["--variant", reasoning])
-        return ["sh", "-c", _OUTSIDE_GIT_GUARD + _REPORT_EXIT, *command]
+        wrapper = _FORKED_REPORT_EXIT if fork_cut_point else _REPORT_EXIT
+        return ["sh", "-c", _OUTSIDE_GIT_GUARD + wrapper, *command]
 
     def launch_environment(
         self, request: ProviderTurnRequest, *, permission: dict[str, object]

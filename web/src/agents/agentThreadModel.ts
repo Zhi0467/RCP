@@ -21,12 +21,30 @@ export function sinceLabel(timestamp: string | null | undefined, now: number): s
   return new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-/** The rail: open threads only, the Space thread first, as the server ordered the rest. */
-export function railThreads(threads: readonly AgentThread[]): AgentThread[] {
+export type RailRow = { thread: AgentThread; branch: boolean };
+
+/**
+ * The rail: open threads only, the Space place first, then each project as the
+ * server ordered them. A place's branches follow its original, in server order.
+ */
+export function railThreads(threads: readonly AgentThread[]): RailRow[] {
   const open = threads.filter((thread) => thread.live_state !== "closed");
+  const place = (thread: AgentThread) => thread.project_id ?? "";
+  const originals = [
+    ...open.filter((thread) => thread.kind === "space" && thread.is_default),
+    ...open.filter((thread) => thread.kind !== "space" && thread.is_default),
+  ];
+  const placed = new Set(originals.map(place));
   return [
-    ...open.filter((thread) => thread.kind === "space"),
-    ...open.filter((thread) => thread.kind !== "space"),
+    ...originals.flatMap((original) => [
+      { thread: original, branch: false },
+      ...open
+        .filter((thread) => !thread.is_default && place(thread) === place(original))
+        .map((thread) => ({ thread, branch: true })),
+    ]),
+    ...open
+      .filter((thread) => !thread.is_default && !placed.has(place(thread)))
+      .map((thread) => ({ thread, branch: true })),
   ];
 }
 
@@ -48,14 +66,14 @@ export function threadTimeLabel(thread: AgentThread, now: number): string {
   return threadIsLive(thread) ? "live" : sinceLabel(thread.last_activity_at, now);
 }
 
-/** The thread whose deep link was asked for, else the Space thread. */
+/** The thread whose deep link was asked for, else the original Space thread. */
 export function chosenThread(
   threads: readonly AgentThread[],
   threadId: string | null,
 ): AgentThread | null {
   return (
     threads.find((thread) => thread.thread_id === threadId) ??
-    threads.find((thread) => thread.kind === "space") ??
+    threads.find((thread) => thread.kind === "space" && thread.is_default) ??
     threads[0] ??
     null
   );
@@ -63,14 +81,16 @@ export function chosenThread(
 
 export const AGENT_HASH = "#/agent";
 
-export function agentThreadHash(threadId: string | null): string {
-  return threadId ? `${AGENT_HASH}/${encodeURIComponent(threadId)}` : AGENT_HASH;
+export function agentThreadHash(threadId: string | null, turnId?: string): string {
+  if (!threadId) return AGENT_HASH;
+  const thread = `${AGENT_HASH}/${encodeURIComponent(threadId)}`;
+  return turnId ? `${thread}?${new URLSearchParams({ turn: turnId })}` : thread;
 }
 
-/** `#/agent` opens the Agent view; `#/agent/<thread>` opens one thread. */
+/** `#/agent` opens the Agent view; `#/agent/<thread>` opens one thread, `?turn=` at a turn. */
 export function parseAgentHash(hash: string): { threadId: string | null } | null {
   if (hash === AGENT_HASH) return { threadId: null };
-  const match = /^#\/agent\/([^/?#]+)$/.exec(hash);
+  const match = /^#\/agent\/([^/?#]+)(?:\?[^#]*)?$/.exec(hash);
   if (!match) return null;
   try {
     return { threadId: decodeURIComponent(match[1]) || null };

@@ -74,30 +74,8 @@ IdentityDependency = Annotated[IdentityAccess, Depends(get_identity_access)]
 class BranchChatBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    graph_target: GraphTargetRef
-    # One per branch attempt; a retried request returns the chat it created.
+    operation_id: str
     request_id: UUID4
-
-
-@router.get("/api/projects/{project_id}/chats/{chat_id}/branch", status_code=204)
-def branchable_chat(
-    project_id: str, chat_id: str, *, catalog: CatalogDependency, store: StoreDependency
-) -> None:
-    _branchable_chat(project_id, chat_id, catalog=catalog, store=store)
-
-
-def _branchable_chat(
-    project_id: str, chat_id: str, *, catalog: CatalogDependency, store: StoreDependency
-) -> None:
-    """Refuse an unbranchable chat before the client creates a graph branch for it."""
-    try:
-        store.require_chat_fork_source(
-            catalog.resolve_project_id(project_id), _canonical_chat_id(chat_id)
-        )
-    except ChatForkRefused as exc:
-        raise _expired_branch_source(exc) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post(
@@ -126,8 +104,15 @@ def _branch_chat(
 ) -> ChatTranscript:
     project_id = catalog.resolve_project_id(project_id)
     chat_id = _canonical_chat_id(chat_id)
+    source = store.agent_task(body.operation_id)
+    if (
+        source is None
+        or source.project_id != project_id
+        or source.request.get("chat_id") != chat_id
+    ):
+        raise _branch_refusal(ChatForkRefused("chat_turn_not_branchable"))
     target_service = get_graph_service(
-        catalog, project_id, body.graph_target.branch_id, initialize=False, write=True
+        catalog, project_id, source.graph_target.branch_id, initialize=False, write=True
     )
     target_node_ids = set(target_service.history.current_materialization().state.nodes)
     try:
@@ -135,12 +120,12 @@ def _branch_chat(
             fork = store.create_chat_fork(
                 project_id,
                 chat_id,
-                body.graph_target,
+                body.operation_id,
                 str(body.request_id),
                 target_node_ids=target_node_ids,
             )
     except ChatForkRefused as exc:
-        raise _expired_branch_source(exc) from exc
+        raise _branch_refusal(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return chat(
@@ -148,17 +133,16 @@ def _branch_chat(
         fork.chat_id,
         catalog=catalog,
         store=store,
-        branch_id=body.graph_target.branch_id,
+        branch_id=fork.graph_target.branch_id,
     )
 
 
-def _expired_branch_source(exc: ChatForkRefused) -> HTTPException:
+def _branch_refusal(exc: ChatForkRefused) -> HTTPException:
     return HTTPException(
-        status_code=422,
+        status_code=409 if exc.code == "chat_branch_request_reused" else 422,
         detail={
-            "code": str(exc),
-            "message": "The source chat's agent session expired. "
-            "Start a new conversation on the branch.",
+            "code": exc.code,
+            "message": "This turn's agent session is unavailable for branching.",
         },
     )
 
@@ -901,21 +885,6 @@ def delete_conversation_worktree(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@agent_router.get("/api/agent-threads/{thread_id}/branch", status_code=204)
-def branchable_agent(
-    thread_id: str,
-    request: Request,
-    *,
-    catalog: CatalogDependency,
-    store: StoreDependency,
-    identity_access: IdentityDependency,
-) -> None:
-    owner = resolve_agent(store, thread_id, identity_access.acting_user(request).user_id)
-    if owner.project_id is None:
-        raise HTTPException(status_code=422, detail="This agent has no project branch")
-    _branchable_chat(owner.project_id, thread_id, catalog=catalog, store=store)
-
-
 @agent_router.post("/api/agent-threads/{thread_id}/branch", response_model=ChatTranscript)
 def branch_agent(
     thread_id: str,
@@ -928,7 +897,19 @@ def branch_agent(
 ) -> ChatTranscript:
     owner = resolve_agent(store, thread_id, identity_access.acting_user(request).user_id)
     if owner.project_id is None:
-        raise HTTPException(status_code=422, detail="This agent has no project branch")
+        from rcp.api.agent_threads import thread_transcript
+
+        try:
+            fork = store.create_chat_fork(
+                store.space_id, thread_id, body.operation_id, str(body.request_id)
+            )
+        except ChatForkRefused as exc:
+            raise _branch_refusal(exc) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return thread_transcript(
+            fork.chat_id, request, store=store, identity_access=identity_access, catalog=catalog
+        )
     with project_write_admission(owner.project_id, request):
         return _branch_chat(owner.project_id, thread_id, body, catalog=catalog, store=store)
 
@@ -946,7 +927,22 @@ def archive_agent(
 ) -> ChatDisplay:
     owner = resolve_agent(store, thread_id, identity_access.acting_user(request).user_id)
     if owner.project_id is None:
-        raise HTTPException(status_code=409, detail="private_thread_cannot_be_archived")
+        try:
+            store.set_chat_archived(
+                store.space_id,
+                thread_id,
+                identity_access.acting_user(request).user_id,
+                archived=body.archived,
+            )
+        except AgentTaskAdmissionConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        if body.archived:
+            background_tasks.add_task(
+                close_chat_browser_owners, store, store.space_id, thread_id, delete_profile=False
+            )
+        return _visible_chat_display(
+            store, store.space_id, identity_access.acting_user(request).user_id
+        )
     with project_write_admission(owner.project_id, request):
         return _archive_chat(
             owner.project_id,

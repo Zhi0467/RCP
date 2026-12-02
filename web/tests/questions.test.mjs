@@ -43,12 +43,12 @@ test("multiple selection toggles without mutating the prior selection", () => {
   assert.deepEqual(selection, ["a"]);
 });
 
-test("resolved and withdrawn cards retain their chronological transcript position", () => {
+test("open, resolved and withdrawn questions keep their chronological transcript position", () => {
   const lines = [
     { id: "before", timestamp: "2026-10-01T12:00:00Z" },
     { id: "after", timestamp: "2026-10-01T12:02:00Z" },
   ];
-  for (const change of [{ state: "answered" }, { withdrawn_readonly: true }]) {
+  for (const change of [{}, { state: "answered" }, { withdrawn_readonly: true }]) {
     assert.deepEqual(
       questionTranscript(lines, [{ ...question, ...change }]).map((item) =>
         item.kind === "line" ? item.line.id : item.question.question_id,
@@ -56,7 +56,6 @@ test("resolved and withdrawn cards retain their chronological transcript positio
       ["before", "q", "after"],
     );
   }
-  assert.equal(questionTranscript(lines, [question]).length, 2);
 });
 
 test("transcript lines keep their order even without parseable timestamps", () => {

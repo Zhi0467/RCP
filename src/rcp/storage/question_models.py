@@ -12,12 +12,24 @@ from rcp.core.transition_models import GraphTargetRef
 from rcp.limits import (
     ASK_ANSWER_MAX_LENGTH,
     ASK_CHOICE_MAX_COUNT,
-    ASK_CHOICE_MAX_LENGTH,
-    ASK_QUESTION_MAX_LENGTH,
+    CHOICE_STORED_MAX_LENGTH,
+    QUESTION_STORED_MAX_LENGTH,
 )
 from rcp.providers import ProviderId
 
 SPACE_QUESTION_CAPABILITY = "space"
+
+
+def question_holder_sql(held_by: Literal["human", "parent"], table: str = "") -> str:
+    """SQL for a pending, answerable question with this holder; see `QuestionRecord`."""
+    column = f"{table}." if table else ""
+    return (
+        f"{column}state='pending' AND {column}withdrawn_readonly=0 AND {column}held_by='{held_by}'"
+    )
+
+
+HUMAN_OPEN_SQL = question_holder_sql("human")
+PARENT_HELD_SQL = question_holder_sql("parent")
 
 
 class QuestionArgumentConflict(ValueError):
@@ -25,7 +37,11 @@ class QuestionArgumentConflict(ValueError):
 
 
 class QuestionStateConflict(ValueError):
-    """A resolution conflicts with the question's durable state."""
+    """A resolution conflicts with the question's durable state; `code` names how."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
 
 
 class QuestionOrigin(BaseModel):
@@ -66,8 +82,8 @@ class QuestionRecord(BaseModel):
     origin: QuestionOrigin
     key: str = Field(min_length=1, max_length=200)
     argument_hash: str
-    question: str = Field(min_length=1, max_length=ASK_QUESTION_MAX_LENGTH)
-    choices: list[Annotated[str, Field(min_length=1, max_length=ASK_CHOICE_MAX_LENGTH)]] = Field(
+    question: str = Field(min_length=1, max_length=QUESTION_STORED_MAX_LENGTH)
+    choices: list[Annotated[str, Field(min_length=1, max_length=CHOICE_STORED_MAX_LENGTH)]] = Field(
         default_factory=list, max_length=ASK_CHOICE_MAX_COUNT
     )
     multiple: bool = False
@@ -87,7 +103,34 @@ class QuestionRecord(BaseModel):
     dismissal_delivered_at: str | None = None
     withdrawn_readonly: bool = False
     relays_question_id: str | None = None
+    held_by: Literal["human", "parent"] = "human"
+    held_at: str | None = None
+    sent_back: bool = False
+    handed_by: Literal["parent", "rcp"] | None = None
+    shown_question: str | None = None
+    shown_details: str | None = None
+    details: str | None = None
+    resolved_via: Literal["parent"] | None = None
     created_at: str
+
+    @property
+    def human_open(self) -> bool:
+        """Pending, answerable, and with the human."""
+        return self.state == "pending" and not self.withdrawn_readonly and self.held_by == "human"
+
+    @property
+    def parent_held(self) -> bool:
+        """Pending, answerable, and with the asking child's parent agent."""
+        return self.state == "pending" and not self.withdrawn_readonly and self.held_by == "parent"
+
+    @property
+    def display_question(self) -> str:
+        """The wording the human sees: the parent's rewording, else the child's own."""
+        return self.shown_question or self.question
+
+    @property
+    def display_details(self) -> str | None:
+        return self.shown_details if self.shown_details is not None else self.details
 
     @model_validator(mode="after")
     def validate_question(self) -> QuestionRecord:

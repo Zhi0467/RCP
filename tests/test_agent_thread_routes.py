@@ -1162,12 +1162,14 @@ def test_thread_pick_is_owner_only_and_drives_retry(manifest, tmp_path, monkeypa
         )
         picked = client.post(
             f"/api/agent-threads/{space['thread_id']}/agent",
-            json={"provider": "claude", "run_on": "backend-machine-id"},
+            json={"provider": "claude", "run_on": "backend-machine-id", "fast": True},
         )
         assert picked.status_code == 200, picked.text
         assert picked.json()["agent"]["provider"] == "claude"
+        assert picked.json()["agent"]["fast"] is True
         retried = background.retry("failed", authorized_by=store.agent_task("failed").authorized_by)
         assert retried.request["provider"] == "claude"
+        assert retried.request["fast"] is True
         assert retried.request["run_on"] == store.backend_space_machine().machine_id
 
 
@@ -1343,9 +1345,11 @@ def test_queue_routes_store_list_start_and_remove_member_messages(manifest, tmp_
         assert later.json()["operation_id"] is None
         assert client.delete(f"{base}/{queued.json()['queue_id']}").status_code == 409
         store.fail_agent_task(first.operation_id, "stopped")
-        store.set_chat_archived(
-            thread["project_id"], thread["thread_id"], actor.user_id, archived=True
-        )
+        with store.connection() as connection:
+            connection.execute(
+                "UPDATE chat_display SET archived_at=? WHERE chat_id=?",
+                (store.now(), thread["thread_id"]),
+            )
         assert post("Archived").status_code == 409
 
 
@@ -1365,7 +1369,12 @@ def test_a_queued_message_starts_with_the_members_skill_and_agent_picks(
         space, thread = client.get("/api/agent-threads").json()["threads"]
         base = f"/api/agent-threads/{thread['thread_id']}/queue"
         skill_id = client.get("/api/skills").json()["skill_defaults"]["skill_ids"][0]
-        picks = {"provider": "codex", "reasoning": "high", "invoked_skill_ids": [skill_id]}
+        picks = {
+            "provider": "codex",
+            "reasoning": "high",
+            "fast": True,
+            "invoked_skill_ids": [skill_id],
+        }
 
         def post(body, key=None, url=base):
             return client.post(
@@ -1397,6 +1406,7 @@ def test_a_queued_message_starts_with_the_members_skill_and_agent_picks(
         task = store.agent_task(row.operation_id)
         assert task is not None
         assert task.request["invoked_skill_ids"] == [skill_id]
+        assert task.request["fast"] is True
         assert (task.request["provider"], task.request["reasoning"]) == ("codex", "high")
 
 

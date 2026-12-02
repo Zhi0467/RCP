@@ -1943,3 +1943,44 @@ def test_discovered_executable_is_recorded_only_when_it_runs(monkeypatch, tmp_pa
     else:
         assert recorded is None
         assert readiness.path_state == "unconfigured"
+
+
+@pytest.mark.parametrize("fast", [False, True])
+@pytest.mark.asyncio
+async def test_fast_mode_reaches_provider_runtime(monkeypatch, tmp_path, fast) -> None:
+    launcher = AgentLauncher()
+    monkeypatch.setattr(
+        launcher,
+        "readiness",
+        lambda *a, **kw: ProviderReadiness(
+            provider="codex",
+            installed=True,
+            authenticated=True,
+            binary_path="codex",
+            version="0.172.0",
+        ),
+    )
+    runtime = profile_for("codex").runtime(profile_for("codex").runtime_aliases["app-server"])
+    captured = []
+
+    class Captured(Exception):
+        pass
+
+    def turn(self, request):
+        captured.append(request)
+        raise Captured
+
+    monkeypatch.setattr(type(runtime), "turn", turn)
+    with pytest.raises(Captured):
+        async for _ in launcher.stream(
+            "codex",
+            "task",
+            cwd=tmp_path,
+            fast=fast,
+            machine_id=BACKEND_MACHINE_ID,
+            host="",
+            capability="discuss",
+            runtime_id=profile_for("codex").runtime_aliases["app-server"],
+        ):
+            pass
+    assert captured[0].fast is fast

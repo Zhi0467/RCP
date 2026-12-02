@@ -170,6 +170,7 @@ class _ProviderTarget:
     runtime_id: str
     model: str
     reasoning: str
+    fast: bool
     machine_id: str
     location: Literal["local", "ssh"]
     host: str
@@ -363,6 +364,7 @@ class ProviderReadinessCoordinator:
             runtime_id=check.runtime_id,
             model=check.model,
             reasoning=check.reasoning,
+            fast=check.fast,
             machine_id=check.machine_id,
             location="ssh" if route.host else "local",
             host=route.host,
@@ -409,6 +411,7 @@ class ProviderReadinessCoordinator:
                     runtime_id=configured.runtime,
                     model=configured.model,
                     reasoning=configured.reasoning,
+                    fast=configured.fast,
                     machine_id=machine.machine_id,
                     location="ssh" if machine.host else "local",
                     host=machine.host,
@@ -815,6 +818,7 @@ class ProviderReadinessCoordinator:
             NonsecretField(name="runtime_id", value=proof["resolved_runtime_id"]),
             NonsecretField(name="model", value=target.model or "provider default"),
             NonsecretField(name="reasoning", value=target.reasoning),
+            NonsecretField(name="fast", value="on" if target.fast else "off"),
         )
 
     def _resume_argv(
@@ -865,6 +869,7 @@ def _target(
     runtime_id: str,
     model: str,
     reasoning: str,
+    fast: bool = False,
     machine_id: str,
     location: Literal["local", "ssh"],
     host: str,
@@ -878,6 +883,7 @@ def _target(
         "runtime_id": runtime_id,
         "model": model,
         "reasoning": reasoning,
+        "fast": fast,
         "machine_id": machine_id,
         "location": location,
         "host": host,
@@ -892,6 +898,7 @@ def _target(
         runtime_id=runtime_id,
         model=model,
         reasoning=reasoning,
+        fast=fast,
         machine_id=machine_id,
         location=location,
         host=host,

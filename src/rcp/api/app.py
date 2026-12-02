@@ -187,6 +187,7 @@ from rcp.runs.branch_merge_request import BranchMergeRunRequest
 from rcp.runs.episode_mailbox import (
     reconcile_bulletin_mentions,
     reconcile_chat_mail_recipient,
+    reconcile_parent_holds,
     reconcile_pending_chat_mail,
     reconcile_settled_chat_mail,
     wake_bulletin_mentions,
@@ -1076,6 +1077,7 @@ def create_app(
             provider=request.provider,
             model=request.model,
             reasoning=request.reasoning,
+            fast=request.fast,
         )
         execution.runtime_id = configured_runtime_id(profile.provider, profile.runtime)
         execution.git_access = provider_git_access(
@@ -1574,7 +1576,9 @@ def create_app(
     background_tasks.on_task_settled = after_task_settled
 
     def wake_input_committed(project_id: str, kind: str, ref: str) -> None:
-        if kind == "chat_mail":
+        if kind == "parent_question_holds":
+            reconcile_parent_holds(background_tasks)
+        elif kind == "chat_mail":
             background_tasks.schedule_deferred_pass(
                 f"chat_mail:{project_id}:{ref}",
                 0,
@@ -2273,6 +2277,10 @@ def create_app(
                         logger.warning(
                             "Could not recover fork merge %s: %s", task.operation_id, exc
                         )
+                try:
+                    await asyncio.to_thread(reconcile_parent_holds, background_tasks)
+                except Exception:
+                    logger.exception("Could not reconcile parent-held questions at startup")
                 try:
                     await asyncio.to_thread(reconcile_pending_chat_mail, background_tasks)
                 except Exception:
@@ -3114,6 +3122,7 @@ def _auto_research_worker_request(
             provider=arguments.provider,
             model=arguments.model,
             reasoning=reasoning,
+            fast=_context.request.fast,
         ),
     )
     # A worker writes no more than the orchestrator was authorized to write.

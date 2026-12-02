@@ -681,6 +681,7 @@ def _pinned_to_profile(
             "provider": profile.provider,
             "model": profile.model,
             "reasoning": profile.reasoning,
+            "fast": profile.fast,
             "run_on": machine_id,
         }
     )
@@ -781,6 +782,7 @@ class _ProviderOutcome:
     """
 
     session_id: str | None = None
+    cut_point: str | None = None
     runtime_id: str | None = None
     completed: bool = False
     failed: bool = False
@@ -938,6 +940,13 @@ async def _stream_agent_events(
             "fork_session_id": request.fork_session_id,
             "fork_source_cwd": request.fork_source_cwd,
         }
+        source = (
+            execution.store.agent_task(request.fork_source_operation_id)
+            if execution is not None and request.fork_source_operation_id
+            else None
+        )
+        if source is not None and source.native_cut_point:
+            fork["fork_cut_point"] = source.native_cut_point
     if hidden_read_scope is None and service is not None:
         hidden_read_scope = await _prepare_hidden_read_scope(
             service,
@@ -1095,6 +1104,7 @@ async def _stream_agent_events(
             cwd=workspace,
             model=request.model,
             reasoning=request.reasoning,
+            fast=bool(request.fast),
             session_id=session_id,
             **fork,
             read_dirs=read_dirs,
@@ -1132,6 +1142,8 @@ async def _stream_agent_events(
         )
     ) as stream:
         async for event in stream:
+            if event.cut_point:
+                outcome.cut_point = event.cut_point
             if event.event == "provider_exit":
                 try:
                     evidence: object = json.loads(event.text)
@@ -1237,7 +1249,7 @@ async def _stream_agent_events(
                     record_refusal,
                     execution,
                     provider=request.provider,
-                    session_id=session_id or fork.get("fork_session_id"),
+                    session_id=outcome.session_id or session_id,
                     machine_id=machine_id,
                     host=execution_host,
                     error=event.text,
@@ -1249,6 +1261,9 @@ async def _stream_agent_events(
                 outcome.completed = True
                 continue
             yield _sse(event)
+
+    if execution is not None:
+        execution.native_cut_point = outcome.cut_point
 
 
 def _record_provider_exit(

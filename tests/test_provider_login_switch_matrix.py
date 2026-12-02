@@ -58,7 +58,7 @@ def test_operation_after_login_switch(
     elif operation == "resume":
         child = tasks.resume("previous", authorized_by=member)
     elif operation == "fork":
-        fork = store.create_chat_fork(PROJECT, request.chat_id, GraphTargetRef(), "fork-request")
+        fork = store.create_chat_fork(PROJECT, request.chat_id, "previous", "fork-request")
         child = tasks.start(
             PROJECT,
             "project_chat",

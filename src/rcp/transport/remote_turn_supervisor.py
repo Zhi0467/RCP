@@ -179,6 +179,9 @@ def run(args):
                     source_session_id=args.fork_session_id,
                     source_cwd=Path(args.fork_source_cwd),
                     cwd=Path.cwd(),
+                    cut=getattr(args, "fork_cut_point", None),
+                    binary=getattr(args, "fork_binary", None),
+                    environment=dict(os.environ),
                 )
             except (OSError, ValueError) as exc:
                 print(f"Session fork failed: {exc}", file=sys.stderr, flush=True)
@@ -514,6 +517,8 @@ def main(argv=None):
     parser.add_argument("--provider-version")
     parser.add_argument("--fork-session-id")
     parser.add_argument("--fork-source-cwd")
+    parser.add_argument("--fork-cut-point")
+    parser.add_argument("--fork-binary")
     for name in (
         "max-journal-bytes",
         "max-event-bytes",

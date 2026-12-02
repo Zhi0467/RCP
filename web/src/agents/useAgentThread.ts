@@ -38,6 +38,7 @@ import type {
   AgentThreadQueueItem,
   AgentThreadTurnRequest,
   ChatMessage,
+  ChatOrigin,
   ProjectSnapshot,
   ProviderReadiness,
   WatcherRecord,
@@ -73,6 +74,8 @@ const NO_QUEUE: AgentThreadQueueItem[] = [];
 /** A transcript as loaded for one thread. */
 type LoadedThread = {
   messages: ChatMessage[];
+  /** The turn a branch was cut from; null for an original. */
+  origin: ChatOrigin | null;
   questions: AgentQuestion[];
   latest: AgentTask | null;
   queue: AgentThreadQueueItem[];
@@ -94,6 +97,7 @@ export interface AgentThreadFeed {
   /** The thread's project, when it has one. */
   project: ProjectSnapshot | null;
   messages: ChatMessage[] | null;
+  origin: ChatOrigin | null;
   questions: AgentQuestion[];
   tasks: AgentTask[];
   latest: AgentTask | null;
@@ -177,6 +181,7 @@ function threadTurnRequest(submission: ConversationTurnSubmission): AgentThreadT
     ...(config.provider ? { provider: config.provider } : {}),
     ...(config.model ? { model: config.model } : {}),
     ...(config.reasoning ? { reasoning: config.reasoning } : {}),
+    fast: config.fast,
     timezone: browserTimezone(),
   } as AgentThreadTurnRequest;
 }
@@ -223,7 +228,10 @@ function useThreadPicker(thread: AgentThread | null): { picker: AgentPicker; rel
         first,
         "",
       );
-      return { source, value: { provider: first, model, reasoning, run_on: machine.machine_id } };
+      return {
+        source,
+        value: { provider: first, model, reasoning, fast: false, run_on: machine.machine_id },
+      };
     };
     /** Without readiness the pick stays away and the backend picks the provider. */
     load()
@@ -339,6 +347,7 @@ export function useAgentThread({
       setView((previous) => {
         const next = {
           messages: unchanged(previous?.messages, transcript.messages),
+          origin: unchanged(previous?.origin ?? undefined, transcript.origin ?? null),
           questions: unchanged(previous?.questions, asked),
           latest: unchanged(previous?.latest ?? undefined, latestTask),
           queue: unchanged(previous?.queue, waiting.items),
@@ -347,6 +356,7 @@ export function useAgentThread({
         const same =
           previous &&
           next.messages === previous.messages &&
+          next.origin === previous.origin &&
           next.questions === previous.questions &&
           next.latest === previous.latest &&
           next.queue === previous.queue &&
@@ -503,9 +513,10 @@ export function useAgentThread({
     if (anchor && linesRef.current)
       linesRef.current.scrollTop += anchor.row.getBoundingClientRect().top - anchor.top;
   }, [linesRef, turnTasks]);
-  const triedTurns = useRef(new Set<string>());
+  /** A newer turn can end an older turn's branchability, so each read names the latest it saw. */
+  const readAtLatest = useRef(new Map<string, string | null>());
   useEffect(() => {
-    triedTurns.current.clear();
+    readAtLatest.current.clear();
   }, [revision]);
   const latestId = latest?.operation_id ?? null;
   useEffect(() => {
@@ -513,13 +524,10 @@ export function useAgentThread({
     if (!owner) return;
     const wanted = [...nearTurns].filter(
       (id) =>
-        historyTurnIds.has(id) &&
-        id !== latestId &&
-        !turnTasks.has(id) &&
-        !triedTurns.current.has(id),
+        historyTurnIds.has(id) && id !== latestId && readAtLatest.current.get(id) !== latestId,
     );
     if (!wanted.length) return;
-    for (const id of wanted) triedTurns.current.add(id);
+    for (const id of wanted) readAtLatest.current.set(id, latestId);
     void Promise.all(wanted.map((id) => owner.loadTask(id).catch(() => null))).then((loaded) => {
       const settled = loaded.filter((task): task is AgentTask => Boolean(task?.settled));
       if (!settled.length || !alive.current) return;
@@ -560,9 +568,10 @@ export function useAgentThread({
         : { kind: "space", threadId: threadId ?? "" },
     [projectId, threadId],
   );
+  const original = thread?.is_default ?? true;
   const cardSource = useMemo<CardSource>(
-    () => ({ threadId: projectId ? threadId : null }),
-    [projectId, threadId],
+    () => ({ threadId: projectId || !original ? threadId : null }),
+    [projectId, original, threadId],
   );
 
   if (!thread || !endpoints) return null;
@@ -572,7 +581,11 @@ export function useAgentThread({
    * stores no machine, so that pick runs on, and reads readiness from, the default's.
    */
   const config = thread.agent
-    ? { ...thread.agent, run_on: thread.agent.run_on || picker?.value.run_on || "" }
+    ? {
+        ...thread.agent,
+        fast: thread.agent.fast ?? false,
+        run_on: thread.agent.run_on || picker?.value.run_on || "",
+      }
     : (picker?.value ?? null);
   const after = async () => {
     if (alive.current) await refresh();
@@ -582,6 +595,7 @@ export function useAgentThread({
     endpoints,
     project: snapshot,
     messages,
+    origin: view?.origin ?? null,
     questions: view?.questions ?? NO_QUESTIONS,
     tasks,
     latest,
@@ -594,7 +608,7 @@ export function useAgentThread({
     picker,
     skillSource: projectId ? snapshot : spaceSkills,
     cardSource,
-    cardsRelayed: !projectId,
+    cardsRelayed: !projectId && original,
     commentScope,
     draftKey: memberDraftKey(actorId, `agent-window:${endpoints.scopeKey}`),
     referencesKey: memberDraftKey(actorId, `agent-window-references:${endpoints.scopeKey}`),

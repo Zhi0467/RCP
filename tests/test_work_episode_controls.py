@@ -65,8 +65,9 @@ class _Member:
             lambda *_args, **_kwargs: None,
         )
 
-    def turn(self, operation_id: str, chat_id: str = THREAD_CHAT):
+    def turn(self, operation_id: str, chat_id: str = THREAD_CHAT, *, run_on: str | None = None):
         request = RunRequest(
+            run_on=run_on,
             provider="codex",
             run_truth_scope=["repo-a"],
             chat_scope="project",
@@ -393,3 +394,145 @@ def test_auto_research_goal_length_refusal_records_no_card(manifest, tmp_path, m
     )
     (member.workspace / "goal.md").write_text("x" * EPISODE_TEXT_MAX_LENGTH)
     assert member.propose("long-goal", "long") is None
+
+
+def test_parent_escalates_then_answers_only_after_send_back(manifest, tmp_path, monkeypatch):
+    from .test_episode_mailbox_relay import _orchestrator_question, _started
+
+    member = _Member(manifest, tmp_path, monkeypatch)
+    member.provider_ready()
+    member.settling_orchestrator()
+    episode_id = _started(member)
+    root_id = member.store.episode(episode_id).root_operation_id
+    wait_for_task(member.store, root_id, expect="succeeded")
+    act = member.turn("decide-turn")
+    question = _orchestrator_question(member, episode_id, root_id, "dataset")
+    (member.workspace / "details.md").write_text("The approved plan uses the existing dataset.")
+    escalated = act(
+        "escalate",
+        {
+            "action": "escalate",
+            "question_id": question.question_id,
+            "question": "Use the existing dataset?",
+            "details_file": "details.md",
+        },
+    )
+    assert escalated.status == "ok", escalated.message
+    held = member.store.get_question(question.question_id)
+    assert (held.held_by, held.shown_question, held.shown_details) == (
+        "human",
+        "Use the existing dataset?",
+        "The approved plan uses the existing dataset.",
+    )
+    answer = {"action": "answer", "question_id": question.question_id, "answer_file": "note.md"}
+    refused = act("late-answer", answer)
+    assert refused.result["code"] == "question_with_human"
+    member.store.send_back_question(question.question_id)
+    refused = act("second-escalation", {"action": "escalate", "question_id": question.question_id})
+    assert refused.result["code"] == "question_sent_back"
+    answered = act("answer", answer)
+    assert answered.status == "ok", answered.message
+    resolved = member.store.get_question(question.question_id)
+    assert resolved.resolved_via == "parent"
+    assert resolved.shown_question == "Use the existing dataset?"
+    from rcp.runs.auto_research_questions import (
+        auto_research_question_snapshot,
+        question_answer_mail,
+    )
+    from rcp.runs.chat import question_answer_text
+    from rcp.runs.question_snapshots import question_snapshot
+    from rcp.runs.questions import _ask_result
+
+    from .test_ask_protocol import ask_request
+
+    expected = {"answered_by": "parent", "answered_question": "Use the existing dataset?"}
+    result = _ask_result(member.store, ask_request(), resolved, False).model_dump()
+    assert {key: result[key] for key in expected} == expected
+    mail = question_answer_mail(
+        resolved, episode_id=episode_id, recipient_task_id=root_id, created_at=member.store.now()
+    )
+    assert {key: json.loads(mail.body)[key] for key in expected} == expected
+    snapshot = question_snapshot(
+        member.store,
+        project_id=member.project_id,
+        owner_kind="episode",
+        owner_ids=[episode_id],
+        operation_id=root_id,
+    )
+    entry = next(
+        item
+        for item in json.loads(snapshot.text)["questions"]
+        if item["question_id"] == resolved.question_id
+    )
+    assert {key: entry[key] for key in expected} == expected
+    assert member.store.auto_research_message(mail.message_id) is not None
+    with member.store.connection() as connection:
+        connection.execute(
+            "UPDATE auto_research_messages SET delivery_operation_id=? WHERE message_id=?",
+            (root_id, mail.message_id),
+        )
+    text, _ = auto_research_question_snapshot(
+        member.store, project_id=member.project_id, episode_id=episode_id, operation_id=root_id
+    )
+    entry = next(
+        item
+        for item in json.loads(text)["questions"]
+        if item["question_id"] == resolved.question_id
+    )
+    assert {key: entry[key] for key in expected} == expected
+    assert "Use the existing dataset?" in question_answer_text(resolved)
+
+
+def test_branch_thread_keeps_its_child_question_parent(manifest, tmp_path, monkeypatch):
+    from .test_episode_mailbox_relay import _orchestrator_question
+
+    member = _Member(manifest, tmp_path, monkeypatch)
+    member.provider_ready()
+    member.settling_orchestrator()
+    store = member.store
+    source = next(
+        thread
+        for thread in store.ensure_agent_threads(
+            member.human.user_id, [member.project_id], default_names=("Pip",)
+        )
+        if thread.project_id
+    )
+    from .test_api import _chat_task_execution
+
+    source_execution = _chat_task_execution(
+        member.app,
+        RunRequest(
+            chat_id=source.thread_id,
+            chat_scope="project",
+            mode="work",
+            provider="codex",
+            run_on=BACKEND_MACHINE_ID,
+            message="Work",
+        ),
+        "source-turn",
+    )
+    source_execution.checkpoint_stage(BACKEND_MACHINE_ID, str(tmp_path / "source-stage"))
+    store.checkpoint_agent_task("source-turn", native_session_id="source-session")
+    store.complete_agent_task("source-turn", applied_revision=None, result={})
+    response = member.client.post(
+        f"/api/projects/{member.project_id}/chats/{source.thread_id}/branch",
+        json={"operation_id": "source-turn", "request_id": str(uuid.uuid4())},
+    )
+    assert response.status_code == 200, response.text
+    branch_id = response.json()["chat_id"]
+    member.turn("branch-kickoff", branch_id, run_on=BACKEND_MACHINE_ID)
+    assert member.propose("branch-kickoff") is None
+    tapped = member.start(member.land("branch-kickoff"))
+    assert tapped.status_code == 200, tapped.text
+    episode_id = tapped.json()["result"]["episode_id"]
+    root_id = store.episode(episode_id).root_operation_id
+    wait_for_task(store, root_id, expect="succeeded")
+    question = _orchestrator_question(member, episode_id, root_id, "branch-question")
+    assert question.held_by == "parent"
+    assert store.episode_started_from_chat(episode_id).chat_id == branch_id
+    mail = store.auto_research_message(f"episode:{episode_id}:question:{question.question_id}")
+    assert mail is not None and mail.recipient_chat_id == branch_id
+    assert store.pending_episode_mail("chat", source.thread_id) == []
+    assert store.chat_child_episode_status(source.thread_id, member.project_id) == []
+    [child] = store.chat_child_episode_status(branch_id, member.project_id)
+    assert [item["question_id"] for item in child["open_questions"]] == [question.question_id]

@@ -55,13 +55,16 @@ work on main or a graph branch; continuations retain their admitted graph target
 A task counts as a thread's turn only when its chat, kind, scope and authorizing member all match
 the thread (`bound_thread` in `storage/agent_threads.py`); member memory, the
 `projects`, `schedule` and approval-card grants, Space controls and handoff
-claims all use it. Loss of membership closes that project thread; after rejoining,
-the next list or command reopens it. The browser loads and polls the thread list only while the Space
-Agent view, a project's Agents view, or a voice session is active.
-Private project threads may be archived and restored under the ordinary
+claims all use it. Loss of membership closes every thread of that project; after
+rejoining, the next list or command reopens threads closed for `access_lost`. The
+browser loads and polls the thread list only while the Space Agent view, a
+project's Agents view, or a voice session is active.
+Private project and Space branches may be archived and restored under the ordinary
 [conversation archive](#conversation-archive) rules. Listing threads preserves
 archive state, including when membership returns. It takes the write lock only
-when a default thread is missing or closed.
+when a default thread is missing or closed, or a member project has an
+`access_lost` branch. Reopening preserves archives, cancelled watchers and disabled
+schedules. Thread rows expose `is_default`.
 
 **The Space thread owns no project lifecycle.** It reads across the member's
 projects. It writes files and Patches only for projects whose state and base
@@ -77,10 +80,16 @@ project, so they always carry a real project id. The one exception is the
 Space thread asks one itself for any decision a project's Inbox, branch view or
 Settings would take, so the member decides everything from one place. Its
 action names the real project. Every open card from the member's open project
-threads also shows in the dock above the Space thread's composer, beside the
-Space thread's own, and a tap there acts in its project. The Space prompt
+threads also shows in the Space thread's scroll, beside the Space thread's own,
+and a tap there acts in its project. The Space prompt
 raises a card when one fits, hands off a decision no card kind covers, and
 never describes a card that `ask` did not return.
+
+Project defaults read project-wide relays; project branches read their own cards
+and child-episode cards. The default Space thread retains the member-wide relay
+but includes only its own Space cards. A Space branch reads only cards it asked;
+its cards are never relayed into the default. A Space branch may hand off to a
+project default, and the report returns to the originating branch.
 
 **The Space relay shows what runs and what asks the member.** It covers
 Experiment and Auto-research episodes in the member's projects, whoever started
@@ -97,29 +106,39 @@ adds verbs:
   `failed`, or while it owns a live (active or degraded) watcher. Watching is a
   state of the row that owns the watcher, never a row. A thread whose latest
   turn failed, with no retry or resume of it started, is `failed`; failures and
-  pauses are list states, not dock cards, and the member acts on them through
+  pauses are list states, not cards, and the member acts on them through
   the Space agent's verbs or by opening the row.
-- **The dock** also relays the plain questions the member may answer: pending
+- **The scroll** also relays the plain questions the member may answer: pending
   questions with no card that `question_recipients`
   ([`storage/notifications.py`](../../src/rcp/storage/notifications.py)) gives
   the member. An answer goes through the ordinary project answer route, which
   checks membership, the private owner, write admission and continuation, so an
   ended episode's answer still offers Add turns.
 
-Each Project Agent uses the same dock, limited to that project's shared chats
-and episodes, and also docks its own open approval cards, pending plan cards,
-and its direct child episodes: each episode its turns started, with the
+Each Project Agent relays the same way, limited to that project's shared chats
+and episodes, and also shows its own approval cards, plan cards, and its
+direct child episodes: each episode its turns started, with the
 episode's open questions, its Runs controls (Pause, Resume or Retry, Add turns,
 Stop), and once ended its report. Every open child stays, with only the 20
 newest ended ones (`CHAT_DOCK_ENDED_EPISODE_LIMIT`). Shared and node chats show
-the same dock for their own plan cards and children; a node chat also lists the
+the same cards for their own plan cards and children; a node chat also lists the
 runs of its node that no chat and no Auto-research parent started, such as a
 start from the node page. A question a
-child asks shows only under that child, so the Space dock leaves out the ones
-a member's Project Agent dock lists. Its own open plain questions
-dock too, and a question or card shows inline only after it leaves the dock, so
-nothing appears twice in the thread. The same recipient, private
-owner and answer checks apply; another member's private thread never relays.
+child asks shows only under that child, so the Space thread leaves out the ones
+a member's Project Agent lists. A card the chat owns shows once, as its own. The
+same recipient, private owner and answer checks apply; another member's private
+thread never relays.
+
+**Every card sits in the transcript scroll.** An item a turn of this chat raised sits with that turn and stays
+there once resolved, in its resolved form. A relayed item has no turn here: a
+relayed question, approval or plan card, a child run that needs the member, or
+a node run. It sits at the time it became the member's to act on: `held_at` for
+a question handed to the member, else when it was asked, and for a run when it
+ended, else when it started. It shows while open. Once resolved it leaves this
+scroll, and its resolved form lives in its source chat; the relay reads stay
+open-only. A card sent back and handed over again has a new `held_at`, so it
+returns at the new time. **Why:** one place for cards, beside the turn that
+raised them.
 
 Both reads refresh on the member's `agent_cards` version, which never moves on
 another member's private work
@@ -189,7 +208,9 @@ authorized from their current Space user record. The insert transaction claims
 the message (`claim_queued_turn`), so a replayed or racing drain reuses one task
 and a removed message never starts. A missing, closed or archived thread, a lost
 project membership, a removed member or a blank display name refuses it for
-good, as do the transient-refusal timeout and any other admission error. An
+good, as does a `ValueError` or `KeyError` admission error. Any other failure
+defers it like a transient refusal, and a message still deferred after
+`AGENT_HANDOFF_DELIVERY_TIMEOUT_SECONDS` is refused. An
 admission error while another turn now holds the thread is not a refusal: the
 message waits, because that turn won a race the queue never meant to lose. A
 busy thread clears a message's transient deferral, so the timeout counts only
@@ -216,7 +237,7 @@ The admission owner seeds names from `DEFAULT_AGENT_NAMES`, choosing the first
 unused name and then numbered suffixes. These seeded names cannot be changed by
 the agent; member renaming uses the ordinary name rules. Browser starts on.
 
-Each thread stores its agent pick (provider, model, reasoning, machine), set by
+Each thread stores its agent pick (provider, model, reasoning, fast mode, machine), set by
 `POST /api/agent-threads/{thread_id}/agent`, by a member send that carries a
 pick, or by `handoff --provider/--model/--effort`. A handoff pick must be
 runnable on the project thread's machine now. The route keeps a project-thread
@@ -247,7 +268,8 @@ unreadable or mislabeled one refuses with `thread_transcript_unavailable`
 running without its history. Every record ends with a newline, so bytes after
 the last one are a write a crash cut short: the reader ignores them and the
 next append removes them. Optional message `source` distinguishes voice and
-handoff input, RCP's `handoff_report` (and the reserved Slack source); absent
+handoff input, RCP's `handoff_report`, received `mail` (and the reserved Slack
+source); absent
 source means the composer
 and is omitted from serialization, preserving old records. Space turns, steering,
 and voice entries share one transcript lock and one appender,
@@ -375,11 +397,13 @@ or not-yet-terminally-observed episodes, using the API's batched health logic.
 silently; new episodes notify on their first eligible observation, even if they
 ended between passes or during downtime.
 
-Each question creation produces one durable **Needs you** event, linked to its
-chat or episode. `question_recipients` names who a question asks: a private
+Each hand-over to the human produces one durable **Needs you** event, linked to
+its chat or episode. Parent-held questions produce none. Legacy questions keep
+the creation occurrence; other occurrences use the holder-change time. Send back
+invalidates the previous occurrence. `question_recipients` names who a question asks: a private
 thread's owner, otherwise every live project member. The event reaches those
-members' devices under their device and preference filters, and the Space dock
-relays by the same function. Delivery is independent of episode health; a health change
+members' devices under their device and preference filters, and the Space relay
+uses the same function. Delivery is independent of episode health; a health change
 caused by the question adds no second push. Dismissal, wakes and reauthorization
 do not recreate the event.
 
@@ -514,8 +538,10 @@ watcher. One store admission check refuses every new turn or wake into an
 archived conversation or closed private thread, including watcher and schedule
 wakes. Answering a question or approval card there is refused before the answer
 is stored. Closing a private thread stops its watchers; reopening does not re-arm
-them. A project's [nightly consolidation](graph-consolidation-and-lessons.md) chat
-cannot be archived. The next nightly claim clears an archive flag an older release
+them. Default private threads cannot be archived
+(`default_thread_cannot_be_archived`), so each place keeps its original; migration
+100 clears their old archive flags. A project's [nightly consolidation](graph-consolidation-and-lessons.md)
+chat cannot be archived. The next nightly claim clears an archive flag an older release
 left on it. Neither archive nor Restore changes the native session. The shared
 [composer](interface-and-visual-design.md#conversation-composer) owns Restore.
 
@@ -561,10 +587,10 @@ chat had in another native session since that session's last turn.
   longer offers Resume or Retry. Wakes additionally defer queued, pausing or
   interrupted current turns; a human may continue after interruption.
 - Human model changes keep the session. Provider or machine changes start fresh
-  with a recorded reason. The composer offers provider/model/reasoning, defaulting
+  with a recorded reason. The composer offers provider/model/reasoning/fast mode, defaulting
   to the last turn then Settings, but not machine selection.
 - A wake continues the chat's current agent: it takes the provider, model,
-  reasoning and runtime of the chat's latest session, so a human's provider or
+  reasoning, fast mode and runtime of the chat's latest session, so a human's provider or
   model switch after arming does not strand it. An Experiment loop's automatic
   turns follow the same rule: a member's later turn in the loop's own session and
   provider sets the model and effort they run with. Only a recorded machine that
@@ -575,7 +601,8 @@ chat had in another native session since that session's last turn.
 
 Every resolution records `chat_session_resolution`. Fresh-session reasons are
 `no_session_yet`, `session_history_only`, `session_recovery_abandoned`,
-`session_stage_unavailable`, `session_stale`, `session_context_unavailable`,
+`session_stage_unavailable`, `session_stale`, `session_swept`,
+`session_context_unavailable`,
 `orchestrator_session_unavailable`, `machine_mismatch`, `login_switch`, or
 `consolidation` (every nightly turn starts fresh). Provider switches use
 `provider_switch_compacted` or `provider_switch_tail` as described under
@@ -591,64 +618,60 @@ reuse them.
 
 ### Branch this chat
 
-A member can create a new conversation on a new graph branch forked at the
-source conversation's current target and head, or on an existing non-archived
-branch (including main when leaving a branch). The source conversation and its
-stage stay unchanged. The new conversation keeps the source's visibility and,
-for a private source, its owner; it is an additional private thread, never the
-member's default. Creation records the source chat, its latest operation,
-source graph target, title and launch profile; it launches no provider. An active,
-paused, imported or unusable latest session cannot seed a branch, and the client
-checks this before it creates a new graph branch for the chat. The request carries
-a client id that names the new chat, so a retried request returns the same chat.
-The new, initially empty conversation is immediately readable and listed on its
-own target, which ordinary admission keeps fixed. A node conversation keeps its
-node when that node exists on the target; otherwise the new chat has project
-scope while retaining the native conversation context. A chat without a native
-session of its own, such as a branched chat before its first turn, cannot branch.
-A chat whose latest session the provider dropped, or RCP swept after its
-retention ([provider session retention](providers-and-containment.md#provider-session-retention)),
-is refused with the code `chat_session_expired`; a new conversation on the branch
-is the way forward.
+A member can branch an ordinary settled turn of a node chat, project chat, private
+project thread or private Space thread, through
+`POST /api/projects/{project_id}/chats/{chat_id}/branch` or
+`POST /api/agent-threads/{thread_id}/branch` with `{operation_id, request_id}`;
+both return the new conversation's transcript. Creation pins `operation_id`, keeps that
+turn's graph target and launch profile (provider, model, reasoning, fast mode
+and machine), and launches nothing. Until its first turn runs, the branch keeps
+that profile: the picker is read-only and a thread pick is refused. A replay of the same
+`request_id` returns the same conversation; reusing it for another turn returns
+409 `chat_branch_request_reused`. Ineligible creation returns 422
+`chat_turn_not_branchable`; an expired session returns 422 `chat_session_expired`;
+a turn its session moved past without a cut returns 422 `chat_fork_source_moved`.
+One store rule decides eligibility for creation, first-turn admission and the
+task view's `can_branch` offer; a provider profile without session forks is
+never eligible.
+The new conversation is named from the pinned turn's human message, else the
+source title, and shows only its origin link, not inherited messages. Private
+branches keep their member and place and are never defaults. A thread transcript
+or send that names no graph target uses the one the thread records, so a private
+branch on a graph branch keeps reading and sending there. A missing source
+node on the current target makes the new conversation project-scoped.
 
-Its first human message forks the source chat's latest session as it stands when
-that message is admitted, with that turn's provider, model, reasoning and machine;
-the same usability rules apply again then. Admission records the source session,
-its cwd, its execution machine id and the source chat's latest turn on the
-turn. From then on the new chat never takes newer source state: Retry and later
-messages before it has a session carry that record, and an attempt on another
-machine fails. Fork failure fails
-the turn and leaves Retry available; it never falls back to a fresh session. Once
-the source chat admits a newer turn or loses that session, a carried fork is
-refused before launch (`chat_fork_source_moved` or `chat_fork_source_unavailable`)
-as a failed turn without Retry, because the provider can only fork the source's
-live state. The launch rechecks this just before the provider starts, so a queued
-or slow-starting fork fails the same way, without Retry, instead of taking newer
-source turns. When the provider first names the forked session, the same check runs
-again in the transaction that would record it; a refusal fails the turn the same way
-and never records that session, so a source turn admitted during startup is never
-inherited. The failed turn shows the code's shared human reason, as the composer
-does for a refused admission. Offline restore detaches a fork that has no session yet, so the new
-chat's next message starts a fresh session like any restored chat; its origin
-link remains. Once the provider reports the new native
-session, later attempts and turns, including a Retry after Pause, resume that
-session normally. The fork turn replaces the inherited master, which states the
-graph target as every chat master does, and on that turn alone adds a fork note
-naming the admitted target. The note tells the agent that the inherited
-transcript's graph, Bulletin channel, roster, mentions and paths belong to the
-source. Every other branch-scoped fact (branch read pointers, Bulletin snapshot
-and roster, agent name, questions, workspace and command client) is rendered each
-turn from the new chat's own task.
-**Why:** the provider transcript is the only place a stale branch can come from.
+The pinned turn must have a usable native session and stage, must not be an
+origin-bound artifact edit, imported history or recovery-abandoned, and its
+provider must support session forks (Antigravity does not). A recorded cut point permits branching even after the source
+continues. Without a cut, the pinned turn must remain the session's last turn,
+including queued and running continuations, ordered by creation time and row id.
+Artifact edits and rows naming the session only as a fork source do not advance
+it. Session-drop receipts on the pinned row or the newest row naming that session,
+and session sweeps, make it unavailable.
 
-The entry point is "Branch this chat" in the chat header's menu. It opens the
-branch picker, listing branches to move to and New branch, without merge, rename,
-or archive. The top bar's picker names the new chat's target; the transcript's
-first line links back to the source chat, named by the source's current title, or
-by the title recorded at creation once the source is gone.
-Origin metadata remains available after the new chat has its own turns. Browser consent remains the new chat's own preference.
-The fork turn always states that preference, even when off, because the forked
-session may still hold the source's grant; later turns state it only when it changes.
+First-message admission, launch and the first child-session checkpoint all
+recheck the pinned source. Without a cut, advancement refuses
+`chat_fork_source_moved`; a lost carried source refuses
+`chat_fork_source_unavailable`. Creation and first-message admission report an
+expired source as `chat_session_expired`. A provider rejection fails the turn and
+retains Retry at the same cut. No failure falls back to a fresh session. Once the
+provider names its child session, later turns and retries resume the child.
+A fork runs on the source's execution machine with its own stage.
+
+Pre-change pending forks keep their recorded target, even when different from
+the source. Already admitted old forks keep their admission-time source turn;
+the fork note uses that turn's completion time. They have no cut and therefore
+obey the session-last check. Existing forks and retired-field records remain readable. Offline restore detaches pending
+fork intent while retaining the origin link; its next message starts fresh.
+
+The first fork turn replaces the inherited master and sends `conversation_fork`
+data: source title, pinned completion time, and both recorded targets. Its note
+states whether the target is the same, requires reading its current state, and
+assigns no source watchers, schedules, questions, plan cards, child episodes or
+handoffs to the new conversation. Workspace, code worktree, artifacts, command
+client, name and Bulletin identity belong to the new conversation. A Space fork
+includes the note as a session-start turn part without graph-target lines. Browser
+consent remains the new chat's preference and is restated on the fork turn.
 
 A generic `watcher_wake` is a new logical turn, clears handoffs and uses the wake
 prompt node. Experiment and child wakes keep their own policies. Shared master
@@ -1008,8 +1031,10 @@ is refused with `episode_action_not_granted`.
 of its run workspace. At turn start RCP writes every open or parked plan card of
 the chat there as `<card id>.json`, from the card as it stands, and keeps that
 view as the turn's baseline. The file holds `kind`, `node`, `goal`,
-`invocation_limit`, and optional `provider`, `model`, `reasoning`, and the
-Auto-research `code_worktree`, `worktree_repository` and `branch_name`. `state`
+`invocation_limit`, and optional `provider`, `model`, `reasoning`, `fast`, and the
+Auto-research `code_worktree`, `worktree_repository` and `branch_name`. A new plan
+without `fast` inherits its proposing turn; an explicit false keeps it off. Existing
+cards without the field stay off. `state`
 (`waiting` or `parked`) and `version` (the card's hash) are RCP's. When the turn
 ends, a new file asks for a new card and a changed file revises its card, only
 while the card still carries the staged `version`; a member's edit during the
@@ -1127,19 +1152,21 @@ The mailbox reuses the Auto-research mail table, addressed to an orchestrator
 actor, a chat or an Experiment chain, so it keeps one id space and claim rule.
 Project transfer refuses while any mail is undelivered and imports it delivered.
 
-The parent's prompt (Work and orchestrator) says the runs it started report
-here, so it needs no watcher for them. It answers a child question itself when
-the human is not needed. Experiment design, upstream decisions and starting
-runs that use significant compute go to the human, through the parent's reply;
-the parent never invents a human answer. The human may answer any time.
+The parent decides by default. `ESCALATION_REASONS` in
+`runs/work_episode_controls.py` owns the shared Work and orchestrator rule:
+escalate when the decision exceeds approved turns, compute or money; changes an
+existing protected belief or approved goal, hypothesis or success measure; is
+irreversible or leaves the project; or depends on a human preference absent from
+the chat, handoff, memory and graph. Its answer is its own decision, never
+presented as the human's. Protected changes still require a Proposal.
 
 An idle parent receives one ordinary Work wake for a bounded mail batch. Storage
 atomically selects the latest settled usable chat session and stage, inserts the
 wake and claims the items. An occupied chat claims pending mail during its next
 turn's staging. Wakes use a deterministic operation id, a cooldown and a per-chain cap
 equal to the chain root's invocation ceiling. An item never wakes the chat
-when its question is already resolved or withdrawn, when a wake-caused turn
-wrote it (a chat wake or an Auto-research wake), or when any turn of the
+when its question is not pending with the parent, when a wake-caused turn
+wrote it (except a pending parent-held question), or when any turn of the
 recipient chat sent it, such as an ending whose sender is the parent turn that
 sent `episode --stop`. Such items, and
 items held back by the cap, wait for the chat's next ordinary turn; wake
@@ -1172,17 +1199,39 @@ each child chain's state, ending and open questions.
 A wake that fails or is interrupted gives its claimed mail back, at settlement and at
 startup, so the next turn or wake delivers it; delivery is at least once.
 
-`episode --answer <question_id> --answer-file <file> [--choice <choice>]` answers
-only a question from a child started here, using the human route's first-answer
-arbitration. A later answer is `question_already_answered`. Approval and plan
-cards require the human (`question_needs_human`). If answering the chain's last
-open question would need continuation turns, or the episode is still ending,
-the parent receives `question_needs_continuation`; it does not allocate a new child budget. The human
-can answer and add turns through the existing question controls.
-A child question that needs the human is already the member's card in the chat's
-dock, so the parent never asks it again; it answers what it can and advises in its
-reply. A copy an older parent linked with `relays_question_id` still becomes
-withdrawn and read-only when anyone resolves the child question.
+A child question has one row and one holder. Creation that writes parent mail
+sets `held_by=parent` while the parent chat can take a turn; every member surface
+hides it. A closed or archived parent cannot answer, so its child's question and
+all other questions begin with the human. Migration 101 leaves old rows human-held and retires pending legacy
+relay copies as withdrawn history. The chain root's starting chat is the parent,
+including when that chat is a branch thread. Parent read context includes the
+choices, multiple selection, details, holder, Send back status and shown wording.
+
+`episode --answer <question_id> --answer-file <file> [--choice <choice>]` resolves
+only a parent-held question from a child started here. `episode --escalate
+<question_id> [--question <text>] [--details-file <file>]` hands that row to the
+human, optionally writing display wording once. Choices and original wording
+never change. A late parent answer receives `question_with_human`; a human answer
+while the parent holds it receives `question_with_agent`. Resolutions retain
+first-answer arbitration and parent provenance. Approval and plan cards require
+the human. Continuation checks count every unresolved question, regardless of
+holder; the parent cannot allocate continuation turns.
+
+**Send back** means the parent must decide. It requires a child question held by
+the human, an open unarchived parent chat and no required continuation turns.
+It hides the card, sends fresh question mail and permanently refuses further
+parent escalation with `question_sent_back`. Display wording survives Send back.
+Every hold lasts at most `PARENT_QUESTION_HOLD_SECONDS` (600), then RCP hands it
+to the human as not reviewed by the agent. Busy, closed or unavailable parents
+still wait for this bound. Reconciliation runs after creation, Send back,
+continuation and at startup, and arms the earliest durable deadline. Restored
+expired holds hand over before continuation returns. Each holder transition is
+a compare-and-set against pending, non-withdrawn state and the previous holder.
+
+Every answer delivery reports `answered_by` and, when reworded,
+`answered_question`. Parent answers send no member notification; their transcript
+projection is attributed to the agent. Session, stage and target bindings remain
+those of the original question.
 
 `episode --message <id> --body-file <file>` also accepts a running Experiment
 chain. An idle Experiment wakes once for new mail or a Bulletin mention through
@@ -1573,7 +1622,7 @@ Every run also carries one presentation,
 [`RunPresentation`](../../src/rcp/run_presentation.py): phase, title, label,
 state line, tone, pane section, whether it needs the member, recommendation,
 and actions that name the exact episode, turn, report, or node they act on.
-Chat, pane, dock, Runs and Space Runs render it as published, and that module
+Chat, pane, Runs and Space Runs render it as published, and that module
 holds the only label and tone table. The episode owner fills it from episode
 health. The Experiment owner refines it with its node, watcher and session
 rules, and its control's embedded episode carries the refined value, so one

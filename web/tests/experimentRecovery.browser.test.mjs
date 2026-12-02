@@ -428,6 +428,7 @@ for (const scenario of ["retry", "resume", "switch provider"]) {
           last_activity_at: null,
           live_state: "idle",
           browser_requested: true,
+          is_default: true,
         };
         await page.route("**/api/agent-threads", (route) =>
           route.fulfill({ json: { threads: [thread] } }),

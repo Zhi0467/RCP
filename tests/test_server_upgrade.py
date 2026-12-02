@@ -1014,6 +1014,14 @@ def _assert_local_question_upgrade(store: AppStore, before: dict[str, object] | 
     assert after == {
         **{key: value for key, value in before.items() if key != "origin_json"},
         "relays_question_id": None,
+        "held_by": "human",
+        "held_at": None,
+        "sent_back": 0,
+        "handed_by": None,
+        "shown_question": None,
+        "shown_details": None,
+        "details": None,
+        "resolved_via": None,
     }
 
 

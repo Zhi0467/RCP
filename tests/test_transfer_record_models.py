@@ -668,3 +668,19 @@ def test_pre_edit_task_request_archive_keeps_canonical_bytes() -> None:
     assert transfer_project_file_payload(parse_transfer_project_file_payload(legacy)) == legacy
     explicit = transfer_records.TransferRunRequestHistory(artifact_edit=None)
     assert "artifact_edit" in explicit.model_dump(mode="json")
+
+
+@pytest.mark.parametrize("kind", ["project_chat", "paper_coach", "auto_research", "episode_report"])
+@pytest.mark.parametrize("fast", [None, False, True])
+def test_transfer_history_preserves_fast_and_old_record_payload(kind, fast) -> None:
+    request = {"episode_id": "episode", "role": "worker", "message": "Hello"}
+    if fast is not None:
+        request["fast"] = fast
+    history = capture_task_request_history(kind, request)
+    assert history.fast is (fast is True)
+    payload = history.model_dump(mode="json")
+    if fast is True:
+        assert payload["fast"] is True
+    else:
+        assert "fast" not in payload
+    assert type(history).model_validate_json(history.model_dump_json()).fast is (fast is True)

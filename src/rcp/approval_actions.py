@@ -65,6 +65,7 @@ class AutoResearchAction(ProjectAction):
     provider: ProviderId | None = None
     model: str | None = None
     reasoning: str | None = None
+    fast: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class MergeBranchAction(ProjectAction):
@@ -88,6 +89,7 @@ class ExperimentStartAction(ProjectAction):
     provider: ProviderId | None = None
     model: str | None = None
     reasoning: str | None = None
+    fast: bool = Field(default=False, exclude_if=lambda value: not value)
     run_truth_scope: list[str] | None = None
 
 
@@ -101,6 +103,7 @@ class ExperimentStartOverrides(BaseModel):
     provider: ProviderId | None = None
     model: str | None = None
     reasoning: str | None = None
+    fast: bool = False
     node_rev: int = Field(ge=0)
 
 
@@ -115,6 +118,7 @@ class AutoResearchStartOverrides(BaseModel):
     provider: ProviderId | None = None
     model: str | None = None
     reasoning: str | None = None
+    fast: bool = False
 
 
 PlanStartOverrides = Annotated[

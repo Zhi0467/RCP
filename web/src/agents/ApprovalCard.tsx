@@ -63,7 +63,6 @@ export function ApprovalCardShell({
   running,
   onApprove,
   onDecline,
-  onLater,
   actions,
   tone,
   sub,
@@ -91,7 +90,6 @@ export function ApprovalCardShell({
   running?: boolean;
   onApprove?: () => void;
   onDecline?: () => void;
-  onLater?: () => void;
   actions?: ReactNode;
   /** The run tone the state badge takes. */
   tone?: string | null;
@@ -162,11 +160,6 @@ export function ApprovalCardShell({
               <ChevronRight size={14} aria-hidden="true" />
             </button>
           )}
-          {onLater && (
-            <button className="approval-later" type="button" onClick={onLater}>
-              Later
-            </button>
-          )}
           <button
             className="button secondary"
             type="button"
@@ -218,13 +211,11 @@ export function AskedApprovalCard({
   card,
   projectName,
   onResolved,
-  onLater,
 }: {
   question: AgentQuestion;
   card: ApprovalCard;
   projectName: string | null;
-  onResolved: (result: ApprovalCardResult | null) => void;
-  onLater?: () => void;
+  onResolved: (result: ApprovalCardResult | null) => void | Promise<unknown>;
 }) {
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
@@ -242,9 +233,11 @@ export function AskedApprovalCard({
       // Another tap took the card; its outcome arrives with the refresh.
       if (!(failure instanceof ApiError && failure.code === "card_taken"))
         setError(errorMessage(failure));
+    }
+    try {
+      await onResolved(result);
     } finally {
       setBusy(null);
-      onResolved(result);
     }
   };
   return (
@@ -273,7 +266,6 @@ export function AskedApprovalCard({
       running={card.state === "running" || busy !== null}
       onApprove={() => void decide("approve")}
       onDecline={() => void decide("decline")}
-      onLater={onLater}
     />
   );
 }
@@ -291,33 +283,24 @@ const PROPOSAL_DETAILS: Array<[keyof ProposalCardView["proposal"]["card"], strin
  */
 export function ProposalApprovalCard({
   view,
-  decided,
   showProject,
   onDecided,
   onChanged,
-  onLater,
 }: {
   view: ProposalCardView;
-  decided: "approved" | "rejected" | null;
   showProject: boolean;
-  onDecided: (status: "approved" | "rejected") => void;
+  onDecided: () => void;
   onChanged: () => void;
-  onLater?: () => void;
 }) {
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
   const title = `Approve Proposal: ${view.proposal.title}?`;
-  if (gone && !decided)
+  if (gone)
     return (
       <div className="approval-quiet" role="status" title={title} tabIndex={-1}>
         <span>Out of date</span>
         <a href={projectViewHash(view.project_id, MAIN_GRAPH, "attention")}>Open Inbox</a>
-        {onLater && (
-          <button className="approval-later" type="button" onClick={onLater}>
-            Later
-          </button>
-        )}
       </div>
     );
   const decide = async (decision: "approve" | "decline") => {
@@ -329,7 +312,7 @@ export function ProposalApprovalCard({
       decision === "approve" ? "approved" : "rejected",
     );
     setBusy(null);
-    if (result.outcome === "decided") onDecided(result.status);
+    if (result.outcome === "decided") onDecided();
     else if (result.outcome === "gone") setGone(true);
     else if (result.outcome === "retry") setError("Try again");
     else if (result.outcome === "refused") setError(result.reason);
@@ -339,8 +322,8 @@ export function ProposalApprovalCard({
     <ApprovalCardShell
       icon={Lightbulb}
       title={title}
-      state={decided ?? "pending"}
-      stateLabel={decided ?? "Needs you"}
+      state="pending"
+      stateLabel="Needs you"
       project={showProject ? { id: view.project_id, name: view.project_name } : null}
       askedAt={view.turn_created_at}
       details={
@@ -373,7 +356,6 @@ export function ProposalApprovalCard({
       running={busy !== null}
       onApprove={() => void decide("approve")}
       onDecline={() => void decide("decline")}
-      onLater={onLater}
     />
   );
 }

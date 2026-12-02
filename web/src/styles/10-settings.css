@@ -887,6 +887,10 @@ details[open] > .view-disclosure-summary > svg:last-child {
   resize: vertical;
   width: 100%;
 }
+.agent-config-chip-fast {
+  color: var(--cobalt-dark);
+  flex: none;
+}
 .agent-config-chip-count {
   align-items: center;
   margin-left: auto;
@@ -952,7 +956,8 @@ button.agent-provider-label {
   width: min(300px, calc(100vw - 24px));
 }
 .chat-header-menu-list > .chat-browser-control,
-.chat-header-menu-list > .chat-limit-resume-control {
+.chat-header-menu-list > .chat-limit-resume-control,
+.chat-header-menu-list > .chat-fast-control {
   padding: 6px 10px;
 }
 .chat-header-menu-list .browser-consent {
@@ -1393,6 +1398,10 @@ button.agent-provider-label {
 .agent-row-menu-list button:disabled {
   color: var(--faint);
   cursor: default;
+}
+.agent-row-menu-list .overflow-menu-check {
+  color: var(--cobalt-dark);
+  margin-left: auto;
 }
 .agent-list-error {
   color: var(--coral);

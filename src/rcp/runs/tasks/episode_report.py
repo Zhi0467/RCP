@@ -62,6 +62,7 @@ class EpisodeReportRunRequest(BaseModel):
     provider: ProviderId
     model: str
     reasoning: str
+    fast: bool = False
     run_on: str = Field(min_length=1)
     session_id: str = Field(min_length=1)
 

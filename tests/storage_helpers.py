@@ -98,6 +98,22 @@ def downgrade_resource_watermarks(connection: sqlite3.Connection) -> None:
     ).fetchall()
     for (name,) in triggers:
         connection.execute(f'DROP TRIGGER "{name}"')
+    if any(row[1] == "held_by" for row in connection.execute("PRAGMA table_info(questions)")):
+        for name in (
+            "held_by",
+            "held_at",
+            "sent_back",
+            "handed_by",
+            "shown_question",
+            "shown_details",
+            "details",
+            "resolved_via",
+        ):
+            connection.execute(f'ALTER TABLE questions DROP COLUMN "{name}"')
+    if any(
+        row[1] == "native_cut_point" for row in connection.execute("PRAGMA table_info(graph_runs)")
+    ):
+        connection.execute("ALTER TABLE graph_runs DROP COLUMN native_cut_point")
     if any(
         row[1] == "auto_resume_after_limits"
         for row in connection.execute("PRAGMA table_info(space_users)")

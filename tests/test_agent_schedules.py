@@ -583,6 +583,9 @@ def test_busy_thread_keeps_pending_then_claims_one_combined_wake(
         )
     )
     if archived:
+        from tests.helpers import as_branch_thread
+
+        as_branch_thread(schedule_store, "thread")
         schedule_store.set_chat_archived("project", "thread", "member", archived=True)
         dispatch_agent_schedules(poller, now, schedule_store.advance_agent_schedules(now))
         assert launched == []

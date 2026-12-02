@@ -85,7 +85,7 @@ thread's welcome described under [Agent view](#agent-view).
 State changes are smooth, never choppy. Loading, polling, and switching keep
 their layout: no content jumps, no flicker between states, and no row that
 resizes when its data arrives. Transitions are short and honor reduced motion.
-A card, or the card dock, that a member's press resizes moves to its new
+A card that a member's press resizes moves to its new
 height instead of jumping, and a chat at its bottom stays there while it moves;
 a resize the data causes on its own follows at once.
 Ambient decoration, such as Snowbound's snowfall, may move continuously when it
@@ -317,6 +317,14 @@ hover. The Coach's Browser use sits at the bottom of its agent picker, starts on
 and is remembered per paper in this browser, since checking its own figures is
 part of coaching.
 
+Fast is a switch in an agent view's ⋯ menu, just before Browser use, offered
+only while the chat's model supports it; it writes the chat's pick and is locked
+while a branch awaits its first turn. The
+agent chip shows a bolt while Fast is on. The agent picker has no Fast field,
+and switching to an unsupported model clears Fast. Turn details show
+“Fast mode unavailable” and the provider's reason only when the turn requested fast
+mode and the provider reported it off; successful or unreported states add no notice.
+
 Episode options sit inside the agent picker below the provider fields.
 An Experiment's picker starts at its latest episode's agent, else the Node chat profile.
 The chip matches Start's height and counts enabled options.
@@ -336,9 +344,8 @@ Failure leaves Check again. Readiness meanings and continuation grants follow
 Chat, the Coach included, is forest. The composer has no mode control.
 Each human turn keeps its recorded label; a historical Discuss turn reads Discuss
 in plum. The Agents header is the one agent header described under
-[agent view](#agent-view). Its menu holds Rename, Archive, New session,
-and Branch this chat before the shared rows. The worktree repository choice sits
-in the + menu.
+[agent view](#agent-view). Its menu holds Rename, Archive, and New session
+before the shared rows. The worktree repository choice sits in the + menu.
 Runtime information stays in the inspector. The list has search and fold controls
 and a hairline divider. It has no title band or row for metadata or mode.
 
@@ -411,13 +418,18 @@ resizable-list preferences independently of viewport changes. Only code, tables,
 and display math scroll sideways. Paths and URLs wrap.
 Code Copy is icon-only and copies the exact text. It has 44px phone targets.
 New chats open at the bottom and follow new content.
-Scrolled-up chats retain their exact session-memory position despite later loads.
+Each chat's place lasts for the page session only, as its bottom or an exact
+position above it, decided by distance from the bottom alone. A chat left at
+its bottom reopens at its bottom, below anything that arrived meanwhile. A
+scrolled-up chat reopens at its exact position despite later loads. A turn link
+wins over either. The place is saved on every scroll, as the view follows, and
+when the chat closes.
 Every agent window transcript, including chats, threads, and the Paper coach,
 shows a round Jump to latest arrow centered above the composer edge once the
 reader is more than one viewport above the bottom. It fades in and out, is a
 44px target on phones, and names itself only on hover. Clicking it scrolls
 smoothly to the bottom, instantly under reduced motion, and the chat follows new
-content again as if the reader had scrolled down.
+content again from the click, even while the scroll is still moving.
 On touch phones, Return inserts a newline. Only Send sends.
 In an empty composer, Up and Down scroll the transcript; once it holds text, or
 the package menu is open, they move the caret or the highlight as before.
@@ -501,6 +513,17 @@ Each turn's last line that is not the member's carries a Turn details icon in
 its annotation row. In the Agents workspace it appears with the line's time:
 on hover, keyboard focus, or tap.
 
+A finished turn whose task view sets `can_branch` also carries a git-branch
+icon, Branch from here, just before Turn details. Above phone width it appears
+on hover or keyboard focus; at phone width it always shows. It opens a one-item
+card styled like a row menu. Escape or a press outside closes it. The item opens
+a new chat whose history ends at that turn, through
+[branch any turn](conversations-episodes-and-watchers.md#branch-this-chat), and
+a refusal shows in the card, scrolled into view. A retry for the same turn
+reuses its request. The new chat starts with a link back to its source turn: the
+project chat, or `#/agent/<thread>` for a Space thread, with `?turn=`. Archived
+and read-only chats show no icon.
+
 Project history lists owners, not turns, newest activity first. A conversation
 Agents lists is one agent row and opens there, whatever started its turns. An
 episode is one Experiment or Auto-research row. Each other chat or attempt
@@ -516,19 +539,26 @@ Agent on the first visit. Explicit Projects, Agent thread, project, and
 project-group links take precedence. The Projects tab opens `#/cards` in every
 space, so it stays an explicit link that never collides with `#/projects/<id>`.
 Agent has a left rail with the member's Space thread first, then each project
-thread. Rows show the agent name,
-the project or Space, and a mark. The Space row always shows the Space icon; a
-project row shows a spinner while live, a needs-you mark, an unread dot, or at
-rest the chat icon. Every row ends with live or the time since it last moved,
+thread. Each place's branch threads sit indented under its original, in the
+server's order; an archived branch leaves the rail unless it is open, and an
+All/Archived filter appears while any is archived. Archived lists those branches,
+which open and restore from their chat menu. Rows show
+the agent name, the project or Space (originals only), and a mark. The original
+Space row always shows the Space icon; every other row shows a spinner while
+live, a needs-you mark, an unread dot, or at rest the chat icon. Every row ends with live or the time since it last moved,
 which advances each minute; an unread row puts that time in a filled teal badge
 and bolds its name, so unread threads read at a glance. The rail folds like
 the Agents conversation list and remembers its fold per device. At phone width
 the rail is the list, and a chosen thread fills the screen.
 
-Inside a project, Agents opens the member's own project thread, which leads the
-conversation list and counts in its filters. Its mark leads its meta line, where
-team rows show their provider, so every title starts in one column. The team's
-board conversations stay in that list.
+Inside a project, Agents opens the member's original project thread, which
+leads the conversation list and counts in its filters. Its mark leads its meta
+line, where team rows show their provider, so every title starts in one column.
+The member's branch threads follow it, indented, each with a menu of Rename and
+Archive; an archived branch moves to the Archived filter, and archiving the open
+branch, from its row or its chat menu, opens the original. A branch's meta line
+names its graph branch when that is not main. The team's board conversations
+stay in that list.
 
 Every agent placement renders one agent view: board and node chats, the
 Auto-research root, the Paper chat, Experiment chats, project threads and the
@@ -539,15 +569,17 @@ the API module chooses. Every agent shows its queue.
 
 Every agent view, the floating node chat included, uses one header row: the
 title on the left, then icon chips that each carry a count, in this order: on
-the Space thread the Running button, then schedules, running subagents,
+the original Space thread the Running button, then schedules, running subagents,
 compactions, the context ring (`141k / 258k`), watchers, and comments. A chip
 shows only when it has something. The Tasks and artifacts pane button follows
 them and always shows, with its count. A ⋯ menu ends the row; a floating window adds
 Minimize after it. The menu starts with Rename wherever the agent's name can be
 stored: a thread, or a project chat with history whose host does not title it.
 In a team space Copy link follows the first item. The host's actions follow,
-then Archive or Restore for a project thread, New session, Branch this chat for
-an unarchived project thread, Browser use, and last a
+then Archive or Restore for a branch thread (an original thread never
+archives), New session, Fast, Browser use, the member's
+[Resume after usage limits](conversations-episodes-and-watchers.md#resume-after-provider-usage-limits)
+switch, and last a
 collapsible `provider · model · effort` row that opens the provider, model and
 effort selects. For a model that takes no effort, the row omits effort and has no
 effort select. The agent pick is never a header button. A thread's pick is
@@ -637,8 +669,8 @@ is when the run started, else when the plan was raised.
 A task card sits inside the answer of the turn that raised it, or that last
 revised it, above that turn's outcome chip, in threads, shared chats and node chats
 alike. It stays there while pending, parked, running and ended, so the member
-decides where the agent explained the plan. Only a card relayed from another
-chat docks.
+decides where the agent explained the plan. A card relayed from another chat
+sits at the time it became the member's.
 
 Both plan kinds share one body. An Experiment plan shows the node chip, Design
 (markdown), Done when, Handoff, then one row with the agent chip and turn limit.
@@ -690,54 +722,49 @@ settled reads Running in this chat while its turn is queued or running, then
 Ran in this chat with Open turn, which scrolls to that turn. A failed start
 keeps its failure line. No view keeps its own label or tone table.
 
+Every card sits in the transcript scroll.
 Approval cards stay where the agent raised them, before later transcript lines,
-and show the action with See details on the left and Later, Decline and Approve
-on the right. Their outcome replaces the need for a separate member answer
-bubble. A derived Proposal card sits with its raising turn, using the same
-ordered fallbacks as an asked card: the turn's lines, then its time position,
-then the end. Running retries and wakes may have no shown line, so a slot after
-a turn's last line would lose their cards. Cards at one position form one stack:
-the front card with two offset edges behind it, and "‹ 1 of N ›" above its right
-edge. Later, which plan cards lack, puts the front card away for as long as the stack is shown; once
-every open card is away the stack folds to "N card(s) waiting", which brings
-them back on a tap. Later, the arrows and the
-fold move keyboard focus to the new front card or the fold line. Order and fold
-last while the stack is shown; a refetch keeps surviving cards in order and the
-same front card, appends new ones and drops settled ones, and a reload restores
-server order. When the front card leaves, the card now at its place comes forward. A stack that
-has shown several cards keeps its reserved space as it empties, so the
-transcript does not jump. A decision keeps its stack in place and moves focus
-to the next front card. A tapped card shows its result, including a failure
-reason, through the open-card change its own tap causes; it drops at a fetch
-after a later change that no longer lists it, or when the member leaves the
-thread. The turn keeps its "sent to Inbox" chip. A stale Proposal stays out of
-the dock; the Inbox still lists it. A card whose Proposal was decided elsewhere
-shows "Out of date" with an Open Inbox link. A failed card fetch hides the cards and
-leaves the transcript as it is; an amber cards icon in the card dock above the
-composer, in every agent view, says so on hover and leaves at the next good read. The Space thread docks one stack above its composer, hidden when empty:
-Proposal cards first, then asked cards, then plain questions relayed from the
-member's projects, each naming its project. A relayed question also names the
-run or chat that asked, and an answer removes it. A Project Agent uses the same
-dock for its own open Proposal and asked cards, then pending plan cards relayed
-from other chats, then its own open plain questions, then its runs' questions,
-then that project's relayed questions, then the runs that need the member.
-Parked plan cards never dock. Its own Proposal, asked and plain question cards
-drop the project chip; an answered plain question stays in the transcript. A
-run that does not need the member is not a card; the
+and show the action with See details on the left and Decline and Approve on
+the right. Their outcome replaces the need for a separate member answer
+bubble. A card the chat's own turn asked sits in that turn, before the answer
+that followed it; a derived Proposal card sits after its raising turn's lines.
+Without a shown line of the turn, either takes its time position, then the
+end. Running
+retries and wakes may have no shown line, so a slot after a turn's last line
+would lose their cards. An own asked card stays in its turn once resolved, in
+its resolved form, and its tap stays busy until the refresh shows that form;
+an answered plain question stays at its time. The Space thread reads its own
+asked cards from its open cards, so they leave once resolved. A relayed card,
+from another chat, a child run or a node run, sits at the time it became the
+member's ([placement](conversations-episodes-and-watchers.md#private-agent-threads)) and
+leaves this scroll once resolved. Each card decides only itself.
+A tap that decides a Proposal card or a card the chat does not own removes it at
+once, and a later read that still lists it does not bring it back. A refused
+tap keeps the card with its reason. The turn keeps its "sent to Inbox" chip. A stale Proposal
+stays out of the chat; the Inbox still lists it. A card whose Proposal was
+decided elsewhere shows "Out of date" with an Open Inbox link. A failed card
+fetch hides the relayed cards and leaves the transcript as it is; an amber
+cards icon at the end of the scroll, in every agent view, says so on hover and
+leaves at the next good read. In the Space thread, relayed Proposal, asked and
+plain question cards name their project, and a relayed question also names
+the run or chat that asked; an answer removes it. A Project Agent shows its own
+Proposal, asked, plan and plain question cards, pending plan cards relayed from
+other chats, its runs' questions, that project's relayed questions, and the
+runs that need the member. Its own cards drop the project chip. A run that does
+not need the member is not a card; the
 [agent pane](paper-artifacts-and-result-views.md#a-chats-tasks-and-artifacts)
 lists it. A run card names the run,
 linked to Runs, with its published state, its report once ended, and the controls
 Runs shows from the same presentation: an Experiment's controls follow its Runs
 control state, including node readiness and Resume with the turns a pause left
-unused. A run card's busy state and typed turn count last across Next and
-Back; its controls stay disabled until the dock has re-read after an action.
-At phone width its report link, Later and controls share one row where they
-fit. Shared and node chats
-dock their runs and run questions the same way. A decided card
-leaves the dock at the next change, and an asked card's result then shows in its
-turn. Both docks hide when empty. Docked cards
-stay reachable where inline ones would scroll away. Every question and approval
-card shows when it was asked: the clock time, with the date when not today.
+unused. A run card's controls stay disabled until the cards have re-read after
+an action. At phone width its report link and controls share one row where
+they fit. Shared and node chats show their runs and run questions the same
+way. A card arriving or resolving moves the bottom of the scroll, so a reader
+at the bottom stays there; a card placed above a reader who scrolled up does
+not move them, and the jump-to-latest button stays the way back. Every
+question and approval card shows when it was asked: the clock time, with the
+date when not today.
 In the space home, the Space thread header holds a Running button, present only
 while something runs, that reads needs-you over total. Its popover lists the
 rows that need the member, a divider, then the rest. Each row shows its title,
@@ -755,6 +782,16 @@ except for the thread's first turn. Its recorded reason appears only on hover.
 Revision history names an attributed member as "<member>, via <agent name>" when
 the change came through their thread. The name stays plain text when the view
 cannot establish that the viewer owns the private thread.
+
+One question card draws every plain question, wherever it renders. It shows the
+question's projected wording; when a parent agent reworded a child's question, the
+child's original and its details sit in a Details fold under it, closed by default,
+after the parent's own details. The fold's body scrolls past a short height. A
+question the time bound handed over says "Not reviewed by the agent" under the
+question, with why on hover. Send back sits beside Dismiss while the projection
+offers it; the route decides, and a refusal shows on the card. A sent-back question
+reads "With the agent" and offers no answer form. An answer the parent agent gave
+names the agent where a member's name would be.
 
 ## Terminals
 

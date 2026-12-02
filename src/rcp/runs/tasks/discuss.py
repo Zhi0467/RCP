@@ -597,6 +597,7 @@ async def finalize_recorded_discuss_result(
     write_recorded_patch(context.workspace, context.remote_stage, recorded)
     for frame in absorb_recorded_events(context.outcome, verdict):
         yield frame
+    execution.native_cut_point = context.outcome.cut_point
     for frame in _settle_discuss_outcome(context, recorded=recorded):
         yield frame
 
@@ -782,6 +783,7 @@ async def stream_discuss_run(
             provider=request.provider,
             model=request.model,
             reasoning=request.reasoning,
+            fast=request.fast,
             run_on=request.run_on,
         )
         if request.artifact_edit is None or not request.artifact_edit.origin_bound:
@@ -1094,6 +1096,7 @@ async def stream_discuss_run(
             instructions = ""
             if eligible:
                 assert patch_inputs is not None
+                handler = replace(handler, mailbox=patch_inputs.validator_staged.mailbox)
                 mailbox_lifecycle = start_work_validator_mailbox(
                     patch_inputs.validator_staged,
                     execution=execution,

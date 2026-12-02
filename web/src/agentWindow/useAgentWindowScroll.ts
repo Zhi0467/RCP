@@ -1,11 +1,25 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
-import { chatFarFromBottom, chatFollowsBottom, chatReaderMovedUp } from "../chat/chatLayout";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from "react";
+import {
+  chatFarFromBottom,
+  chatFollowsBottom,
+  chatReaderMovedUp,
+  chatScrollRestore,
+  savedChatScroll,
+  type SavedChatScroll,
+} from "../chat/chatLayout";
 import { flashRect, toRect } from "../comments/react/domText";
 import { hashWithoutTurn, turnFromHash } from "../core/graphTarget";
 import { CHAT_SCROLL_BOTTOM_TOLERANCE_PX } from "../core/uiConstants";
-// Where the reader left each chat in this session, kept only while they had
-// scrolled up; a chat without an entry opens at its bottom.
-const chatScrollPositions = new Map<string, number>();
+// Where the reader left each chat in this session; a chat without an entry
+// opens at its bottom.
+const chatScrollPositions = new Map<string, SavedChatScroll>();
 const TURN_FLASH_DELAY_MS = 350;
 
 function subscribeHash(listener: () => void): () => void {
@@ -22,16 +36,26 @@ function chatScrollObservation(element: HTMLElement, previousTop: number) {
   };
 }
 
+function rememberChatScroll(scrollKey: string, element: HTMLElement) {
+  if (element.clientHeight === 0) return;
+  chatScrollPositions.set(
+    scrollKey,
+    savedChatScroll(chatScrollObservation(element, 0), CHAT_SCROLL_BOTTOM_TOLERANCE_PX),
+  );
+}
+
 export function useAgentWindowScroll(
   scrollKey: string,
   chatLinesRef: RefObject<HTMLDivElement | null>,
   transcript: unknown,
   questions: unknown,
+  cards: unknown,
 ) {
+  const [opening] = useState(() => chatScrollRestore(chatScrollPositions.get(scrollKey), false));
   // A saved position is applied as the transcript renders, until the view
   // reaches it or the reader scrolls.
-  const restoreTopRef = useRef(chatScrollPositions.get(scrollKey) ?? null);
-  const shouldStickToBottomRef = useRef(restoreTopRef.current === null);
+  const restoreTopRef = useRef(opening.top);
+  const shouldStickToBottomRef = useRef(opening.stick);
   // The last scroll position this view observed; a smaller one means the reader
   // moved up, and only the reader's own return to the bottom re-sticks.
   const lastScrollTopRef = useRef(0);
@@ -51,6 +75,14 @@ export function useAgentWindowScroll(
     shouldStickToBottomRef.current = false;
   }, [requestedTurn]);
   useEffect(() => () => window.clearTimeout(flashTimerRef.current), []);
+  const reopen = () => {
+    const next = chatScrollRestore(
+      chatScrollPositions.get(lastChatIdRef.current),
+      Boolean(pendingTurnRef.current),
+    );
+    restoreTopRef.current = next.top;
+    shouldStickToBottomRef.current = next.stick;
+  };
   const placeRef = useRef<() => void>(() => undefined);
   placeRef.current = () => {
     const element = chatLinesRef.current;
@@ -87,19 +119,24 @@ export function useAgentWindowScroll(
       element.scrollTop = element.scrollHeight;
       lastScrollTopRef.current = element.scrollTop;
     }
+    rememberChatScroll(lastChatIdRef.current, element);
     settle();
   };
   useEffect(() => {
     if (lastChatIdRef.current !== scrollKey) {
       lastChatIdRef.current = scrollKey;
-      restoreTopRef.current = pendingTurnRef.current
-        ? null
-        : (chatScrollPositions.get(scrollKey) ?? null);
-      shouldStickToBottomRef.current = restoreTopRef.current === null && !pendingTurnRef.current;
+      reopen();
     }
     placeRef.current();
-    // Question cards load after the transcript and end it, so they move the bottom too.
-  }, [scrollKey, chatLinesRef, transcript, questions, requestedTurn]);
+    // Questions and cards load after the transcript and sit in it, so they move the bottom too.
+  }, [scrollKey, chatLinesRef, transcript, questions, cards, requestedTurn]);
+  useLayoutEffect(() => {
+    const element = chatLinesRef.current;
+    return () => {
+      if (element && restoreTopRef.current === null)
+        rememberChatScroll(lastChatIdRef.current, element);
+    };
+  }, [chatLinesRef]);
   useEffect(() => {
     const element = chatLinesRef.current;
     if (!element) return;
@@ -109,10 +146,7 @@ export function useAgentWindowScroll(
       height = element.clientHeight;
       if (height === 0) return;
       if (shown) {
-        restoreTopRef.current = pendingTurnRef.current
-          ? null
-          : (chatScrollPositions.get(lastChatIdRef.current) ?? null);
-        shouldStickToBottomRef.current = restoreTopRef.current === null && !pendingTurnRef.current;
+        reopen();
         lastScrollTopRef.current = element.scrollTop;
       }
       placeRef.current();
@@ -145,24 +179,28 @@ export function useAgentWindowScroll(
       if (element.scrollTop === lastScrollTopRef.current) return;
       restoreTopRef.current = null;
     }
-    shouldStickToBottomRef.current = chatFollowsBottom(
-      chatScrollObservation(element, lastScrollTopRef.current),
-      CHAT_SCROLL_BOTTOM_TOLERANCE_PX,
-    );
+    const observation = chatScrollObservation(element, lastScrollTopRef.current);
+    if (chatReaderMovedUp(observation)) shouldStickToBottomRef.current = false;
+    else if (chatFollowsBottom(observation, CHAT_SCROLL_BOTTOM_TOLERANCE_PX))
+      shouldStickToBottomRef.current = true;
     lastScrollTopRef.current = element.scrollTop;
     setFarFromBottom(chatFarFromBottom(chatScrollObservation(element, 0)));
-    if (shouldStickToBottomRef.current) chatScrollPositions.delete(scrollKey);
-    else chatScrollPositions.set(scrollKey, element.scrollTop);
+    rememberChatScroll(scrollKey, element);
   };
 
   const follow = () => {
     shouldStickToBottomRef.current = true;
     restoreTopRef.current = null;
+    chatScrollPositions.set(scrollKey, {
+      atBottom: true,
+      top: chatLinesRef.current?.scrollTop ?? 0,
+    });
   };
 
   const jumpToLatest = () => {
     const element = chatLinesRef.current;
     if (!element) return;
+    follow();
     const instant = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     element.scrollTo({ top: element.scrollHeight, behavior: instant ? "auto" : "smooth" });
   };

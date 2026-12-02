@@ -1212,6 +1212,9 @@ def test_space_closed_and_archived_threads_have_no_cards(questions_api):
         "next_expiry_at": None,
     }
     assert client.get(f"/api/agent-threads/cards?thread_id={space.thread_id}").json() == empty
+    from tests.helpers import as_branch_thread
+
+    as_branch_thread(store, "private")
     store.set_chat_archived(project_id, "private", store.local_owner.user_id, archived=True)
     assert client.get("/api/agent-threads/cards?thread_id=private").json() == empty
     member_wide = client.get("/api/agent-threads/cards").json()

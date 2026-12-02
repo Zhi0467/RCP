@@ -312,6 +312,7 @@ export function experimentRunConfig(
     provider: agent.provider as ProviderId,
     model: agent.model ?? "",
     reasoning: agent.reasoning ?? "",
+    fast: agent.fast ?? false,
     run_on: baseMachine,
   };
 }

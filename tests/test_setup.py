@@ -911,3 +911,12 @@ def test_wizard_manifest_records_each_agent_role_and_fixed_permissions(tmp_path)
     assert "[agent.orchestrator]" in rendered
     assert manifest.agent_profile("orchestrator").model == "claude-node"
     assert manifest.agent_profile("orchestrator").permissions == permissions_for("orchestrate")
+
+
+def test_setup_manifest_preserves_fast_profile(tmp_path: Path) -> None:
+    payload = _local_payload(str(tmp_path / "paper"))
+    payload["agents"] = {"project_chat": {"provider": "claude", "fast": True}}
+    request = ProjectSetupRequest.model_validate(payload)
+    rendered = tomllib.loads(render_manifest(request, {"": BACKEND_MACHINE_ID}))
+    assert rendered["agent"]["project_chat"]["fast"] is True
+    assert rendered["agent"]["node_chat"]["fast"] is False

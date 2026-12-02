@@ -621,3 +621,76 @@ def test_stop_persists_exact_target_before_display_failure(manifest, tmp_path, m
     )
     assert runtime.episode_id == episode.episode_id
     assert runtime.stop_requested
+
+
+def test_old_private_fork_on_a_graph_branch_reads_and_sends_on_its_target(manifest, tmp_path):
+    from rcp.storage import AgentTaskRecord
+
+    app, _main, episode, _root = _app_branch(manifest, tmp_path)
+    store = app.state.catalog.store
+    project_id = app.state.default_project_id
+    client = signed_in_client(app)
+    thread = next(
+        t
+        for t in store.ensure_agent_threads(
+            store.local_owner.user_id, [project_id], default_names=("Pip",)
+        )
+        if t.project_id == project_id
+    )
+    now = store.now()
+    stage = tmp_path / "source-stage"
+    stage.mkdir()
+    store.create_agent_task(
+        AgentTaskRecord(
+            operation_id="private-source",
+            project_id=project_id,
+            kind="project_chat",
+            status="running",
+            graph_target=episode.graph_target,
+            request=RunRequest(
+                chat_id=thread.thread_id,
+                chat_scope="project",
+                mode="work",
+                provider="codex",
+                model="",
+                reasoning="medium",
+                run_on=BACKEND_MACHINE_ID,
+                message="Branch work",
+            ).model_dump(mode="json"),
+            created_at=now,
+            updated_at=now,
+            status_message="running",
+            authorized_by=authorized_human(app),
+        )
+    )
+    store.checkpoint_agent_task(
+        "private-source",
+        native_session_id="source-session",
+        stage_machine_id=BACKEND_MACHINE_ID,
+        stage_root=str(stage),
+    )
+    store.complete_agent_task("private-source", applied_revision=None, result={})
+    fork = store.create_chat_fork(project_id, thread.thread_id, "private-source", str(uuid.uuid4()))
+    assert fork.graph_target == episode.graph_target
+
+    transcript = client.get(f"/api/agent-threads/{fork.chat_id}/transcript")
+    assert transcript.status_code == 200, transcript.text
+    assert transcript.json()["graph_target"] == episode.graph_target.model_dump(mode="json")
+    assert transcript.json()["origin"]["source_operation_id"] == "private-source"
+    with patch.object(
+        app.state.background_tasks, "_spawn_record", side_effect=lambda record, *a, **kw: record
+    ):
+        sent = client.post(
+            f"/api/agent-threads/{fork.chat_id}/turns",
+            json={
+                "message": "Continue",
+                "mode": "work",
+                "provider": "codex",
+                "model": "",
+                "reasoning": "medium",
+                "run_on": BACKEND_MACHINE_ID,
+            },
+            headers={"Idempotency-Key": str(uuid.uuid4())},
+        )
+    assert sent.status_code == 202, sent.text
+    assert store.agent_task(sent.json()["operation_id"]).graph_target == episode.graph_target
