@@ -159,7 +159,7 @@ def test_running_lists_live_episodes_and_the_members_own_active_thread(
         "needs_you": False,
         "label": "",
         "watching": 1,
-        "at": None,
+        "at": store.agent_thread(thread_id).created_at,
         "link": f"#/agent/{thread_id}",
     }
     assert rows[thread_id]["label"]
