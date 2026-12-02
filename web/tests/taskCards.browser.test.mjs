@@ -42,9 +42,9 @@ async function withPage(viewport, run, options = {}) {
   }
 }
 
-const shot = async (page, name) => {
-  if (!SHOTS) return;
-  await page.evaluate(() =>
+/** Waits out every finite animation, so the next pointer press lands where it aimed. */
+const motionDone = (page) =>
+  page.evaluate(() =>
     Promise.all(
       document
         .getAnimations()
@@ -52,6 +52,24 @@ const shot = async (page, name) => {
         .map((animation) => animation.finished.catch(() => undefined)),
     ),
   );
+
+/** Records each pane flight's keyframes as it is added, however briefly it lives. */
+const recordFlights = (page) =>
+  page.evaluate(() => {
+    window.flights = [];
+    new MutationObserver((records) => {
+      for (const node of records.flatMap((record) => [...record.addedNodes]))
+        if (node.classList?.contains("task-flight"))
+          window.flights.push(node.getAnimations()[0].effect.getKeyframes());
+    }).observe(document.body, { childList: true });
+  });
+
+const firstFlight = async (page) =>
+  (await page.waitForFunction(() => window.flights[0])).jsonValue();
+
+const shot = async (page, name) => {
+  if (!SHOTS) return;
+  await motionDone(page);
   await page.screenshot({ path: `${SHOTS}/${name}-${page.viewportSize().width}.png` });
 };
 
@@ -256,15 +274,9 @@ test("Park folds the card into the pane, and Delete takes it out", async () => {
     await card.getByRole("button", { name: "Edit handoff", exact: true }).click();
     await card.getByRole("textbox", { name: "Handoff", exact: true }).fill("A shorter pilot");
     assert.equal((await paneButton(page).textContent()).trim(), "0");
+    await recordFlights(page);
     await card.getByRole("button", { name: "Park for later", exact: true }).click();
-    await page.locator(".task-flight").waitFor({ state: "attached" });
-    const flight = await page.evaluate(() =>
-      document
-        .querySelector(".task-flight")
-        .getAnimations()[0]
-        .effect.getKeyframes()
-        .map((frame) => frame.transform),
-    );
+    const flight = (await firstFlight(page)).map((frame) => frame.transform);
     assert.ok(flight.every((transform) => transform && transform !== "none"));
     await page.locator(`${CARD}.folded`).waitFor();
     await page.locator(".task-flight").waitFor({ state: "detached" });
@@ -280,10 +292,13 @@ test("Park folds the card into the pane, and Delete takes it out", async () => {
     await card.locator("button.approval-head").click();
     await card.getByRole("button", { name: "Start", exact: true }).waitFor();
     assert.equal(await card.locator("button.approval-head").getAttribute("aria-expanded"), "true");
+    await motionDone(page);
     await card.locator("button.approval-head").click();
     await page.locator(`${CARD}.folded`).waitFor();
+    await motionDone(page);
     await card.locator("button.approval-head").click();
     await card.getByRole("button", { name: "Start", exact: true }).waitFor();
+    await motionDone(page);
     assert.equal(await card.locator(".plan-note").count(), 0);
     assert.equal(await card.getByRole("button", { name: "Save", exact: true }).count(), 0);
     assert.equal(
@@ -845,11 +860,9 @@ test("reduced motion parks with a fade and no flight", async () => {
       await serveTaskCards(page, state);
       await page.goto(url);
       const card = page.locator(CARD);
+      await recordFlights(page);
       await card.getByRole("button", { name: "Park for later", exact: true }).click();
-      await page.locator(".task-flight").waitFor({ state: "attached" });
-      const frames = await page.evaluate(() =>
-        document.querySelector(".task-flight").getAnimations()[0].effect.getKeyframes(),
-      );
+      const frames = await firstFlight(page);
       assert.ok(frames.every((frame) => !frame.transform || frame.transform === "none"));
       assert.notEqual(frames[0].opacity, frames.at(-1).opacity);
       await page.locator(`${CARD}.folded`).waitFor();
