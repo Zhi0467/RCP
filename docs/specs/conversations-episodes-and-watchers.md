@@ -535,8 +535,9 @@ watcher. One store admission check refuses every new turn or wake into an
 archived conversation or closed private thread, including watcher and schedule
 wakes. Answering a question or approval card there is refused before the answer
 is stored. Closing a private thread stops its watchers; reopening does not re-arm
-them. Default private threads cannot be archived; migration 100 clears their old
-archive flags. A project's [nightly consolidation](graph-consolidation-and-lessons.md)
+them. Default private threads cannot be archived
+(`default_thread_cannot_be_archived`), so each place keeps its original; migration
+100 clears their old archive flags. A project's [nightly consolidation](graph-consolidation-and-lessons.md)
 chat cannot be archived. The next nightly claim clears an archive flag an older release
 left on it. Neither archive nor Restore changes the native session. The shared
 [composer](interface-and-visual-design.md#conversation-composer) owns Restore.
@@ -614,7 +615,10 @@ reuse them.
 ### Branch this chat
 
 A member can branch an ordinary settled turn of a node chat, project chat, private
-project thread or private Space thread. Creation pins `operation_id`, keeps that
+project thread or private Space thread, through
+`POST /api/projects/{project_id}/chats/{chat_id}/branch` or
+`POST /api/agent-threads/{thread_id}/branch` with `{operation_id, request_id}`;
+both return the new conversation's transcript. Creation pins `operation_id`, keeps that
 turn's graph target and launch profile (provider, model, reasoning, fast mode
 and machine), and launches nothing. Until its first turn runs, the branch keeps
 that profile: the picker is read-only and a thread pick is refused. A replay of the same
@@ -625,7 +629,8 @@ a turn its session moved past without a cut returns 422 `chat_fork_source_moved`
 One store rule decides eligibility for creation, first-turn admission and the
 task view's `can_branch` offer; a provider profile without session forks is
 never eligible.
-The new conversation shows only its origin link, not inherited messages. Private
+The new conversation is named from the pinned turn's human message, else the
+source title, and shows only its origin link, not inherited messages. Private
 branches keep their member and place and are never defaults. A thread transcript
 or send that names no graph target uses the one the thread records, so a private
 branch on a graph branch keeps reading and sending there. A missing source
@@ -663,9 +668,6 @@ handoffs to the new conversation. Workspace, code worktree, artifacts, command
 client, name and Bulletin identity belong to the new conversation. A Space fork
 includes the note as a session-start turn part without graph-target lines. Browser
 consent remains the new chat's preference and is restated on the fork turn.
-
-Task views offer `can_branch` for succeeded usable-looking rows with a cut or the
-last listed turn of their session; creation remains the authoritative gate.
 
 A generic `watcher_wake` is a new logical turn, clears handoffs and uses the wake
 prompt node. Experiment and child wakes keep their own policies. Shared master

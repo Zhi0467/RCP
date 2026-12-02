@@ -357,10 +357,10 @@ whose target does not exist or no longer applies (for example `branch_not_found`
 requires the same action and question; it does not refresh the presented pins.
 The agent's usage renders each granted action kind and its fields from the action
 models, and the meaning of each outcome. Ask refuses a main Proposal card whose
-derived card the asking thread's dock already draws, with `proposal_card_shown`:
+derived card the asking thread already draws, with `proposal_card_shown`:
 in a project thread, one this thread raised; in the Space thread, one any of the
 member's open project threads raised. Another project thread may still ask for
-the same Proposal, so the Space thread's dock can show both cards; deciding
+the same Proposal, so the Space thread can show both cards; deciding
 either settles the other on its next refresh or tap. The project thread's
 question snapshot shows each card's action and its result.
 
@@ -370,10 +370,10 @@ origin binds no write scope because a Space turn may have no writable project
 (`SPACE_QUESTION_CAPABILITY`). No answer resumes a Space session, so a reused key
 skips the session binding check: the agent reads the outcome by repeating the same
 ask while it waits, or with the same key from a later turn or session. Chat
-answer reconciliation skips these questions for the same reason. Its card shows in the Space thread's dock through the member-wide
+answer reconciliation skips these questions for the same reason. Its card shows in the Space thread's scroll through the member-wide
 card list, only while the member still belongs to the action's project. The
 Space prompt raises a card when one fits and never describes one that `ask` did
-not return, because a Space agent that could only point at a dock once invented
+not return, because a Space agent that could only point at a card list once invented
 a card that did not exist.
 
 Only the thread's member can resolve a card, except a

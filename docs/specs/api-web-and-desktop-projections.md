@@ -539,7 +539,7 @@ A private parent's replacements come from its owner's context, so only that owne
 reads them; other members, and the project digest, see the original.
 `can_answer` requires human holding. Open-card watermarks include holder-change
 time; resource versions track holder and time. Parent-held rows are absent from
-dock reads, episode questions, Needs you, Runs health, Bulletin, digest and push.
+card reads, episode questions, Needs you, Runs health, Bulletin, digest and push.
 Notification observation and delivery verify the current holder and hand-over
 occurrence. Legacy null holder times retain the original outbox identity.
 
@@ -547,9 +547,11 @@ occurrence. Legacy null holder times retain the original outbox identity.
 access gates. It refuses nonchildren (`question_not_child`), another member's
 private parent (`question_private`), non-human holds
 (`question_with_agent`), closed/archived parents (`thread_closed`, `chat_archived`)
-and required continuation (`question_needs_continuation`). The transition removes
-the card from all member surfaces and invalidates its notification occurrence.
-The [parent mailbox contract](conversations-episodes-and-watchers.md) owns the
+and required continuation (`question_needs_continuation`), each as 409. The
+transition removes the card from all member surfaces and invalidates its
+notification occurrence. Repeating a completed Send back returns the question
+unchanged, so a retried tap succeeds.
+The [parent mailbox contract](conversations-episodes-and-watchers.md#work-started-episodes) owns the
 hold bound, escalation and answer provenance.
 
 `POST /api/projects/{project_id}/questions/{question_id}/answer` accepts
@@ -2622,20 +2624,22 @@ forks and archives, so the view shows those controls without a flag.
 `GET /api/agent-threads/cards`, with optional `thread_id`, returns
 `{proposal_cards, asked_cards, questions, episodes, next_expiry_at}` for the member's open project threads in their
 projects: not closed, not archived, and never ensured by this read. A named
-thread must be the member's own; a Space thread yields an empty response.
+thread must be the member's own; a named Space thread returns only the cards it
+asked, while open and unarchived.
 `proposal_cards` are `ProposalCardView`s (project, thread, the raising turn's
 first attempt and its creation time, the Proposal, `stale`, and attention's
 change lines), newest turn first. `asked_cards` are the threads' pending card
 questions the member can answer, including claimed ones, with `project_name`,
 newest first. The member-wide read's `asked_cards` also include the cards the
-member's open Space thread asked. State comes from each project's local display snapshot, so no
+member's open default Space thread asked; a Space branch's cards never relay. State comes from each project's local display snapshot, so no
 remote read happens. A member-wide read skips and logs a project whose state
 cannot be read; for a named thread that failure is 503.
 
 The member-wide read's `questions` span every member project, except those a
-member project thread's dock already lists under its `episodes`. A named open
+member project thread already lists under its `episodes`. A named open default
 project thread receives only that project's questions, excluding its own chat's
-questions because those already appear inline. Closed, archived and named Space
+questions because those already appear inline; a project branch receives none,
+only its own cards and child runs. Closed, archived and named Space
 threads have no relayed questions. These are pending questions with no card that
 `question_recipients` gives the member, newest first. Each row is the question serialization plus
 `project_id`, `project_name`, `source_label` (the episode's Space Runs title,

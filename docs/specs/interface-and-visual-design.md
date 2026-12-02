@@ -85,7 +85,7 @@ thread's welcome described under [Agent view](#agent-view).
 State changes are smooth, never choppy. Loading, polling, and switching keep
 their layout: no content jumps, no flicker between states, and no row that
 resizes when its data arrives. Transitions are short and honor reduced motion.
-A card, or the card dock, that a member's press resizes moves to its new
+A card that a member's press resizes moves to its new
 height instead of jumping, and a chat at its bottom stays there while it moves;
 a resize the data causes on its own follows at once.
 Ambient decoration, such as Snowbound's snowfall, may move continuously when it
@@ -317,8 +317,9 @@ hover. The Coach's Browser use sits at the bottom of its agent picker, starts on
 and is remembered per paper in this browser, since checking its own figures is
 part of coaching.
 
-Fast is one toggle row in an agent view's ⋯ menu, offered only while the chat's
-model supports it; it shows a check when on and writes the chat's pick. The
+Fast is a switch in an agent view's ⋯ menu, just before Browser use, offered
+only while the chat's model supports it; it writes the chat's pick and is locked
+while a branch awaits its first turn. The
 agent chip shows a bolt while Fast is on. The agent picker has no Fast field,
 and switching to an unsupported model clears Fast. Turn details show
 “Fast mode unavailable” and the provider's reason only when the turn requested fast
@@ -576,7 +577,7 @@ Minimize after it. The menu starts with Rename wherever the agent's name can be
 stored: a thread, or a project chat with history whose host does not title it.
 In a team space Copy link follows the first item. The host's actions follow,
 then Archive or Restore for a branch thread (an original thread never
-archives), New session, Browser use, and last a
+archives), New session, Fast, Browser use, and last a
 collapsible `provider · model · effort` row that opens the provider, model and
 effort selects. For a model that takes no effort, the row omits effort and has no
 effort select. The agent pick is never a header button. A thread's pick is
@@ -666,8 +667,8 @@ is when the run started, else when the plan was raised.
 A task card sits inside the answer of the turn that raised it, or that last
 revised it, above that turn's outcome chip, in threads, shared chats and node chats
 alike. It stays there while pending, parked, running and ended, so the member
-decides where the agent explained the plan. Only a card relayed from another
-chat docks.
+decides where the agent explained the plan. A card relayed from another chat
+sits at the time it became the member's.
 
 Both plan kinds share one body. An Experiment plan shows the node chip, Design
 (markdown), Done when, Handoff, then one row with the agent chip and turn limit.
