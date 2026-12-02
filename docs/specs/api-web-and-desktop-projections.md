@@ -716,7 +716,9 @@ Without `branch_id` the list carries every target's rows. With `branch_id` it
 carries that target's rows, or every target's with `all_targets=true`, which a
 branch view's Runs uses for sibling loops. `can_stop_watching` is true only for
 a live external observer whose Experiment episode has ended, on whichever target
-it was armed.
+it was armed. `POST /api/projects/{project_id}/watchers/{watcher_id}/stop`
+retires that observer and leaves its job running; any other watcher returns 409,
+and a missing or foreign-project one 404.
 
 `POST /api/projects/{project_id}/watchers/{watcher_id}/cancel` requires project
 write admission and an attributed human. A missing or foreign-project watcher
@@ -1829,7 +1831,10 @@ Settings on the new project's first section. A personal space lists This Mac
 while its power status loads, so an entry point that asks for it never shows
 another pane first. A status that loads as unsupported removes it.
 
-Entry points open a given pane. The gear opens Appearance. The space home's
+Entry points open a given pane. The project shell's gear opens Appearance.
+The project index's gear opens Appearance, or Machines with a dot when a machine
+card offers a CLI update; the Machines rail entry then carries the same
+attention mark. The space home's
 power warning opens This Mac. A sign-in notice opens Machines at that login's
 Sign-ins fold. The voice window's settings button opens Dictation and voice. In
 a project, the Inbox's consolidation renewal row opens Nightly consolidation
@@ -1910,9 +1915,12 @@ finds the executable on the machine and records it on the card. Any readiness
 probe of a card with no recorded path records a discovered executable that
 answers `--version`, so Resolve only re-finds a moved CLI. A card carries a boolean
 `deletable`: true only when every project can be read and no repository
-lives on it in any project, including as a project's base. Delete detaches
-the machine from every listing project before deleting the card. If detaching
-fails, the error is returned and the card stays.
+lives on it in any project, including as a project's base. Delete refuses
+with 409 while the machine has open terminals (`detail.code`
+`machine_has_terminals`), while agent work runs on it, or when a project
+started using it after Delete read the listing projects. Otherwise Delete
+detaches the machine from every listing project before deleting the card. If
+detaching fails, the error is returned and the card stays.
 A `PATCH` of `host` or `os_account` that changes the route runs the one
 [edit check](projects-spaces-and-operations.md#space-machines); a host another
 card holds returns 409.
@@ -2593,7 +2601,8 @@ current text. An unreadable turn, and a file the turn did not change, answer
 ## Agent thread API
 
 `GET /api/agent-threads` returns the acting member's lazily created Space and
-project threads: `thread_id`, `kind`, `project_id`, `project_name`,
+project threads: `thread_id`, `kind`, `is_default` (the place's original
+thread; every other thread of the place is a branch), `project_id`, `project_name`,
 `agent_name`, `unread`, `last_finished_at`, `last_activity_at`, `live_state`,
 `live_label`, `watching`, `latest_operation_id`, `browser_requested`,
 `capabilities`, `archived`, and `agent` (the thread's saved agent pick, or null). The Space

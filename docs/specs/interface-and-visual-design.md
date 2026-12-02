@@ -577,7 +577,9 @@ Minimize after it. The menu starts with Rename wherever the agent's name can be
 stored: a thread, or a project chat with history whose host does not title it.
 In a team space Copy link follows the first item. The host's actions follow,
 then Archive or Restore for a branch thread (an original thread never
-archives), New session, Fast, Browser use, and last a
+archives), New session, Fast, Browser use, the member's
+[Resume after usage limits](conversations-episodes-and-watchers.md#resume-after-provider-usage-limits)
+switch, and last a
 collapsible `provider · model · effort` row that opens the provider, model and
 effort selects. For a model that takes no effort, the row omits effort and has no
 effort select. The agent pick is never a header button. A thread's pick is

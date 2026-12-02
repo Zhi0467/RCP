@@ -167,14 +167,15 @@ version and any warning; it starts the same update as the menu. Updating, a star
 this page, unsaved edits, and path problems outrank it; the server's warning and the ready
 labels rank below it. The project Settings tiles keep their plain labels. The space home
 reads the machine list when it opens and on its refresh, alongside invitations, and a
-small red dot marks its Settings gear while any row is tagged.
+small red dot marks its Settings gear while any row is tagged; that gear then
+[opens Machines](api-web-and-desktop-projections.md#paper-settings-and-history).
 Rows come only from cached readiness, so an unprobed machine cannot light it.
 
 The daily backend pass and on-demand updates share
 [update_provider](../../src/rcp/runs/provider_auto_update.py). The daily pass runs
-once per `PROVIDER_AUTO_UPDATE_INTERVAL_SECONDS`, without root, and skips missing
-installations and executables outside the account home. On-demand updates report
-those failures. Both use the machine card's configured executable, or discover one
+only in a team space, once per `PROVIDER_AUTO_UPDATE_INTERVAL_SECONDS`, without
+root, and skips missing installations and executables outside the account home.
+On-demand updates report those failures. Both use the machine card's configured executable, or discover one
 when no path is configured. Native updates may change a stable command path's target;
 verification probes that same selected path, so another installation cannot supply
 the reported version.

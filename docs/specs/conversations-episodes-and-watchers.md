@@ -208,7 +208,9 @@ authorized from their current Space user record. The insert transaction claims
 the message (`claim_queued_turn`), so a replayed or racing drain reuses one task
 and a removed message never starts. A missing, closed or archived thread, a lost
 project membership, a removed member or a blank display name refuses it for
-good, as do the transient-refusal timeout and any other admission error. An
+good, as does a `ValueError` or `KeyError` admission error. Any other failure
+defers it like a transient refusal, and a message still deferred after
+`AGENT_HANDOFF_DELIVERY_TIMEOUT_SECONDS` is refused. An
 admission error while another turn now holds the thread is not a refusal: the
 message waits, because that turn won a race the queue never meant to lose. A
 busy thread clears a message's transient deferral, so the timeout counts only
@@ -266,7 +268,8 @@ unreadable or mislabeled one refuses with `thread_transcript_unavailable`
 running without its history. Every record ends with a newline, so bytes after
 the last one are a write a crash cut short: the reader ignores them and the
 next append removes them. Optional message `source` distinguishes voice and
-handoff input, RCP's `handoff_report` (and the reserved Slack source); absent
+handoff input, RCP's `handoff_report`, received `mail` (and the reserved Slack
+source); absent
 source means the composer
 and is omitted from serialization, preserving old records. Space turns, steering,
 and voice entries share one transcript lock and one appender,
@@ -598,7 +601,8 @@ chat had in another native session since that session's last turn.
 
 Every resolution records `chat_session_resolution`. Fresh-session reasons are
 `no_session_yet`, `session_history_only`, `session_recovery_abandoned`,
-`session_stage_unavailable`, `session_stale`, `session_context_unavailable`,
+`session_stage_unavailable`, `session_stale`, `session_swept`,
+`session_context_unavailable`,
 `orchestrator_session_unavailable`, `machine_mismatch`, `login_switch`, or
 `consolidation` (every nightly turn starts fresh). Provider switches use
 `provider_switch_compacted` or `provider_switch_tail` as described under
