@@ -467,8 +467,19 @@ def _name_artifact_branches(
             entry.graph_branch_archived = target.branch_id in archived
 
 
+class ArtifactMoved(Exception):
+    """A folded report artifact id: the request is redirected to the artifact it now names."""
+
+    def __init__(self, alias_id: str, artifact_id: str) -> None:
+        super().__init__(alias_id)
+        self.alias_id = alias_id
+        self.artifact_id = artifact_id
+
+
 def _stored_artifact(store: AppStore, project_id: str, artifact_id: str):
     artifact = store.artifact(artifact_id)
+    if artifact is None and (merged := store.artifact_alias(artifact_id)) is not None:
+        raise ArtifactMoved(artifact_id, merged)
     if artifact is None:
         status = store.artifact_import_status(artifact_id)
         if status is not None and status["project_id"] == project_id:
@@ -618,14 +629,21 @@ def run_artifacts(
             if child.project_id == project_id
         )
     now = store.now()
+    own_report = store.episode_report(episode_id)
+    report_ids = {
+        report.artifact_id
+        for member in episode_ids
+        if (report := store.episode_report(member)) is not None
+    }
     artifacts = [
         artifact
         for artifact in store.artifacts(project_id)
-        if artifact.episode_id in episode_ids and _unexpired(artifact, now)
+        if (artifact.episode_id in episode_ids or artifact.artifact_id in report_ids)
+        and _unexpired(artifact, now)
     ]
     artifacts.sort(
         key=lambda artifact: (
-            not (artifact.supplier == "episode_ending" and artifact.episode_id == episode_id),
+            not (own_report is not None and artifact.artifact_id == own_report.artifact_id),
             artifact.created_at,
             artifact.artifact_id,
         )

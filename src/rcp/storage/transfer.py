@@ -2420,7 +2420,8 @@ class ProjectTransferStoreMixin(StoreMixinBase):
                     insert_artifact(connection, artifact, [version])
                 if report.deleted_at is not None:
                     connection.execute(
-                        "INSERT INTO artifact_imports VALUES (?, ?, 'deleted', 0, NULL, 'Artifact deleted.')",
+                        "INSERT OR IGNORE INTO artifact_imports "
+                        "VALUES (?, ?, 'deleted', 0, NULL, 'Artifact deleted.')",
                         (artifact_id, records.project_id),
                     )
                 else:

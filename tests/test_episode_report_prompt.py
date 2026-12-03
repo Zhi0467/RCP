@@ -43,6 +43,7 @@ def test_episode_report_contract_has_no_mode_or_large_context_parameters() -> No
         "report_output_path",
         "skill_pointers",
         "correction_diagnostic_path",
+        "previous_report_path",
     }
     assert not parameters & {
         "mode",

@@ -675,7 +675,8 @@ views. Revision heads do not reconstruct change history.
 Endings other than Stop use [visual wrap-up](conversations-episodes-and-watchers.md#visual-wrap-up)
 to write the exact file `episode-report.html`. RCP validates and captures bounded,
 immutable bytes. The lifecycle binds the first version permanently without storing
-HTML. Viewing cannot resettle the episode. The official skill asks for visual
+HTML. A continuation chain has one report artifact: each continuation's report is its
+next version, and an episode's Open report opens that artifact's current version. Viewing cannot resettle the episode. The official skill asks for visual
 retrospectives, rather than runtime aesthetic scoring. Experiment reports cover
 the method, configuration, attempts, observations, Evidence, failures, limits, and
 next step. Auto-research adds belief movement, Decisions, delegation, and handback.
@@ -707,7 +708,7 @@ display time keeps the agent's bytes as evidence and updates older reports.
 ## Artifacts panel
 
 Artifacts inventories kept outputs and undeleted reports across all history,
-including archives. Temporary outputs remain in chats until kept. Auto-research
+including archives, listing a chain's report once. Temporary outputs remain in chats until kept. Auto-research
 child Experiment reports also need Keep. Chain reports summarize them. Revisits
 paint the cache first. Rows group by branch, with the branch having the newest
 output first. Device folds are shared with From RCP. Archived branches sit in a

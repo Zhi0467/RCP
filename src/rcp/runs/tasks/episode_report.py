@@ -178,6 +178,7 @@ async def stream_episode_report_run(
         selection, skill_pointers, report_skill_path = _stage_and_verify_report_skills(
             service, turn.wrapup, stage
         )
+        previous_report_path = _stage_previous_report(execution.store, turn, stage)
         invoked_pointers = invoked_package_pointers(
             skill_pointers, workflow_ids=[], skill_ids=[_REPORT_SKILL_ID]
         )
@@ -224,6 +225,7 @@ async def stream_episode_report_run(
                 report_output_path=report_output_path,
                 skill_pointers=skill_pointers,
                 correction_diagnostic_path=diagnostic_path,
+                previous_report_path=previous_report_path,
             )
             contract_path, prompt = _stage_attempt_contract(
                 execution,
@@ -933,7 +935,45 @@ def _finish_report(
     ending = turn.wrapup.ending
     assert ending is not None
     report_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "rcp-report:" + attempt.attempt_id))
-    artifact = execution.store.create_artifact(
+    artifact_id, version_id = _publish_report_artifact(execution, turn, report_id, html)
+    report = EpisodeReportRecord(
+        report_id=report_id,
+        episode_id=turn.episode.episode_id,
+        attempt_id=attempt.attempt_id,
+        allocation_operation_id=turn.task.operation_id,
+        ending=ending,
+        sha256=hashlib.sha256(html.encode("utf-8")).hexdigest(),
+        artifact_id=artifact_id,
+        artifact_version_id=version_id,
+        created_at=execution.store.now(),
+    )
+    _episode, stored = execution.store.finish_episode_report_ready(attempt.attempt_id, report)
+    return stored
+
+
+def _publish_report_artifact(
+    execution: AgentTaskExecution,
+    turn: _CanonicalReportTurn,
+    report_id: str,
+    html: str,
+) -> tuple[str, str]:
+    """Create the chain's report artifact, or publish its next version for a continuation."""
+
+    store = execution.store
+    data = html.encode("utf-8")
+    previous = store.previous_chain_report(turn.episode.episode_id)
+    if previous is not None:
+        current = store.artifact(previous.artifact_id)
+        if current is None:
+            raise ValueError("The chain's report artifact disappeared while publishing.")
+        version = store.publish_artifact_version(
+            previous.artifact_id,
+            base_version=current.current_version,
+            operation_id=report_id,
+            data=data,
+        )
+        return previous.artifact_id, version.version_id
+    artifact = store.create_artifact(
         Artifact(
             artifact_id=hashlib.sha256(report_id.encode()).hexdigest()[:24],
             project_id=turn.task.project_id,
@@ -942,26 +982,29 @@ def _finish_report(
             supplier_id=turn.episode.episode_id,
             source_name="episode-report.html",
             media_type="text/html",
-            created_at=execution.store.now(),
+            created_at=store.now(),
             origin_operation_id=turn.task.operation_id,
             episode_id=turn.episode.episode_id,
             display_title=html_document_title(html),
         ),
-        data=html.encode("utf-8"),
+        data=data,
     )
-    report = EpisodeReportRecord(
-        report_id=report_id,
-        episode_id=turn.episode.episode_id,
-        attempt_id=attempt.attempt_id,
-        allocation_operation_id=turn.task.operation_id,
-        ending=ending,
-        sha256=hashlib.sha256(html.encode("utf-8")).hexdigest(),
-        artifact_id=artifact.artifact_id,
-        artifact_version_id=artifact.current_version,
-        created_at=execution.store.now(),
+    return artifact.artifact_id, artifact.current_version
+
+
+def _stage_previous_report(
+    store: AppStore, turn: _CanonicalReportTurn, stage: _ReportStage
+) -> str | None:
+    """Stage the chain report a continuation's report supersedes, at its current version."""
+
+    previous = store.previous_chain_report(turn.episode.episode_id)
+    if previous is None:
+        return None
+    html = store.read_artifact_bytes(previous.artifact_id).decode("utf-8")
+    digest = hashlib.sha256(html.encode("utf-8")).hexdigest()
+    return _stage_or_reuse_task_input(
+        stage.local, stage.remote, f"episode-report-previous-{digest[:20]}.html", html
     )
-    _episode, stored = execution.store.finish_episode_report_ready(attempt.attempt_id, report)
-    return stored
 
 
 def _settle_provider_auth_failure(

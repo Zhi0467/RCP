@@ -659,6 +659,17 @@ def _present_current(store, project_id, result, state, runs) -> None:
             artifact_id, title = report_rows[item["item_id"]]
             item["report_artifact_id"] = artifact_id
             item["title"] = title or item["title"]
+    newest: dict[str, dict] = {}
+    for item in reports:
+        key = item["report_artifact_id"] or item["item_id"]
+        if key not in newest or item["created_at"] > newest[key]["created_at"]:
+            newest[key] = item
+    result["reports"] = [
+        item
+        for item in reports
+        if newest.get(item["report_artifact_id"] or item["item_id"]) is item
+    ]
+    result["count"] -= len(reports) - len(result["reports"])
     for group in result["changed"]:
         if group["source_kind"] == "episode":
             # A merged branch is named by its branch, like its run line was.

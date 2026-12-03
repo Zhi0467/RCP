@@ -2283,18 +2283,27 @@ class EpisodeStoreMixin(StoreMixinBase):
         store = cast("AppStore", self)
         artifact = store.artifact(report.artifact_id)
         versions = store.artifact_versions(report.artifact_id)
+        previous = self.previous_chain_report(report.episode_id)
+        if previous is None:
+            bound = versions[0] if versions and versions[0].sequence == 0 else None
+            owned = (
+                artifact is not None
+                and artifact.episode_id == report.episode_id
+                and artifact.origin_operation_id == report.allocation_operation_id
+            )
+        else:
+            bound = next((v for v in versions if v.version_id == report.artifact_version_id), None)
+            owned = previous.artifact_id == report.artifact_id
         if (
             artifact is None
-            or not versions
-            or versions[0].sequence != 0
-            or versions[0].version_id != report.artifact_version_id
-            or versions[0].sha256 != report.sha256
-            or artifact.episode_id != report.episode_id
-            or artifact.origin_operation_id != report.allocation_operation_id
+            or bound is None
+            or not owned
+            or bound.version_id != report.artifact_version_id
+            or bound.sha256 != report.sha256
             or artifact.expires_at is not None
         ):
             raise EpisodeReportConflict(
-                "the report must bind its permanent original artifact version"
+                "the report must bind its own version of the chain's report artifact"
             )
         now = self.now()
         with self.connection() as connection:
@@ -2423,16 +2432,26 @@ class EpisodeStoreMixin(StoreMixinBase):
         return stored_episode, stored_report
 
     def project_episode_report_summaries(self, project_id: str) -> list[EpisodeReportSummary]:
-        """List every durable report, including archived episodes, without HTML bytes."""
+        """List each report artifact once, by its newest report, without HTML bytes.
+
+        Archived episodes are included. A continuation chain's reports share one artifact.
+        """
         with self.connection() as connection:
             rows = connection.execute(
                 f"""
-                SELECT report.report_id, report.episode_id, report.created_at, episode.mode,
-                       report.display_title
-                FROM {_VISIBLE_EPISODE_REPORTS} AS report
-                JOIN episodes AS episode ON episode.episode_id = report.episode_id
-                WHERE episode.project_id = ?
-                ORDER BY report.created_at DESC, report.report_id
+                SELECT report_id, episode_id, created_at, mode, display_title FROM (
+                    SELECT report.report_id, report.episode_id, report.created_at,
+                           episode.mode, report.display_title,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY report.artifact_id
+                               ORDER BY report.created_at DESC, report.report_id DESC
+                           ) AS newest
+                    FROM {_VISIBLE_EPISODE_REPORTS} AS report
+                    JOIN episodes AS episode ON episode.episode_id = report.episode_id
+                    WHERE episode.project_id = ?
+                )
+                WHERE newest = 1
+                ORDER BY created_at DESC, report_id
                 """,
                 (project_id,),
             ).fetchall()
@@ -2446,6 +2465,32 @@ class EpisodeStoreMixin(StoreMixinBase):
         with self.connection() as connection:
             row = connection.execute(
                 f"SELECT * FROM {reports} WHERE episode_id = ?", (episode_id,)
+            ).fetchone()
+        return self._episode_report_record(row) if row is not None else None
+
+    def previous_chain_report(self, episode_id: str) -> EpisodeReportRecord | None:
+        """The newest surviving report among the episodes this one continues.
+
+        A continuation publishes its report as the next version of that report's artifact.
+        """
+        with self.connection() as connection:
+            row = connection.execute(
+                f"""
+                WITH RECURSIVE earlier(episode_id) AS (
+                    SELECT continues_episode_id FROM episodes
+                    WHERE episode_id = ? AND continues_episode_id IS NOT NULL
+                    UNION ALL
+                    SELECT episode.continues_episode_id FROM episodes AS episode
+                    JOIN earlier ON episode.episode_id = earlier.episode_id
+                    WHERE episode.continues_episode_id IS NOT NULL
+                )
+                SELECT report.* FROM {_VISIBLE_EPISODE_REPORTS} AS report
+                JOIN artifacts USING (artifact_id)
+                WHERE report.episode_id IN (SELECT episode_id FROM earlier)
+                ORDER BY report.created_at DESC, report.report_id DESC
+                LIMIT 1
+                """,
+                (episode_id,),
             ).fetchone()
         return self._episode_report_record(row) if row is not None else None
 
