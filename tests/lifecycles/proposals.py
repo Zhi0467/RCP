@@ -993,7 +993,7 @@ def _asks(_before, world: World) -> bool:
 
 
 def card_decisions_need_a_live_proposal(before, world: World) -> list[str]:
-    """A Proposal card decides a pending, fresh Proposal once; otherwise it is not pending."""
+    """A Proposal card decides a pending, fresh Proposal once; otherwise it says decided or stale."""
 
     action = world.action
     assert action is not None
@@ -1002,7 +1002,12 @@ def card_decisions_need_a_live_proposal(before, world: World) -> list[str]:
     status = _proposals(_view(world))[name][1]
     if proposal[1:3] == ("pending", False):
         return [] if status == decision else [f"{name} is {status} after deciding {decision}"]
-    if status != proposal[1] or world.reply != {"code": "proposal_not_pending"}:
+    refusal = (
+        {"code": "proposal_decided", "status": proposal[1]}
+        if proposal[1] != "pending"
+        else {"code": "proposal_stale"}
+    )
+    if status != proposal[1] or world.reply != refusal:
         return [f"deciding {proposal[1]} {name} moved it to {status}, replying {world.reply}"]
     return []
 

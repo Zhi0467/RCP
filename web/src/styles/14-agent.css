@@ -770,6 +770,16 @@
   margin-left: auto;
   padding: 2px 9px;
 }
+.approval-card .question-state.swap {
+  display: inline-grid;
+  justify-items: center;
+}
+.approval-card .question-state.swap > span {
+  grid-area: 1 / 1;
+}
+.approval-card .question-state.swap > span[aria-hidden="true"] {
+  visibility: hidden;
+}
 .approval-details {
   border-top: 1px solid var(--line);
   display: grid;

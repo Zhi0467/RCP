@@ -9,7 +9,7 @@ import {
   Rocket,
   type LucideIcon,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { AskedTime } from "../chat/QuestionCard";
 import { ApiError } from "../core/api";
 import { errorMessage } from "../core/errors";
@@ -35,6 +35,24 @@ const ICONS: Record<ApprovalCardKind, LucideIcon> = {
 };
 
 export type Busy = "approve" | "decline" | null;
+
+const BUSY_LABELS = { approve: "Approving", decline: "Declining" } as const;
+
+function capitalized(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** A tap guard that holds from the tap itself, before any render. */
+function useTapGuard(): () => (() => void) | null {
+  const held = useRef(false);
+  return () => {
+    if (held.current) return null;
+    held.current = true;
+    return () => {
+      held.current = false;
+    };
+  };
+}
 
 /**
  * One approval card as the member sees it: open with its buttons, or settled to one
@@ -132,9 +150,15 @@ export function ApprovalCardShell({
             </a>
           )}
         </div>
-        <span className="question-state">
-          {stateLabel.charAt(0).toUpperCase() + stateLabel.slice(1)}
-        </span>
+        {busy === undefined || !pending ? (
+          <span className="question-state">{capitalized(stateLabel)}</span>
+        ) : (
+          <span className="question-state swap">
+            <span>{busy ? BUSY_LABELS[busy] : capitalized(stateLabel)}</span>
+            <span aria-hidden="true">{BUSY_LABELS.approve}</span>
+            <span aria-hidden="true">{BUSY_LABELS.decline}</span>
+          </span>
+        )}
         <AskedTime at={askedAt} />
       </Head>
       {sub && <p className="approval-sub">{sub}</p>}
@@ -218,10 +242,17 @@ export function AskedApprovalCard({
   onResolved: (result: ApprovalCardResult | null) => void | Promise<unknown>;
 }) {
   const [busy, setBusy] = useState<Busy>(null);
+  const [declined, setDeclined] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { state, stateLabel } = askedCardState(question, card);
+  const tap = useTapGuard();
+  const server = askedCardState(question, card);
+  const { state, stateLabel } =
+    declined && server.pending ? { state: "declined", stateLabel: "Declined" } : server;
   const decide = async (decision: "approve" | "decline") => {
+    const release = tap();
+    if (!release) return;
     setBusy(decision);
+    setDeclined(decision === "decline" && card.kind !== "auto_research");
     setError(null);
     let result: ApprovalCardResult | null = null;
     try {
@@ -229,15 +260,20 @@ export function AskedApprovalCard({
         decision,
         pinned_sha256: card.pinned_sha256,
       });
+      if (result.outcome !== "declined") setDeclined(false);
     } catch (failure) {
       // Another tap took the card; its outcome arrives with the refresh.
-      if (!(failure instanceof ApiError && failure.code === "card_taken"))
+      if (!(failure instanceof ApiError && failure.code === "card_taken")) {
+        setDeclined(false);
         setError(errorMessage(failure));
+      }
     }
     try {
       await onResolved(result);
     } finally {
       setBusy(null);
+      setDeclined(false);
+      release();
     }
   };
   return (
@@ -277,6 +313,12 @@ const PROPOSAL_DETAILS: Array<[keyof ProposalCardView["proposal"]["card"], strin
   ["decision_needed", "Decision needed"],
 ];
 
+const QUIET_OUTCOMES = {
+  stale: "Out of date",
+  approved: "Already approved",
+  rejected: "Already declined",
+} as const;
+
 /**
  * A pending Proposal a turn of this thread raised, drawn live by the server. A tap
  * decides it as the member, the same as an Inbox decision.
@@ -294,16 +336,21 @@ export function ProposalApprovalCard({
 }) {
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
-  const [gone, setGone] = useState(false);
+  const [quiet, setQuiet] = useState<keyof typeof QUIET_OUTCOMES | null>(null);
+  const tap = useTapGuard();
   const title = `Approve Proposal: ${view.proposal.title}?`;
-  if (gone)
+  if (quiet)
     return (
       <div className="approval-quiet" role="status" title={title} tabIndex={-1}>
-        <span>Out of date</span>
-        <a href={projectViewHash(view.project_id, MAIN_GRAPH, "attention")}>Open Inbox</a>
+        <span>{QUIET_OUTCOMES[quiet]}</span>
+        {quiet === "stale" && (
+          <a href={projectViewHash(view.project_id, MAIN_GRAPH, "attention")}>Open Inbox</a>
+        )}
       </div>
     );
   const decide = async (decision: "approve" | "decline") => {
+    const release = tap();
+    if (!release) return;
     setBusy(decision);
     setError(null);
     const result = await decideProposalCard(
@@ -312,8 +359,10 @@ export function ProposalApprovalCard({
       decision === "approve" ? "approved" : "rejected",
     );
     setBusy(null);
+    release();
     if (result.outcome === "decided") onDecided();
-    else if (result.outcome === "gone") setGone(true);
+    else if (result.outcome === "already") setQuiet(result.status);
+    else if (result.outcome === "gone") setQuiet("stale");
     else if (result.outcome === "retry") setError("Try again");
     else if (result.outcome === "refused") setError(result.reason);
     onChanged();

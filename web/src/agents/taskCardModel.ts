@@ -34,7 +34,7 @@ export interface TaskCardView {
 }
 
 export function settledLabel(result: SettledResult): string {
-  if (result.outcome === "failed")
+  if (result.outcome === "failed" || (result.outcome === "stale" && result.reason))
     return [result.outcome, result.reason].filter(Boolean).join(": ");
   if (result.outcome === "declined" && result.rejected === false)
     return `${result.outcome} · Proposal still pending: ${result.reason ?? ""}`;

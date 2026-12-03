@@ -5,9 +5,12 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from typing import Literal, Protocol
 
+from rcp.limits import EPISODE_REPORT_STALL_SECONDS
 from rcp.storage import (
+    ACTIVE_AGENT_TASK_STATUSES,
     AgentFailureKind,
     AgentTaskRecord,
     AgentTaskStatus,
@@ -61,7 +64,9 @@ EpisodeHealth = Literal[
     "stopped",
     "failed",
 ]
-EpisodeBlockedReason = Literal["sign_in", "reauthorize", "repeated_failure", "question"]
+EpisodeBlockedReason = Literal[
+    "sign_in", "reauthorize", "repeated_failure", "question", "report_stalled"
+]
 EpisodeRecommendationKind = Literal[
     "continue",
     "wait",
@@ -87,6 +92,7 @@ class EpisodeHealthInput:
     has_open_questions: bool = False
     # Required: a forgotten report would silently hide Open report.
     has_report: bool = field(kw_only=True)
+    report_stalled: bool = field(default=False, kw_only=True)
 
 
 def project_episode_health(
@@ -110,6 +116,7 @@ def project_episode_health(
             report_login_blocked=item.report_login_blocked,
             has_report=item.has_report,
             has_open_questions=item.has_open_questions,
+            report_stalled=item.report_stalled,
         )
         for item in inputs
     }
@@ -144,6 +151,7 @@ def _episode_projection(
     report_login_blocked: bool = False,
     has_report: bool,
     has_open_questions: bool = False,
+    report_stalled: bool = False,
 ) -> tuple[
     EpisodeHealth,
     EpisodeRecommendationKind,
@@ -158,6 +166,8 @@ def _episode_projection(
     if report_login_blocked and episode.wrapup_state in {"pending", "running"}:
         return "wrapping_up", "wait", None, "sign_in"
     if episode.status == "wrapping_up" or episode.wrapup_state in {"pending", "running"}:
+        if report_stalled and (recovery is None or recovery.status != "pending"):
+            return "needs_action", "review", None, "report_stalled"
         return "wrapping_up", "wait", None, None
     if episode.ending == "completed" or (episode.ending is None and episode.status == "completed"):
         return (
@@ -349,9 +359,46 @@ def load_episode_health(
                 blocked,
                 episode_has_open_questions(store, episode.project_id, episode.episode_id),
                 has_report=episode.episode_id in reported,
+                report_stalled=episode_report_stalled(store, episode),
             )
         )
     return project_episode_health(inputs)
+
+
+def episode_report_stalled(store: AppStore, episode: EpisodeRecord) -> bool:
+    """Whether a waiting wrap-up outlasted the settle bound with no live task to finish it."""
+
+    if episode.status != "wrapping_up" or episode.wrapup_state not in {"pending", "running"}:
+        return False
+    wrapup = store.episode_wrapup(episode.episode_id)
+    if (
+        wrapup is None
+        or wrapup.state not in {"pending", "running"}
+        or wrapup.allocation_operation_id is None
+    ):
+        return False
+    report = store.agent_task(wrapup.allocation_operation_id)
+    if report is None:
+        return False
+    last_change = max(
+        datetime.fromisoformat(stamp)
+        for stamp in (episode.updated_at, wrapup.updated_at, report.updated_at)
+    )
+    if datetime.fromisoformat(store.now()) - last_change < timedelta(
+        seconds=EPISODE_REPORT_STALL_SECONDS
+    ):
+        return False
+    episode_ids = [episode.episode_id]
+    if episode.mode == "auto_research":
+        episode_ids.extend(
+            route.child_episode_id
+            for route in store.auto_research_child_experiments(episode.episode_id)
+        )
+    return not any(
+        task.status in ACTIVE_AGENT_TASK_STATUSES
+        for episode_id in episode_ids
+        for task in store.episode_tasks(episode_id, include_hidden=True)
+    )
 
 
 def episode_has_open_questions(store: AppStore, project_id: str, episode_id: str) -> bool:

@@ -32,11 +32,11 @@ from rcp.approval_actions import (
     PlanStartOverrides,
     ProposalAction,
 )
-from rcp.core.models import AuthorizedHuman, GraphState
+from rcp.core.models import AuthorizedHuman, GraphState, Proposal
 from rcp.core.transition_models import GraphHeadRef
 from rcp.core.validation.proposals import proposal_is_stale
 from rcp.history import PatchRejected, ReplayHalted
-from rcp.limits import AUTO_RESEARCH_PROMPT_FILE_MAX_BYTES
+from rcp.limits import AUTO_RESEARCH_PROMPT_FILE_MAX_BYTES, PROPOSAL_DECISION_ATTEMPTS
 from rcp.projects import ProjectCatalog
 from rcp.runs.approval_cards import (
     PLAN_CARD_KINDS,
@@ -327,9 +327,47 @@ class _NotNow(Exception):
         self.status_code, self.detail = status_code, detail
 
 
+class _Stale(Exception):
+    """The card no longer applies; the message says what changed and what to do."""
+
+
+_CODE_REASONS = {
+    "graph_changed": "The graph kept changing while this was decided; tap again.",
+    "proposal_stale": "The Proposal went out of date; decide it in the Inbox.",
+    "branch_name_invalid": "That branch name is not allowed; choose another.",
+    "branch_name_taken": "A branch with that name already exists; choose another.",
+    "branch_not_found": "The graph branch no longer exists.",
+    "branch_source_not_found": "The branch's starting point no longer exists.",
+    "branch_archive_invalid": "The branch cannot be archived in its current state.",
+}
+
+_TARGET_GONE = {
+    "branch_not_found": "The graph branch this card names no longer exists.",
+    "episode_not_found": "The episode this card names no longer exists.",
+    "experiment_not_found": "The Experiment this plan starts is gone or changed kind; "
+    "ask the agent for a new plan if it still matters.",
+    "repository_not_found": "The repository this card names was removed from the project.",
+    "truth_scope_unchanged": "The repository's truth membership already matches this card; "
+    "nothing is left to do.",
+}
+
+_MERGE_MOVED = "The branch changed after you saw this merge; review it again."
+
+_PIN_MOVED = {
+    "proposal": "The Proposal changed since this card was raised; review it in the Inbox.",
+    "repository": "The repository's settings changed since this card was raised; "
+    "ask the agent again if it still matters.",
+    "source_head": _MERGE_MOVED,
+    "preview": _MERGE_MOVED,
+}
+
+
 def _reason(detail: Any) -> str:
     if isinstance(detail, dict):
-        return str(detail.get("message") or detail.get("code") or "action failed")
+        if message := detail.get("message"):
+            return str(message)
+        code = str(detail.get("code") or "")
+        return _CODE_REASONS.get(code, code) or str(detail)
     return str(detail)
 
 
@@ -339,12 +377,13 @@ def _live_state(
     service: ProjectService,
     store: AppStore,
     human: AuthorizedHuman,
-) -> tuple[GraphState, dict[str, Any]] | None:
-    """The graph state and live pins while they still match the card; None means stale.
+) -> tuple[GraphState, dict[str, Any]]:
+    """The graph state and live pins while they still match the card.
 
-    Stale covers a pinned target that no longer exists or no longer applies. An
-    outage raises `_NotNow` before any write.
+    Raises `_Stale` naming a pinned target that no longer exists or applies, or the pin
+    that moved. An outage raises `_NotNow` before any write.
     """
+    state: GraphState | None = None
     try:
         graph = (
             action_graph(service, action)
@@ -353,15 +392,70 @@ def _live_state(
         )
         state = graph.history.state()
         pinned = approval_pins(service, store, action, human, state=state)
-    except (KeyError, ValueError):
-        return None
+    except (KeyError, ValueError) as exc:
+        raise _Stale(_gone_reason(action, exc, state)) from exc
     except (StateUnavailable, OSError) as exc:
         raise _NotNow(503, str(exc)) from exc
     if card_sha256(card["action"], pinned) != card["pinned_sha256"] and not _only_decided_since(
         card["pinned"], pinned
     ):
-        return None
+        raise _Stale(_moved_reason(card["pinned"], pinned, state))
     return state, pinned
+
+
+def _gone_reason(action: ApprovalAction, exc: Exception, state: GraphState | None) -> str:
+    code = str(exc.args[0]) if isinstance(exc, ValueError) and exc.args else ""
+    if isinstance(action, ProposalAction) and state is not None:
+        return _proposal_gone(state.proposals.get(action.proposal_id))
+    return _TARGET_GONE.get(
+        code, "What this card acts on no longer exists; ask the agent again if it still matters."
+    )
+
+
+def _proposal_gone(proposal: Proposal | None) -> str:
+    if proposal is None:
+        return "The Proposal no longer exists."
+    if proposal.status != "pending":
+        return f"The Proposal was already {proposal.status}; nothing is left to decide."
+    return "The Proposal went out of date because what it rests on changed; decide it in the Inbox."
+
+
+def _moved_reason(raised: dict[str, Any], live: dict[str, Any], state: GraphState) -> str:
+    """Name the pin that differs from the one the card was raised with."""
+    if "governing" in raised and (
+        decision := _moved_decision(raised["governing"], live.get("governing") or [], state)
+    ):
+        return decision
+    moved = sorted(
+        key
+        for key in raised.keys() | live.keys()
+        if key != "governing" and raised.get(key) != live.get(key)
+    )
+    return next(
+        (_PIN_MOVED[key] for key in moved if key in _PIN_MOVED),
+        "What this card was raised against changed; ask the agent to raise it again.",
+    )
+
+
+def _moved_decision(
+    before: list[list[Any]], after: list[list[Any]], state: GraphState
+) -> str | None:
+    old = {decision_id: choice for decision_id, choice in before}
+    new = {decision_id: choice for decision_id, choice in after}
+    moved = next(
+        (
+            decision_id
+            for decision_id in [*old, *new]
+            if (decision_id in old) != (decision_id in new)
+            or old[decision_id] not in (None, new[decision_id])
+        ),
+        None,
+    )
+    if moved is None:
+        return None
+    node = state.nodes.get(moved)
+    name = f'Decision "{node.title}"' if node is not None else "A governing Decision"
+    return f"{name} changed since this plan was raised; ask the agent to raise the plan again."
 
 
 def _only_decided_since(raised: dict[str, Any], live: dict[str, Any]) -> bool:
@@ -400,10 +494,10 @@ def _resolve(
         raise _NotNow(422, {"code": "start_kind_mismatch"})
     with ExitStack() as admission:
         service = _admit(admission, action, request, store, catalog)
-        live = _live_state(card, action, service, store, human)
-        if live is None:
-            return {"outcome": "stale"}
-        state, pinned = live
+        try:
+            state, pinned = _live_state(card, action, service, store, human)
+        except _Stale as exc:
+            return {"outcome": "stale", "reason": str(exc)}
         if body.decision == "decline":
             return {"outcome": "declined"}
         if action.kind == "auto_research" and body.start is None:
@@ -525,10 +619,12 @@ def _revise(
         }
     with ExitStack() as admission:
         service = _admit(admission, action, request, store, catalog)
-        if _live_state(card, action, service, store, human) is None:
+        try:
+            _live_state(card, action, service, store, human)
+        except _Stale as exc:
             if not store.claim_approval_card(question_id, body.pinned_sha256):
-                raise _conflict(store, question_id, body.pinned_sha256)
-            return {"outcome": "stale"}
+                raise _conflict(store, question_id, body.pinned_sha256) from exc
+            return {"outcome": "stale", "reason": str(exc)}
     digest = store.revise_approval_card(
         question_id,
         revised_by={"kind": "member", "user_id": human.user_id, "name": human.display_name},
@@ -586,7 +682,7 @@ def _run(execute: Callable[[], object], request_id: str) -> dict[str, Any]:
         raise
     except HTTPException as exc:
         if exc.detail == {"code": "merge_heads_changed"}:
-            return {"outcome": "stale"}
+            return {"outcome": "stale", "reason": _MERGE_MOVED}
         if exc.status_code == 503:
             raise _NotNow(503, exc.detail) from exc
         return {"outcome": "failed", "reason": _reason(exc.detail)}
@@ -596,7 +692,10 @@ def _run(execute: Callable[[], object], request_id: str) -> dict[str, Any]:
         return {"outcome": "failed", "reason": str(exc)}
     except Exception:
         logger.exception("Approval request %s failed", request_id)
-        return {"outcome": "failed", "reason": "action failed"}
+        return {
+            "outcome": "failed",
+            "reason": f"The action hit an unexpected error; the server log has request {request_id}.",
+        }
     return {"outcome": "approved", "result": approved_receipt(response)}
 
 
@@ -630,31 +729,45 @@ def decide_proposal(
     try:
         with ExitStack() as admission:
             service = _admit(admission, action, request, store, catalog)
-            graph, revision = _decidable_revision(service, action)
-            try:
-                synced = _sync_proposal(
-                    action, request, store, catalog, identity_access, service, revision
-                )
-            except StateUnavailable as exc:
-                raise _NotNow(503, str(exc)) from exc
-            except (PatchRejected, ReplayHalted) as exc:
-                raise _NotNow(422, str(exc)) from exc
-            except _NotNow as exc:
-                if exc.detail == {"code": "graph_changed"} and not _still_pending(
-                    graph, proposal_id
-                ):
-                    raise _NotNow(409, {"code": "proposal_not_pending"}) from exc
-                raise
+            synced = _sync_while_decidable(
+                action, request, store, catalog, identity_access, service
+            )
     except _NotNow as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     return {"proposal_id": proposal_id, "status": synced["proposals"][proposal_id]["status"]}
 
 
-def _decidable_revision(
-    service: ProjectService, action: ProposalAction
-) -> tuple[ProjectService, int]:
-    """The Proposal's graph and the revision a card decision appends at, once the Proposal
-    is pending and fresh there."""
+def _sync_while_decidable(
+    action: ProposalAction,
+    request: Request,
+    store: AppStore,
+    catalog: ProjectCatalog,
+    identity_access: IdentityAccess,
+    service: ProjectService,
+) -> dict[str, Any]:
+    """Sync at the revision the Proposal was found decidable, again at the new head when
+    another write moved the graph, until the Proposal itself stops being decidable."""
+    attempt = 1
+    while True:
+        revision = _decidable_revision(service, action)
+        try:
+            return _sync_proposal(
+                action, request, store, catalog, identity_access, service, revision
+            )
+        except StateUnavailable as exc:
+            raise _NotNow(503, str(exc)) from exc
+        except (PatchRejected, ReplayHalted) as exc:
+            raise _NotNow(422, str(exc)) from exc
+        except _NotNow as exc:
+            if exc.detail != {"code": "graph_changed"} or attempt == PROPOSAL_DECISION_ATTEMPTS:
+                raise
+        attempt += 1
+
+
+def _decidable_revision(service: ProjectService, action: ProposalAction) -> int:
+    """The revision a card decision appends at, once the Proposal is pending and fresh
+    there. A decided or withdrawn one answers `proposal_decided` with its status; a
+    pending, stale one `proposal_stale`."""
     try:
         graph = action_graph(service, action)
         state = graph.history.state()
@@ -665,14 +778,11 @@ def _decidable_revision(
     proposal = state.proposals.get(action.proposal_id)
     if proposal is None:
         raise _NotNow(404, "Proposal not found")
-    if proposal.status != "pending" or proposal_is_stale(state, proposal):
-        raise _NotNow(409, {"code": "proposal_not_pending"})
-    return graph, state.revision
-
-
-def _still_pending(service: ProjectService, proposal_id: str) -> bool:
-    proposal = service.history.state().proposals.get(proposal_id)
-    return proposal is not None and proposal.status == "pending"
+    if proposal.status != "pending":
+        raise _NotNow(409, {"code": "proposal_decided", "status": proposal.status})
+    if proposal_is_stale(state, proposal):
+        raise _NotNow(409, {"code": "proposal_stale"})
+    return state.revision
 
 
 @membership_router.post("/api/approval-cards/proposals/{project_id}/{proposal_id:path}")
@@ -690,16 +800,9 @@ def _declined_rejection(request: Request, card: dict[str, Any]) -> dict[str, Any
             request, action.project_id, action.proposal_id, "rejected", action.branch_id
         )
     except HTTPException as exc:
-        if exc.detail != {"code": "proposal_not_pending"}:
-            return {"rejected": False, "reason": _reason(exc.detail)}
-        catalog = get_catalog(request)
-        graph = action_graph(catalog.open(action.project_id), action)
-        if _still_pending(graph, action.proposal_id):
-            return {
-                "rejected": False,
-                "reason": "The Proposal is out of date; decide it in the Inbox.",
-            }
-        return {}
+        if isinstance(exc.detail, dict) and exc.detail.get("code") == "proposal_decided":
+            return {}
+        return {"rejected": False, "reason": _reason(exc.detail)}
     return {"rejected": True}
 
 

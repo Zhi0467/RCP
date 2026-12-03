@@ -2264,6 +2264,48 @@ test("an out-of-date Proposal stays out of the chat and a failed card read hides
     assert.equal(decides, 1);
     await elsewhere.close();
 
+    const decided = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await mockApi(decided, []);
+    await serveCards(decided, {
+      proposals: [proposalCard("proposal/a", "H2 standing → supported")],
+      asked: [],
+    });
+    let answer;
+    const held = new Promise((resolve) => (answer = resolve));
+    let taps = 0;
+    await decided.route(/\/api\/approval-cards\/proposals\//, async (route) => {
+      taps += 1;
+      await held;
+      return route.fulfill({
+        status: 409,
+        json: { detail: { code: "proposal_decided", status: "rejected" } },
+      });
+    });
+    await decided.route("**/api/projects/p1/chats/moss/questions", (route) =>
+      route.fulfill({ json: [] }),
+    );
+    await decided.goto(`${base}#/agent/moss`);
+    const card = decided.getByRole("region", { name: "Moss" }).locator(".approval-card");
+    const decline = card.getByRole("button", { name: "Decline" });
+    const approve = card.getByRole("button", { name: "Approve" });
+    const before = await approve.boundingBox();
+    const badge = card.locator(".question-state");
+    const idle = await badge.innerText();
+    await decline.click();
+    await decline.click({ force: true });
+    await decided.waitForFunction(
+      ([text]) => document.querySelector(".approval-card .question-state")?.innerText !== text,
+      [idle],
+    );
+    assert.notEqual(await badge.innerText(), idle);
+    assert.deepEqual(await approve.boundingBox(), before);
+    answer();
+    const quiet = decided.locator(".approval-quiet");
+    await quiet.waitFor();
+    assert.equal(await quiet.getByRole("link").count(), 0);
+    assert.equal(taps, 1);
+    await decided.close();
+
     const failing = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     await mockApi(failing, []);
     const shown = { proposals: [proposalCard("proposal/a", "H2 standing → supported")], asked: [] };

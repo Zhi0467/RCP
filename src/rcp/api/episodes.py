@@ -23,6 +23,7 @@ from rcp.episode_health import (
     _episode_task_controls,
     _EpisodeProjectionParent,
     episode_has_open_questions,
+    episode_report_stalled,
     operational_episode_tasks,
     project_episode_health,
 )
@@ -475,6 +476,7 @@ def serialize_episode(
                 report_login_blocked,
                 episode_has_open_questions(store, episode.project_id, episode.episode_id),
                 has_report=report is not None,
+                report_stalled=episode_report_stalled(store, episode),
             )
         ]
     )[episode.episode_id]
@@ -1047,6 +1049,7 @@ def space_auto_research_episode_projection(
                 recovery,
                 has_open_questions=snapshot.has_open_questions,
                 has_report=snapshot.has_report,
+                report_stalled=snapshot.report_stalled,
             )
         ]
     )[episode.episode_id]

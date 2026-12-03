@@ -2516,6 +2516,7 @@ class AutoResearchSpaceRunProjectionSnapshot(BaseModel):
     current_orchestrator_task_id: str | None
     has_report: bool
     has_open_questions: bool = False
+    report_stalled: bool = False
 
 
 class EpisodeBudgetMeter(BaseModel):
