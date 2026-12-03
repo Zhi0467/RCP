@@ -1232,7 +1232,8 @@ a compare-and-set against pending, non-withdrawn state and the previous holder.
 
 Every answer delivery reports `answered_by` and, when reworded,
 `answered_question`. Parent answers send no member notification; their transcript
-projection is attributed to the agent. Session, stage and target bindings remain
+projection is attributed to the agent with trigger `agent`, a chat-record value
+that no run request carries. Session, stage and target bindings remain
 those of the original question.
 
 `episode --message <id> --body-file <file>` also accepts a running Experiment

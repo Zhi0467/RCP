@@ -37,6 +37,7 @@ export type SteerReceiptStatus = {
 };
 export type ConversationMode = "discuss" | "work";
 export type TaskTrigger = "human" | "orchestrator" | "experiment_run" | "watcher" | "schedule";
+export type ChatTrigger = TaskTrigger | "agent";
 export type GraphPatchKind = "work" | "experiment_loop";
 export type AgentCapability = "discuss" | "work_auto" | "orchestrate";
 
@@ -3203,7 +3204,7 @@ export interface ChatMessage {
   applied_revision: number | null;
   mode: ConversationMode | null;
   graph_update: GraphUpdateResult | null;
-  trigger: TaskTrigger;
+  trigger: ChatTrigger;
   attachments: ChatAttachmentDescriptor[];
   /** Where a member message came from; absent means the composer. */
   source?: ChatMessageSource | null;
