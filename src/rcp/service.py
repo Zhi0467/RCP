@@ -173,6 +173,7 @@ class _ProjectSnapshotDraft:
 
 ConversationMode = Literal["discuss", "work"]
 TaskTrigger = Literal["human", "orchestrator", "experiment_run", "watcher", "schedule"]
+ChatTrigger = TaskTrigger | Literal["agent"]
 #: Who wrote a member-side message; `handoff_report` is RCP's report, `mail` is received mail.
 ChatMessageSource = Literal["voice", "handoff", "slack", "handoff_report", "mail"]
 
@@ -361,7 +362,7 @@ class ChatMessage(BaseModel):
     mode: ConversationMode | None = None
     graph_update: GraphUpdateResult | None = None
     turn_outcome: TurnOutcome | None = None
-    trigger: TaskTrigger = "human"
+    trigger: ChatTrigger = "human"
     steering: SteeringReceipt | None = None
     attachments: list[ChatAttachmentDescriptor] = Field(default_factory=list)
     handoff_report: HandoffReport | None = Field(
@@ -481,7 +482,7 @@ class _StoredChatRecord(BaseModel):
     mode: ConversationMode | None = None
     graph_update: GraphUpdateResult | None = Field(default=None, alias="graphUpdate")
     turn_outcome: TurnOutcome | None = Field(default=None, alias="turnOutcome")
-    trigger: TaskTrigger = "human"
+    trigger: ChatTrigger = "human"
     steering: SteeringReceipt | None = None
     attachments: list[ChatAttachmentDescriptor] = Field(default_factory=list)
     handoff_report: HandoffReport | None = Field(

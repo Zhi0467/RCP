@@ -10,7 +10,12 @@ import pytest
 from rcp.api.dependencies import get_graph_service
 from rcp.machine_cards import BACKEND_MACHINE_ID
 from rcp.runs.chat import _append_chat_exchange
-from rcp.service import ChatSummary, RunRequest
+from rcp.service import (
+    ChatSummary,
+    RunRequest,
+    canonical_chat_backup_sources,
+    iter_canonical_chat_backup_prefix,
+)
 from rcp.transport import StateUnavailable
 from tests.helpers import signed_in_client
 
@@ -33,6 +38,35 @@ def test_chat_append_and_projection_preserve_unicode_line_separators(manifest, t
         ("user", text),
         ("assistant", text),
     ]
+
+
+def test_a_parent_answered_question_keeps_its_chat_readable_and_backed_up(manifest, tmp_path):
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    service = app.state.service
+    request = RunRequest(chat_id=str(uuid.uuid4()), chat_scope="project", message="Which split?")
+    _append_chat_exchange(service, request, "Which split?", None, None)
+    root = service.history.workspace.root
+    path = next((root / "chat").glob(f"*{request.chat_id}.jsonl"))
+    first = json.loads(path.read_text(encoding="utf-8").splitlines()[0])
+    answer = {
+        **first,
+        "uuid": str(uuid.uuid4()),
+        "trigger": "agent",
+        "text": "Use the held-out split.",
+        "questionId": str(uuid.uuid4()),
+        "answerRevision": 1,
+    }
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(answer) + "\n")
+
+    transcript = service.chat_transcript(request.chat_id)
+    assert transcript is not None
+    assert transcript.messages[-1].trigger == "agent"
+    source = next(item for item in canonical_chat_backup_sources(root) if item.path == path)
+    captured = b"".join(
+        iter_canonical_chat_backup_prefix(source, project_id="project", operation_projects={})
+    )
+    assert b"Use the held-out split." in captured
 
 
 def test_chat_summary_carries_the_newest_turns_setup(manifest, tmp_path):

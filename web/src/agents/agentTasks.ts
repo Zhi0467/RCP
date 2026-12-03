@@ -11,6 +11,7 @@ import type {
   ChatMessage,
   BrowserTurnStatus,
   ChatAttachmentDescriptor,
+  ChatTrigger,
   ConversationMode,
   GraphUpdateResult,
   TaskTrigger,
@@ -36,7 +37,7 @@ export interface TaskTranscriptLine {
   attachments?: ChatAttachmentDescriptor[];
   artifactComments?: ChatArtifactComments | null;
   mode?: ConversationMode | null;
-  trigger?: TaskTrigger;
+  trigger?: ChatTrigger;
   graphUpdate?: GraphUpdateResult | null;
   turnOutcome?: TurnOutcome | null;
   steering?: SteerReceipt | null;
