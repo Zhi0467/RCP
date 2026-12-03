@@ -24,6 +24,7 @@ import {
   turnEndLineIds,
   type TaskTranscriptLine,
 } from "../agents/agentTasks";
+import { taskCardView } from "../agents/taskCardModel";
 import type {
   AgentArtifactDescriptor,
   AgentQuestion,
@@ -639,6 +640,12 @@ type PlacedCard = {
   node?: ReactNode;
 };
 
+/** A question still waiting on the member sits after its turn's answer, where the reader is. */
+function awaitsMember(question: AgentQuestion): boolean {
+  if (question.state !== "pending" && question.state !== "parked") return false;
+  return !question.card || taskCardView(question.card).open;
+}
+
 /** Cards remain inside their owning turn, even when settlement stamps both messages together. */
 export function agentWindowEntries(
   lines: TaskTranscriptLine[],
@@ -652,15 +659,21 @@ export function agentWindowEntries(
   const visible = lines.filter(
     (line) => !(line.role === "human" && line.questionId && cardIds.has(line.questionId)),
   );
+  const turnIds = new Set(visible.map((line) => line.taskId));
+  const waitsInTurn = (question: AgentQuestion) =>
+    awaitsMember(question) && turnIds.has(question.operation_id);
   const entries: Array<
     ReturnType<typeof questionTranscript<TaskTranscriptLine>>[number] | PlacedCard
   > = questionTranscript(
     visible,
-    questions.filter((question) => !question.card),
+    questions.filter((question) => !question.card && !waitsInTurn(question)),
   );
   const cards: PlacedCard[] = [
     ...questions
-      .filter((question) => question.card && !inAnswers.has(question.question_id))
+      .filter(
+        (question) =>
+          (question.card || waitsInTurn(question)) && !inAnswers.has(question.question_id),
+      )
       .map((question) => ({
         kind: "card" as const,
         key: question.question_id,
@@ -687,7 +700,11 @@ export function agentWindowEntries(
       return entry.kind === "line" && Date.parse(entry.line.timestamp) >= Date.parse(card.at);
     });
     // Reconstructed task answers carry the launch time rather than their completion time.
-    let index = laterAnswer ?? answers[0] ?? (ownerLines.length ? ownerLines.at(-1)! + 1 : -1);
+    const afterTurn = ownerLines.length ? ownerLines.at(-1)! + 1 : -1;
+    let index =
+      card.question && awaitsMember(card.question) && ownerLines.length
+        ? afterTurn
+        : (laterAnswer ?? answers[0] ?? afterTurn);
     if (index < 0)
       index = entries.findIndex(
         (entry) => entry.kind === "line" && Date.parse(entry.line.timestamp) > Date.parse(card.at),

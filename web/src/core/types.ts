@@ -2527,6 +2527,13 @@ export type ArtifactSelection =
       /** Sampled text from a viewer before elements were named. */
       labels?: string;
       comment: string;
+    }
+  | {
+      kind: "element";
+      path: string;
+      label: string;
+      text: string;
+      comment: string;
     };
 
 export interface ArtifactBoxElement {

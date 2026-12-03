@@ -140,7 +140,8 @@ export interface InlineRect {
 
 export type InlineSelection =
   | Omit<Extract<ArtifactSelection, { kind: "text" }>, "comment">
-  | Omit<Extract<ArtifactSelection, { kind: "box" }>, "comment">;
+  | Omit<Extract<ArtifactSelection, { kind: "box" }>, "comment">
+  | Omit<Extract<ArtifactSelection, { kind: "element" }>, "comment">;
 
 /** Read one message from an inline shell; anything else on the window is ignored. */
 export function readInlineShellMessage(
@@ -205,6 +206,13 @@ function inlineSelection(raw: unknown): InlineSelection | null {
       text: value.text.slice(0, 4096),
       surrounding_text:
         typeof value.surrounding_text === "string" ? value.surrounding_text.slice(0, 6144) : "",
+    };
+  if (value.kind === "element")
+    return {
+      kind: "element",
+      path: (typeof value.path === "string" ? value.path.slice(0, 512) : "") || "body",
+      label: typeof value.label === "string" ? value.label.slice(0, 256) : "",
+      text: typeof value.text === "string" ? value.text.slice(0, 512) : "",
     };
   const rect = value.rect as Record<string, unknown> | undefined;
   const viewport = value.viewport as Record<string, unknown> | undefined;

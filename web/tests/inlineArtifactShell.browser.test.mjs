@@ -128,6 +128,15 @@ test("an inline artifact fills its fixed frame, blends in dark mode, and selects
     const [selection] = await selections();
     assert.equal(selection?.selection?.kind, "box");
     assert.ok(selection.description.length > 0);
+    await artifact.locator("#ink").click();
+    await page.waitForFunction(() =>
+      window.received.some(
+        (m) => m.type === "rcp-artifact-selection" && m.selection?.kind === "element",
+      ),
+    );
+    const picked = (await selections()).find((m) => m.selection.kind === "element");
+    assert.equal(picked.selection.text, "ink");
+    assert.ok(picked.selection.path.length > 0);
     // Clearing a comment drops the page's text selection too; a drag over text still
     // highlighted would move that text instead of selecting.
     await artifact.evaluate(() => getSelection().selectAllChildren(document.getElementById("ink")));
@@ -158,8 +167,9 @@ test("an inline artifact fills its fixed frame, blends in dark mode, and selects
         ),
     );
     await page.waitForTimeout(200);
+    const offered = (await selections()).length;
     await drag();
-    assert.equal((await selections()).length, 1);
+    assert.equal((await selections()).length, offered);
   } finally {
     await browser.close();
   }

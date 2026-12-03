@@ -50,13 +50,13 @@ const keys = (entries) =>
         : entry.key,
   );
 
-test("approval stays after its request and before its answer when both records use settlement time", () => {
+test("an open card sits after its turn's answer, and a resolved one before it", () => {
   const lines = [
     line("request", "human", "op1", "10"),
     line("answer", "agent", "op1", "10"),
     line("later", "human", "op2", "20"),
   ];
-  assert.deepEqual(keys(agentWindowEntries(lines, [card()])), ["request", "q1", "answer", "later"]);
+  assert.deepEqual(keys(agentWindowEntries(lines, [card()])), ["request", "answer", "q1", "later"]);
   assert.deepEqual(
     keys(agentWindowEntries(lines, [card({ state: "answered", card: { state: "approved" } })])),
     ["request", "q1", "answer", "later"],
@@ -76,16 +76,32 @@ test("only a typed delivery for an approval card is hidden, regardless of answer
     "plain-question",
   ]);
 });
-test("running cards and reconstructed replies use their owning turn, and an open question sits at its time", () => {
+test("a question asked mid-turn waits after that turn's answer while open, then returns to its time", () => {
   const lines = [
     line("request", "human", "op1", "00"),
-    line("answer", "agent", "op1", "00"),
-    line("later", "human", "op2", "20"),
+    line("answer", "agent", "op1", "30"),
+    line("later", "human", "op2", "50"),
   ];
-  assert.deepEqual(
-    keys(agentWindowEntries(lines, [card(), card({ question_id: "plain", card: null })])),
-    ["request", "q1", "answer", "plain", "later"],
-  );
+  const plain = (extra = {}) => card({ question_id: "plain", card: null, ...extra });
+  assert.deepEqual(keys(agentWindowEntries(lines, [card(), plain()])), [
+    "request",
+    "answer",
+    "plain",
+    "q1",
+    "later",
+  ]);
+  assert.deepEqual(keys(agentWindowEntries(lines, [plain({ state: "answered" })])), [
+    "request",
+    "plain",
+    "answer",
+    "later",
+  ]);
+  assert.deepEqual(keys(agentWindowEntries(lines, [card({ card: { state: "running" } })])), [
+    "request",
+    "q1",
+    "answer",
+    "later",
+  ]);
 });
 
 test("a relayed card sits at its time, and one whose turn is here sits after that turn", () => {

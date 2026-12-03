@@ -319,9 +319,9 @@ part of coaching.
 
 Fast is a switch in an agent view's ⋯ menu, just before Browser use, offered
 only while the chat's model supports it; it writes the chat's pick and is locked
-while a branch awaits its first turn. The
-agent chip shows a bolt while Fast is on. The agent picker has no Fast field,
-and switching to an unsupported model clears Fast. Turn details show
+while a branch awaits its first turn. The agent chip and the composer's send
+button show a bolt while Fast is on. The agent picker has no Fast field, and
+switching to an unsupported model clears Fast. Turn details show
 “Fast mode unavailable” and the provider's reason only when the turn requested fast
 mode and the provider reported it off; successful or unreported states add no notice.
 
@@ -726,7 +726,8 @@ Every card sits in the transcript scroll.
 Approval cards stay where the agent raised them, before later transcript lines,
 and show the action with See details on the left and Decline and Approve on
 the right. Their outcome replaces the need for a separate member answer
-bubble. A card the chat's own turn asked sits in that turn, before the answer
+bubble. A card or question the chat's own turn asked sits after that turn's
+last line while it waits for the member, then in that turn, before the answer
 that followed it; a derived Proposal card sits after its raising turn's lines.
 Without a shown line of the turn, either takes its time position, then the
 end. Running

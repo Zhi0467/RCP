@@ -68,6 +68,7 @@ import {
   Send,
   Square,
   X,
+  Zap,
 } from "lucide-react";
 import {
   useEffect,
@@ -2426,6 +2427,8 @@ export function AgentChatView({
                   <LoaderCircle className="spin" size={16} />
                 ) : action === "Queue" ? (
                   <ListPlus size={16} />
+                ) : config.fast ? (
+                  <Zap size={16} data-fast-mode="on" />
                 ) : (
                   <Send size={16} />
                 )}
