@@ -397,7 +397,6 @@ export function AgentChatView({
     revision,
     onThreadChanged,
     linesRef: chatLinesRef,
-    scroll,
   });
   const project = feed ? feed.project : requestedProject;
   const isArchived = archived || Boolean(feed?.thread.archived);
