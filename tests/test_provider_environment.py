@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+import rcp
 from rcp.agents import AgentLauncher
 from rcp.agents.provider_accounts import ProviderAccounts
 from rcp.agents.provider_environment import ProviderCredentialStore
@@ -243,7 +244,7 @@ async def test_every_local_claude_start_receives_the_stored_token(
 
 
 def test_readiness_reuses_the_stored_answer_until_the_version_changes(
-    tmp_path: Path, credentials: ProviderCredentialStore
+    tmp_path: Path, credentials: ProviderCredentialStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     binary = _fake_claude(tmp_path)
     store = AppStore(tmp_path / "app.sqlite3")
@@ -277,8 +278,15 @@ def test_readiness_reuses_the_stored_answer_until_the_version_changes(
     snapshot = store.provider_readiness_snapshot(
         LoginKey("claude", BACKEND_MACHINE_ID, MACHINE_LOGIN_ID), str(binary)
     )
-    assert snapshot is not None and snapshot.version == "2.1.271 (Claude Code)"
+    assert snapshot is not None and snapshot.version.startswith("2.1.271 (Claude Code)")
     assert TOKEN not in snapshot.readiness_json
+    (tmp_path / "starts.jsonl").unlink()
+
+    monkeypatch.setattr(rcp, "__version__", "99.0.0")
+    AgentLauncher(credentials=credentials, readiness_snapshots=store).readiness(
+        LoginKey("claude", BACKEND_MACHINE_ID, MACHINE_LOGIN_ID), binary=str(binary)
+    )
+    assert ["auth", "status"] in [start["argv"] for start in _starts(tmp_path)]
 
 
 @pytest.mark.asyncio
