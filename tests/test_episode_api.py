@@ -1065,7 +1065,7 @@ def test_episode_report_preview_is_singular_and_sandboxed(manifest, tmp_path) ->
     assert project_id is not None
     store = app.state.background_tasks.store
     html = (
-        "<article><h1>Episode report</h1>"
+        "<article class='report'><h1>Episode report</h1>"
         "<figure><svg aria-label='Evidence map'></svg></figure></article>"
     )
     episode, root, report = create_terminal_auto_episode(
@@ -1139,7 +1139,7 @@ def test_report_save_is_retired_without_repository_writes(manifest, tmp_path) ->
         app.state.catalog.open(project_id).history,
         project_id,
         episode_id="retired-save",
-        report_html="<h1>Retrospective</h1>",
+        report_html="<article class='report'><h1>Retrospective</h1></article>",
     )
     with signed_in_client(app) as client:
         assert (

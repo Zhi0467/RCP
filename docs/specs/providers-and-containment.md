@@ -915,7 +915,8 @@ revisions keep their original tracked path; a new copy is for a distinct
 deliverable or an explicit human request. A viewable file delivered or materially
 revised as the answer uses inline embed syntax at that path. Supporting files
 remain optional, and prose answers stay prose. The `live-pages` package supplies
-examples; only episodes offer episode needs. Existing sessions keep their master
+examples; only episodes offer episode needs. A written report must use the
+[reader skeleton](paper-artifacts-and-result-views.md#report-reader). Existing sessions keep their master
 until its version key changes.
 
 A report is a separate prompt node: it points to its staged report contract,

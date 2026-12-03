@@ -1,4 +1,4 @@
-"""The reader layout RCP gives an episode report written as ``article.report``.
+"""The reader layout RCP gives any HTML report written as ``body > article.report``.
 
 The report stays the agent's stored HTML; the layout is added when it is served,
 so every report shows the current layout and one without the skeleton is unchanged.
@@ -8,10 +8,30 @@ from __future__ import annotations
 
 import importlib.resources
 import re
+from html.parser import HTMLParser
 
-from rcp.artifact_comments import selection_frame_addon
-from rcp.artifact_views import combined_addon
 from rcp.artifacts import FrameAddon
+
+REPORT_MARKER = "article.report"
+
+_VOID = frozenset(
+    [
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "source",
+        "track",
+        "wbr",
+    ]
+)
+_DOCUMENT = frozenset({"html", "head", "body"})
 
 _HEAD = re.compile(r"<head\b[^>]*>", re.IGNORECASE)
 _STYLE = re.compile(r"(<style\b[^>]*>)(.*?)(</style\s*>)", re.IGNORECASE | re.DOTALL)
@@ -26,12 +46,55 @@ def _reader_files() -> tuple[str, str]:
     )
 
 
-def report_frame_addon() -> FrameAddon:
-    """Comment selection plus the reader layout, for every route that shows a report."""
+class _ReportMarker(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.open: list[str] = []
+        self.found = False
 
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in _DOCUMENT or self.found:
+            return
+        if tag == "article" and self.open[-1:] == ["p"]:
+            self.open.pop()
+        classes = " ".join(value or "" for name, value in attrs if name == "class").split()
+        if tag == "article" and not self.open and "report" in classes:
+            self.found = True
+        if tag not in _VOID:
+            self.open.append(tag)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self.open:
+            del self.open[len(self.open) - 1 - self.open[::-1].index(tag) :]
+
+
+def is_report(data: bytes) -> bool:
+    """Whether the document's body directly holds ``article.report``."""
+
+    text = data.decode("utf-8", errors="replace")
+    if "report" not in text:
+        return False
+    marker = _ReportMarker()
+    marker.feed(text)
+    return marker.found
+
+
+def report_view(data: bytes) -> tuple[bytes, FrameAddon | None]:
+    """The bytes and reader addon an HTML document renders with; only a report changes."""
+
+    if not is_report(data):
+        return data, None
     style, script = _reader_files()
     reader = FrameAddon(frame_style=style, frame_script=script, wrapper_script="")
-    return combined_addon(selection_frame_addon(), reader)
+    return layered_report(data.decode("utf-8")).encode("utf-8"), reader
+
+
+def html_download(data: bytes) -> bytes:
+    """A downloaded HTML document, with the reader inlined only for a report."""
+
+    if is_report(data):
+        return downloadable_report(data.decode("utf-8")).encode("utf-8")
+    return data
 
 
 def layered_report(document: str) -> str:
@@ -42,10 +105,6 @@ def layered_report(document: str) -> str:
     """
 
     return _STYLE.sub(lambda match: f"{match[1]}@layer report{{{match[2]}}}{match[3]}", document)
-
-
-def reader_report_bytes(data: bytes) -> bytes:
-    return layered_report(data.decode("utf-8")).encode("utf-8")
 
 
 def downloadable_report(document: str) -> str:

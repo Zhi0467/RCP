@@ -2,16 +2,24 @@
 id: episode-report
 kind: skill
 label: Episode report
-version: 1.5.0
-description: Create the required durable visual HTML wrap-up for an RCP episode, explaining its work, evidence, limits, ending, and next human decision without changing project or graph state.
+version: 1.6.0
+description: Write any HTML report as an RCP reader article, and create the required durable visual HTML wrap-up for an RCP episode, explaining its work, evidence, limits, ending, and next human decision without changing project or graph state.
 dependencies:
 ---
 
 # Episode report
 
-Produce one self-contained, valid HTML report at the exact output path in the
-episode wrap-up instruction. This is a retrospective for a researcher taking
-over from the episode, not another operational research turn.
+Use this skill for every HTML report, summary, or write-up a human reads. The
+title, opening, page skeleton, length, and figure rules below apply to any
+report; RCP shows each one with the same reader layout in a chat reply, the
+viewer, the Artifacts panel, and a download. An ordinary report uses its own
+turn's artifact folder; only the sections from "Episode wrap-up" onward are
+specific to an episode.
+
+For an episode wrap-up, produce one self-contained, valid HTML report at the
+exact output path in the episode wrap-up instruction. It is a retrospective for
+a researcher taking over from the episode, not another operational research
+turn.
 
 Give the HTML document a concise `<title>` naming the research subject and its
 main finding or unresolved outcome. RCP uses this title on the artifact card,
@@ -95,6 +103,8 @@ them. Draw figures with inline SVG or HTML and CSS, using `currentColor` or
 `light-dark(<light>, <dark>)` so they read in light and dark pages; keep every one honest about missing evidence and uncertainty. The HTML
 must remain useful in RCP's opaque sandbox without network resources.
 
+## Episode wrap-up
+
 State why the episode ended and distinguish observations from interpretation.
 If it exhausted its operational ceiling, failed, or paused for human authority,
 make the partial boundary conspicuous and never imply unfinished work happened.
@@ -129,6 +139,6 @@ explain the result; do not invent an execution trace from a list of task ids.
 
 ## Authority boundary
 
-The report is descriptive only. It has no Patch, watcher, command, Proposal, or
+The wrap-up report is descriptive only. It has no Patch, watcher, command, Proposal, or
 graph-authority output. Do not write or modify any file except the exact report
 output. The current graph and Patch history remain the sources of project truth.
