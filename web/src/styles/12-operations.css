@@ -654,14 +654,15 @@
 }
 
 /* An armed Delete (ArmedDeleteButton), and a failed artifact action. */
-.armed-delete {
+.armed-delete,
+.icon-button.armed-delete {
+  background: var(--red-soft);
   border: 1px solid var(--red);
   color: var(--red);
-}
-/* An armed icon button grows to fit its label. */
-.icon-button.armed-delete {
-  padding: 0 9px;
-  width: auto;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
 }
 .artifact-action-failed,
 .artifact-viewer-control.failed,
