@@ -422,6 +422,7 @@ def test_bulletin_channel_and_artifact_options_roundtrip(tmp_path, monkeypatch):
             },
         ),
         (["--artifact", "a" * 24], {"action": "artifact", "artifact_id": "a" * 24}),
+        (["--artifact"], {"action": "artifact"}),
         (["--read", "--channel", "main"], {"action": "read", "channel": "main", "cursor": None}),
         (["--link", "plot.png"], {"action": "link", "file_name": "plot.png"}),
     ):
@@ -449,7 +450,6 @@ def test_bulletin_channel_and_artifact_options_roundtrip(tmp_path, monkeypatch):
         {"action": "link", "file_name": "turns/x/plot.png"},
         {"action": "link", "file_name": ".."},
         {"action": "post", "text": "reply", "reply_to": "p", "channel": "main"},
-        {"action": "artifact"},
         {"action": "artifact", "artifact_id": "a" * 24, "text": "extra"},
         {"action": "read", "artifact_id": "a" * 24},
     ):

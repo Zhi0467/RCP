@@ -645,6 +645,46 @@
   overflow-wrap: anywhere;
 }
 
+.artifact-name {
+  background: none;
+  border: 0;
+  border-radius: 5px;
+  color: inherit;
+  cursor: text;
+  font: inherit;
+  max-width: 100%;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  position: relative;
+  text-align: start;
+  text-overflow: ellipsis;
+  z-index: 1;
+}
+.artifact-name:hover {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.artifact-name.failed {
+  color: var(--red);
+}
+.artifact-name-edit {
+  display: flex;
+  position: relative;
+  z-index: 1;
+}
+.artifact-name-edit input {
+  background: var(--sheet);
+  border: 1px solid var(--cobalt);
+  border-radius: 5px;
+  color: var(--ink);
+  font: inherit;
+  min-width: 0;
+  outline: none;
+  padding: 0 4px;
+  width: 100%;
+}
+
 .artifact-entry-action {
   flex-shrink: 0;
   min-height: 30px;

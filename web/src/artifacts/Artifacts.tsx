@@ -7,6 +7,7 @@ import { resourceKeyId } from "../core/resourceStore";
 import { useRefreshRuntime } from "../core/useResource";
 import { useProjectResource } from "../projects/projectResources";
 import { artifactsProfile } from "./artifactResources";
+import { ArtifactName } from "./ArtifactName";
 import { DeleteArtifactButton } from "./DeleteArtifactButton";
 import { ArtifactDownload, storedArtifactSave } from "./ArtifactDownload";
 import { EpisodeAuthor } from "../experiments/EpisodeRunControls";
@@ -74,7 +75,17 @@ export function Artifacts({
         }}
       >
         <div>
-          <h3>{entry.name}</h3>
+          <h3>
+            {entry.artifact_id && entry.available ? (
+              <ArtifactName
+                projectId={projectId}
+                artifactId={entry.artifact_id}
+                name={entry.name}
+              />
+            ) : (
+              entry.name
+            )}
+          </h3>
           <div className="artifact-entry-meta">
             <EpisodeAuthor author={entry.authorized_by} />
             {!grouped && (

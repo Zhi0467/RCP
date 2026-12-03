@@ -76,7 +76,7 @@ KEY_OPTION = ("key", "--key", "<key>")
 MERGE_SOURCE = ("branch_id", "<branch-id>")
 BRANCH_ARCHIVE = ("archive", "--archive", "<branch-id>")
 BULLETIN_READ = ("read", "--read", None)
-BULLETIN_ARTIFACT = ("artifact", "--artifact", "<artifact-id>")
+BULLETIN_ARTIFACT = ("artifact", "--artifact", "[<artifact-id>]")
 BULLETIN_LINK = ("link", "--link", "<artifact-file>")
 BULLETIN_CHANNEL = ("channel", "--channel", "<channel>")
 BULLETIN_POST = ("post", "--post", None)
@@ -410,6 +410,8 @@ def _parser():
     ):
         if value is None:
             bulletin_actions.add_argument(option, dest=dest, action="store_true")
+        elif option == BULLETIN_ARTIFACT[1]:
+            bulletin_actions.add_argument(option, dest=dest, metavar=value, nargs="?", const="")
         else:
             bulletin_actions.add_argument(option, dest=dest, metavar=value)
     for dest, option, value in (KEY_OPTION, BULLETIN_REPLY_TO, BULLETIN_CURSOR, BULLETIN_CHANNEL):
@@ -645,6 +647,8 @@ def _request_arguments(namespace, workspace):
                 )
             ):
                 raise ClientInputError("Artifact reads accept only an artifact id")
+            if not namespace.artifact:
+                return verb, None, {"action": "artifact"}
             return verb, None, {"action": "artifact", "artifact_id": namespace.artifact}
         if namespace.read:
             if namespace.key or namespace.reply_to or namespace.body_file:

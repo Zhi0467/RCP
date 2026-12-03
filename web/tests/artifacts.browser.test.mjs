@@ -1345,3 +1345,64 @@ print(json.dumps(dict(page=shell("tall.html", "text/html", "/tall-content"), ima
     await server.close();
   }
 });
+
+test("clicking an artifact's name renames it in place at phone width", async () => {
+  const server = await createServer({
+    root: new URL("..", import.meta.url).pathname,
+    logLevel: "silent",
+    server: { host: "127.0.0.1", port: 0 },
+  });
+  let browser;
+  try {
+    await server.listen();
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    let name = "steering.html";
+    const renames = [];
+    await page.route("**/api/projects/project/artifacts", (route) =>
+      route.fulfill({
+        json: [
+          {
+            id: "artifact:plot",
+            artifact_id: "plot",
+            name,
+            kind: "artifact",
+            view: "html",
+            created_at: "2026-09-10T12:00:00Z",
+            available: true,
+            can_open: true,
+            can_download: true,
+            download_url: "/api/projects/project/artifacts/plot/download",
+            download_name: "steering.html",
+            viewer_url: "/viewer-shell/plot",
+            graph_branch_name: "main",
+          },
+        ],
+      }),
+    );
+    await page.route("**/api/projects/project/artifacts/plot", (route) => {
+      const body = route.request().postDataJSON();
+      renames.push([route.request().method(), body]);
+      name = body.display_title || "steering.html";
+      return route.fulfill({ json: { artifact_id: "plot", name } });
+    });
+    await page.goto(
+      `http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/artifacts.html`,
+    );
+    await artifactsChanged(page, "listed");
+    await page.getByRole("button", { name: "steering.html", exact: true }).click();
+    const field = page.getByRole("textbox", { name: "Artifact name" });
+    await field.fill("Steering fits");
+    await field.press("Enter");
+    await page.getByRole("button", { name: "Steering fits", exact: true }).waitFor();
+    assert.deepEqual(renames, [["PATCH", { display_title: "Steering fits" }]]);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await page.getByRole("button", { name: "Steering fits", exact: true }).click();
+    await field.press("Escape");
+    await page.getByRole("button", { name: "Steering fits", exact: true }).waitFor();
+    assert.equal(renames.length, 1);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});

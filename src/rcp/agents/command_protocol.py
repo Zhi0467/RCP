@@ -587,8 +587,8 @@ class BulletinArguments(BaseModel):
 
     @model_validator(mode="after")
     def valid_action(self) -> BulletinArguments:
-        if (self.artifact_id is not None) != (self.action == "artifact"):
-            raise ValueError("Only artifact reads require an artifact id")
+        if self.artifact_id is not None and self.action != "artifact":
+            raise ValueError("Only artifact reads accept an artifact id")
         if self.channel is not None and (
             self.action not in {"read", "post"}
             or self.reply_to is not None

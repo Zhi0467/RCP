@@ -40,7 +40,13 @@ from rcp.artifact_views import (
     artifact_content,
     artifact_viewer_document,
 )
-from rcp.artifacts import AgentArtifactDescriptor, ArtifactMediaType, ArtifactView, artifact_view
+from rcp.artifacts import (
+    AgentArtifactDescriptor,
+    ArtifactMediaType,
+    ArtifactView,
+    artifact_view,
+    normalized_display_title,
+)
 from rcp.attachments import ChatAttachmentStore
 from rcp.background import BackgroundAgentTasks
 from rcp.comments.models import COMMENT_MEDIA_TYPES
@@ -337,7 +343,7 @@ def saved_artifacts(
             entries.append(
                 SavedArtifactResponse(
                     id=f"artifact:{task.operation_id}:{artifact.artifact_id}",
-                    name=artifact.name,
+                    name=projected.display_name,
                     kind="artifact",
                     created_at=artifact.kept_at or task.created_at,
                     path=f"artifacts/{artifact.kept_filename}" if artifact.kept_filename else None,
@@ -873,6 +879,43 @@ def keep_stored_artifact(
     with store.artifact_lock(artifact_id):
         _stored_artifact(store, project_id, artifact_id)
         return store.keep_artifact(artifact_id, resolved_by=human)
+
+
+class ArtifactRenameBody(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    display_title: str | None = None
+
+
+@router.patch(
+    "/api/projects/{project_id}/artifacts/{artifact_id}",
+    dependencies=[Depends(require_project_write_admission)],
+)
+def rename_stored_artifact(
+    project_id: str,
+    artifact_id: str,
+    body: ArtifactRenameBody,
+    request: Request,
+    *,
+    store: Annotated[AppStore, Depends(get_store)],
+    identity_access: Annotated[IdentityAccess, Depends(get_identity_access)],
+):
+    """Rename the display name only; the stored file and its path stay."""
+    try:
+        title = normalized_display_title(body.display_title)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    user_id = identity_access.acting_user(request).user_id
+    with store.artifact_lock(artifact_id):
+        artifact = _stored_artifact(store, project_id, artifact_id)
+        with store.connection() as connection:
+            if private_artifact_owner(connection, artifact) not in {None, user_id}:
+                raise HTTPException(status_code=404, detail="Artifact not found")
+        renamed = store.rename_artifact(artifact_id, title)
+    return {
+        "artifact_id": renamed.artifact_id,
+        "name": renamed.display_title or renamed.source_name,
+    }
 
 
 @router.delete(

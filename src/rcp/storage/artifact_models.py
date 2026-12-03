@@ -34,6 +34,7 @@ class Artifact(BaseModel):
     episode_id: str | None = None
     chat_id: str | None = None
     display_title: str | None = None
+    display_title_by_human: bool = Field(default=False, exclude_if=lambda value: value is False)
     # The sha256 RCP last knows is at a turn artifact's tracked file. None on
     # records from before tracking: their first version's digest.
     synced_sha256: str | None = Field(default=None, exclude_if=lambda value: value is None)

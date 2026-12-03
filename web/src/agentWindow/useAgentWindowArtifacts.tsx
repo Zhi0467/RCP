@@ -335,7 +335,12 @@ export function useAgentWindowArtifacts({
         />
       );
     if (!artifact || !canOpenArtifact(artifact)) return <InlineArtifactMissing name={found.name} />;
-    return renderArtifactPlayer(found.taskId, found.name, artifact, alt.trim() || artifact.name);
+    return renderArtifactPlayer(
+      found.taskId,
+      found.name,
+      artifact,
+      artifact.display_name ?? (alt.trim() || artifact.name),
+    );
   };
 
   // Keyed by the cited name, so a loading embed becomes its artifact in the same
@@ -400,7 +405,12 @@ export function useAgentWindowArtifacts({
         )
           return null;
         if (artifact.view === "video" && artifact.available && artifact.can_open)
-          return renderArtifactPlayer(line.taskId, artifact.name, artifact, artifact.name);
+          return renderArtifactPlayer(
+            line.taskId,
+            artifact.name,
+            artifact,
+            artifact.display_name ?? artifact.name,
+          );
         const taskUpdatedAt = taskById.get(line.taskId)?.updated_at ?? "";
         const previewFailed = failedArtifactPreviews.has(`${line.taskId}:${artifact.artifact_id}`);
         const unavailable = !artifact.available;
@@ -435,8 +445,8 @@ export function useAgentWindowArtifacts({
                 </button>
               )}
             <File size={14} />
-            <span>
-              {artifact.name}
+            <span title={artifact.name}>
+              {artifact.display_name ?? artifact.name}
               {artifact.size_bytes != null && ` · ${formatBytes(artifact.size_bytes)}`}
               {(artifact.kept_at || artifact.kept_filename) && <em>Saved</em>}
             </span>

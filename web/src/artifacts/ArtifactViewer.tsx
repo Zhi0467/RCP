@@ -38,6 +38,7 @@ import { errorMessage } from "../core/errors";
 import { useResource, useRefreshRuntime } from "../core/useResource";
 import { resourceKeyId } from "../core/resourceStore";
 import { artifactStateProfile } from "./artifactResources";
+import { ArtifactName } from "./ArtifactName";
 import { DeleteArtifactButton } from "./DeleteArtifactButton";
 import {
   takeCommentThreadRequest,
@@ -352,7 +353,18 @@ export function ArtifactViewer({ onMerge }: { onMerge?: BranchMergeRequest }) {
             <RefreshCw size={16} />
           </button>
         )}
-        <strong title={title}>{title}</strong>
+        <strong title={title}>
+          {target.kind === "artifact" && state ? (
+            <ArtifactName
+              projectId={target.projectId}
+              artifactId={target.artifactId}
+              name={title}
+              inHandle
+            />
+          ) : (
+            title
+          )}
+        </strong>
         {state?.live && (
           <span className={`artifact-viewer-status ${state.live}`}>
             {state.live === "live" ? "Live" : "Finished"}

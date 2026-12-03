@@ -719,6 +719,27 @@ for the inventory and viewer, including edits and children. Orchestrator outputs
 link to Runs. Unverifiable origins retain viewing without source links.
 Unsupported files download. PDFs open in the viewer.
 
+### One name per artifact
+
+An artifact has one display name, `Artifact.display_title` or else its file
+name, and every surface shows it: Files, the viewer header, a chat's artifact
+pane, reply cards and embed bars, references, and agent reads. A chat card's
+`name` stays the tracked file name, because inline embeds match cited paths on
+it; its `display_name` is the shown name. A member renames an artifact by
+clicking its name in Files or in the viewer header. In the viewer, one click
+waits out a double click, so the title bar still drags and toggles full screen.
+`PATCH /api/projects/{project_id}/artifacts/{artifact_id}` sets the name under the
+artifact lock and project write admission. A blank name restores the default:
+the file name, or a report's own title. Another member's private artifact reads
+as missing. Renaming never moves, copies, or renames the stored file, so its id,
+versions, comments, kept state, and download name stay.
+
+An agent renames an HTML artifact by changing the `<title>` in its tracked file
+in place. When a published version's title differs from its base's, the new title
+becomes the display name; a report's stored title follows. A member's name
+(`display_title_by_human`) holds over later title edits until the member clears
+it. Old rows without a display name show their file name.
+
 ## Unified artifact viewer
 
 Result HTML is an ordinary origin artifact. It is available in its chat or run
