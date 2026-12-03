@@ -525,7 +525,9 @@ the same pin and node-revision checks as Start, it queues one message to the
 card's own chat as the tapping member, through the chat's ordinary message queue
 under the card's request id, so a busy chat keeps it and the member authorizes
 it as any message they send. The message carries the card's handoff and the
-node's design and completion criteria. The card settles `run_here` with that
+node's design and completion criteria. It runs with the chat's own agent, so the
+turn continues that chat; the card's agent picks apply only to Start, as the
+button's hover says. The card settles `run_here` with that
 turn's operation id, and the answer is recorded as received by that turn, so no
 follow-up turn repeats it. The card reads `running_here` while the turn is
 queued or running and `ran_here` after. A message queued under a claimed card's
