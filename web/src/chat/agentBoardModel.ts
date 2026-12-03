@@ -11,7 +11,8 @@ export const AGENT_BOARD_COLUMNS: readonly AgentBoardColumn[] = [
 const ORDER_LIMIT = 500;
 
 export function agentBoardColumn(group: ConversationAgentGroup): AgentBoardColumn {
-  return group === "working" ? "working" : group === "done" ? "done" : "needs_you";
+  if (group === "working" || group === "waiting") return "working";
+  return group === "done" ? "done" : "needs_you";
 }
 
 /** Pins lead in pin order, then cards the human never placed (newest first, as

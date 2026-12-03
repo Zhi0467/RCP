@@ -75,22 +75,6 @@ def host_facts(paths=()):
         "home": home,
         "os_account": pwd.getpwuid(os.geteuid()).pw_name,
         "paths": {path: os.path.realpath(os.path.expanduser(path)) for path in paths},
-        "provider_login_files": [
-            os.path.realpath(home + "/.gemini/antigravity-cli/antigravity-oauth-token"),
-            os.path.realpath(
-                os.path.join(os.environ.get("CODEX_HOME", home + "/.codex"), "auth.json")
-            ),
-            os.path.realpath(
-                os.path.join(
-                    os.environ.get("CLAUDE_CONFIG_DIR", home + "/.claude"), ".credentials.json"
-                )
-            ),
-            os.path.realpath(
-                os.path.join(
-                    os.environ.get("XDG_DATA_HOME", home + "/.local/share"), "opencode/auth.json"
-                )
-            ),
-        ],
         # The wrapper runs through these; a hidden folder must never cover them.
         "runtime_paths": sorted(
             {

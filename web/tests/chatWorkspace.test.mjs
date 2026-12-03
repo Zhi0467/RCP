@@ -31,6 +31,7 @@ import {
   unsentConversation,
   orchestratorCanUnlock,
   orchestratorChatTurns,
+  chatWakeWatchers,
 } from "../src/chat/chatWorkspace.ts";
 import { agentBoardColumn, agentBoardDrop } from "../src/chat/agentBoardModel.ts";
 import { graphTargetFromHash } from "../src/core/graphTarget.ts";
@@ -642,6 +643,7 @@ for (const [id, statuses, unread, state, group] of [
       "failed",
       "stopped",
       "working",
+      "waiting",
       "done",
     ]);
     assert.deepEqual(Object.keys(groups), AGENT_LIST_SECTIONS);
@@ -689,6 +691,56 @@ test("pinned conversations leave their status group, newest pin first", () => {
     groups.done.map((row) => row.conversation.chatId),
     ["other"],
   );
+});
+
+test("a settled agent that a live watcher will wake is waiting", () => {
+  const conversation = (chatId, status = "succeeded") => ({
+    chatId,
+    kind: "project_chat",
+    nodeId: null,
+    title: chatId,
+    updatedAt: "2026-07-28T00:00:00Z",
+    tasks: [task({ operation_id: `${chatId}-turn`, kind: "project_chat", status })],
+  });
+  const watcher = (chat_id, status, wakes_chat = true) => ({
+    watcher_id: `${chat_id}-${status}`,
+    chat_id,
+    status,
+    wakes_chat,
+  });
+  const wake = chatWakeWatchers([
+    watcher("active", "active"),
+    watcher("degraded", "degraded"),
+    watcher("unread", "active"),
+    watcher("failed", "active"),
+    watcher("running", "active"),
+    watcher("completed", "completed"),
+    watcher("stopped", "stopped"),
+    watcher("loop", "active", false),
+  ]);
+  const groups = groupConversationAgents(
+    [
+      conversation("active"),
+      conversation("degraded"),
+      conversation("unread"),
+      conversation("failed", "failed"),
+      conversation("running", "running"),
+      conversation("completed"),
+      conversation("stopped"),
+      conversation("loop"),
+    ],
+    new Set(["unread"]),
+    "",
+    [],
+    wake,
+  );
+  const ids = (group) => groups[group].map((row) => row.conversation.chatId);
+  assert.deepEqual(ids("waiting"), ["active", "degraded"]);
+  assert.deepEqual(ids("new_reply"), ["unread"]);
+  assert.deepEqual(ids("failed"), ["failed"]);
+  assert.deepEqual(ids("working"), ["running"]);
+  assert.deepEqual(ids("done"), ["completed", "stopped", "loop"]);
+  assert.equal(agentBoardColumn("waiting"), "working");
 });
 
 test("agent search matches every word against what the card already holds", () => {

@@ -50,7 +50,7 @@ test("the menu offers the Fast switch only when the shown model supports it", ()
   }
 });
 
-test("a chat sends Fast only while the shown model supports it", () => {
+test("a chat drops Fast only for a model its catalog says cannot take it", () => {
   for (const [supported, fast, sent] of [
     [true, true, true],
     [false, true, false],
@@ -60,7 +60,8 @@ test("a chat sends Fast only while the shown model supports it", () => {
     assert.equal(runnableConfig(source(supported), config, "").fast, sent);
   }
   const config = { provider: "test", model: "fast", reasoning: "low", fast: true, run_on: "local" };
-  assert.equal(runnableConfig(null, config, "").fast, false);
+  assert.equal(runnableConfig(null, config, "").fast, true);
+  assert.equal(runnableConfig(source(true), { ...config, model: "" }, "").fast, true);
 });
 
 test("the agent chip shows a bolt only while fast is on, and the picker has no Fast field", () => {

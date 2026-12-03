@@ -539,6 +539,7 @@ function PlanActions({
           className="button"
           type="button"
           disabled={runHereDisabled}
+          title="Runs with this chat's agent. The agent picked above applies only to Start."
           aria-busy={busy === "run_here" || undefined}
           onClick={() => onTap("run_here")}
         >

@@ -221,7 +221,6 @@ class WorkExperimentStart:
     model: str | None
     reasoning: str | None
     authorized_by: AuthorizedHuman
-    fast: bool | None = None
 
 
 WorkExperimentCardRaiser = Callable[["AgentTaskExecution"], None]

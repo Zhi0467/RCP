@@ -245,7 +245,6 @@ def _start_experiment(
                 provider=overrides.provider,
                 model=overrides.model,
                 reasoning=overrides.reasoning,
-                fast=overrides.fast if "fast" in overrides.model_fields_set else None,
                 authorized_by=human,
             ),
         )
@@ -286,7 +285,6 @@ def _start_auto_research(
                 provider=overrides.provider,
                 model=overrides.model,
                 reasoning=overrides.reasoning,
-                fast=overrides.fast if "fast" in overrides.model_fields_set else None,
             ),
             authorized_by=human,
         )
@@ -359,9 +357,25 @@ def _live_state(
         return None
     except (StateUnavailable, OSError) as exc:
         raise _NotNow(503, str(exc)) from exc
-    if card_sha256(card["action"], pinned) != card["pinned_sha256"]:
+    if card_sha256(card["action"], pinned) != card["pinned_sha256"] and not _only_decided_since(
+        card["pinned"], pinned
+    ):
         return None
     return state, pinned
+
+
+def _only_decided_since(raised: dict[str, Any], live: dict[str, Any]) -> bool:
+    """A plan card's governing Decisions were only decided since it was raised.
+
+    Deciding what blocked the run is how a member readies it, so it never stales the card.
+    """
+    if "governing" not in raised or {**raised, "governing": None} != {**live, "governing": None}:
+        return False
+    before, after = raised["governing"], live["governing"]
+    return len(before) == len(after) and all(
+        old[0] == new[0] and old[1] in (None, new[1])
+        for old, new in zip(before, after, strict=True)
+    )
 
 
 def _resolve(

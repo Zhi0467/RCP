@@ -307,8 +307,8 @@ message sends it as message text, never as artifact context
 ([sending](#sending-threads-to-an-agent)).
 
 The preview has no keyboard Comment button. Every Paper file takes whole-file
-comments. At phone width a tap picks an HTML element and a long-press drag draws
-an area. An HTML page runs scripts written by any member or the Coach in each
+comments. A click or tap picks an HTML element, and on touch a long-press drag
+draws an area. An HTML page runs scripts written by any member or the Coach in each
 viewer's browser under the sandbox rules, and its quotes come from the page
 itself.
 
@@ -782,7 +782,7 @@ Live relay is one-way.
 An inline artifact opens with comment mode off, so the page takes its own
 clicks and drags; a hairline marks its edge. Comment turns comment mode on and
 dashes the edge, and Done hands the page back. Readers can select with a
-mouse or pen; a click or tap picks an element, and at phone width a long-press
+mouse or pen; a click or tap picks an element, and on touch a long-press
 drag draws an area. Comment saves a [shared thread](#shared-comments) drawn on the shown
 version, and its pin shows inline and in the expanded viewer. The composer can
 send open threads of one artifact of this chat as artifact context.

@@ -950,6 +950,14 @@ class GraphSyncRequest(BaseModel):
     added_edges: list[NewEdge] = Field(default_factory=list)
     removed_edge_ids: list[str] = Field(default_factory=list)
 
+    @property
+    def pinned_revision(self) -> int | None:
+        """Proposal, edge, removal, and ontology edits pin the draft's revision; node edits carry their own."""
+        pinned = any(
+            (self.proposals, self.removed_node_ids, self.added_edges, self.removed_edge_ids)
+        )
+        return self.base_revision if pinned or self.ontology is not None else None
+
     @model_validator(mode="after")
     def require_unique_targets(self) -> GraphSyncRequest:
         for label, values in (
@@ -2399,7 +2407,7 @@ class ProjectService:
                 state,
                 active_control_node_ids=active_control_node_ids,
             ),
-            expected_revision=request.base_revision,
+            expected_revision=request.pinned_revision,
             authorized_by=authorized_by,
         )
 
@@ -2434,7 +2442,7 @@ class ProjectService:
                     state,
                     active_control_node_ids=active_control_node_ids,
                 ),
-                expected_revision=request.base_revision,
+                expected_revision=request.pinned_revision,
                 authorized_by=authorized_by,
             )
         except ValueError as exc:

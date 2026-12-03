@@ -279,6 +279,23 @@ class ProposalNodeUpdate(NodeUpdate):
         return self
 
 
+class ProposalDecisionChoiceUpdate(_StrictModel):
+    """A choice the member made in chat, recorded for their one-tap confirmation."""
+
+    id: str
+    changes: dict[str, Any] = Field(
+        description="Exactly selected_option (one of the Decision's options) and status 'decided'."
+    )
+
+    @model_validator(mode="after")
+    def validate_choice_shape(self) -> ProposalDecisionChoiceUpdate:
+        if set(self.changes) != {"selected_option", "status"} or self.changes["status"] != (
+            "decided"
+        ):
+            raise ValueError("A Decision choice changes exactly selected_option and status.")
+        return self
+
+
 class ProposalContentNodeUpdate(_StrictModel):
     id: str
     changes: dict[str, Any]
@@ -293,7 +310,9 @@ class ProposalContentNodeUpdate(_StrictModel):
 class ProposalUpdateNodesOperation(_StrictModel):
     op: Literal["update_nodes"]
     intent: Literal["status_change"]
-    nodes: list[ProposalNodeUpdate] = Field(min_length=1, max_length=1)
+    nodes: list[ProposalNodeUpdate | ProposalDecisionChoiceUpdate] = Field(
+        min_length=1, max_length=1
+    )
 
 
 class ProposalStandingChangeOperation(_StrictModel):

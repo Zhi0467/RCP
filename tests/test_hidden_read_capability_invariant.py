@@ -12,7 +12,6 @@ from typing import get_args
 
 import pytest
 
-from rcp.agents.hidden_read import HIDDEN_READ_ENV_DENY_LIST
 from rcp.agents.staged_hidden_read import clean_environment
 from rcp.agents.write_scope import ProjectWriteScope, WritableRepositoryRoot
 from rcp.core.models import HiddenReadScope, HiddenReadStatus
@@ -156,7 +155,7 @@ def test_hidden_read_only_adds_denies(provider, capability, browser_enabled, tmp
         hidden_directories=("/secrets/folder",),
         hidden_files=("/secrets/private-key",),
         hidden_globs=("/secrets/database*",),
-        env_deny_list=HIDDEN_READ_ENV_DENY_LIST,
+        env_deny_list=("CLAUDE_CODE_OAUTH_TOKEN",),
     )
     assert clean_environment(empty.model_dump(), environment) == environment
     assert clean_environment(populated.model_dump(), environment) == {
@@ -167,7 +166,6 @@ def test_hidden_read_only_adds_denies(provider, capability, browser_enabled, tmp
         )
     }
     assert "LAB_DATA_ROOT" in clean_environment(populated.model_dump(), environment)
-    assert "CLAUDE_CODE_OAUTH_TOKEN" not in clean_environment(populated.model_dump(), environment)
     write_scope = None
     if capability in {"work_auto", "orchestrate"}:
         write_scope = ProjectWriteScope.create(

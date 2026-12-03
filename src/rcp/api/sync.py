@@ -78,6 +78,7 @@ def sync_graph(
         with project_write_admission(project_id, request) as canonical_project_id:
             service = get_graph_service(catalog, canonical_project_id, branch_id, write=True)
             target = service.history.graph_target
+            remote = service.history.workspace.remote
             require_graph_edit_admission(store, canonical_project_id, target)
             transition = service.sync_graph_transition(
                 body,
@@ -106,6 +107,8 @@ def sync_graph(
                     reconcile_operational=True,
                 )
             )
+        if transition is not None and not remote:
+            project_display_cache.rebuild_cached_snapshot(canonical_project_id)
         watcher_delivery.evaluate_graph_wake_boundary(
             canonical_project_id,
             state,

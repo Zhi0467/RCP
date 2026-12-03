@@ -251,6 +251,22 @@ def test_a_changed_governing_link_makes_the_card_stale(plan, monkeypatch, choice
     assert _experiment_loops(plan) == []
 
 
+def test_deciding_an_undecided_governing_decision_keeps_the_card_startable(plan, monkeypatch):
+    from rcp.api import experiments
+    from rcp.runs import approval_cards
+
+    links = [(("dec/schedule", None),)]
+    monkeypatch.setattr(approval_cards, "governing_links", lambda _state, _node_id: links[0])
+    monkeypatch.setattr(experiments, "governing_links", lambda _state, _node_id: links[0])
+    card = _plan_card(plan)
+    links[0] = (("dec/schedule", "cosine"),)
+
+    started = _start(plan, card)
+
+    assert started.json()["outcome"] == "approved", started.text
+    wait_for_task(plan.store, plan.store.episode(started_episode(plan, card)).root_operation_id)
+
+
 def test_startup_raises_a_card_a_crash_lost_once(plan):
     _crash_before_card(plan, "lost")
     assert _cards(plan, "shared-chat") == []
@@ -1066,7 +1082,7 @@ def test_auto_research_card_starts_edited_plan_and_repeated_tap_starts_nothing(p
     monkeypatch.setattr(
         "rcp.api.work_episodes.require_auto_research_provider_ready", lambda *_args, **_kw: None
     )
-    started = _start_auto_card(plan, card, fast=True)
+    started = _start_auto_card(plan, card)
     assert started.status_code == 200, started.text
     assert started.json()["outcome"] == "approved"
     (episode,) = plan.store.episodes(plan.project_id, limit=None)
@@ -1080,8 +1096,8 @@ def test_auto_research_card_starts_edited_plan_and_repeated_tap_starts_nothing(p
     )
     assert root.request["started_from_operation_id"] == card["operation_id"]
     assert root.request["code_worktree"] is False
-    assert root.request["fast"] is True
-    assert _start_auto_card(plan, card, fast=True).json()["detail"] == {"code": "card_taken"}
+    assert root.request["fast"] is False
+    assert _start_auto_card(plan, card).json()["detail"] == {"code": "card_taken"}
     assert len(plan.store.episodes(plan.project_id, limit=None)) == 1
     wait_for_task(plan.store, root.operation_id)
 
@@ -1264,7 +1280,7 @@ def test_a_start_with_a_picked_profile_launches_and_reports_that_profile(plan, m
     )
     card = _plan_card(plan)
 
-    started = _start(plan, card, provider="codex", model="gpt-picked", reasoning="high", fast=True)
+    started = _start(plan, card, provider="codex", model="gpt-picked", reasoning="high")
 
     assert started.status_code == 200, started.text
     assert started.json()["outcome"] == "approved", started.text
@@ -1272,7 +1288,7 @@ def test_a_start_with_a_picked_profile_launches_and_reports_that_profile(plan, m
     root = plan.store.agent_task(episode.root_operation_id)
     launched = tuple(root.request[key] for key in ("provider", "model", "reasoning"))
     assert launched == ("codex", "gpt-picked", "high")
-    assert root.request["fast"] is True
+    assert root.request["fast"] is False
     reported = started.json()["result"]["started"]
     assert tuple(reported[key] for key in ("provider", "model", "reasoning")) == launched
     wait_for_task(plan.store, root.operation_id)
@@ -1402,8 +1418,7 @@ def test_a_plan_budget_past_the_start_maximum_is_a_correction(plan):
     assert problem is not None and problem.startswith("plans/huge.json:")
 
 
-@pytest.mark.parametrize("plan_fast", [None, False, True])
-def test_plan_card_keeps_explicit_fast_or_inherits_turn(plan, plan_fast):
+def test_a_plan_card_from_a_fast_turn_carries_no_fast(plan):
     from rcp.plan_folder import PlanFile
     from rcp.runs.work_experiment_commands import record_plan_card
 
@@ -1420,20 +1435,7 @@ def test_plan_card_keeps_explicit_fast_or_inherits_turn(plan, plan_fast):
         "goal": "Compare warmup",
         "invocation_limit": 2,
     }
-    if plan_fast is not None:
-        data["fast"] = plan_fast
     assert record_plan_card(execution, "fast", PlanFile.model_validate(data)) is None
     _land(plan, execution)
     (card,) = _cards(plan, "shared-chat")
-    assert card["card"]["action"].get("fast", False) is (True if plan_fast is None else plan_fast)
-
-
-def test_saving_and_parking_a_plan_turns_fast_on_and_off(plan):
-    card = _plan_card(plan)
-    saved = _tap(plan, card, "save", start="Fast first.", fast=True)
-    assert saved.json()["outcome"] == "saved", saved.text
-    shown = _reread(plan, card)
-    assert shown["card"]["action"]["fast"] is True
-    parked = _tap(plan, shown, "park", start="Then slow.", fast=False)
-    assert parked.json()["outcome"] == "parked", parked.text
-    assert _reread(plan, card)["card"]["action"].get("fast", False) is False
+    assert "fast" not in card["card"]["action"]

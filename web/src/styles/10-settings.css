@@ -1344,16 +1344,16 @@ button.agent-provider-label {
 .agent-card:has(.agent-row-menu-list) {
   z-index: 3;
 }
-.agent-row:hover [role="option"] time,
-.agent-row:focus-within [role="option"] time,
-.agent-row.menu-open [role="option"] time {
+.agent-row:hover [role="option"] :is(time, .agent-row-waiting),
+.agent-row:focus-within [role="option"] :is(time, .agent-row-waiting),
+.agent-row.menu-open [role="option"] :is(time, .agent-row-waiting) {
   visibility: hidden;
 }
 @media (hover: none) {
   .agent-row-menu-button {
     opacity: 1;
   }
-  .agent-row [role="option"] time {
+  .agent-row [role="option"] :is(time, .agent-row-waiting) {
     visibility: hidden;
   }
 }
@@ -1455,6 +1455,14 @@ button.agent-provider-label {
 .conversation-list [role="option"] time {
   color: var(--muted);
   font-size: var(--type-2xs);
+  white-space: nowrap;
+}
+.agent-row-waiting {
+  align-items: center;
+  color: var(--agent-working);
+  display: inline-flex;
+  font-size: var(--type-2xs);
+  gap: 3px;
   white-space: nowrap;
 }
 .agent-list-tools {

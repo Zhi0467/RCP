@@ -98,7 +98,6 @@ class WorkAutoResearchStart:
     provider: str | None
     model: str | None
     reasoning: str | None
-    fast: bool | None = None
 
 
 class WorkEpisodeControls(Protocol):

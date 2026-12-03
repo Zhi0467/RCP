@@ -12,7 +12,6 @@ from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
-from rcp.agents.provider_environment import LOGIN_HOMES
 from rcp.agents.staged_hidden_read import glob_path_regex, host_facts
 from rcp.agents.staged_hidden_read import probe_hidden_read_wrapper as probe_hidden_read_wrapper
 from rcp.agents.write_scope import RegisteredRepositoryRoot, installed_server_storage
@@ -28,7 +27,7 @@ from rcp.limits import (
     HIDDEN_READ_PATH_MAX_LENGTH,
     HIDDEN_READ_READINESS_TTL_SECONDS,
 )
-from rcp.providers import PROVIDER_IDS, AgentCapability, ProviderId, profile_for
+from rcp.providers import AgentCapability, ProviderId, profile_for
 from rcp.rcp_home import command_socket_directory
 from rcp.transport.run_stage import RemoteRunStage
 from rcp.transport.ssh import control_directory_candidate
@@ -36,9 +35,7 @@ from rcp.transport.ssh import control_directory_candidate
 if TYPE_CHECKING:
     from rcp.storage.models import SpaceMachineRecord
 
-# Only the provider sign-in RCP itself exports; a lab's own tokens, cloud and
-# package-index settings reach tool calls unchanged.
-HIDDEN_READ_ENV_DENY_LIST = ("CLAUDE_CODE_OAUTH_TOKEN",)
+HIDDEN_READ_ENV_DENY_LIST: tuple[str, ...] = ()
 # Command-mailbox credentials are explicit command arguments, not environment variables.
 WEBKIT_READ_DENY_PATHS = tuple(
     f"~/Library/{directory}/{bundle}{suffix}"
@@ -86,39 +83,17 @@ def hidden_read_defaults(
     home: str,
     app_data_dir: str | None,
     credential_roots: tuple[str, ...],
-    provider_login_files: tuple[str, ...],
     control_socket_dir: str | None,
-    login_home_credentials: tuple[str, ...] = (),
 ) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
-    """Credential roots name provider stores, never a deploy-key parent.
+    """RCP's own secrets, never a deploy-key parent or a provider sign-in.
 
-    `login_home_credentials` are globs relative to the added-login homes roots.
-    A provider whose process reads its own home hides only these; for every
-    other provider the roots are hidden whole.
+    Provider sign-ins stay readable so an agent's shell can run any signed-in
+    provider CLI on the member's behalf.
     """
     directories = list(credential_roots)
     directories.append(home + "/" + HIDDEN_READ_WRAPPER_ROOT)
-    directories.append(home + "/.config/rcp/logins")
-    files = [*provider_login_files, home + "/.config/rcp/claude-setup-token"]
-    globs = []
-    login_homes = [home + "/.rcp/" + LOGIN_HOMES]
-    if app_data_dir:
-        login_homes.append(app_data_dir + "/" + LOGIN_HOMES)
-    if login_home_credentials:
-        owners = {pattern.split("/", 1)[0] for pattern in login_home_credentials}
-        globs.extend(
-            glob.escape(root) + "/" + pattern
-            for root in login_homes
-            for pattern in login_home_credentials
-        )
-        directories.extend(
-            root + "/" + provider
-            for root in login_homes
-            for provider in PROVIDER_IDS
-            if provider not in owners
-        )
-    else:
-        directories.extend(login_homes)
+    files: list[str] = []
+    globs: list[str] = []
     for path in WEBKIT_READ_DENY_PATHS:
         (files if path.endswith(".binarycookies") else directories).append(home + path[1:])
     if control_socket_dir:
@@ -126,9 +101,6 @@ def hidden_read_defaults(
     if app_data_dir:
         # Globs vary only their last component, so a Linux wrapper can hide
         # future matches too; wholly secret trees are plain directories.
-        # Each provider's credential namespace and the command-mailbox checkpoints,
-        # never the Git identities beside them.
-        directories.extend(app_data_dir + "/providers/" + provider for provider in PROVIDER_IDS)
         directories.extend(
             (
                 app_data_dir + "/providers/command-mailboxes",
@@ -315,15 +287,7 @@ def resolve_machine_hidden_read_scope(
         home=home,
         app_data_dir=data_dir,
         credential_roots=(),
-        provider_login_files=tuple(facts["provider_login_files"]),
         control_socket_dir=str(control_directory_candidate()) if remote_stage is None else None,
-        # A wildcard keeps a home added after this launch covered.
-        login_home_credentials=tuple(
-            f"{provider}/**/{glob.escape(name)}"
-            for name in profile_for(provider).login_home_credentials
-        )
-        if "glob_rules" not in profile_for(provider).hidden_read_gaps
-        else (),
     )
     if data_dir and remote_stage is None:
         storage = installed_server_storage(Path(data_dir))

@@ -249,7 +249,10 @@ def _plan_worktree(
 def _require_episode_git(store: AppStore, host: str) -> None:
     facts = worktree_command(store, host=host, operation="git_version")
     if not facts["supported"]:
-        raise ValueError("episode_isolation_git_version")
+        found, required = (".".join(map(str, facts[key])) for key in ("version", "required"))
+        raise conversation_worktree.WorktreeValidationError(
+            "episode_isolation_git_version", f"found {found}, needs {required}"
+        )
 
 
 def plan_episode_worktree(

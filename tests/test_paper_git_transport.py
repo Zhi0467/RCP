@@ -42,7 +42,6 @@ def test_transport_hidden_and_write_protected(tmp_path: Path, folder: str):
         home=str(tmp_path),
         app_data_dir=str(data),
         credential_roots=(),
-        provider_login_files=(),
         control_socket_dir=None,
     )
     assert str(data / "paper-git") in directories

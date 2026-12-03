@@ -436,7 +436,9 @@ def test_sync_with_several_staged_actions_spends_exactly_one_revision(
     assert len(committed.ops) == 4
 
 
-def test_sync_preview_rejects_a_stale_head_without_writing(manifest, tmp_path: Path) -> None:
+def test_sync_preview_rejects_an_edit_to_a_node_that_moved_without_writing(
+    manifest, tmp_path: Path
+) -> None:
     app, client, project_id = _seeded_api(manifest, tmp_path)
     service = app.state.service
     before = service.history.state()
@@ -472,7 +474,7 @@ def test_sync_preview_rejects_a_stale_head_without_writing(manifest, tmp_path: P
     )
 
     assert response.status_code == 409
-    assert "moved from revision" in response.json()["detail"]
+    assert question.id in response.json()["detail"]
     assert len(service.history.load_patches()) == committed_patch_count
 
 
