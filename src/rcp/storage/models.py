@@ -3776,8 +3776,9 @@ class ProviderLoginStateRecord(BaseModel):
 class ProviderReadinessSnapshotRecord(BaseModel):
     """The last credential-touching readiness answer for one exact executable version.
 
-    Reused until the executable or its version changes or a human asks for a
-    re-probe, so a service restart starts no process that reads the login.
+    Reused until the executable, its version, or RCP's version changes or a human
+    asks for a re-probe, so a service restart starts no process that reads the
+    login. `version` holds both versions.
     """
 
     model_config = ConfigDict(extra="forbid")

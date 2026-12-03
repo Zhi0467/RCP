@@ -26,6 +26,7 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, Field, model_validator
 
+import rcp
 from rcp.agents.credential_gate import ProviderCredentialGate, remaining_startup_hold
 from rcp.agents.failure_kinds import AgentFailureKind, transport_failure
 from rcp.agents.git_access import ProviderGitAccess
@@ -703,6 +704,11 @@ class ProviderReadinessSnapshots(Protocol):
     ) -> None: ...
 
 
+def _snapshot_version(cli_version: str) -> str:
+    """A stored readiness answer holds only for the CLI and RCP versions that produced it."""
+    return f"{cli_version} rcp {rcp.__version__}"
+
+
 def _utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -1219,7 +1225,7 @@ class AgentLauncher:
         path_state: ProviderPathState = "resolved" if recorded else "unconfigured"
         if not refresh and version is not None and self.readiness_snapshots is not None:
             snapshot = self.readiness_snapshots.provider_readiness_snapshot(login, candidate)
-            if snapshot is not None and snapshot.version == version:
+            if snapshot is not None and snapshot.version == _snapshot_version(version):
                 stored = ProviderReadiness.model_validate_json(snapshot.readiness_json)
                 return stored.model_copy(
                     update={"version": version, "binary_path": candidate, "path_state": path_state}
@@ -1317,7 +1323,7 @@ class AgentLauncher:
                     machine_id=login.machine_id,
                     login_id=login.login_id,
                     binary=candidate,
-                    version=version,
+                    version=_snapshot_version(version),
                     readiness_json=result.model_dump_json(),
                     probed_at=_utc_now(),
                 ),
