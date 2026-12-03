@@ -48,6 +48,7 @@ from rcp.control import ExperimentNode, experiment_node
 from rcp.core.models import CLOSED_EXPERIMENT_STATUSES, AuthorizedHuman, GraphState
 from rcp.core.transition_models import GraphHeadRef, GraphTargetRef
 from rcp.digest import digest_counts
+from rcp.episode_health import episode_report_stalled
 from rcp.history import ProjectIdentityConflict
 from rcp.history.branches import BranchHistoryManager
 from rcp.history.store import GRAPH_HISTORY_DIRECTORY, graph_history_cache
@@ -645,6 +646,10 @@ def space_run_entries(
     )
     for snapshot in auto_research_snapshots:
         episode = snapshot.episode
+        if episode.status == "wrapping_up" and (stored := store.episode(episode.episode_id)):
+            snapshot = snapshot.model_copy(
+                update={"report_stalled": episode_report_stalled(store, stored)}
+            )
         record = records[episode.project_id]
         entry = _space_auto_research_run(
             snapshot,

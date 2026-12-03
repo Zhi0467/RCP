@@ -41,6 +41,7 @@ import {
   setThreadSchedulePaused,
   threadTasksPath,
 } from "../src/agents/agentThreadsApi.ts";
+import { settledLabel } from "../src/agents/taskCardModel.ts";
 import { ApiError } from "../src/core/api.ts";
 import { turnFromHash } from "../src/core/graphTarget.ts";
 
@@ -530,7 +531,19 @@ test("a settled asked card reads its stored outcome, including why its Proposal 
   const reason = "Writes to this project are paused";
   assert.ok(settled({ outcome: "declined", rejected: false, reason }).includes(reason));
   assert.ok(settled({ outcome: "failed", reason }).includes(reason));
+  assert.ok(settled({ outcome: "stale", reason }).includes(reason));
   assert.ok(!settled({ outcome: "declined", rejected: true }).includes(reason));
+});
+
+test("a stale card names its reason when it has one", () => {
+  const reason = "The Proposal changed";
+  assert.ok(settledLabel({ outcome: "stale", reason }).includes(reason));
+  assert.equal(
+    settledLabel({ outcome: "stale" }),
+    settledLabel({ outcome: "stale", reason: null }),
+  );
+  assert.notEqual(settledLabel({ outcome: "stale" }), settledLabel({ outcome: "stale", reason }));
+  assert.ok(settledLabel({ outcome: "failed", reason }).includes(reason));
 });
 
 test("a thread reads only its own cards, and a failed read is null", async () => {
@@ -603,6 +616,12 @@ test("a Proposal decision posts to its encoded route and sorts refusals", async 
   };
   const outcome = (status, detail) =>
     decideProposalCard("p", "pr", "rejected", answer(refuse(status, detail)));
+  for (const status of ["approved", "rejected"])
+    assert.deepEqual(await outcome(409, { code: "proposal_decided", status }), {
+      outcome: "already",
+      status,
+    });
+  assert.deepEqual(await outcome(409, { code: "proposal_stale" }), { outcome: "gone" });
   assert.deepEqual(await outcome(409, { code: "proposal_not_pending" }), { outcome: "gone" });
   assert.deepEqual(await outcome(409, { code: "graph_changed" }), { outcome: "retry" });
   assert.deepEqual(await outcome(503, undefined), { outcome: "retry" });

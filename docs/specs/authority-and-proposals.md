@@ -312,9 +312,12 @@ to a thread. It reads live main and decides only a pending, non-stale Proposal,
 fenced at the revision it read. No presented hash is needed: a Proposal's content
 never changes under its id, and staleness is rechecked at that revision. The
 recorded reason is "Approved from an approval card" or "Declined from an approval
-card". A Proposal that another tap or the Inbox decided first, including one that
-moved the graph mid-decide, answers `proposal_not_pending`; any other moved graph
-answers `graph_changed`. A tap starts no agent turn. Graph watchers armed on the
+card". A Proposal that another tap, the Inbox or a withdrawal ended first answers
+`proposal_decided` with its `status`; a pending one that went stale answers
+`proposal_stale`. When another write moves the graph mid-decide and the Proposal is
+still pending and fresh at the new head, the decision rechecks and syncs again there,
+up to `PROPOSAL_DECISION_ATTEMPTS`; only a graph that keeps moving answers
+`graph_changed`. A tap starts no agent turn. Graph watchers armed on the
 Proposal fire as after any human Sync.
 Proposals raised by a Space turn, a node chat, an Experiment or a scheduled
 consolidation get no derived card, because no member project thread raised them;
@@ -389,7 +392,9 @@ handler with its normal write admission. Direct Python calls enter the transfer
 fence and Experiment lock only when the handler does not acquire them itself.
 A tap settles `stale` only when the live pins no longer
 match, their target is gone, or the merge handler reports changed heads; it
-executes nothing and uses the card up. A presented hash the card no longer
+executes nothing and uses the card up. The stale result carries a `reason` that
+names what changed (the gone or already-decided target, the governing Decision that
+moved, or the merge branch) and what to do; rows settled before it have none. A presented hash the card no longer
 carries claims nothing and returns `409 plan_revised`, for every decision, so a
 tap on a plan the agent or another tab revised leaves the card open. A Proposal card decides through the Inbox's own Sync
 (`sync_graph`) on the Proposal's graph, main or its branch, so a branch Proposal
@@ -400,7 +405,9 @@ That, a closed admission, an
 unavailable writer or base, or a handler `503` releases the claim and returns
 `409` (`graph_changed` for the moved graph) or `503`, so the member can tap
 again and that tap rechecks the pins. A refusal settles `failed` with the
-handler's own reason, including Patch rejection and halted replay. An approved
+handler's own reason, including Patch rejection and halted replay; a bare refusal
+code becomes its sentence, and an unexpected error names the request id the server
+log records. An approved
 result names the `episode_id` or `operation_id` the action created. A card
 expires after `APPROVAL_CARD_TTL_HOURS` or when its thread closes. The first tap
 on an expired card in a live thread returns `expired`; a tap in a closed or

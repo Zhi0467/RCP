@@ -756,6 +756,20 @@ def test_project_ownership_and_mode_filtered_lists_fail_closed(tmp_path) -> None
             id="report-running",
         ),
         pytest.param(
+            {"wrapup_state": "pending", "report_stalled": True},
+            {},
+            False,
+            ("needs_action", "review", None, "report_stalled"),
+            id="report-stalled",
+        ),
+        pytest.param(
+            {"wrapup_state": "pending", "report_stalled": True},
+            {"status": "failed"},
+            True,
+            ("wrapping_up", "wait", None, None),
+            id="report-stalled-behind-scheduled-recovery",
+        ),
+        pytest.param(
             {"status": "wrapping_up", "ending": "exhausted"},
             {},
             False,
@@ -909,6 +923,7 @@ def test_the_projection_decides_lifecycle_state_so_no_surface_has_to(
         recovery=SimpleNamespace(status="pending") if recovering else None,
         report_login_blocked=episode_fields.get("report_login_blocked", False),
         has_report=episode_fields.get("wrapup_state") == "ready",
+        report_stalled=episode_fields.get("report_stalled", False),
     )
     assert result == expected
     if record.ending is not None:
@@ -1011,6 +1026,40 @@ def test_report_account_login_state_blocks_the_serialized_wrapup(tmp_path) -> No
         "wait",
         "sign_in",
     )
+
+
+def test_a_wrapup_with_no_live_task_past_the_settle_bound_needs_action(
+    tmp_path, monkeypatch
+) -> None:
+    from datetime import datetime, timedelta
+
+    from rcp.episode_health import load_episode_health
+    from rcp.limits import EPISODE_REPORT_STALL_SECONDS
+
+    store = AppStore(tmp_path / "rcp.sqlite3")
+    _project(store)
+    episode, root = _auto_episode(store, "stalled-report")
+    report_id, _attempt = _begin_report(store, episode, root, ending="completed")
+    later = datetime.fromisoformat(store.now()) + timedelta(
+        seconds=EPISODE_REPORT_STALL_SECONDS + 1
+    )
+
+    def health() -> tuple[str, str, str | None, str | None]:
+        stored = store.episode(episode.episode_id)
+        assert stored is not None
+        return load_episode_health(store, [stored])[episode.episode_id]
+
+    monkeypatch.setattr(store, "now", lambda: later.isoformat())
+    assert health() == ("wrapping_up", "wait", None, None)
+
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE graph_runs SET status = 'interrupted' WHERE operation_id = ?", (report_id,)
+        )
+    assert health() == ("needs_action", "review", None, "report_stalled")
+
+    monkeypatch.undo()
+    assert health() == ("wrapping_up", "wait", None, None)
 
 
 def test_report_account_without_its_managed_token_blocks_the_serialized_wrapup(tmp_path) -> None:

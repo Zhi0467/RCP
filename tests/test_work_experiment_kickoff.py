@@ -441,7 +441,8 @@ def test_park_after_a_pin_change_settles_the_card_stale(plan, monkeypatch):
 
     assert _tap(plan, card, "park", start="Member text.").json()["outcome"] == "stale"
     settled = _reread(plan, card)["card"]
-    assert (settled["result"], settled["shelved_at"]) == ({"outcome": "stale"}, None)
+    assert (settled["result"]["outcome"], settled["shelved_at"]) == ("stale", None)
+    assert settled["result"]["reason"]
 
 
 def test_a_parked_card_outlives_its_expiry_in_a_shared_chat(plan):

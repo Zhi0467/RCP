@@ -796,7 +796,8 @@ def test_merge_episode_card_rechecks_heads_under_admission(
         json={"decision": "approve", "pinned_sha256": card["pinned_sha256"]},
     )
     assert response.status_code == 200
-    assert response.json() == {"outcome": "stale"}
+    assert response.json()["outcome"] == "stale"
+    assert response.json()["reason"]
     assert admissions == [harness.project_id]
     assert harness.branch.merge_receipts() == []
     assert (
@@ -874,8 +875,7 @@ def test_usage_names_every_action_field_and_outcome():
 @pytest.mark.parametrize(
     ("raised", "expected"),
     [
-        ({"code": "merge_heads_changed"}, {"outcome": "stale"}),
-        ({"code": "branch_name_taken"}, {"outcome": "failed", "reason": "branch_name_taken"}),
+        ({"code": "unknown_code"}, {"outcome": "failed", "reason": "unknown_code"}),
         ({"code": "x", "message": "why"}, {"outcome": "failed", "reason": "why"}),
         ("plain", {"outcome": "failed", "reason": "plain"}),
         (503, None),
@@ -903,6 +903,55 @@ def test_handler_outcomes_map_to_card_results(raised, expected):
             _run(execute, "request")
     else:
         assert _run(execute, "request") == expected
+
+
+@pytest.mark.parametrize(
+    "raised", [{"code": "merge_heads_changed"}, {"code": "branch_name_taken"}, RuntimeError()]
+)
+def test_a_stale_or_failed_card_always_says_why(raised):
+    from fastapi import HTTPException
+
+    from rcp.api.approval_cards import _run
+
+    def execute():
+        if isinstance(raised, Exception):
+            raise raised
+        raise HTTPException(status_code=409, detail=raised)
+
+    result = _run(execute, "request-7")
+    assert result["reason"] not in {"", "action failed", "branch_name_taken"}
+    if isinstance(raised, Exception):
+        assert "request-7" in result["reason"]
+
+
+def test_a_stale_reason_names_the_governing_decision_that_moved(questions_api):
+    from rcp.api.approval_cards import _moved_reason
+
+    app, _client, _store, project_id = questions_api
+    service = app.state.catalog.open(project_id)
+    append_agent_patch(
+        service,
+        [
+            {
+                "op": "create_nodes",
+                "nodes": [
+                    {
+                        "id": "dec/schedule",
+                        "type": "decision",
+                        "title": "Warmup schedule",
+                        "question": "Which schedule?",
+                        "options": ["linear", "cosine"],
+                    }
+                ],
+            }
+        ],
+    )
+    state = service.history.state()
+    raised = {"node_id": "exp/a", "governing": [["dec/other", None], ["dec/schedule", "linear"]]}
+    live = {"node_id": "exp/a", "governing": [["dec/other", "x"], ["dec/schedule", "cosine"]]}
+    assert "Warmup schedule" in _moved_reason(raised, live, state)
+    added = {**raised, "governing": [*raised["governing"], ["dec/new", None]]}
+    assert _moved_reason(raised, added, state) != _moved_reason(raised, raised, state)
 
 
 @pytest.mark.parametrize(
@@ -1290,7 +1339,7 @@ def test_a_proposal_card_decides_once(questions_api, decision):
     assert (proposal.status, proposal.resolved_by) == (decision, "human")
     again = _decide(client, project_id, "prop/raised/first", decision)
     assert again.status_code == 409
-    assert again.json()["detail"] == {"code": "proposal_not_pending"}
+    assert again.json()["detail"] == {"code": "proposal_decided", "status": decision}
 
 
 def test_a_recorded_decision_choice_shows_in_the_thread_and_its_approval_decides_it(
@@ -1369,12 +1418,18 @@ def test_a_double_tap_decides_once(questions_api):
         )
     assert sorted(response.status_code for response in responses) == [200, 409]
     refused = next(response for response in responses if response.status_code == 409)
-    assert refused.json()["detail"] == {"code": "proposal_not_pending"}
+    assert refused.json()["detail"] == {"code": "proposal_decided", "status": "approved"}
     assert service.history.state().revision == revision + 1
 
 
-@pytest.mark.parametrize("ending", ["withdraw", "stale"])
-def test_a_withdrawn_or_stale_proposal_is_not_pending(questions_api, ending):
+@pytest.mark.parametrize(
+    ("ending", "detail"),
+    [
+        ("withdraw", {"code": "proposal_decided", "status": "withdrawn"}),
+        ("stale", {"code": "proposal_stale"}),
+    ],
+)
+def test_a_withdrawn_or_stale_proposal_is_not_decided(questions_api, ending, detail):
     app, client, store, project_id = questions_api
     service = _raised_proposals(questions_api)
     write = _RACED_WRITES["withdraw"] if ending == "withdraw" else _RACED_WRITES["reword"]
@@ -1382,34 +1437,57 @@ def test_a_withdrawn_or_stale_proposal_is_not_pending(questions_api, ending):
     revision = service.history.state().revision
     response = _decide(client, project_id, PROPOSAL)
     assert response.status_code == 409
-    assert response.json()["detail"] == {"code": "proposal_not_pending"}
+    assert response.json()["detail"] == detail
     assert service.history.state().revision == revision
 
 
-@pytest.mark.parametrize(
-    ("write", "code"), [("unrelated", "graph_changed"), ("withdraw", "proposal_not_pending")]
-)
-def test_a_write_before_the_decision_lands_refuses_it(questions_api, monkeypatch, write, code):
+@pytest.mark.parametrize("write", ["unrelated", "withdraw"])
+def test_a_write_before_the_decision_lands_is_retried_unless_it_ends_the_proposal(
+    questions_api, monkeypatch, write
+):
     from rcp.api import approval_cards
 
     app, client, store, project_id = questions_api
     service = _raised_proposals(questions_api)
     sync = approval_cards._sync_proposal
     target = PROPOSAL if write == "withdraw" else "prop/raised/first"
-    before = service.history.state().proposals[target].status
+    raced_once = []
 
     def raced(*args):
-        append_agent_patch(service, _RACED_WRITES[write])
+        if not raced_once:
+            raced_once.append(append_agent_patch(service, _RACED_WRITES[write]))
         return sync(*args)
 
     monkeypatch.setattr(approval_cards, "_sync_proposal", raced)
     response = _decide(client, project_id, target)
+    status = service.history.state().proposals[target].status
+    if write == "unrelated":
+        assert response.json() == {"proposal_id": target, "status": "approved"}, response.text
+        assert status == "approved"
+        return
     assert response.status_code == 409
-    assert response.json()["detail"] == {"code": code}
-    assert service.history.state().proposals[target].status == (
-        "pending" if write == "unrelated" else "withdrawn"
-    )
-    assert before == "pending"
+    assert response.json()["detail"] == {"code": "proposal_decided", "status": "withdrawn"}
+    assert status == "withdrawn"
+
+
+def test_writes_that_keep_moving_the_graph_refuse_after_bounded_attempts(
+    questions_api, monkeypatch
+):
+    from rcp.api import approval_cards
+    from rcp.limits import PROPOSAL_DECISION_ATTEMPTS
+
+    app, client, store, project_id = questions_api
+    _raised_proposals(questions_api)
+    attempts = []
+
+    def moved(*args):
+        attempts.append(args)
+        raise approval_cards._NotNow(409, {"code": "graph_changed"})
+
+    monkeypatch.setattr(approval_cards, "_sync_proposal", moved)
+    response = _decide(client, project_id, "prop/raised/first")
+    assert response.json()["detail"] == {"code": "graph_changed"}
+    assert len(attempts) == PROPOSAL_DECISION_ATTEMPTS
 
 
 def test_a_decision_needs_admission_and_membership(questions_api, monkeypatch):
@@ -1720,6 +1798,8 @@ def test_a_branch_proposal_card_decides_it_on_its_branch(questions_api, monkeypa
         assert inbox.status_code == 200, inbox.text
     tapped = _tap(client, store, question.question_id)
     assert tapped.json()["outcome"] == ("stale" if decided_first else "approved"), tapped.text
+    if decided_first:
+        assert "rejected" in tapped.json()["reason"]
     expected = "rejected" if decided_first else "approved"
     assert branch.history.state().proposals[PROPOSAL].status == expected
     assert main.history.state().proposals[PROPOSAL].status == "pending"

@@ -1617,8 +1617,15 @@ transfer and would let the report lifecycle run again.
 
 The backend publishes one health, Runs section, recommended next step and exact
 controls from episode, task, Stop, budget, watcher, report and node state. The
-ending fence decides whether the episode is over. A terminal episode on a closed
-Experiment reads Completed even after human Stop, whose ending remains history.
+ending fence decides whether the episode is over. A waiting wrap-up shows
+Wrapping up until `EPISODE_REPORT_STALL_SECONDS` pass after the last change to
+the episode, its wrap-up or its report task with no queued, running or pausing
+task on the episode, report included, or on an Auto-research child Experiment.
+It then shows Needs action with `report_stalled` and Review, since the ending
+masks every turn control and the report has no manual Retry. A scheduled
+automatic recovery keeps it waiting; a sign-in block keeps its own reason. A
+terminal episode on a closed Experiment reads Completed even after human Stop,
+whose ending remains history.
 The browser neither rebuilds health from task rows nor suggests unavailable actions.
 
 Every run also carries one presentation,

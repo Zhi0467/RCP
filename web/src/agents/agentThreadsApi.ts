@@ -425,14 +425,16 @@ export function loadRunningList(request: Request = api): Promise<RunningList> {
 
 export type ProposalCardOutcome =
   | { outcome: "decided"; status: ProposalCardDecisionResult["status"] }
+  | { outcome: "already"; status: ProposalCardDecisionResult["status"] }
   | { outcome: "gone" }
   | { outcome: "retry" }
   | { outcome: "refused"; reason: string };
 
 /**
- * Decides a Proposal from its card, as the member. A Proposal no longer pending
- * redraws from a refetch, a moved graph or an unreachable backend asks for another
- * tap, and any other refusal shows the server's reason.
+ * Decides a Proposal from its card, as the member. A Proposal someone already
+ * decided names that outcome, a stale one redraws from a refetch, a moved graph or
+ * an unreachable backend asks for another tap, and any other refusal shows the
+ * server's reason.
  */
 export async function decideProposalCard(
   projectId: string,
@@ -453,7 +455,15 @@ export async function decideProposalCard(
       failure.code === "graph_changed"
     )
       return { outcome: "retry" };
-    if (failure.code === "proposal_not_pending") return { outcome: "gone" };
+    const status = failure.detail?.status;
+    if (failure.code === "proposal_decided" && (status === "approved" || status === "rejected"))
+      return { outcome: "already", status };
+    if (
+      failure.code === "proposal_decided" ||
+      failure.code === "proposal_stale" ||
+      failure.code === "proposal_not_pending"
+    )
+      return { outcome: "gone" };
     return { outcome: "refused", reason: failure.message };
   }
 }
