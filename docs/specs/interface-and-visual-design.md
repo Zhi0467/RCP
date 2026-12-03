@@ -425,9 +425,12 @@ New chats open at the bottom and follow new content.
 Each chat's place lasts for the page session only, as its bottom or an exact
 position above it, decided by distance from the bottom alone. A chat left at
 its bottom reopens at its bottom, below anything that arrived meanwhile. A
-scrolled-up chat reopens at its exact position despite later loads. A turn link
-wins over either. The place is saved on every scroll, as the view follows, and
-when the chat closes.
+scrolled-up chat reopens at its exact position once its transcript fills the
+view, or at its bottom when that position lies past it, and is never moved back
+there later. A turn link wins over either. Away from the bottom, the line at the
+top of the view stays put while content above it loads or resizes and while the
+view narrows or widens, such as when the side pane opens. The place is saved on
+every scroll, as the view follows, and when the chat closes.
 Every agent window transcript, including chats, threads, and the Paper coach,
 shows a round Jump to latest arrow centered above the composer edge once the
 reader is more than one viewport above the bottom. It fades in and out, is a

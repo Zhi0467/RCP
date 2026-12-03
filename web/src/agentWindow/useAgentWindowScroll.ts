@@ -36,6 +36,29 @@ function chatScrollObservation(element: HTMLElement, previousTop: number) {
   };
 }
 
+interface ReadingAnchor {
+  element: Element;
+  top: number;
+}
+
+/**
+ * The innermost element at the top edge of the view, and how far below that edge it
+ * starts. The scroller's own anchoring is off, so the chat holds this element in
+ * place when content above it resizes or the view narrows.
+ */
+function readingAnchor(root: HTMLElement): ReadingAnchor | null {
+  if (root.clientHeight === 0) return null;
+  const edge = root.getBoundingClientRect().top;
+  let element: Element = root;
+  for (;;) {
+    const next = [...element.children].find((child) => child.getBoundingClientRect().bottom > edge);
+    if (!next) break;
+    element = next;
+  }
+  if (element === root) return null;
+  return { element, top: element.getBoundingClientRect().top - edge };
+}
+
 function rememberChatScroll(scrollKey: string, element: HTMLElement) {
   if (element.clientHeight === 0) return;
   chatScrollPositions.set(
@@ -60,6 +83,7 @@ export function useAgentWindowScroll(
   // moved up, and only the reader's own return to the bottom re-sticks.
   const lastScrollTopRef = useRef(0);
   const lastChatIdRef = useRef(scrollKey);
+  const readingAnchorRef = useRef<ReadingAnchor | null>(null);
   const [farFromBottom, setFarFromBottom] = useState(false);
   const requestedTurn = useSyncExternalStore(
     subscribeHash,
@@ -107,7 +131,10 @@ export function useAgentWindowScroll(
     if (restoreTopRef.current !== null) {
       element.scrollTop = restoreTopRef.current;
       lastScrollTopRef.current = element.scrollTop;
-      if (Math.abs(element.scrollTop - restoreTopRef.current) < 1) restoreTopRef.current = null;
+      if (element.scrollHeight > element.clientHeight) {
+        restoreTopRef.current = null;
+        readingAnchorRef.current = readingAnchor(element);
+      }
       settle();
       return;
     }
@@ -115,10 +142,21 @@ export function useAgentWindowScroll(
     // position wins over a follow decided before they moved.
     if (chatReaderMovedUp(chatScrollObservation(element, lastScrollTopRef.current)))
       shouldStickToBottomRef.current = false;
+    const anchor = readingAnchorRef.current;
     if (shouldStickToBottomRef.current) {
       element.scrollTop = element.scrollHeight;
       lastScrollTopRef.current = element.scrollTop;
+    } else if (!reply && anchor?.element.isConnected && element.clientHeight > 0) {
+      const moved =
+        anchor.element.getBoundingClientRect().top -
+        element.getBoundingClientRect().top -
+        anchor.top;
+      if (Math.abs(moved) >= 1) {
+        element.scrollTop += moved;
+        lastScrollTopRef.current = element.scrollTop;
+      }
     }
+    readingAnchorRef.current = readingAnchor(element);
     rememberChatScroll(lastChatIdRef.current, element);
     settle();
   };
@@ -184,6 +222,7 @@ export function useAgentWindowScroll(
     else if (chatFollowsBottom(observation, CHAT_SCROLL_BOTTOM_TOLERANCE_PX))
       shouldStickToBottomRef.current = true;
     lastScrollTopRef.current = element.scrollTop;
+    readingAnchorRef.current = readingAnchor(element);
     setFarFromBottom(chatFarFromBottom(chatScrollObservation(element, 0)));
     rememberChatScroll(scrollKey, element);
   };
@@ -206,7 +245,6 @@ export function useAgentWindowScroll(
   };
 
   return {
-    shouldStickToBottomRef,
     restoreTopRef,
     handleChatScroll,
     follow,
