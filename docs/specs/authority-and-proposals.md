@@ -541,7 +541,11 @@ the same pin and node-revision checks as Start, it queues one message to the
 card's own chat as the tapping member, through the chat's ordinary message queue
 under the card's request id, so a busy chat keeps it and the member authorizes
 it as any message they send. The message carries the card's handoff and the
-node's design and completion criteria. It runs with the chat's own agent, so the
+node's design and completion criteria, and asks the agent to see the plan
+through: keep the node current, arm chat watchers for long jobs and continue when
+they wake the chat, ask only on a real blocker, and end with a report in the
+report skeleton. It is a prompt only: no episode, budget or Stop fence applies.
+It runs with the chat's own agent, so the
 turn continues that chat; the card's agent picks apply only to Start, as the
 button's hover says. The card settles `run_here` with that
 turn's operation id, and the answer is recorded as received by that turn, so no

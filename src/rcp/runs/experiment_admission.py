@@ -256,7 +256,15 @@ def run_here_message(node: Experiment, handoff: str) -> str:
     node's Design and Done when as the card shows them."""
     done_when = "\n".join(f"- {criterion}" for criterion in node.completion_criteria)
     return (
-        f"Run this plan here, in this chat. Do not start an Experiment episode for it.\n\n"
+        f"Run this plan here, in this chat, and see it through. Do not start an Experiment "
+        f"episode for it.\n"
+        f"- You own it until Done when is met. Keep the Experiment's status, current summary "
+        f"and next action current as you go.\n"
+        f"- For jobs that outlast a turn, arm watchers on them so this chat wakes when they "
+        f"finish, and continue from there. Do not wait to be told.\n"
+        f"- Stop and ask only for a concrete blocker or a decision that needs me.\n"
+        f"- When Done when is met, record the outcome on the Experiment and write an end "
+        f"report with the report skill's article skeleton.\n\n"
         f"Experiment: {node.title} ({node.id})\n\n"
         f"Handoff:\n{handoff.strip()}\n\n"
         f"Design:\n{node.design.strip()}\n\n"
