@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import gzip
+import json
 import sqlite3
 from pathlib import Path
 
@@ -548,6 +549,44 @@ def _insert_watcher(
                 1 if status == "degraded" else 0,
             ),
         )
+
+
+def test_a_chat_waits_on_its_runs_watchers_counted_once_on_the_run_row(tmp_path: Path) -> None:
+    from rcp.runs.agent_threads import chat_states, episode_watching, thread_projections
+
+    store = AppStore(tmp_path / "rcp.sqlite3")
+    store.upsert_project(_project("project"))
+    [thread] = [
+        row
+        for row in store.ensure_agent_threads("member", ["project"], default_names=("Pip",))
+        if row.kind == "project"
+    ]
+    now = store.now()
+    with store.connection() as connection:
+        for operation_id, request in [
+            ("start-turn", {"chat_id": thread.thread_id}),
+            ("root-run", {"started_from_operation_id": "start-turn"}),
+        ]:
+            connection.execute(
+                "INSERT INTO graph_runs (operation_id, project_id, kind, status, request_json, "
+                "created_at, updated_at, status_message) "
+                "VALUES (?, 'project', 'project_chat', 'succeeded', ?, ?, ?, '')",
+                (operation_id, json.dumps(request), now, now),
+            )
+        connection.execute(
+            "INSERT INTO episodes (episode_id, project_id, mode, root_operation_id, status, "
+            "invocation_ceiling, created_at, updated_at) "
+            "VALUES ('run', 'project', 'experiment_loop', 'root-run', 'running', 3, ?, ?)",
+            (now, now),
+        )
+    _insert_watcher(store, "loop", project_id="project", chat_id="run-chat", episode_id="run")
+
+    [row] = thread_projections(store, [thread])
+    assert (row["chat_state"], row["watching"]) == ("waiting", 0)
+    assert episode_watching(store, ["run"]) == {"run": 1}
+    assert chat_states(store, [("project", "run-chat", "node_chat")]) == {
+        ("project", "run-chat"): "waiting"
+    }
 
 
 def test_thread_projection_reports_failure_and_its_own_live_watchers(tmp_path: Path) -> None:

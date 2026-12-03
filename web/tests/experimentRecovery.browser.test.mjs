@@ -427,6 +427,7 @@ for (const scenario of ["retry", "resume", "switch provider"]) {
           unread: false,
           last_activity_at: null,
           live_state: "idle",
+          chat_state: "done",
           browser_requested: true,
           is_default: true,
         };

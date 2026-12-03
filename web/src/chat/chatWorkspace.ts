@@ -13,10 +13,10 @@ import type {
   ChatMessage,
   ChatOrigin,
   ChatReads,
+  ChatState,
   ChatSummary,
   GraphTargetRef,
   SkillDefaults,
-  WatcherRecord,
   WorktreeIntegrationOption,
 } from "../core/types";
 
@@ -44,6 +44,8 @@ export interface ChatConversation {
   humanTurnRefusal?: ChatSummary["human_turn_refusal"];
   /** Set from a server projection that says a human is owed an answer, such as an open question. */
   needsHuman?: boolean;
+  /** The server's one state for this chat; absent for a draft or an orchestrator. */
+  chatState?: ChatState;
 }
 
 /** Whether messaging the orchestrator can lift a child chat's lock; isolation and merge refusals bind it too. */
@@ -306,6 +308,7 @@ export function groupChatConversations(
       conversationKind: summary.conversation_kind,
       orchestratorEpisodeId: summary.orchestrator_episode_id,
       humanTurnRefusal: summary.human_turn_refusal,
+      chatState: summary.chat_state ?? undefined,
     });
   }
   for (const draft of drafts) {
@@ -414,10 +417,9 @@ export function orchestratorChatTurns(
   };
 }
 
-/** What a conversation's latest turn asks of the human, for the Agents panel. */
+/** How a conversation's row reads; its group is the server's one chat state. */
 export type ConversationAgentState = "stopped" | "working" | "unread" | "failed" | "done" | "draft";
-export type ConversationAgentGroup =
-  "new_reply" | "failed" | "stopped" | "working" | "waiting" | "done";
+export type ConversationAgentGroup = ChatState;
 export interface ConversationAgentStatus {
   state: ConversationAgentState;
   group: ConversationAgentGroup;
@@ -426,63 +428,56 @@ export interface ConversationAgentStatus {
 }
 
 export const CONVERSATION_AGENT_GROUPS: readonly ConversationAgentGroup[] = [
-  "new_reply",
-  "failed",
-  "stopped",
+  "needs_you",
   "working",
   "waiting",
   "done",
 ];
 
-export type ChatWakeWatchers = ReadonlyMap<string, readonly WatcherRecord[]>;
-const NO_WAKE_WATCHERS: ChatWakeWatchers = new Map();
-
-/** Each chat's live watchers that will wake it. */
-export function chatWakeWatchers(watchers: readonly WatcherRecord[]): ChatWakeWatchers {
-  const byChat = new Map<string, WatcherRecord[]>();
-  for (const watcher of watchers) {
-    if (!watcher.wakes_chat || (watcher.status !== "active" && watcher.status !== "degraded"))
-      continue;
-    byChat.set(watcher.chat_id, [...(byChat.get(watcher.chat_id) ?? []), watcher]);
-  }
-  return byChat;
-}
-
-/** A settled agent that a live watcher will wake is Waiting, not Done. */
+/**
+ * An unread reply lights the row up but never moves it: the group is the server's
+ * chat state. A conversation the server has not stated yet, a draft or an
+ * Auto-research orchestrator, reads its loaded turns.
+ */
 export function conversationAgentStatus(
-  conversation: ChatConversation,
-  unreadChatIds: ReadonlySet<string>,
-  wakeWatchers: ChatWakeWatchers = NO_WAKE_WATCHERS,
-): ConversationAgentStatus {
-  const status = turnAgentStatus(conversation, unreadChatIds);
-  return status.group === "done" && wakeWatchers.has(conversation.chatId)
-    ? { ...status, group: "waiting" }
-    : status;
-}
-
-function turnAgentStatus(
   conversation: ChatConversation,
   unreadChatIds: ReadonlySet<string>,
 ): ConversationAgentStatus {
   const latest = conversation.tasks.at(-1) ?? null;
   const unread = conversationHasUnread(conversation, unreadChatIds);
-  const result = { latest, unread };
-  if (orchestratorOwnsChild(conversation)) {
-    const state = latest?.active ? "working" : "done";
-    return { ...result, state, group: state };
-  }
-  if (latest?.failed) return { ...result, state: "failed", group: "failed" };
-  // After failures, the backend attention flag covers paused and interrupted turns.
-  if (latest?.paused || latest?.awaiting_human || conversation.needsHuman) {
-    return { ...result, state: "stopped", group: "stopped" };
-  }
-  if (latest?.active) return { ...result, state: "working", group: "working" };
-  if (!latest) {
-    if (unread) return { ...result, state: "unread", group: "new_reply" };
-    return { ...result, state: conversation.updatedAt ? "done" : "draft", group: "done" };
-  }
-  if (latest.settled && unread) return { ...result, state: "unread", group: "new_reply" };
-  return { ...result, state: "done", group: "done" };
+  return {
+    latest,
+    unread,
+    state: rowState(conversation, latest, unread),
+    group: conversation.needsHuman
+      ? "needs_you"
+      : orchestratorOwnsChild(conversation)
+        ? loadedTurnGroup(conversation, latest)
+        : (conversation.chatState ?? loadedTurnGroup(conversation, latest)),
+  };
+}
+
+function loadedTurnGroup(
+  conversation: ChatConversation,
+  latest: AgentTask | null,
+): ConversationAgentGroup {
+  if (orchestratorOwnsChild(conversation)) return latest?.active ? "working" : "done";
+  if (latest?.failed || latest?.paused || latest?.awaiting_human) return "needs_you";
+  return latest?.active ? "working" : "done";
+}
+
+function rowState(
+  conversation: ChatConversation,
+  latest: AgentTask | null,
+  unread: boolean,
+): ConversationAgentState {
+  if (orchestratorOwnsChild(conversation)) return latest?.active ? "working" : "done";
+  if (latest?.failed) return "failed";
+  if (latest?.paused || latest?.awaiting_human || conversation.needsHuman) return "stopped";
+  if (latest?.active) return "working";
+  if (unread) return "unread";
+  if (!latest && !conversation.updatedAt) return "draft";
+  return "done";
 }
 
 /** The list's sections: pinned conversations first, then each status group. */
@@ -535,15 +530,12 @@ export function groupConversationAgents(
   unreadChatIds: ReadonlySet<string>,
   query = "",
   pinnedChatIds: readonly string[] = [],
-  wakeWatchers: ChatWakeWatchers = NO_WAKE_WATCHERS,
 ): Record<AgentListSection, ConversationAgentRow[]> {
   const terms = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const pinOrder = new Map(pinnedChatIds.map((chatId, index) => [chatId, index]));
   const groups: Record<AgentListSection, ConversationAgentRow[]> = {
     pinned: [],
-    new_reply: [],
-    failed: [],
-    stopped: [],
+    needs_you: [],
     working: [],
     waiting: [],
     done: [],
@@ -553,7 +545,7 @@ export function groupConversationAgents(
       const text = conversationSearchText(conversation);
       if (!terms.every((term) => text.includes(term))) continue;
     }
-    const status = conversationAgentStatus(conversation, unreadChatIds, wakeWatchers);
+    const status = conversationAgentStatus(conversation, unreadChatIds);
     groups[pinOrder.has(conversation.chatId) ? "pinned" : status.group].push({
       conversation,
       status,
@@ -650,11 +642,11 @@ export function chatIndicator(
   unreadChatIds: ReadonlySet<string>,
 ): "active" | "unread" | null {
   if (
-    conversations.some(
-      (conversation) =>
-        conversation.needsHuman ||
-        (!orchestratorOwnsChild(conversation) && conversation.tasks.some(chatTaskNeedsAttention)),
-    )
+    conversations.some((conversation) => {
+      if (orchestratorOwnsChild(conversation)) return false;
+      const group = conversationAgentStatus(conversation, unreadChatIds).group;
+      return group === "needs_you" || group === "working";
+    })
   )
     return "active";
   return unreadChatIds.size > 0 ? "unread" : null;

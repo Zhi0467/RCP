@@ -1,6 +1,7 @@
 import { AgentRename } from "./AgentRename";
 import {
   sinceLabel,
+  threadIsActive,
   threadIsLive,
   threadShowsUnread,
   threadTimeLabel,
@@ -22,7 +23,6 @@ import {
   Pause,
   Pin,
   Search,
-  X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { readPref, writePref } from "../core/prefStorage";
@@ -33,7 +33,6 @@ import {
   CONVERSATION_AGENT_GROUPS,
   conversationAgentConfig,
   conversationAgentStatus,
-  chatWakeWatchers,
   listedAgentConversations,
   groupConversationAgents,
   type ChatConversation,
@@ -191,9 +190,7 @@ const cachedDisplays = new Map<string, ChatDisplay>();
 
 const GROUP_LABELS: Record<AgentListSection, string> = {
   pinned: "Pinned",
-  new_reply: "New reply",
-  failed: "Failed",
-  stopped: "Stopped",
+  needs_you: "Needs you",
   working: "Working",
   waiting: "Waiting",
   done: "Done",
@@ -206,9 +203,7 @@ function needsHuman(status: ConversationAgentStatus): boolean {
 function AgentGroupIcon({ group }: { group: AgentListSection }) {
   const Icon = {
     pinned: Pin,
-    new_reply: MessageCircle,
-    failed: X,
-    stopped: Pause,
+    needs_you: Pause,
     working: Circle,
     waiting: Eye,
     done: null,
@@ -222,16 +217,16 @@ function watcherLabel(watcher: WatcherRecord): string {
     : graphConditionLabel(watcher.condition);
 }
 
-/** Where a row's time sits, a waiting agent shows how many watchers will wake it. */
+/** Where a row's time sits, a waiting agent shows the watchers this view holds for it. */
 function WaitingMark({ watchers }: { watchers: readonly WatcherRecord[] }) {
   return (
     <span
       className="agent-row-waiting"
-      title={watchers.map(watcherLabel).join("\n")}
-      aria-label={`Waiting on ${watchers.length} watcher${watchers.length === 1 ? "" : "s"}`}
+      title={watchers.length ? watchers.map(watcherLabel).join("\n") : "Waiting"}
+      aria-label="Waiting"
     >
       <Eye size={12} aria-hidden="true" />
-      {watchers.length}
+      {watchers.length > 0 && watchers.length}
     </span>
   );
 }
@@ -502,18 +497,23 @@ export function ChatsWorkspace({
   );
   const activeBranches = ownThread?.branches.filter((thread) => !thread.archived) ?? [];
   const archivedBranches = ownThread?.branches.filter((thread) => thread.archived) ?? [];
-  const liveBranches = activeBranches.filter(threadIsLive);
+  const liveBranches = activeBranches.filter(threadIsActive);
   const archivedCount =
     filteredConversations.filter((conversation) => archivedChatIds.has(conversation.chatId))
       .length + archivedBranches.length;
-  const wakeWatchers = useMemo(() => chatWakeWatchers(watchers), [watchers]);
+  const liveWatchers = useMemo(() => {
+    const byChat = new Map<string, WatcherRecord[]>();
+    for (const watcher of watchers)
+      if (watcher.status === "active" || watcher.status === "degraded")
+        byChat.set(watcher.chat_id, [...(byChat.get(watcher.chat_id) ?? []), watcher]);
+    return byChat;
+  }, [watchers]);
   // Pins lead only the All view; a filter shows each pinned chat in its status group.
   const groups = groupConversationAgents(
     listed,
     unreadChatIds,
     query,
     filter === "all" ? display.pinned : [],
-    wakeWatchers,
   );
   // Filter counts ignore pins, so Working counts every working and waiting agent.
   const activeGroups = groupConversationAgents(
@@ -521,14 +521,13 @@ export function ChatsWorkspace({
     unreadChatIds,
     query,
     [],
-    wakeWatchers,
   );
   const allCount =
     Object.values(activeGroups).reduce((total, rows) => total + rows.length, 0) +
     (ownThread ? 1 : 0) +
     activeBranches.length;
   // The member's own thread counts in All, and in Working while its turn runs.
-  const ownThreadLive = ownThread !== null && threadIsLive(ownThread.thread);
+  const ownThreadLive = ownThread !== null && threadIsActive(ownThread.thread);
   const ownThreadListed =
     ownThread !== null && (filter === "all" || (filter === "working" && ownThreadLive));
   const listedBranches = showingArchived
@@ -716,7 +715,6 @@ export function ChatsWorkspace({
           unreadChatIds,
           query,
           [],
-          wakeWatchers,
         );
         for (const group of CONVERSATION_AGENT_GROUPS)
           for (const row of archivedGroups[group]) columns.archived.push(chatCard(row, "archived"));
@@ -1291,7 +1289,7 @@ export function ChatsWorkspace({
                           </span>
                           {status.group === "waiting" ? (
                             <WaitingMark
-                              watchers={wakeWatchers.get(conversation.chatId) ?? NO_WATCHERS}
+                              watchers={liveWatchers.get(conversation.chatId) ?? NO_WATCHERS}
                             />
                           ) : (
                             <time>

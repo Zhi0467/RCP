@@ -16,6 +16,7 @@ export const threads = [
     unread: false,
     last_activity_at: ago(0),
     live_state: "idle",
+    chat_state: "done",
     browser_requested: true,
   },
   {
@@ -30,6 +31,7 @@ export const threads = [
     last_finished_at: ago(7),
     last_activity_at: ago(12),
     live_state: "needs_you",
+    chat_state: "needs_you",
     browser_requested: true,
   },
   {
@@ -42,6 +44,7 @@ export const threads = [
     unread: false,
     last_activity_at: ago(1),
     live_state: "running",
+    chat_state: "working",
     browser_requested: true,
   },
   {
@@ -54,6 +57,7 @@ export const threads = [
     unread: false,
     last_activity_at: ago(60 * 50),
     live_state: "idle",
+    chat_state: "done",
     browser_requested: true,
   },
   {
@@ -66,6 +70,7 @@ export const threads = [
     unread: false,
     last_activity_at: null,
     live_state: "closed",
+    chat_state: "done",
     browser_requested: true,
   },
 ];

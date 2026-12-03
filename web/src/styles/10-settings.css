@@ -1203,13 +1203,7 @@ button.agent-provider-label {
   --agent-failed: var(--coral);
   --agent-stopped: var(--mustard);
 }
-.agent-group[data-group="new_reply"] .agent-group-heading {
-  color: var(--agent-new);
-}
-.agent-group[data-group="failed"] .agent-group-heading {
-  color: var(--agent-failed);
-}
-.agent-group[data-group="stopped"] .agent-group-heading {
+.agent-group[data-group="needs_you"] .agent-group-heading {
   color: var(--agent-stopped);
 }
 .agent-group[data-group="working"] .agent-group-heading,

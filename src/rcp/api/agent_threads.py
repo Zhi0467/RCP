@@ -110,7 +110,12 @@ from rcp.runs.agent_threads import (
     thread_projections,
     thread_scope_id,
 )
-from rcp.runs.approval_cards import ProposalCardView, draws_proposal_cards, proposal_cards
+from rcp.runs.approval_cards import (
+    ProposalCardView,
+    chat_proposal_cards,
+    draws_proposal_cards,
+    proposal_cards,
+)
 from rcp.runs.artifact_edit_admission import admit_space_artifact_comment
 from rcp.runs.experiment_loop import experiment_mail_wait
 from rcp.runs.space_chat import admit_space_invocations, space_transcript_lock
@@ -341,15 +346,20 @@ def chat_cards(
     catalog: CatalogDependency,
     identity_access: IdentityDependency,
 ):
-    """A shared or node chat's dock (`chat_dock`); it draws no Proposal cards."""
+    """A shared or node chat's dock (`chat_dock`) and the Proposals its own turns raised."""
     project_id = catalog.resolve_project_id(project_id)
     require_registered_project(catalog, project_id)
     user_id = identity_access.acting_user(request).user_id
     _require_question_owner(store, chat_id, user_id)
-    if store.project(project_id) is None:
+    project = store.project(project_id)
+    if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
+    try:
+        state = catalog.open_display(project_id).history.state()
+    except (StateUnavailable, ReplayHalted, OSError, KeyError) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     return {
-        "proposal_cards": [],
+        "proposal_cards": chat_proposal_cards(store, project, state, chat_id),
         **chat_dock(store, catalog, user_id, project_id, chat_id, relay_project=False),
     }
 

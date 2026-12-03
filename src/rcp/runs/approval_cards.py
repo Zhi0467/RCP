@@ -45,7 +45,7 @@ PLAN_CARD_KINDS = frozenset({"experiment_start", "auto_research"})
 
 
 class ProposalCardView(BaseModel):
-    """A pending Proposal a turn of the member's own project thread raised, drawn live."""
+    """A pending Proposal a turn of a chat raised, drawn live in that chat."""
 
     project_id: str
     project_name: str
@@ -54,6 +54,7 @@ class ProposalCardView(BaseModel):
     turn_created_at: str
     proposal: dict[str, Any]
     stale: bool
+    refreshable: bool
     changes: list[ProposalActionLine]
 
 
@@ -71,24 +72,56 @@ def proposal_cards(
     store: AppStore, project: ProjectRecord, state: GraphState, threads: list[AgentThreadRecord]
 ) -> list[ProposalCardView]:
     """Cards for the pending Proposals that turns of `threads` raised; writes nothing."""
-    attention = project_graph_attention(state)
     wanted = {thread.thread_id for thread in threads}
+
+    def raiser(task: AgentTaskRecord) -> str | None:
+        thread = bound_thread(store, task)
+        return thread.thread_id if thread is not None and thread.thread_id in wanted else None
+
+    return _raised_cards(store, project, state, raiser)
+
+
+def chat_proposal_cards(
+    store: AppStore, project: ProjectRecord, state: GraphState, chat_id: str
+) -> list[ProposalCardView]:
+    """Cards for the pending Proposals that this chat's own turns raised, stale ones too,
+    exactly as the Inbox lists them; writes nothing."""
+    return _raised_cards(
+        store,
+        project,
+        state,
+        lambda task: chat_id if task.request.get("chat_id") == chat_id else None,
+    )
+
+
+def _raised_cards(
+    store: AppStore,
+    project: ProjectRecord,
+    state: GraphState,
+    raiser: Callable[[AgentTaskRecord], str | None],
+) -> list[ProposalCardView]:
+    attention = project_graph_attention(state)
     cards = []
     for proposal_id in attention.pending_proposal_ids:
         proposal = state.proposals[proposal_id]
-        raised = raising_turn(store, proposal)
-        if raised is None or raised[1].thread_id not in wanted:
+        operation_id = proposal.created_by_operation_id
+        task = store.agent_task(operation_id) if operation_id else None
+        chat_id = (
+            raiser(task) if task is not None and task.project_id == project.project_id else None
+        )
+        if task is None or chat_id is None:
             continue
-        turn = turn_first_attempt(store, raised[0])
+        turn = turn_first_attempt(store, task)
         cards.append(
             ProposalCardView(
                 project_id=project.project_id,
                 project_name=project.name,
-                thread_id=raised[1].thread_id,
+                thread_id=chat_id,
                 turn_id=turn.operation_id,
                 turn_created_at=turn.created_at,
                 proposal=proposal.model_dump(mode="json"),
                 stale=proposal_id in attention.stale_proposal_ids,
+                refreshable=proposal_id in attention.refreshable_proposal_ids,
                 changes=attention.proposal_actions.get(proposal_id, []),
             )
         )

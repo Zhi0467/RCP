@@ -1398,7 +1398,7 @@ test("the Working chip counts waiting agents, whose rows show their watchers", (
     phase: status,
     elapsed_seconds: 60,
   });
-  const conversation = (chatId, status) => ({
+  const conversation = (chatId, status, chatState) => ({
     chatId,
     kind: "project_chat",
     nodeId: null,
@@ -1407,14 +1407,15 @@ test("the Working chip counts waiting agents, whose rows show their watchers", (
     updatedAt: "2026-12-01T00:00:00Z",
     graphTarget: { kind: "main" },
     conversationKind: "chat",
+    chatState,
   });
   const html = renderMarkup(
     React.createElement(ChatsWorkspace, {
       project: { ...project, id: "project" },
       conversations: [
-        conversation("running", "running"),
-        conversation("watching", "succeeded"),
-        conversation("finished", "succeeded"),
+        conversation("running", "running", "working"),
+        conversation("watching", "succeeded", "waiting"),
+        conversation("finished", "succeeded", "done"),
       ],
       selectedChatId: null,
       board: false,

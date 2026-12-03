@@ -43,6 +43,7 @@ from rcp.conversation_worktrees import (
 from rcp.core.transition_models import GraphTargetRef
 from rcp.limits import CHAT_PAGE_DEFAULT_LIMIT, CHAT_PAGE_MAX_LIMIT
 from rcp.projects import ProjectCatalog
+from rcp.runs.agent_threads import chat_states
 from rcp.runs.browser_lifecycle import close_chat_browser_owners
 from rcp.runs.chat_admission import require_chat_graph_target
 from rcp.runs.shared import turn_first_attempt
@@ -559,7 +560,7 @@ def chats(
     )
     project_id = catalog.resolve_project_id(project_id)
     user = get_identity_access(request).acting_user(request)
-    return service.chat_summaries(
+    page = service.chat_summaries(
         excluded_chat_ids=store.private_chat_ids_except(user.user_id),
         offset=offset,
         limit=limit,
@@ -567,6 +568,22 @@ def chats(
         task_summaries=[
             ChatSummary.model_validate(row) for row in store.chat_inventory(project_id)
         ],
+    )
+    states = chat_states(
+        store,
+        [
+            (project_id, item.chat_id, item.kind)
+            for item in page.items
+            if item.conversation_kind != "auto_research"
+        ],
+    )
+    return page.model_copy(
+        update={
+            "items": [
+                item.model_copy(update={"chat_state": states.get((project_id, item.chat_id))})
+                for item in page.items
+            ]
+        }
     )
 
 

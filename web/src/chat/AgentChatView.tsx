@@ -636,7 +636,7 @@ export function AgentChatView({
   const relayed = feed?.cardsRelayed ?? false;
   const readsOwnQuestions = !feed || Boolean(feed.thread.project_id);
   const chatCards = [
-    ...cards.proposals.filter((view) => !view.stale).map((view) => proposalChatCard(view, relayed)),
+    ...cards.proposals.map((view) => proposalChatCard(view, relayed)),
     ...cards.asked
       .filter((question) => !readsOwnQuestions || question.owner_id !== chatId)
       .map((question) => askedChatCard(question, relayed ? question.project_name : null)),
@@ -646,7 +646,7 @@ export function AgentChatView({
     cards.unread,
     ...chatCards.map(
       (card) =>
-        `${card.key}:${card.kind === "proposal" ? "" : card.kind === "run" ? card.run.episode.presentation.phase : card.question.state}`,
+        `${card.key}:${card.kind === "proposal" ? String(card.view.stale) : card.kind === "run" ? card.run.episode.presentation.phase : card.question.state}`,
     ),
   ].join("\n");
   const pane = agentPaneContent(cards.episodes, questionState.questions, chatArtifacts);
@@ -701,6 +701,12 @@ export function AgentChatView({
       )),
   );
   const apiBase = project ? `/api/projects/${encodeURIComponent(project.id)}` : "";
+  const inboxProjectId = feed ? feed.thread.project_id : (project?.id ?? null);
+  const openInboxHere = inboxProjectId
+    ? () => {
+        window.location.hash = projectViewHash(inboxProjectId, MAIN_GRAPH, "attention");
+      }
+    : undefined;
   const watchers = feed ? feed.watchers : hostWatchers;
   const onStopWatcher = feed
     ? (watcherId: string) =>
@@ -2188,7 +2194,7 @@ export function AgentChatView({
           onDeclineLimitResume={declineLimitResume}
           onInspectTask={onInspectTask}
           onBranchTurn={branchTurn}
-          onOpenInbox={onOpenInbox}
+          onOpenInbox={onOpenInbox ?? openInboxHere}
           onRepairGraphUpdate={repairGraphUpdate}
         />
         {liveTask && (

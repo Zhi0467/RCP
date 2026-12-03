@@ -305,7 +305,10 @@ asked card, or an [episode plan card](#episode-plan-cards).
 whose `created_by_operation_id` names a turn of the member's open project thread
 gets one card (`raising_turn` and `proposal_cards` in
 [`runs/approval_cards.py`](../../src/rcp/runs/approval_cards.py)). `bound_thread`
-alone decides which thread raised it; receipts never do. The draw writes and
+alone decides which thread raised it; receipts never do. A shared, node or
+Experiment chat draws the same card for each pending Proposal whose raising turn
+names that chat (`chat_proposal_cards`). Stale ones are drawn too, marked `stale`
+and `refreshable` from the same attention the Inbox reads. The draw writes and
 caches nothing. A card carries Approve and Decline, and an open card never blocks
 the agent. Approve and Decline call `decide_proposal`, which
 admits like an Inbox decision: a patch-capable member, project membership and
