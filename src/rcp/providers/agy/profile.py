@@ -333,7 +333,7 @@ class AgyProfile(ProviderProfile):
     work_like_minimum_version = (1, 5, 8)
     shell_timeout_default_seconds = None
     autocompact_hint = f"{_AUTOCOMPACT_MIN_TOKENS} or more tokens"
-    hidden_read_gaps = ("shell_wrapper",)
+    hidden_read_gaps = ("shell_wrapper", "glob_rules")
     resume_keeps_tools = True
     login_credential_files = ("agy-home/.gemini/antigravity-cli/antigravity-oauth-token",)
     remote_login_credential_files = (

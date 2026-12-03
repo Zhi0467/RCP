@@ -857,7 +857,7 @@ def test_settings_projects_defaults_and_only_local_readiness(
     record = _machine(signed_in_client(app), machine.name)
     projection = record["hidden_read"]
     assert projection["user_folders"] == record["hidden_folders"] == ["/private-secret"]
-    assert "~/.config/rcp/claude-setup-token" in projection["default_paths"]
+    assert "~/.config/rcp/claude-setup-token" not in projection["default_paths"]
     assert "effective_scope" not in projection
     reasons = set(status.reasons)
     if platform == "darwin":
