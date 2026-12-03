@@ -2772,6 +2772,9 @@ export interface EpisodeStarter {
   /** For `chat`: the conversation whose Work turn started it, on the episode's target. */
   chat_id?: string | null;
   chat_name?: string | null;
+  /** For `chat`: the Work turn that raised the plan card, and that conversation's graph. */
+  operation_id?: string | null;
+  graph_target?: GraphTargetRef | null;
 }
 
 export interface LoopCheckout {
@@ -4541,6 +4544,8 @@ export interface AgentCardList {
   questions?: RelayedQuestion[];
   /** The named chat's runs, newest first: every open one and the newest ended ones. */
   episodes?: DockEpisode[];
+  /** A shared or node chat's read: the Experiment episode its own agent runs. */
+  run?: Episode | null;
 }
 
 export type RunningRowKind = "experiment_loop" | "auto_research" | "thread";

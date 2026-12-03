@@ -26,7 +26,7 @@ import { ChatHeaderMenu, type ChatHeaderAction } from "./ChatHeaderMenu";
 import { LimitTaskRow } from "../agents/LimitTaskRow";
 import { LimitResumeToggle } from "./LimitResumeToggle";
 import { AgentHeader, AgentPickRow } from "./AgentHeader";
-import type { ChatAgentSetup, ChatOrigin } from "../core/types";
+import type { ChatAgentSetup, ChatOrigin, Episode } from "../core/types";
 import { MAIN_GRAPH, projectViewHash, sameGraphTarget } from "../core/graphTarget";
 import { EpisodePlanDraftProvider } from "../agents/EpisodePlanCard";
 import { isPlanCardQuestion, planCardAction, planGraphTarget } from "../agents/experimentPlanModel";
@@ -104,6 +104,7 @@ import { AgentThreadWelcome } from "../agents/AgentThreadWelcome";
 import {
   FreshSessionMarker,
   HandoffResult,
+  RunChip,
   SchedulesPopover,
   ThreadQueue,
   type QueuedMessage,
@@ -223,6 +224,8 @@ interface Props {
   readOnlyNotice?: ReactNode;
   /** Questions belong to this episode rather than the chat, as an orchestrator's do. */
   questionEpisodeId?: string;
+  /** The run this chat's agent works in, when the host holds it, as an orchestrator's chain. */
+  runEpisode?: Episode | null;
   allowArtifactComments?: boolean;
   reviewPending?: boolean;
   graphChangesDisabled?: boolean;
@@ -355,6 +358,7 @@ export function AgentChatView({
   allowArtifactComments: requestedArtifactComments = false,
   readOnlyNotice,
   questionEpisodeId,
+  runEpisode,
   reviewPending = false,
   graphChangesDisabled = false,
   onStartTask,
@@ -1668,6 +1672,7 @@ export function AgentChatView({
       : agentThreadHash(branched.chat_id);
   };
 
+  const ownRun = runEpisode ?? cards.run;
   const headerChips = (
     <>
       {headerTools}
@@ -1678,6 +1683,7 @@ export function AgentChatView({
           onChanged={() => void (feed ? feed.refreshUpcoming() : upcoming.refresh())}
         />
       )}
+      {ownRun && <RunChip episode={ownRun} nodes={nodes} onOpenNode={onOpenNode} />}
       <AgentStatusStrip tasks={statusTasks} />
       {watcherToggle}
       {replyComments.headerButton}

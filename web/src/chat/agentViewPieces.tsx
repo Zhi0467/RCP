@@ -1,5 +1,10 @@
 import {
+  ArrowUp,
+  ArrowUpRight,
   CalendarClock,
+  ChevronDown,
+  FlaskConical,
+  GitBranch,
   Hourglass,
   MessageCircle,
   Paperclip,
@@ -13,7 +18,18 @@ import {
 import { useCallback, useRef, useState } from "react";
 import { errorMessage } from "../core/errors";
 import { useLayerDismiss } from "../core/useLayerDismiss";
-import type { AgentSchedule, AgentTask, AgentThreadQueueItem } from "../core/types";
+import { projectViewHash } from "../core/graphTarget";
+import { useResource } from "../core/useResource";
+import type {
+  AgentSchedule,
+  AgentTask,
+  AgentThreadQueueItem,
+  Episode,
+  GraphNode,
+} from "../core/types";
+import { HandoffText } from "../agents/EpisodePlanCard";
+import { refsProfile } from "../graph/graphResources";
+import { useNarrowViewport } from "../ui/useNarrowViewport";
 import {
   firingScheduleCount,
   handoffReport,
@@ -362,5 +378,117 @@ export function SchedulesPopover({
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * The run this chat's agent works in, before the status strip: an Experiment by its
+ * spec, an Auto-research chain by its branch. The label opens the node; the chevron
+ * (or, on a phone, the glyph) opens the run's state and Handoff.
+ */
+export function RunChip({
+  episode,
+  nodes,
+  onOpenNode,
+}: {
+  episode: Episode;
+  nodes: Readonly<Record<string, GraphNode>>;
+  onOpenNode?: (nodeId: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const narrow = useNarrowViewport();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const label = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useLayerDismiss(open, close, [trigger, label, panel], trigger);
+  const nodeId = episode.control_node_id;
+  const branchId = episode.graph_target.branch_id;
+  const refs = useResource(
+    `run-chip:${episode.episode_id}`,
+    nodeId || !branchId ? null : refsProfile(episode.project_id),
+  );
+  const name = nodeId
+    ? (nodes[nodeId]?.title ?? episode.presentation.title)
+    : (refs.value?.find((ref) => ref.kind === "branch" && ref.branch_id === branchId)?.name ??
+      branchId?.slice(0, 8) ??
+      episode.presentation.title);
+  const Glyph = nodeId ? FlaskConical : GitBranch;
+  const starter = episode.started_by;
+  const planHref =
+    starter.chat_id && starter.operation_id && starter.graph_target
+      ? projectViewHash(episode.project_id, starter.graph_target, "chats", {
+          chatId: starter.chat_id,
+          turnId: starter.operation_id,
+        })
+      : null;
+  const openNode = nodeId && onOpenNode ? () => onOpenNode(nodeId) : null;
+  const go = (run: () => void) => {
+    setOpen(false);
+    run();
+  };
+  return (
+    <div className="run-chip" data-open={open ? "" : undefined}>
+      <button
+        ref={label}
+        type="button"
+        className="run-chip-label"
+        title={name}
+        aria-label={openNode && !narrow ? `Open ${name}` : name}
+        aria-expanded={openNode && !narrow ? undefined : open}
+        onClick={() => (openNode && !narrow ? openNode() : setOpen(!open))}
+      >
+        <Glyph size={11} aria-hidden="true" />
+        <span>{nodeId ? "Experiment Spec" : name}</span>
+      </button>
+      <button
+        ref={trigger}
+        type="button"
+        className="run-chip-more"
+        aria-label="Run"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <ChevronDown size={12} aria-hidden="true" />
+      </button>
+      {open && (
+        <>
+          <div className="agent-status-scrim" onClick={close} />
+          <div className="run-chip-popover" role="dialog" aria-label={name} ref={panel}>
+            <div className="run-chip-head">
+              <Glyph size={14} aria-hidden="true" />
+              <strong>{name}</strong>
+            </div>
+            <span className="run-chip-state" data-tone={episode.presentation.tone}>
+              {episode.presentation.state_line}
+            </span>
+            {episode.starting_instruction && (
+              <dl className="plan-section run">
+                <dt>Handoff</dt>
+                <dd>
+                  <HandoffText text={episode.starting_instruction} />
+                </dd>
+              </dl>
+            )}
+            {(openNode || planHref) && (
+              <div className="run-chip-actions">
+                {openNode && (
+                  <button type="button" onClick={() => go(openNode)}>
+                    <ArrowUpRight size={13} aria-hidden="true" />
+                    Open node
+                  </button>
+                )}
+                {planHref && (
+                  <button type="button" onClick={() => go(() => window.location.assign(planHref))}>
+                    <ArrowUp size={13} aria-hidden="true" />
+                    Jump to plan
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </div>
   );
 }
