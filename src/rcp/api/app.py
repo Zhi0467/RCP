@@ -37,6 +37,7 @@ from rcp.api.agent_schedules import router as agent_schedules_router
 from rcp.api.agent_threads import router as agent_threads_router
 from rcp.api.approval_cards import membership_router as approval_cards_membership_router
 from rcp.api.approval_cards import router as approval_cards_router
+from rcp.api.artifacts import ArtifactMoved
 from rcp.api.artifacts import agent_router as agent_artifacts_router
 from rcp.api.artifacts import router as artifacts_router
 from rcp.api.bulletin import router as bulletin_router
@@ -2913,6 +2914,12 @@ def create_app(
             status_code=exc.status_code,
             content={"detail": {"code": exc.code, "message": str(exc)}},
         )
+
+    @app.exception_handler(ArtifactMoved)
+    async def artifact_moved(request: Request, exc: ArtifactMoved) -> RedirectResponse:
+        path = request.url.path.replace(f"/{exc.alias_id}", f"/{exc.artifact_id}", 1)
+        query = f"?{request.url.query}" if request.url.query else ""
+        return RedirectResponse(path + query, status_code=308)
 
     @app.exception_handler(StateUnavailable)
     async def state_unavailable(_: Request, exc: StateUnavailable) -> JSONResponse:

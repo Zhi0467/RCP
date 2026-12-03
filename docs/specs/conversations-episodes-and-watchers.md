@@ -1600,7 +1600,15 @@ older RCP requeued in place launches as it is, under its dispatch-reset fence.
 Old attempts remain history.
 
 Valid `episode-report.html` becomes an Artifact whose lifecycle binds its
-original version in the opaque sandbox. It has no graph, Proposal, watcher
+original version in the opaque sandbox. A continuation chain keeps one report:
+a continuation's report becomes the next version of the newest surviving report
+of the episodes it continues, and binds that version. Its report turn also reads
+that report's current version as a staged input and rewrites it to cover the
+whole chain. When no earlier report survives, the first report written creates
+the chain's artifact. An upgrade folded chains that already had several report
+artifacts into their oldest one as later versions, keeping bytes, comments, pins
+and Keep; a folded id redirects to the chain artifact.
+**Why:** one continuous stream of work needs one overall report, not one per stop. It has no graph, Proposal, watcher
 or command channel and cannot change the ending. Final report failure is visible
 beside the ending, nonblocking, with no manual report Retry; it never becomes
 episode health, a recommendation or a reason to withhold controls.

@@ -144,6 +144,14 @@ def insert_artifact(
         )
 
 
+def artifact_alias_in(connection: sqlite3.Connection, artifact_id: str) -> str | None:
+    """The artifact a folded report artifact id now names."""
+    row = connection.execute(
+        "SELECT artifact_id FROM artifact_aliases WHERE alias_id = ?", (artifact_id,)
+    ).fetchone()
+    return row[0] if row else None
+
+
 def readable_artifact_in(
     connection: sqlite3.Connection, project_id: str, artifact_id: str, *, now: str
 ) -> Artifact | None:
@@ -154,7 +162,10 @@ def readable_artifact_in(
         (artifact_id, project_id),
     ).fetchone()
     if row is None:
-        return None
+        merged = artifact_alias_in(connection, artifact_id)
+        if merged is None:
+            return None
+        return readable_artifact_in(connection, project_id, merged, now=now)
     artifact = Artifact.model_validate_json(row[0])
     if (
         artifact.expires_at is not None
@@ -184,6 +195,10 @@ class ArtifactStoreMixin(StoreMixinBase):
                 "SELECT metadata FROM artifacts WHERE artifact_id = ?", (artifact_id,)
             ).fetchone()
         return Artifact.model_validate_json(row[0]) if row else None
+
+    def artifact_alias(self, artifact_id: str) -> str | None:
+        with self.connection() as connection:
+            return artifact_alias_in(connection, artifact_id)
 
     def readable_artifact(self, project_id: str, artifact_id: str) -> Artifact | None:
         with self.connection() as connection:
