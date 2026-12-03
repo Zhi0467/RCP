@@ -296,7 +296,10 @@ export function chatMessageTranscriptLine(message: ChatMessage): TaskTranscriptL
     source: message.source,
     senderName: message.sender_name,
     questionId: message.question_id,
-    role: message.role === "user" && message.trigger !== "watcher" ? "human" : "agent",
+    role:
+      message.role === "user" && message.trigger !== "watcher" && message.trigger !== "agent"
+        ? "human"
+        : "agent",
     text: message.text,
     taskId: message.operation_id ?? message.message_id,
     timestamp: message.timestamp,
