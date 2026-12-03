@@ -388,12 +388,13 @@ def episode_report_stalled(store: AppStore, episode: EpisodeRecord) -> bool:
         seconds=EPISODE_REPORT_STALL_SECONDS
     ):
         return False
-    episode_ids = [episode.episode_id]
-    if episode.mode == "auto_research":
-        episode_ids.extend(
+    episode_ids = [
+        episode.episode_id,
+        *(
             route.child_episode_id
             for route in store.auto_research_child_experiments(episode.episode_id)
-        )
+        ),
+    ]
     return not any(
         task.status in ACTIVE_AGENT_TASK_STATUSES
         for episode_id in episode_ids

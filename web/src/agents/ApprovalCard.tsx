@@ -252,7 +252,7 @@ export function AskedApprovalCard({
     const release = tap();
     if (!release) return;
     setBusy(decision);
-    setDeclined(decision === "decline" && card.kind !== "auto_research");
+    setDeclined(decision === "decline");
     setError(null);
     let result: ApprovalCardResult | null = null;
     try {
