@@ -781,6 +781,7 @@ export function ComposerAddPicker({
           nodes={project.graph?.nodes ?? {}}
           selectedKeys={new Set(composer.ui.references.map((item) => referenceKey(item.selector)))}
           onPick={composer.ui.addReference}
+          onUnpick={composer.ui.removeReference}
           onClose={() => setPickerOpen(false)}
         />
       )}

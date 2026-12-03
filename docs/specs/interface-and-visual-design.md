@@ -442,6 +442,16 @@ the package menu is open, they move the caret or the highlight as before.
 and Escape dismisses the picker. Selections are per turn.
 Settings supplies fresh-chat defaults. Sessions retain their profile.
 The + menu holds Upload file and From RCP, then the turn's options.
+From RCP stays open while the reader picks several items. Click or Enter picks a
+row and marks it with a check; the same on a checked row removes it. Hover or
+Up and Down only highlight; Escape or ✕ closes without adding the highlighted row.
+An open Reports or Artifacts folder grows a preview column to the right of the
+list, whose left edge never moves. The column shows the highlighted item through
+the saved-artifact inline embed, read-only in the same sandbox. It loads only
+after the pointer rests, so sweeping the list fetches nothing, and it fades in
+unless the reader prefers reduced motion. Phones have no column: a tap picks or
+removes, and a long press opens a bottom sheet with the preview and one Pick or
+Remove button. A swipe down or a scrim tap closes the sheet.
 Start episode's picker takes an optional starting message.
 
 Machine tiles show the name, host, provider status, writable-path count, and
