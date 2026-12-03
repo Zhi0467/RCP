@@ -181,6 +181,15 @@ test("transcript projection preserves voice, schedule and question identity", ()
   assert.equal(projected.source, "voice");
   assert.equal(projected.trigger, "schedule");
   assert.equal(projected.questionId, "q");
+  const answered = chatMessageTranscriptLine({
+    message_id: "a",
+    role: "user",
+    timestamp: "now",
+    question_id: "q",
+    trigger: "agent",
+    text: "parent answer",
+  });
+  assert.equal(answered.role, "agent");
 });
 test("the shared lines hook appends one pending turn, but not a duplicate store overlay", () => {
   const pending = {

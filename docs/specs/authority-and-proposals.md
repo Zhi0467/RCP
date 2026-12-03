@@ -197,8 +197,10 @@ authority to author them.
 An ordinary Proposal has one intent from the restricted union in
 [core operations](../../src/rcp/core/operations.py). It cannot combine unrelated
 judgments. Superseding and merging require distinct nodes of one protected type.
-A status change names one Hypothesis and a valid incoming epistemic Evidence edge
-as its cause. Other intents use rationale without invented Evidence.
+A Hypothesis status change names one Hypothesis and a valid incoming epistemic
+Evidence edge as its cause. A Decision choice is a `status_change` on a
+non-superseded Decision that sets exactly `selected_option` and `status: decided`,
+with no cause. Other intents use rationale without invented Evidence.
 
 Canonical merge additionally permits exact standing changes, canonically proven
 human-caused status changes, and removal of accepted ordinary nodes.
@@ -393,8 +395,9 @@ fence and Experiment lock only when the handler does not acquire them itself.
 A tap settles `stale` only when the live pins no longer
 match, their target is gone, or the merge handler reports changed heads; it
 executes nothing and uses the card up. The stale result carries a `reason` that
-names what changed (the gone or already-decided target, the governing Decision that
-moved, or the merge branch) and what to do; rows settled before it have none. A presented hash the card no longer
+names what changed (a gone, already-decided or out-of-date target, a moved pin such
+as the Proposal or repository settings, the governing Decision that moved, or the
+merge branch) and, where one exists, what to do; rows settled before it have none. A presented hash the card no longer
 carries claims nothing and returns `409 plan_revised`, for every decision, so a
 tap on a plan the agent or another tab revised leaves the card open. A Proposal card decides through the Inbox's own Sync
 (`sync_graph`) on the Proposal's graph, main or its branch, so a branch Proposal
@@ -406,7 +409,7 @@ unavailable writer or base, or a handler `503` releases the claim and returns
 `409` (`graph_changed` for the moved graph) or `503`, so the member can tap
 again and that tap rechecks the pins. A refusal settles `failed` with the
 handler's own reason, including Patch rejection and halted replay; a bare refusal
-code becomes its sentence, and an unexpected error names the request id the server
+code becomes its sentence when RCP has one, otherwise the code itself, and an unexpected error names the request id the server
 log records. An approved
 result names the `episode_id` or `operation_id` the action created. A card
 expires after `APPROVAL_CARD_TTL_HOURS` or when its thread closes. The first tap
