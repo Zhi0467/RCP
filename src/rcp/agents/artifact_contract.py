@@ -39,6 +39,7 @@ from rcp.live_artifacts import (
     LiveSnapshot,
     LiveTag,
 )
+from rcp.report_reader import REPORT_MARKER
 from rcp.storage.artifact_models import Artifact
 
 
@@ -157,6 +158,7 @@ def artifact_contract(
 - Viewable media types: {viewable}. PDFs open separately; other types are download-only. Artifact cards offer Download and Keep.
 - Artifacts from earlier turns of this session stay in their own turn folders under the workspace's `turns` directory. Update an ongoing record note or a requested revision at its original path; changing that tracked file in place makes its next version. Repeating its basename in this turn's directory creates a separate artifact, not a new version. Create a new file only for a distinct deliverable or when the human asks for a separate copy.
 - HTML must be self-contained. Ordinary HTTP(S) reference links are allowed; external scripts, images, fonts, fetches, and other resource loads are blocked in the preview.
+- An HTML report, summary, or write-up must use the `episode-report` skill's page skeleton, a body that directly holds `{REPORT_MARKER}`; RCP adds the reader layout only to that skeleton.
 
 {inline_contract(artifact_path, references)}
 

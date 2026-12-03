@@ -683,16 +683,24 @@ Reports have no mutation, watcher, command, or approval channel. They cannot dec
 verdicts. Generation failure is visible and nonblocking. The viewer shows the
 current version and Download without repository copies.
 
-A report is a long-form article. The skill fixes its skeleton: a body that directly
-holds `article.report` with a title block, a summary, one section per finding,
-`aside` side notes, captioned figures, and one collapsed appendix. Capture never
-rejects a report for its shape. RCP owns the layout and adds it when it shows or
-downloads a report, never in the stored bytes: a collapsible contents rail from the
+### Report reader
+
+Any HTML report is a long-form article, whoever writes it. The official
+`episode-report` skill, enabled by default like every official skill, fixes its
+skeleton for every report: a body that directly holds `article.report` with a
+title block, a summary, one section per finding, `aside` side notes, captioned
+figures, and one collapsed appendix. The artifact contract requires that
+skeleton when an agent writes a report. Capture never rejects a report for its
+shape. RCP adds the layout at the shared HTML rendering boundary and on every
+HTML download, so a chat turn's preview and inline frame, the viewer, the
+Artifacts panel, a Paper preview, and the episode report all read alike; it never
+changes the stored bytes. The layout is a collapsible contents rail from the
 section headings, a centred serif reading column, side notes in the right margin
 beside the paragraph each precedes, and numbered figures. The report's own styles
 sit in a lower cascade layer, so the layout and text colours win while figures keep
 their styling. Below 1280px the contents fold into a bar and notes sit above their
-paragraph. A report without the article shows exactly as written.
+paragraph. HTML without the skeleton, including an older episode report written
+before it, shows exactly as written with its own cascade.
 **Why:** one reader layout keeps every report equally readable, and adding it at
 display time keeps the agent's bytes as evidence and updates older reports.
 
