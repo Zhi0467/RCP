@@ -137,6 +137,52 @@ def test_state_version_undo_and_current_viewer(viewer_app):
     assert client.get(reverted["download_url"]).content == b"Original"
 
 
+def test_rename_changes_only_the_display_name_everywhere(viewer_app):
+    app, client, store = viewer_app
+    project_id = app.state.default_project_id
+    task = _task(store, project_id, status="running")
+    artifact = _artifact(store, task, name="steering.html", data=b"<p>x</p>", kept_at=store.now())
+    store.complete_agent_task(
+        task.operation_id,
+        applied_revision=None,
+        result={
+            "artifacts": [
+                AgentArtifactDescriptor(
+                    artifact_id=artifact.artifact_id,
+                    name="steering.html",
+                    media_type="text/html",
+                    kept_at=artifact.kept_at,
+                ).model_dump(mode="json")
+            ]
+        },
+    )
+    url = f"/api/projects/{project_id}/artifacts/{artifact.artifact_id}"
+
+    def names():
+        saved = client.get(f"/api/projects/{project_id}/artifacts").json()
+        [entry] = [item for item in saved if item["artifact_id"] == artifact.artifact_id]
+        detail = client.get(f"/api/projects/{project_id}/tasks/{task.operation_id}").json()
+        [card] = detail["result"]["artifacts"]
+        state = _state(client, artifact)
+        assert (entry["download_name"], card["name"], state["download_name"]) == (
+            "steering.html",
+            "steering.html",
+            "steering.html",
+        )
+        return entry["name"], card["display_name"], state["name"]
+
+    assert names() == ("steering.html",) * 3
+    response = client.patch(url, json={"display_title": "  Steering  fits "})
+    assert response.status_code == 200, response.text
+    assert names() == ("Steering fits",) * 3
+    assert store.artifact(artifact.artifact_id).source_name == "steering.html"
+    assert client.get(f"{url}/download").content == b"<p>x</p>"
+    assert client.patch(url, json={"display_title": "x" * 241}).status_code == 422
+    assert client.patch(url, json={"display_title": ""}).status_code == 200
+    assert names() == ("steering.html",) * 3
+    assert client.patch(f"{url}x", json={"display_title": "y"}).status_code == 404
+
+
 @pytest.mark.parametrize(
     "live,finished,expected",
     [

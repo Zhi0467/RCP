@@ -159,6 +159,7 @@ class TrackedFileLocation(BaseModel):
 class AgentArtifactResponse(AgentArtifactDescriptor):
     """One stored descriptor plus backend-owned availability decisions."""
 
+    display_name: str
     view: ArtifactView
     available: bool
     unavailable_reason: str | None
@@ -213,6 +214,9 @@ def _agent_artifact_response(
     )
     return AgentArtifactResponse(
         **descriptor.model_dump(mode="python"),
+        display_name=(stored.display_title or stored.source_name)
+        if stored is not None
+        else descriptor.name,
         available=available,
         unavailable_reason=unavailable_reason,
         view=artifact_view(descriptor.media_type),

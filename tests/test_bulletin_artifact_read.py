@@ -143,3 +143,26 @@ def test_a_linked_turn_file_is_saved_when_the_turn_publishes_it(store, tmp_path)
     assert store.artifact(descriptor.artifact_id).expires_at is None
     posts = store.list_bulletin("project", "main")["posts"]
     assert posts[0]["artifacts"][0]["artifact_id"] == descriptor.artifact_id
+
+
+def test_an_id_less_artifact_read_lists_every_readable_artifact(store, monkeypatch):
+    past = (datetime.fromisoformat(store.now()) - timedelta(seconds=1)).isoformat()
+    artifact(store, artifact_id="b" * 24)
+    artifact(store, artifact_id="c" * 24, supplier="episode_ending", episode_id="episode")
+    artifact(store, artifact_id="d" * 24, expires_at=past)
+    artifact(store, artifact_id="e" * 24, chat_id="private-chat")
+    artifact(store, artifact_id="f" * 24, project_id="other-project")
+    store.rename_artifact("b" * 24, "Loss curve")
+    monkeypatch.setattr(
+        "rcp.project_references.private_artifact_owner",
+        lambda _connection, item: "someone-else" if item.chat_id == "private-chat" else None,
+    )
+    response = handle_bulletin(
+        store, "turn", request("artifact"), post_allowed=False, turn_artifacts=False
+    )
+    assert response.status == "ok"
+    listed = {item["artifact_id"]: item for item in response.result["artifacts"]}
+    assert set(listed) == {"b" * 24, "c" * 24}
+    assert (listed["b" * 24]["name"], listed["b" * 24]["file_name"]) == ("Loss curve", "plot.png")
+    assert listed["c" * 24]["kind"] == "report"
+    assert response.result["omitted"] == 0

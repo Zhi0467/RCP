@@ -16,6 +16,7 @@ from rcp.attachments import (
 )
 from rcp.core.transition_models import GraphTargetRef
 from rcp.limits import (
+    BULLETIN_ARTIFACT_LIST_MAX_COUNT,
     CHAT_ATTACHMENT_MAX_COUNT,
     CHAT_ATTACHMENT_MAX_FILE_BYTES,
     CHAT_ATTACHMENT_MAX_TOTAL_BYTES,
@@ -79,6 +80,35 @@ def resolve_project_artifact(
             )
     except (KeyError, OSError, StateUnavailable, StopIteration) as exc:
         raise ValueError("Project reference source is unavailable.") from exc
+
+
+def readable_project_artifacts(
+    store: AppStore, project_id: str, *, viewer_id: str | None
+) -> tuple[list[dict[str, object]], int]:
+    """Every artifact `resolve_project_artifact` would read, newest first, and the omitted count."""
+    now = store.now()
+    with store.connection() as connection:
+        artifacts = [
+            artifact
+            for artifact in store.artifacts(project_id)
+            if (artifact.kept_at or artifact.expires_at is None or artifact.expires_at > now)
+            and private_artifact_owner(connection, artifact) in {None, viewer_id}
+        ]
+    artifacts.sort(key=lambda artifact: (artifact.created_at, artifact.artifact_id), reverse=True)
+    shown = artifacts[:BULLETIN_ARTIFACT_LIST_MAX_COUNT]
+    return [
+        {
+            "artifact_id": artifact.artifact_id,
+            "name": artifact.display_title or artifact.source_name,
+            "file_name": artifact.source_name,
+            "kind": "report" if artifact.supplier == "episode_ending" else "artifact",
+            "media_type": artifact.media_type,
+            "episode_id": artifact.episode_id,
+            "kept": artifact.kept_at is not None,
+            "created_at": artifact.created_at,
+        }
+        for artifact in shown
+    ], len(artifacts) - len(shown)
 
 
 def resolve_project_references(

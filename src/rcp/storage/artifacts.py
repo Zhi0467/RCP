@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, cast
 
+from rcp.artifacts import html_document_title
 from rcp.core.models import AuthorizedHuman
 from rcp.limits import ARTIFACT_MAX_VERSION_BYTES, ARTIFACT_RECENT_VERSIONS
 from rcp.live_artifacts import ResolvedLiveVersion
@@ -100,6 +101,10 @@ def _lock(root: Path, artifact_id: str) -> threading.RLock:
     key = str(root.resolve()) + "/" + artifact_id
     with _LOCKS_GUARD:
         return _LOCKS.setdefault(key, threading.RLock())
+
+
+def _page_title(data: bytes) -> str | None:
+    return html_document_title(data.decode("utf-8", errors="replace"))
 
 
 def write_artifact_file(root: Path, entry: ArtifactFile, data: bytes) -> Path:
@@ -365,6 +370,33 @@ class ArtifactStoreMixin(StoreMixinBase):
         )
         return artifact
 
+    def rename_artifact(self, artifact_id: str, display_title: str | None) -> Artifact:
+        """Set the one name every surface shows; None restores the default.
+
+        The default is the file name, or a report's own title. A human's name holds
+        until a human clears it. The stored file, its name and its path never change.
+        """
+        with self.artifact_lock(artifact_id):
+            artifact = self.artifact(artifact_id)
+            if artifact is None:
+                raise KeyError(artifact_id)
+            by_human = display_title is not None
+            if display_title is None and artifact.supplier == "episode_ending":
+                display_title = _page_title(self.read_artifact_bytes(artifact_id))
+            artifact = artifact.model_copy(
+                update={"display_title": display_title, "display_title_by_human": by_human}
+            )
+            with self.connection() as connection:
+                connection.execute(
+                    "UPDATE artifacts SET metadata = ? WHERE artifact_id = ?",
+                    (artifact.model_dump_json(), artifact_id),
+                )
+                connection.execute(
+                    "UPDATE episode_reports SET display_title = ? WHERE artifact_id = ?",
+                    (display_title, artifact_id),
+                )
+            return artifact
+
     def session_artifacts(
         self, project_id: str, stage_machine_id: str, stage_root: str
     ) -> list[Artifact]:
@@ -578,14 +610,29 @@ class ArtifactStoreMixin(StoreMixinBase):
                 raise ArtifactByteLimitError(
                     "original and new artifact version exceed storage byte limit"
                 )
+            renamed = artifact.media_type == "text/html" and not artifact.display_title_by_human
+            title = _page_title(data) if renamed else None
+            renamed = renamed and title != _page_title(
+                self.read_artifact_bytes(artifact_id, base_version)
+            )
             write_artifact_file(self.path.parent, version, data)
-            artifact = artifact.model_copy(update={"current_version": version.version_id})
+            artifact = artifact.model_copy(
+                update={
+                    "current_version": version.version_id,
+                    **({"display_title": title} if renamed else {}),
+                }
+            )
             with self.connection() as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 connection.execute(
                     "UPDATE artifacts SET metadata = ? WHERE artifact_id = ?",
                     (artifact.model_dump_json(), artifact_id),
                 )
+                if renamed:
+                    connection.execute(
+                        "UPDATE episode_reports SET display_title = ? WHERE artifact_id = ?",
+                        (title, artifact_id),
+                    )
                 connection.execute(
                     "DELETE FROM artifact_versions WHERE artifact_id = ?", (artifact_id,)
                 )

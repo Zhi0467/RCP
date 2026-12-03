@@ -267,7 +267,8 @@ BULLETIN_RULES = (
 )
 BULLETIN_SYNTAX = (
     "Mention a member with <@member:ID> or an agent with <@agent:ID>; use the ids in the roster.",
-    "Link nodes with #node-id and artifacts with <artifact:ID>. Read an artifact with --artifact ID.",
+    "Link nodes with #node-id and artifacts with <artifact:ID>. Read an artifact with --artifact ID; "
+    "--artifact alone lists every project artifact and report you may read.",
     "Reads and new posts default to your own channel. Use --channel with main or a branch name/id "
     "when the message belongs there. Replies use their thread's channel.",
     "You may edit or delete only your own posts.",

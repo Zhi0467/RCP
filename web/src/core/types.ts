@@ -2426,7 +2426,10 @@ export type AgentArtifactMediaType =
 
 export interface AgentArtifactDescriptor {
   artifact_id: string;
+  /** The tracked file name, which inline embeds match on. */
   name: string;
+  /** The one name every surface shows; absent on cards from before it existed. */
+  display_name?: string;
   media_type: AgentArtifactMediaType;
   view: ArtifactView;
   size_bytes?: number | null;
