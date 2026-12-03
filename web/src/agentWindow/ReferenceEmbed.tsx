@@ -186,7 +186,7 @@ function RepositoryFileEmbed({
 }
 
 /** A saved artifact read through its project's owner-checked state and viewer routes. */
-function SavedArtifactEmbed({
+export function SavedArtifactEmbed({
   href,
   projectId,
   artifactId,
