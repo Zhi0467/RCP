@@ -56,6 +56,7 @@ const thread = (overrides) => ({
   last_finished_at: null,
   last_activity_at: null,
   live_state: "idle",
+  chat_state: "done",
   browser_requested: true,
   ...overrides,
 });
@@ -271,7 +272,7 @@ test("pause and resume post to the schedule's own route", async () => {
   ]);
 });
 
-test("a thread lists its agent's waking watchers by agent route and stops them by project route", async () => {
+test("a thread lists its agent's live watchers, loop-armed ones too, by agent route and stops them by project route", async () => {
   const watcher = (id, status, wakes_chat = status === "active") => ({
     watcher_id: id,
     chat_id: "scout",
@@ -292,7 +293,7 @@ test("a thread lists its agent's waking watchers by agent route and stops them b
   const listed = await loadThreadWatchers(thread, request);
   assert.deepEqual(
     listed.map((item) => item.watcher_id),
-    ["w1"],
+    ["w1", "w4"],
   );
   const space = await loadThreadWatchers(
     { kind: "space", project_id: null, thread_id: "pip" },
@@ -300,7 +301,7 @@ test("a thread lists its agent's waking watchers by agent route and stops them b
   );
   assert.deepEqual(
     space.map((item) => item.watcher_id),
-    ["w1"],
+    ["w1", "w4"],
   );
   await stopThreadWatcher(thread, "w/1", request);
   assert.deepEqual(calls, [

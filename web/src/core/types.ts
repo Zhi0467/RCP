@@ -3119,7 +3119,12 @@ export interface ChatSummary {
   last_message_preview: string;
   /** "paper" for a Coach chat, fixed by its first turn. */
   focus?: "paper" | null;
+  /** The server's one state; null for an Auto-research orchestrator. */
+  chat_state?: ChatState | null;
 }
+
+/** Needs you only for a member action, Working while a turn runs, Waiting on a live watcher. */
+export type ChatState = "needs_you" | "working" | "waiting" | "done";
 
 /** Per-project display choices: archived chats and human-given names. */
 export interface ChatDisplay {
@@ -4239,6 +4244,7 @@ export interface AgentThread {
   last_finished_at: string | null;
   last_activity_at: string | null;
   live_state: AgentThreadLiveState;
+  chat_state: ChatState;
   /** The thread's newest visible task, running or settled. */
   latest_operation_id: string | null;
   browser_requested: boolean;
@@ -4509,6 +4515,7 @@ export interface ProposalCardView {
   turn_created_at: string;
   proposal: Proposal;
   stale: boolean;
+  refreshable: boolean;
   changes: ProposalActionLine[];
 }
 

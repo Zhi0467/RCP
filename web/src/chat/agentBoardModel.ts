@@ -12,7 +12,7 @@ const ORDER_LIMIT = 500;
 
 export function agentBoardColumn(group: ConversationAgentGroup): AgentBoardColumn {
   if (group === "working" || group === "waiting") return "working";
-  return group === "done" ? "done" : "needs_you";
+  return group;
 }
 
 /** Pins lead in pin order, then cards the human never placed (newest first, as

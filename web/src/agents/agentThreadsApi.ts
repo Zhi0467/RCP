@@ -311,13 +311,13 @@ export function loadThreadSchedules(
   return request(`${threadPath(threadId)}/schedules`);
 }
 
-/** The live watchers this thread's agent armed. */
+/** The live watchers this thread's agent armed, loop-armed ones included. */
 export async function loadThreadWatchers(
   thread: ThreadTaskOwner,
   request: Request = api,
 ): Promise<WatcherRecord[]> {
   const watchers: WatcherRecord[] = await request(`${threadPath(thread.thread_id)}/watchers`);
-  return watchers.filter((watcher) => watcher.wakes_chat);
+  return watchers.filter((watcher) => watcher.status === "active" || watcher.status === "degraded");
 }
 
 export function stopThreadWatcher(

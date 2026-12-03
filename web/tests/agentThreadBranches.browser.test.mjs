@@ -23,6 +23,7 @@ const mossBranch = {
   agent_name: "LR ablation",
   unread: false,
   live_state: "idle",
+  chat_state: "done",
 };
 
 /** The member's threads with one branch per place, and the archive and branch routes. */

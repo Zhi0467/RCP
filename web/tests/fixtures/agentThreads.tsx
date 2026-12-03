@@ -111,6 +111,7 @@ const moss: AgentThread = {
   last_finished_at: null,
   last_activity_at: new Date().toISOString(),
   live_state: "needs_you",
+  chat_state: "needs_you",
   browser_requested: true,
   agent: null,
 };
@@ -121,6 +122,7 @@ const mossBranch: AgentThread = {
   is_default: false,
   agent_name: "LR ablation",
   live_state: "idle",
+  chat_state: "done",
 };
 
 function Project() {

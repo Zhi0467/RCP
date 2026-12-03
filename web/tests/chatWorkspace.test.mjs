@@ -31,7 +31,6 @@ import {
   unsentConversation,
   orchestratorCanUnlock,
   orchestratorChatTurns,
-  chatWakeWatchers,
 } from "../src/chat/chatWorkspace.ts";
 import { agentBoardColumn, agentBoardDrop } from "../src/chat/agentBoardModel.ts";
 import { graphTargetFromHash } from "../src/core/graphTarget.ts";
@@ -613,17 +612,17 @@ test("worktree creation and integration preserve the ordinary conversation dispa
 });
 
 for (const [id, statuses, unread, state, group] of [
-  ["reply", ["succeeded"], true, "unread", "new_reply"],
-  ["failed", ["failed"], false, "failed", "failed"],
-  ["failed-unread", ["failed"], true, "failed", "failed"],
-  ["paused", ["paused"], false, "stopped", "stopped"],
-  ["interrupted-unread", ["interrupted"], true, "stopped", "stopped"],
+  ["reply", ["succeeded"], true, "unread", "done"],
+  ["failed", ["failed"], false, "failed", "needs_you"],
+  ["failed-unread", ["failed"], true, "failed", "needs_you"],
+  ["paused", ["paused"], false, "stopped", "needs_you"],
+  ["interrupted-unread", ["interrupted"], true, "stopped", "needs_you"],
   ["queued", ["queued"], false, "working", "working"],
   ["running", ["succeeded", "running"], true, "working", "working"],
   ["pausing", ["pausing"], false, "working", "working"],
   ["recovered", ["failed", "succeeded"], false, "done", "done"],
   ["summary", [], false, "done", "done"],
-  ["summary-unread", [], true, "unread", "new_reply"],
+  ["summary-unread", [], true, "unread", "done"],
   ["draft", [], false, "draft", "done"],
 ]) {
   test(`agent grouping: ${id}`, () => {
@@ -638,14 +637,7 @@ for (const [id, statuses, unread, state, group] of [
       ),
     };
     const groups = groupConversationAgents([conversation], new Set(unread ? [id] : []));
-    assert.deepEqual(CONVERSATION_AGENT_GROUPS, [
-      "new_reply",
-      "failed",
-      "stopped",
-      "working",
-      "waiting",
-      "done",
-    ]);
+    assert.deepEqual(CONVERSATION_AGENT_GROUPS, ["needs_you", "working", "waiting", "done"]);
     assert.deepEqual(Object.keys(groups), AGENT_LIST_SECTIONS);
     assert.deepEqual(
       Object.values(groups).map((rows) => rows.length),
@@ -683,64 +675,43 @@ test("pinned conversations leave their status group, newest pin first", () => {
     groups.pinned.map((row) => [row.conversation.chatId, row.status.group]),
     [
       ["done", "done"],
-      ["failed", "failed"],
+      ["failed", "needs_you"],
     ],
   );
-  assert.deepEqual(groups.failed, []);
+  assert.deepEqual(groups.needs_you, []);
   assert.deepEqual(
     groups.done.map((row) => row.conversation.chatId),
     ["other"],
   );
 });
 
-test("a settled agent that a live watcher will wake is waiting", () => {
-  const conversation = (chatId, status = "succeeded") => ({
+test("the server's chat state groups a row, and an unread reply never moves it", () => {
+  const conversation = (chatId, chatState, status = "succeeded") => ({
     chatId,
     kind: "project_chat",
     nodeId: null,
     title: chatId,
     updatedAt: "2026-07-28T00:00:00Z",
+    chatState,
     tasks: [task({ operation_id: `${chatId}-turn`, kind: "project_chat", status })],
   });
-  const watcher = (chat_id, status, wakes_chat = true) => ({
-    watcher_id: `${chat_id}-${status}`,
-    chat_id,
-    status,
-    wakes_chat,
-  });
-  const wake = chatWakeWatchers([
-    watcher("active", "active"),
-    watcher("degraded", "degraded"),
-    watcher("unread", "active"),
-    watcher("failed", "active"),
-    watcher("running", "active"),
-    watcher("completed", "completed"),
-    watcher("stopped", "stopped"),
-    watcher("loop", "active", false),
-  ]);
-  const groups = groupConversationAgents(
-    [
-      conversation("active"),
-      conversation("degraded"),
-      conversation("unread"),
-      conversation("failed", "failed"),
-      conversation("running", "running"),
-      conversation("completed"),
-      conversation("stopped"),
-      conversation("loop"),
-    ],
-    new Set(["unread"]),
-    "",
-    [],
-    wake,
-  );
+  const conversations = [
+    conversation("episode-watcher", "waiting"),
+    conversation("unread-waiting", "waiting"),
+    conversation("unread-done", "done"),
+    conversation("card", "needs_you"),
+    conversation("running", "working", "running"),
+  ];
+  const unread = new Set(["unread-waiting", "unread-done"]);
+  const groups = groupConversationAgents(conversations, unread);
   const ids = (group) => groups[group].map((row) => row.conversation.chatId);
-  assert.deepEqual(ids("waiting"), ["active", "degraded"]);
-  assert.deepEqual(ids("new_reply"), ["unread"]);
-  assert.deepEqual(ids("failed"), ["failed"]);
+  assert.deepEqual(ids("waiting"), ["episode-watcher", "unread-waiting"]);
+  assert.deepEqual(ids("done"), ["unread-done"]);
+  assert.deepEqual(ids("needs_you"), ["card"]);
   assert.deepEqual(ids("working"), ["running"]);
-  assert.deepEqual(ids("done"), ["completed", "stopped", "loop"]);
+  assert.equal(groups.waiting[1].status.unread, true);
   assert.equal(agentBoardColumn("waiting"), "working");
+  assert.equal(chatIndicator(conversations.slice(0, 3), unread), "unread");
 });
 
 test("agent search matches every word against what the card already holds", () => {
@@ -905,7 +876,11 @@ test("locked children stay visible without human attention across turn states", 
     // Once the lineage ends, the human's own follow-up turns get ordinary attention.
     const unlocked = { ...child, humanTurnRefusal: null };
     assert.equal(conversationHasUnread(unlocked, unread), true);
-    assert.notEqual(conversationAgentStatus(unlocked, unread).group, "done");
+    assert.equal(conversationAgentStatus(unlocked, unread).unread, true);
+    assert.equal(
+      conversationAgentStatus(unlocked, unread).group,
+      { succeeded: "done", running: "working" }[status] ?? "needs_you",
+    );
     // A merge reservation is not lineage ownership.
     const reserved = { ...child, humanTurnRefusal: { code: "episode_merge_reserved", detail: "" } };
     assert.equal(conversationHasUnread(reserved, unread), true);

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from rcp.agents.agent_profile import OFFER, PRIVATE_PROJECT, SINGLE_ENTRY, resolve_agent_profile
 from rcp.machine_cards import BACKEND_MACHINE_ID
@@ -16,7 +16,7 @@ from rcp.storage.watchers import _OPEN
 
 if TYPE_CHECKING:
     import sqlite3
-    from collections.abc import Awaitable, Callable, Sequence
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
     from pathlib import Path
 
     from rcp.agents import AgentLauncher
@@ -75,7 +75,7 @@ def thread_projections(
     )
     with store.connection() as connection:
         latest = {
-            row["thread"]: row
+            (row["scope"], row["thread"]): row
             for row in connection.execute(
                 f"WITH th(scope, thread, kind) AS (VALUES {pairs}) "
                 "SELECT th.scope, th.thread, r.operation_id, r.status, r.updated_at, "
@@ -97,6 +97,7 @@ def thread_projections(
                 thread_ids,
             )
         }
+        states = _chat_states(store, connection, scopes, latest)
         baseline = connection.execute(
             "SELECT completed_at FROM storage_schema_migrations "
             "WHERE migration_name = 'chat_reads_and_pins_v1'"
@@ -144,7 +145,7 @@ def thread_projections(
         }
     rows = []
     for thread, (scope, thread_id) in zip(threads, scopes, strict=True):
-        task = latest[thread_id]
+        task = latest[(scope, thread_id)]
         finished = task["last_finished_at"]
         read_through = reads.get(
             (scope, thread_id, thread.user_id), baseline["completed_at"] if baseline else None
@@ -186,6 +187,7 @@ def thread_projections(
                 "last_finished_at": finished,
                 "last_activity_at": task["updated_at"] or thread.created_at,
                 "live_state": state,
+                "chat_state": "done" if thread.closed_at else states[(scope, thread_id)],
                 "live_label": _live_label(store, state, task, watchers),
                 "watching": watchers,
                 # A running turn's member message reaches the transcript only when it settles.
@@ -198,6 +200,113 @@ def thread_projections(
             }
         )
     return rows
+
+
+ChatState = Literal["needs_you", "working", "waiting", "done"]
+_NEEDS_YOU_TURN_STATUSES = frozenset({"paused", "interrupted", "failed"})
+_WORKING_TURN_STATUSES = frozenset({"queued", "running", "pausing"})
+
+
+def chat_states(
+    store: AppStore, chats: Sequence[tuple[str, str, str]]
+) -> dict[tuple[str, str], ChatState]:
+    """Each chat's one state, keyed by (scope, chat id); `chats` names each one's turn kind.
+
+    Needs you: an open question or plan card of the chat or of a run it started, or a
+    latest turn that paused, was interrupted, or failed. A reply alone never counts.
+    Working: the latest turn is queued or running. Waiting: a live watcher will
+    continue the chat, armed by the chat itself or by a run it started. Done: none.
+    """
+    if not chats:
+        return {}
+    pairs = ",".join("(?,?,?)" for _ in chats)
+    turns = (
+        "FROM graph_runs INDEXED BY graph_runs_chat_turn WHERE project_id=th.scope "
+        "AND json_extract(request_json, '$.chat_id')=th.thread AND kind=th.kind AND visible=1"
+    )
+    with store.connection() as connection:
+        latest = {
+            (row["scope"], row["thread"]): row
+            for row in connection.execute(
+                f"WITH th(scope, thread, kind) AS (VALUES {pairs}) "
+                "SELECT th.scope, th.thread, r.status FROM th LEFT JOIN graph_runs r "
+                f"ON r.operation_id = (SELECT operation_id {turns} "
+                "ORDER BY created_at DESC, operation_id DESC LIMIT 1)",
+                [value for chat in chats for value in chat],
+            )
+        }
+        return _chat_states(
+            store, connection, [(scope, chat_id) for scope, chat_id, _kind in chats], latest
+        )
+
+
+def _chat_states(
+    store: AppStore,
+    connection: sqlite3.Connection,
+    chats: Sequence[tuple[str, str]],
+    latest: Mapping[tuple[str, str], sqlite3.Row],
+) -> dict[tuple[str, str], ChatState]:
+    chat_ids = sorted({chat_id for _scope, chat_id in chats})
+    scopes = sorted({scope for scope, _chat_id in chats})
+    ids = ",".join("?" for _ in chat_ids)
+    in_scopes = ",".join("?" for _ in scopes)
+    asking = {
+        (row["project_id"], row["owner_id"])
+        for row in connection.execute(
+            "SELECT DISTINCT project_id, owner_id FROM questions WHERE owner_kind='chat' "
+            f"AND owner_id IN ({ids}) AND state='pending' AND withdrawn_readonly=0 "
+            f"AND NOT {PARKED_CARD_SQL}",
+            chat_ids,
+        )
+    }
+    waiting = {
+        (row["project_id"], row["agent_id"])
+        for row in connection.execute(
+            f"SELECT DISTINCT w.project_id, w.agent_id {_WATCHER_ORIGIN}"
+            f"WHERE w.agent_id IN ({ids}) AND {_WATCHING}",
+            chat_ids,
+        )
+    }
+    episode_asks = {
+        (row["project_id"], row["owner_id"])
+        for row in connection.execute(
+            "SELECT DISTINCT project_id, owner_id FROM questions WHERE owner_kind='episode' "
+            f"AND project_id IN ({in_scopes}) AND state='pending' AND withdrawn_readonly=0 "
+            f"AND NOT {PARKED_CARD_SQL}",
+            scopes,
+        )
+    }
+    episode_watchers = {
+        (row["project_id"], row["episode_id"])
+        for row in connection.execute(
+            f"SELECT DISTINCT w.project_id, origin.episode_id {_WATCHER_ORIGIN}"
+            f"WHERE w.project_id IN ({in_scopes}) AND origin.episode_id IS NOT NULL "
+            f"AND {_WATCHING}",
+            scopes,
+        )
+    }
+    started_from = store._episode_started_from_chats(
+        connection, sorted({episode for _scope, episode in episode_asks | episode_watchers})
+    )
+    for project_id, episode_id in episode_asks:
+        if (source := started_from.get(episode_id)) is not None:
+            asking.add((project_id, source.chat_id))
+    for project_id, episode_id in episode_watchers:
+        if (source := started_from.get(episode_id)) is not None:
+            waiting.add((project_id, source.chat_id))
+    states: dict[tuple[str, str], ChatState] = {}
+    for key in chats:
+        row = latest.get(key)
+        status = row["status"] if row is not None else None
+        if key in asking or status in _NEEDS_YOU_TURN_STATUSES:
+            states[key] = "needs_you"
+        elif status in _WORKING_TURN_STATUSES:
+            states[key] = "working"
+        elif key in waiting:
+            states[key] = "waiting"
+        else:
+            states[key] = "done"
+    return states
 
 
 def _live_label(store: AppStore, state: str, task: sqlite3.Row, watchers: int) -> str | None:

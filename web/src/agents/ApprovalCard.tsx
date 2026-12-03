@@ -7,11 +7,12 @@ import {
   LoaderCircle,
   LockKeyhole,
   Rocket,
+  RotateCw,
   type LucideIcon,
 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { AskedTime } from "../chat/QuestionCard";
-import { ApiError } from "../core/api";
+import { ApiError, refreshProposal } from "../core/api";
 import { errorMessage } from "../core/errors";
 import { MAIN_GRAPH, projectViewHash } from "../core/graphTarget";
 import type {
@@ -319,6 +320,41 @@ const QUIET_OUTCOMES = {
   rejected: "Already declined",
 } as const;
 
+/** The Inbox's Refresh: one server-keyed light chat, opened once it starts. */
+function RefreshStaleProposal({ view }: { view: ProposalCardView }) {
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      const { chat_id } = await refreshProposal(
+        `/api/projects/${encodeURIComponent(view.project_id)}`,
+        view.proposal.id,
+      );
+      window.location.hash = projectViewHash(view.project_id, MAIN_GRAPH, "chats", {
+        chatId: chat_id,
+      });
+    } catch (error) {
+      setFailure(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button
+      type="button"
+      className={`icon-button proposal-refresh${failure ? " failed" : ""}`}
+      aria-label="Refresh proposal"
+      title={failure ?? "Refresh proposal"}
+      disabled={busy}
+      onClick={() => void run()}
+    >
+      <RotateCw size={14} />
+    </button>
+  );
+}
+
 /**
  * A pending Proposal a turn of this thread raised, drawn live by the server. A tap
  * decides it as the member, the same as an Inbox decision.
@@ -339,11 +375,15 @@ export function ProposalApprovalCard({
   const [quiet, setQuiet] = useState<keyof typeof QUIET_OUTCOMES | null>(null);
   const tap = useTapGuard();
   const title = `Approve Proposal: ${view.proposal.title}?`;
-  if (quiet)
+  const shown = quiet ?? (view.stale ? "stale" : null);
+  if (shown)
     return (
       <div className="approval-quiet" role="status" title={title} tabIndex={-1}>
-        <span>{QUIET_OUTCOMES[quiet]}</span>
-        {quiet === "stale" && (
+        <span>{QUIET_OUTCOMES[shown]}</span>
+        {shown === "stale" && view.stale && view.refreshable && (
+          <RefreshStaleProposal view={view} />
+        )}
+        {shown === "stale" && (
           <a href={projectViewHash(view.project_id, MAIN_GRAPH, "attention")}>Open Inbox</a>
         )}
       </div>

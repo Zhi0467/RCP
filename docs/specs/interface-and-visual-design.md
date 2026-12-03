@@ -375,16 +375,23 @@ The message has no box of its own, starts one line tall, and eases taller with
 its text. A second row holds the caller's own tools, such as worktree
 integration, only when it has any. Docked comments show as one count above the
 row.
-The list groups appear in this order: New reply, Failed, Stopped, Working, Waiting, and Done.
-New reply contains unread successes. Stopped contains paused or interrupted turns.
-Waiting contains read successes with a live watcher that will wake the chat.
-Its rows show an eye and the watcher count in place of the age; hover lists
-what each watcher waits for.
-Done contains the other read successes, unsent drafts, or unloaded turns.
+The list groups appear in this order: Needs you, Working, Waiting, and Done.
+Each chat's group is its one chat state, which the backend computes with the
+conversation inventory and the agent-thread list (`chat_states` in
+`runs/agent_threads.py`). Needs you holds a chat only when something in it needs
+the member: an open question or plan card of the chat or of a run it started,
+or a latest turn that paused, was interrupted, or failed. A reply alone never
+counts. Working holds a chat whose latest turn is queued or running. Waiting
+holds a chat that a live (active or degraded) watcher will continue, armed by
+the chat itself or by a run it started, loop-armed watchers included. Done holds
+the rest, unsent drafts included. A draft and an Auto-research orchestrator,
+which the backend does not state, read their loaded turns by the same rules.
+Waiting rows show an eye, with the count of this view's live watchers of that
+chat when it has any, in place of the age; hover lists what each waits for.
 Pins lead only the All view, newest first. Filters and counts ignore pins.
 Group headings carry color and counts, without redundant row dots.
-Unread cards have a tint, an accent edge, a bold title, and New.
-Failed or stopped unread cards retain their group.
+Unread is separate from the state: an unread card stays in its group and has a
+tint, an accent edge, a bold title, and New. Opening the chat clears it.
 Retry or Resume remains visible. Working rows show phase and elapsed time.
 Search matches every word against loaded card and turn content.
 The filters are All and Working, plus Archived while any chat is archived.
@@ -745,9 +752,13 @@ member's ([placement](conversations-episodes-and-watchers.md#private-agent-threa
 leaves this scroll once resolved. Each card decides only itself.
 A tap that decides a Proposal card or a card the chat does not own removes it at
 once, and a later read that still lists it does not bring it back. A refused
-tap keeps the card with its reason. The turn keeps its "sent to Inbox" chip. A stale Proposal
-stays out of the chat; the Inbox still lists it. A card whose Proposal was
-decided elsewhere shows "Out of date" with an Open Inbox link. A failed card
+tap keeps the card with its reason. The turn keeps its "sent to Inbox" chip, which
+opens the Inbox. Any chat, shared, node, Experiment or private, draws a card for
+each pending Proposal its own turns raised, from the same pending list the Inbox
+reads, so the two never diverge. A stale one shows "Out of date" with the
+Inbox's Refresh when the Proposal is refreshable and an Open Inbox link, where
+Reject withdraws it. A card whose Proposal was decided elsewhere shows "Out of
+date" with an Open Inbox link. A failed card
 fetch hides the relayed cards and leaves the transcript as it is; an amber
 cards icon at the end of the scroll, in every agent view, says so on hover and
 leaves at the next good read. In the Space thread, relayed Proposal, asked and
