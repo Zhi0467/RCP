@@ -3118,12 +3118,14 @@ class ExperimentLoopRuntime(BaseModel):
 
 
 class EpisodeStartedFromChat(BaseModel):
-    """The conversation whose Work turn started an Experiment episode."""
+    """The conversation whose Work turn started an Experiment episode, and that turn."""
 
     model_config = ConfigDict(extra="forbid")
 
     chat_id: str
     chat_name: str | None = None
+    operation_id: str
+    graph_target: GraphTargetRef
 
 
 class EpisodeLoopMetadataSnapshot(BaseModel):

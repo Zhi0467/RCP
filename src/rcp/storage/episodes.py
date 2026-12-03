@@ -336,7 +336,10 @@ class EpisodeStoreMixin(StoreMixinBase):
         placeholders = ",".join("?" for _ in episode_ids)
         return {
             row["episode_id"]: EpisodeStartedFromChat(
-                chat_id=row["chat_id"], chat_name=row["chat_name"]
+                chat_id=row["chat_id"],
+                chat_name=row["chat_name"],
+                operation_id=row["operation_id"],
+                graph_target=GraphTargetRef.model_validate_json(row["graph_target_json"]),
             )
             for row in connection.execute(
                 f"""
@@ -350,7 +353,8 @@ class EpisodeStoreMixin(StoreMixinBase):
                 )
                 SELECT chain.episode_id,
                        json_extract(source.request_json, '$.chat_id') AS chat_id,
-                       display.title AS chat_name
+                       display.title AS chat_name, source.operation_id,
+                       source.graph_target_json
                 FROM chain
                 JOIN episodes AS root
                   ON root.episode_id = chain.member_id AND root.continues_episode_id IS NULL

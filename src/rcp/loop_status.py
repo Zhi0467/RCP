@@ -39,6 +39,8 @@ class EpisodeStarter(BaseModel):
     #: For ``chat``: the conversation whose Work turn started it, on the episode's target.
     chat_id: str | None = None
     chat_name: str | None = None
+    operation_id: str | None = None
+    graph_target: GraphTargetRef | None = None
 
 
 class LoopCheckout(BaseModel):
@@ -196,6 +198,8 @@ def episode_loop_metadata_from_snapshot(
         auto_research_episode_id=parent_id,
         chat_id=chat.chat_id if chat else None,
         chat_name=chat.chat_name if chat else None,
+        operation_id=chat.operation_id if chat else None,
+        graph_target=chat.graph_target if chat else None,
     )
     isolation = snapshot.isolation
     checkout = LoopCheckout(

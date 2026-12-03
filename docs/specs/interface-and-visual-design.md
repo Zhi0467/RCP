@@ -580,8 +580,8 @@ the API module chooses. Every agent shows its queue.
 
 Every agent view, the floating node chat included, uses one header row: the
 title on the left, then icon chips that each carry a count, in this order: on
-the original Space thread the Running button, then schedules, running subagents,
-compactions, the context ring (`141k / 258k`), watchers, and comments. A chip
+the original Space thread the Running button, then schedules, the run chip,
+running subagents, compactions, the context ring (`141k / 258k`), watchers, and comments. A chip
 shows only when it has something. The Tasks and artifacts pane button follows
 them and always shows, with its count. A ⋯ menu ends the row; a floating window adds
 Minimize after it. The menu starts with Rename wherever the agent's name can be
@@ -600,8 +600,16 @@ Settings appears without a reload. Until the member picks, the row shows the
 project's Settings profile, or for the Space thread the backend machine's first
 signed-in provider, else its first registered provider. The schedules chip
 counts the schedules that will run without the member and opens a popover of
-them. The watcher chip opens the chat watcher bar, which lists the live
-watchers that wake the conversation. Work in a worktree sits in the composer's
+them. The run chip shows in a chat whose agent runs an Experiment (its newest
+episode, read with the chat's cards) and in an Auto-research orchestrator's
+conversation. It reads `Experiment Spec`, with the node title on hover, or the
+Auto-research branch name. Its label opens the Experiment's node; its chevron
+opens a popover with the node title or branch name, the run's state line
+(`Running · turn 3 of 4`), the full Handoff behind Show more, and Open node and
+Jump to plan. Jump to plan appears only for a run a chat's plan card started and
+opens that chat at the turn that raised the card. At <=560px the chip is its
+glyph, which opens the popover as a bottom sheet. The watcher chip opens the chat
+watcher bar, which lists the live watchers that wake the conversation. Work in a worktree sits in the composer's
 + menu and needs a project.
 Browser loss shows on its turn. The composer holds the voice button where the
 Space voice agent is available, else dictation. Once a thread's transcript has

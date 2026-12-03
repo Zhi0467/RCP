@@ -1424,6 +1424,7 @@ export function ChatsWorkspace({
             // the card takes ordinary chat turns on the chain's branch.
             readOnly={!selectedChainEpisode || Boolean(selected.humanTurnRefusal)}
             questionEpisodeId={selectedChainEpisode?.episode_id}
+            runEpisode={selectedChainEpisode}
             readOnlyNotice={
               selectedChainEpisode && selected.humanTurnRefusal && onSendOrchestratorMessage ? (
                 <OrchestratorComposer

@@ -441,6 +441,8 @@ def serialize_episode(
             current_control_task_id,
             recovery,
         ) = _auto_research_projection(store, episode, task_records)
+    else:
+        starting_instruction = _experiment_handoff(store, episode)
 
     report = (
         _report_summary(projection_snapshot.report)
@@ -611,6 +613,23 @@ def serialize_episode(
             ),
         ),
     )
+
+
+def _experiment_handoff(store: AppStore, episode: EpisodeRecord) -> str | None:
+    """The chain root's first message: a plan card's Handoff, or the human's start note.
+
+    A start without a note sends the canonical opener, which is no handoff.
+    """
+    from rcp.runs.experiment_admission import experiment_start_message
+
+    first = episode
+    while first.continues_episode_id and (prior := store.episode(first.continues_episode_id)):
+        first = prior
+    root = store.agent_task(first.root_operation_id) if first.root_operation_id else None
+    message = root.request.get("message") if root is not None else None
+    if not isinstance(message, str) or episode.control_node_id is None:
+        return None
+    return message if message != experiment_start_message(None, episode.control_node_id) else None
 
 
 def episode_run_title(episode: EpisodeRecord) -> str:

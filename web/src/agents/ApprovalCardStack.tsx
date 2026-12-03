@@ -395,6 +395,7 @@ export function useAgentCards(source: CardSource, revision: string | null) {
     asked,
     plans,
     episodes,
+    run: list?.run ?? null,
     questions,
     /** No read for this source has succeeded yet. */
     unread: scope !== null && readScope !== scope,

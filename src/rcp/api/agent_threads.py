@@ -406,6 +406,7 @@ def chat_dock(
     return {
         "asked_cards": asked,
         "next_expiry_at": None,
+        "run": _chat_run(store, catalog, project_id, chat_id),
         "episodes": [
             {
                 "episode": episode.model_dump(mode="json"),
@@ -432,6 +433,20 @@ def chat_dock(
             user_id,
         ),
     }
+
+
+def _chat_run(
+    store: AppStore, catalog: ProjectCatalog, project_id: str, chat_id: str
+) -> dict[str, Any] | None:
+    """The Experiment episode this chat's agent runs, for the header's run chip."""
+    episode = store.chat_newest_experiment_episode(project_id, chat_id)
+    if episode is None:
+        return None
+    run = serialize_episode(store, project_id, episode, include_graph_branch=False)
+    refined = experiment_run_presentations(store, catalog, project_id, [run])
+    return run.model_copy(
+        update={"presentation": refined.get(run.episode_id, run.presentation)}
+    ).model_dump(mode="json")
 
 
 def _episode_link(project_id: str, target: GraphTargetRef, episode_id: str) -> str:
