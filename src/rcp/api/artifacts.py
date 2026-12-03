@@ -643,7 +643,10 @@ def run_artifacts(
     ]
     artifacts.sort(
         key=lambda artifact: (
-            not (own_report is not None and artifact.artifact_id == own_report.artifact_id),
+            not (
+                (own_report is not None and artifact.artifact_id == own_report.artifact_id)
+                or (artifact.supplier == "episode_ending" and artifact.episode_id == episode_id)
+            ),
             artifact.created_at,
             artifact.artifact_id,
         )
