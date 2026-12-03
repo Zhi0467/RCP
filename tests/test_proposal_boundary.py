@@ -231,7 +231,7 @@ def test_ordinary_agent_cannot_edit_an_existing_research_question_directly(manif
     assert node.standing == "accepted"
 
 
-def test_agent_cannot_decide_directly_or_by_proposal(manifest) -> None:
+def test_agent_cannot_decide_directly(manifest) -> None:
     state = _state_with_decision(manifest)
     direct_report = validate_patch(
         state,
@@ -240,24 +240,9 @@ def test_agent_cannot_decide_directly_or_by_proposal(manifest) -> None:
         ),
         ValidationContext(["repo-a", "repo-b"]),
     )
-    proposal_report = validate_patch(
-        state,
-        _agent_patch(
-            _proposal(
-                proposal_id="prop/select-evaluation",
-                node_id="dec/evaluation-rule",
-                changes={"status": "decided", "selected_option": "matched"},
-            )
-        ),
-        ValidationContext(["repo-a", "repo-b"]),
-    )
 
     assert direct_report.rejected
-    assert proposal_report.rejected
     assert any(message.code == "decision-action-refused" for message in direct_report.messages)
-    assert any(
-        message.code == "invalid-agent-proposal-shape" for message in proposal_report.messages
-    )
 
 
 def test_belief_transition_still_requires_an_exact_proposal(manifest) -> None:
@@ -960,66 +945,58 @@ def test_duplicate_proposal_ids_are_rejected_only_at_admission(manifest, mode) -
         assert not report.rejected
 
 
-def test_new_decision_proposal_is_refused_regardless_of_governing_edge(manifest) -> None:
-    state = _state_with_decision(manifest, governed=False)
+def test_an_agent_proposes_one_listed_decision_choice_and_approval_records_the_human_choice(
+    manifest,
+) -> None:
+    state = _state_with_decision(manifest)
     proposal = _proposal(
         proposal_id="prop/select-evaluation",
         node_id="dec/evaluation-rule",
         changes={"status": "decided", "selected_option": "matched"},
     )
 
-    ungoverned = validate_patch(
-        state, _agent_patch(proposal), ValidationContext(["repo-a", "repo-b"])
+    raised = validate_patch(state, _agent_patch(proposal), ValidationContext(["repo-a", "repo-b"]))
+
+    assert not raised.rejected, raised.messages
+    stored = _agent_patch(proposal).ops[0].proposals[0]  # type: ignore[union-attr]
+    stored = stored.model_copy(update={"raised_rev": state.revision})
+    pending = state.model_copy(update={"proposals": {stored.id: stored}})
+    approval = Patch(
+        revision=state.revision + 1,
+        kind="approval",
+        author="human",
+        human_action="decision_choice",
+        summary="Approved the recorded choice.",
+        ops=[
+            *graph_operations_from_proposal(stored.ops),
+            {"op": "resolve_proposals", "resolutions": [{"id": stored.id, "status": "approved"}]},
+        ],
     )
-    historical = validate_patch(
-        state,
-        _agent_patch(proposal).model_copy(update={"revision": 3}),
-        ValidationContext(["repo-a", "repo-b"], mode="replay"),
-    )
-    same_patch_governed = validate_patch(
-        state,
-        _agent_patch(
-            _create_edge("exp/evaluation", "dec/evaluation-rule", "governed_by"),
-            proposal,
-        ),
-        ValidationContext(["repo-a", "repo-b"]),
-    )
-    same_patch_experiment = validate_patch(
-        state,
-        _agent_patch(
-            _create_edge("exp/same-patch", "dec/evaluation-rule", "governed_by"),
-            {
-                "op": "create_nodes",
-                "nodes": [
-                    {
-                        "id": "exp/same-patch",
-                        "type": "experiment",
-                        "title": "Same-patch experiment",
-                        "objective": "Use the proposed evaluation rule.",
-                    }
-                ],
-            },
-            proposal,
-        ),
+
+    report = validate_patch(pending, approval, ValidationContext(["repo-a", "repo-b"]))
+    unnamed = validate_patch(
+        pending,
+        approval.model_copy(update={"human_action": None}),
         ValidationContext(["repo-a", "repo-b"]),
     )
 
-    assert ungoverned.rejected
-    assert any(message.code == "invalid-agent-proposal-shape" for message in ungoverned.messages)
-    assert not historical.rejected
-    assert same_patch_governed.rejected
-    assert same_patch_experiment.rejected
+    assert not report.rejected, report.messages
+    assert unnamed.rejected
+    decided = apply_valid_patch(pending, approval).nodes["dec/evaluation-rule"]
+    assert (decided.selected_option, decided.status) == ("matched", "decided")
 
 
 @pytest.mark.parametrize(
     "changes",
     [
         {"selected_option": "matched"},
+        {"selected_option": "not-listed", "status": "decided"},
         {"selected_option": "not-listed", "status": "revisit"},
         {"status": "decided"},
+        {"selected_option": "matched", "status": "decided", "options": ["matched"]},
     ],
 )
-def test_every_new_decision_proposal_shape_is_refused(manifest, changes) -> None:
+def test_every_other_decision_proposal_shape_is_refused(manifest, changes) -> None:
     state = _state_with_decision(manifest)
     proposal = _proposal(
         proposal_id="prop/incoherent-evaluation",
@@ -1056,7 +1033,7 @@ def test_new_decision_proposal_cannot_mark_a_retained_selection_decided(manifest
     report = validate_patch(state, _agent_patch(proposal), ValidationContext(["repo-a", "repo-b"]))
 
     assert report.rejected
-    assert any("decide_decision" in message.message for message in report.messages)
+    assert any(message.code == "invalid-agent-proposal-shape" for message in report.messages)
 
 
 def test_legacy_decision_selection_approval_adds_implied_decided_status(manifest) -> None:

@@ -24,6 +24,25 @@ if TYPE_CHECKING:
 
 isolation_locks = KeyedLocks()
 
+EPISODE_ISOLATION_REFUSALS = {
+    "episode_isolation_requires_one_repository": (
+        "A code worktree needs exactly one repository in the run scope."
+    ),
+    "episode_isolation_host_mismatch": (
+        "A code worktree must run on the machine that holds its repository."
+    ),
+    "episode_isolation_grant_overlap": (
+        "A writable path on this machine covers the repository, so a code worktree "
+        "cannot isolate it. Turn the worktree off or remove that path."
+    ),
+    "episode_isolation_repository_moved": "The repository moved since its worktree was made.",
+    "episode_isolation_unavailable": "This episode's code worktree is no longer available.",
+    "episode_isolation_owner_missing": "This episode's worktree owner no longer exists.",
+    "episode_isolation_git_version": (
+        "Git on the repository's machine is too old for a code worktree. Update Git."
+    ),
+}
+
 
 def _check_grants(store: AppStore, machine_id: str, shared_path: str) -> None:
     machine = card(store, machine_id)
@@ -144,7 +163,7 @@ def auto_research_code_worktree_eligible(
             store, project_id, request.model_copy(update={"code_worktree": True})
         )
     except ValueError as exc:
-        if str(exc) not in {
+        if getattr(exc, "code", str(exc)) not in {
             "episode_isolation_requires_one_repository",
             "episode_isolation_host_mismatch",
             "episode_isolation_git_version",

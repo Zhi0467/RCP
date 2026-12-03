@@ -1386,6 +1386,61 @@ test("a selected inventory row cannot mount the composer on another target", () 
   assert.match(render({ kind: "branch", branch_id: "b" }), /class="chat-composer/);
 });
 
+test("the Working chip counts waiting agents, whose rows show their watchers", () => {
+  const turn = (chatId, status) => ({
+    operation_id: `${chatId}-turn`,
+    project_id: "project",
+    kind: "project_chat",
+    status,
+    active: status === "running",
+    settled: status === "succeeded",
+    request: {},
+    phase: status,
+    elapsed_seconds: 60,
+  });
+  const conversation = (chatId, status) => ({
+    chatId,
+    kind: "project_chat",
+    nodeId: null,
+    title: chatId,
+    tasks: [turn(chatId, status)],
+    updatedAt: "2026-12-01T00:00:00Z",
+    graphTarget: { kind: "main" },
+    conversationKind: "chat",
+  });
+  const html = renderMarkup(
+    React.createElement(ChatsWorkspace, {
+      project: { ...project, id: "project" },
+      conversations: [
+        conversation("running", "running"),
+        conversation("watching", "succeeded"),
+        conversation("finished", "succeeded"),
+      ],
+      selectedChatId: null,
+      board: false,
+      nodes: {},
+      graphTarget: { kind: "main" },
+      glossaryIndex: { entriesByInitial: new Map() },
+      tasks: [],
+      watchers: ["train", "eval"].map((purpose) => ({
+        watcher_id: purpose,
+        chat_id: "watching",
+        status: "active",
+        wakes_chat: true,
+        check_command: "true",
+        log_path: `/runs/${purpose}.log`,
+        purpose,
+      })),
+      graphChangesDisabled: false,
+      unreadChatIds: new Set(),
+      chatTranscripts: new Map(),
+    }),
+  );
+  assert.match(html, /data-filter="working"[^>]*>[^<]*<span>2<\/span>/);
+  assert.match(html, /data-group="waiting"/);
+  assert.match(html, /class="agent-row-waiting" title="train\neval"[^>]*>.*?2<\/span>/s);
+});
+
 test("a provider update takes precedence over the previous update warning", () => {
   assert.deepEqual(
     providerPathPresentation(

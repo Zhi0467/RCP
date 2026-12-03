@@ -33,6 +33,7 @@ from rcp.keyed_locks import ExperimentAdmission, KeyedLocks
 from rcp.projects import ProjectCatalog
 from rcp.runs.agent_threads import task_owner
 from rcp.runs.auto_research_admission import require_auto_research_provider_ready
+from rcp.runs.episodes.isolation import EPISODE_ISOLATION_REFUSALS
 from rcp.runs.membership_fence import fence_episodes_for_departed_member
 from rcp.runs.work_episode_controls import (
     TURN_CONTROL_REFUSALS,
@@ -99,7 +100,7 @@ def start_work_auto_research(
                 "provider": start.provider,
                 "model": start.model,
                 "reasoning": start.reasoning,
-                "fast": start.fast if start.fast is not None else source.request.get("fast", False),
+                "fast": False,
             }
         )
         resolved = _resolved_auto_research_start_request(
@@ -133,6 +134,12 @@ def start_work_auto_research(
             raise EpisodeRefused("branch_name_invalid", str(exc)) from exc
         except BranchNameTaken as exc:
             raise EpisodeRefused("branch_name_taken", str(exc)) from exc
+        except ValueError as exc:
+            code = getattr(exc, "code", str(exc))
+            if (message := EPISODE_ISOLATION_REFUSALS.get(code)) is None:
+                raise
+            details = str(exc).removeprefix(code).removeprefix(": ")
+            raise EpisodeRefused(code, f"{message} ({details})" if details else message) from exc
     if not store.is_project_member(source.project_id, authorizer.user_id):
         fence_episodes_for_departed_member(store, tasks, source.project_id, authorizer.user_id)
     return episode

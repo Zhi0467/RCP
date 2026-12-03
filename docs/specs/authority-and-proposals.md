@@ -89,8 +89,13 @@ unchanged.
 
 Ordinary decisions require an explicit human ballot. Sync commits the selection,
 decided status, accepted standing, and withdrawal of competing pending Proposals.
-Historical Decision Proposals retain their named resolution path. Only the
-Auto-research root may decide directly on its branch. Ordinary children cannot.
+Most decisions are made in conversation, so an agent records one the member
+settled as a `status_change` Proposal that sets exactly `selected_option` to one
+of the Decision's options and `status` to `decided`, with no cause. It may create
+the Decision in the same Patch. The Proposal's card shows in the chat, and its
+approval is the member's ballot: the judgment is stamped `decision_choice`, the
+same resolution path historical Decision Proposals keep. Only the Auto-research
+root may decide directly on its branch. Ordinary children cannot.
 
 ## Two permission gates
 
@@ -503,7 +508,8 @@ write admission acts (`plan_card_actor` in
 plan cards send no Needs-you notification. An Experiment card pins the node, its
 type, the graph target, and every governing Decision with its decided option
 (none while undecided), never the node's revision, so the card shows later
-edits live. A changed governing link settles the next tap `stale`.
+edits live. A changed governing link settles the next tap `stale`, except a governing
+Decision decided since the card was raised: deciding what blocked the run readies it.
 
 **Start** goes through the card's tap route with the human's own handoff (the
 action's `goal`, the text the run starts with), limit,

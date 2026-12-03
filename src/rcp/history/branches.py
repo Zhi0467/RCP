@@ -450,7 +450,7 @@ class BranchHistoryManager:
         self,
         build_patches: Callable[[GraphState], list[Patch]],
         *,
-        expected_revision: int,
+        expected_revision: int | None,
         authorized_by: AuthorizedHuman | None = None,
     ) -> PreparedTransition:
         from rcp.history.manager import PatchRejected, RevisionConflict
@@ -459,10 +459,10 @@ class BranchHistoryManager:
             self._metadata = self._read_metadata()
             current = self.materialize(write_outputs=False)
             self.require_writable(current.state)
-            if current.state.revision != expected_revision:
+            if expected_revision is not None and current.state.revision != expected_revision:
                 raise RevisionConflict(
-                    f"the branch graph moved from revision {expected_revision} to "
-                    f"{current.state.revision} while this draft was being previewed"
+                    f"The branch graph moved from revision {expected_revision} to "
+                    f"{current.state.revision} while this draft was being previewed."
                 )
             patches = build_patches(current.state)
             if not patches:

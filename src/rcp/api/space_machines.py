@@ -269,17 +269,10 @@ def _hidden_read_projection(
     from rcp.server_ops.doctor import local_hidden_read_status
 
     home = "~" if machine.host else str(Path.home())
-    # Remote defaults are display templates; only launch-host resolution knows overrides.
-    environment = {} if machine.host else os.environ
     groups = hidden_read_defaults(
         home=home,
         app_data_dir=home + "/.local/share/rcp" if machine.host else str(data_dir),
         credential_roots=(),
-        provider_login_files=(
-            environment.get("CODEX_HOME", home + "/.codex") + "/auth.json",
-            environment.get("CLAUDE_CONFIG_DIR", home + "/.claude") + "/.credentials.json",
-            environment.get("XDG_DATA_HOME", home + "/.local/share") + "/opencode/auth.json",
-        ),
         control_socket_dir=None if machine.host else str(control_directory_candidate()),
     )
     paths = {

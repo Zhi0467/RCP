@@ -457,7 +457,7 @@ def test_same_node_id_created_by_separate_operations_is_rejected() -> None:
     assert any(message.code == "duplicate-node-id" for message in report.messages)
 
 
-def test_new_proposal_cannot_target_decision_created_earlier_in_the_same_patch() -> None:
+def test_new_proposal_may_choose_a_decision_created_earlier_in_the_same_patch() -> None:
     report = _validate(
         {
             "op": "create_nodes",
@@ -521,8 +521,7 @@ def test_new_proposal_cannot_target_decision_created_earlier_in_the_same_patch()
         },
     )
 
-    assert report.rejected
-    assert any("decide_decision" in message.message for message in report.messages)
+    assert not report.rejected, report.messages
 
 
 def test_later_edit_stales_status_proposal_for_hypothesis_created_in_same_patch() -> None:

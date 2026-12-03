@@ -260,7 +260,8 @@ class ThreadCommandHandler:
         """A handoff pick goes through the member's picker path onto the target thread."""
         if not (arguments.provider or arguments.model or arguments.reasoning):
             return
-        provider = arguments.provider or thread_agent(self.store, target).get("provider")
+        current = thread_agent(self.store, target)
+        provider = arguments.provider or current.get("provider")
         if provider is None:
             service = self.catalog.open_execution(target.project_id or "")
             provider = service.manifest.agent_profile("project_chat").provider
@@ -271,6 +272,7 @@ class ThreadCommandHandler:
             provider=provider,
             model=arguments.model,
             reasoning=arguments.reasoning,
+            fast=bool(current.get("fast")),
         )
 
 

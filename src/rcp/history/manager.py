@@ -1176,7 +1176,7 @@ class HistoryManager:
         self,
         build_patches: Callable[[GraphState], list[Patch]],
         *,
-        expected_revision: int,
+        expected_revision: int | None,
         authorized_by: AuthorizedHuman | None = None,
     ) -> PreparedTransition:
         """Prepare a complete non-canonical transition without appending history."""
@@ -1186,10 +1186,10 @@ class HistoryManager:
             current = self.materialize(write_outputs=False)
             self.require_writable(current.state)
             self._require_writable_home_locked(current)
-            if current.state.revision != expected_revision:
+            if expected_revision is not None and current.state.revision != expected_revision:
                 raise RevisionConflict(
-                    f"the graph moved from revision {expected_revision} to "
-                    f"{current.state.revision} while this draft was being previewed"
+                    f"The graph moved from revision {expected_revision} to "
+                    f"{current.state.revision} while this draft was being previewed."
                 )
             patches = build_patches(current.state)
             if not patches:

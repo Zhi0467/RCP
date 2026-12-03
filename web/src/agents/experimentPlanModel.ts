@@ -190,7 +190,6 @@ export function planStartDecision(
       provider: inputs.config?.provider ?? null,
       model: inputs.config?.model || null,
       reasoning: inputs.config?.reasoning || null,
-      fast: inputs.config?.fast ?? false,
       node_rev: node.updated_rev,
     },
   };
@@ -294,7 +293,6 @@ export function autoResearchStartDecision(
       provider: inputs.config?.provider ?? null,
       model: inputs.config?.model || null,
       reasoning: inputs.config?.reasoning || null,
-      fast: inputs.config?.fast ?? false,
     },
   };
 }
@@ -311,7 +309,7 @@ function initialPlanConfig(
         ...config,
         model: action.model ?? config.model,
         reasoning: action.reasoning ?? config.reasoning,
-        fast: action.fast ?? false,
+        fast: false,
       }
     : null;
 }

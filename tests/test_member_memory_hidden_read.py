@@ -11,7 +11,6 @@ def test_hidden_paths_never_nest_inside_a_hidden_folder():
         home="/home/member",
         app_data_dir="/data",
         credential_roots=(),
-        provider_login_files=(),
         control_socket_dir=None,
     )
     for path in (*directories, *files, *globs):

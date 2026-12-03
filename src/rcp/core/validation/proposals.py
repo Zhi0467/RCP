@@ -910,6 +910,21 @@ def _validate_content_change_intent(
     return None
 
 
+def _decision_choice_error(node: Decision, update: NodeUpdate) -> str | None:
+    """An agent records a choice the member made as one listed option, decided, for approval."""
+    if node.status == "superseded":
+        return f"Decision {node.id!r} is superseded."
+    if update.cause is not None or update.base_updated_rev is not None:
+        return f"a choice for Decision {node.id!r} requires exactly id and changes."
+    if set(update.changes) != {"selected_option", "status"} or update.changes["status"] != (
+        "decided"
+    ):
+        return f"a choice for Decision {node.id!r} changes exactly selected_option and status 'decided'."
+    if update.changes["selected_option"] not in node.options:
+        return f"a Decision choice must select one of Decision {node.id!r}'s options."
+    return None
+
+
 def _validate_status_change_intent(
     state: GraphState,
     context_patch: Patch | None,
@@ -922,10 +937,7 @@ def _validate_status_change_intent(
     assert update is not None
     node = state.nodes.get(update.id)
     if isinstance(node, Decision):
-        return (
-            f"Decision {node.id!r} cannot be proposed by an agent; its outcome requires the "
-            "decide_decision action."
-        )
+        return _decision_choice_error(node, update)
     if not isinstance(node, Hypothesis):
         return "a status change must target one Hypothesis in the staged graph."
     if update.cause is None or update.base_updated_rev is not None:

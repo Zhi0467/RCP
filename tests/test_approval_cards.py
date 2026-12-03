@@ -1293,6 +1293,72 @@ def test_a_proposal_card_decides_once(questions_api, decision):
     assert again.json()["detail"] == {"code": "proposal_not_pending"}
 
 
+def test_a_recorded_decision_choice_shows_in_the_thread_and_its_approval_decides_it(
+    questions_api,
+):
+    from tests.helpers import authorized_human
+
+    app, client, store, project_id = questions_api
+    api_card(questions_api)
+    service = app.state.catalog.open(project_id)
+    _thread_turn(store, project_id, "turn-choice", human=authorized_human(app))
+    append_agent_patch(
+        service,
+        [
+            {
+                "op": "create_nodes",
+                "nodes": [
+                    {
+                        "id": "dec/budget",
+                        "type": "decision",
+                        "title": "Evaluation budget",
+                        "question": "Which budget?",
+                        "options": ["small", "large"],
+                    }
+                ],
+            },
+            {
+                "op": "create_proposals",
+                "proposals": [
+                    {
+                        "id": "prop/budget",
+                        "title": "Use the large budget",
+                        "card": {"decision_needed": "Confirm the large budget."},
+                        "ops": [
+                            {
+                                "op": "update_nodes",
+                                "intent": "status_change",
+                                "nodes": [
+                                    {
+                                        "id": "dec/budget",
+                                        "changes": {
+                                            "selected_option": "large",
+                                            "status": "decided",
+                                        },
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ],
+            },
+        ],
+        source_operation_id="turn-choice",
+    )
+
+    cards = client.get("/api/agent-threads/cards", params={"thread_id": "private"}).json()
+    assert [card["proposal"]["id"] for card in cards["proposal_cards"]] == ["prop/budget"]
+    inbox = client.get(f"/api/projects/{project_id}").json()["attention"]
+    assert "prop/budget" in inbox["pending_proposal_ids"]
+    response = _decide(client, project_id, "prop/budget")
+
+    assert response.status_code == 200, response.text
+    decision = service.history.state().nodes["dec/budget"]
+    assert (decision.selected_option, decision.status) == ("large", "decided")
+    project = client.get(f"/api/projects/{project_id}").json()
+    assert "prop/budget" not in project["attention"]["pending_proposal_ids"]
+
+
 def test_a_double_tap_decides_once(questions_api):
     app, client, store, project_id = questions_api
     service = _raised_proposals(questions_api)

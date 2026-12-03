@@ -11,12 +11,16 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 _GIT_VERSION: tuple[int, ...] | None = None
+_MINIMUM_GIT = (2, 34, 0)
+_MERGE_TREE_WRITE_GIT = (2, 38, 0)
 
 
 def _git(root: Path, *arguments: str, timeout: float, optional: bool = False) -> str:
@@ -398,7 +402,24 @@ def _contains(root: Path, ancestor: str, target: str, timeout: float) -> bool:
     return result.returncode == 0
 
 
+def _git_version(timeout: float) -> tuple[int, ...]:
+    global _GIT_VERSION
+    if _GIT_VERSION is None:
+        result = subprocess.run(
+            ["git", "--version"], capture_output=True, text=True, timeout=timeout, check=False
+        )
+        if result.returncode:
+            raise ValueError(result.stderr.strip() or "Git version is unavailable")
+        match = re.search(r"git version (\d+)\.(\d+)(?:\.(\d+))?", result.stdout)
+        if match is None:
+            raise ValueError("Git version is unavailable")
+        _GIT_VERSION = tuple(int(part or 0) for part in match.groups())
+    return _GIT_VERSION
+
+
 def _merge_tree(root: Path, target: str, source: str, timeout: float) -> dict:
+    if _git_version(timeout) < _MERGE_TREE_WRITE_GIT:
+        return _merge_in_scratch_worktree(root, target, source, timeout)
     result = subprocess.run(
         [
             "git",
@@ -426,6 +447,50 @@ def _merge_tree(root: Path, target: str, source: str, timeout: float) -> dict:
         "status": "conflict" if result.returncode else "clean",
         "conflict_files": conflicts,
         "merge_tree_output": result.stdout,
+    }
+
+
+def _merge_in_scratch_worktree(root: Path, target: str, source: str, timeout: float) -> dict:
+    """Git before 2.38 has no ``merge-tree --write-tree``; run the same ort merge in a
+    detached scratch worktree that never touches a branch, then remove it."""
+    scratch = Path(tempfile.mkdtemp(prefix="rcp-merge-")) / "tree"
+    quiet = ["-c", "core.hooksPath=/dev/null"]
+    try:
+        _git(root, *quiet, "worktree", "add", "--detach", str(scratch), target, timeout=timeout)
+        merged = subprocess.run(
+            ["git", *quiet, "-C", str(scratch), "merge", "--no-ff", "--no-commit", source],
+            env={**os.environ, **_RCP_COMMIT_IDENTITY},
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        conflicts = [
+            path
+            for path in _git(
+                scratch, "diff", "--name-only", "--diff-filter=U", "-z", timeout=timeout
+            ).split("\0")
+            if path
+        ]
+        if merged.returncode and not conflicts:
+            raise ValueError(merged.stderr.strip() or merged.stdout.strip())
+        if conflicts:
+            _git(scratch, "add", "-A", timeout=timeout)
+        tree = _git(scratch, "write-tree", timeout=timeout)
+    finally:
+        subprocess.run(
+            ["git", "-C", str(root), "worktree", "remove", "--force", str(scratch)],
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+        )
+        shutil.rmtree(scratch.parent, ignore_errors=True)
+    output = "\0".join([tree, *conflicts]) + ("\0\0" + merged.stdout if conflicts else "\0")
+    return {
+        "tree": tree,
+        "status": "conflict" if conflicts else "clean",
+        "conflict_files": conflicts,
+        "merge_tree_output": output,
     }
 
 
@@ -651,18 +716,12 @@ def execute(payload: dict) -> dict:
     require_owner = bool(payload.get("require_owner", False))
     operation = payload["operation"]
     if operation == "git_version":
-        global _GIT_VERSION
-        if _GIT_VERSION is None:
-            result = subprocess.run(
-                ["git", "--version"], capture_output=True, text=True, timeout=timeout, check=False
-            )
-            if result.returncode:
-                raise ValueError(result.stderr.strip() or "Git version is unavailable")
-            match = re.search(r"git version (\d+)\.(\d+)(?:\.(\d+))?", result.stdout)
-            if match is None:
-                raise ValueError("Git version is unavailable")
-            _GIT_VERSION = tuple(int(part or 0) for part in match.groups())
-        return {"version": list(_GIT_VERSION), "supported": _GIT_VERSION >= (2, 38, 0)}
+        version = _git_version(timeout)
+        return {
+            "version": list(version),
+            "supported": version >= _MINIMUM_GIT,
+            "required": list(_MINIMUM_GIT),
+        }
     if operation == "canonicalize":
         canonical = {}
         for value in payload["paths"]:

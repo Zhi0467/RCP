@@ -384,7 +384,7 @@ def test_episode_uses_shared_worktree_lifecycle_and_fails_closed(repository: Pat
         run("inspect", binding=binding)
 
 
-@pytest.mark.parametrize("version,supported", [("2.37.9", False), ("2.38.0", True)])
+@pytest.mark.parametrize("version,supported", [("2.33.9", False), ("2.34.0", True)])
 def test_episode_git_version_probe_runs_on_execution_host(monkeypatch, version, supported) -> None:
     monkeypatch.setattr(conversation_worktree, "_GIT_VERSION", None)
     commands = []
@@ -397,6 +397,7 @@ def test_episode_git_version_probe_runs_on_execution_host(monkeypatch, version, 
     assert run("git_version") == {
         "version": [int(part) for part in version.split(".")],
         "supported": supported,
+        "required": [2, 34, 0],
     }
     assert commands == [["git", "--version"]]
 
@@ -559,6 +560,27 @@ def test_episode_conflict_probe_moves_no_refs_or_checkout(repository):
     assert git(repository, "status", "--porcelain") == ""
 
 
+@pytest.mark.parametrize("conflict", [False, True])
+def test_git_before_merge_tree_write_previews_the_same_merge(repository, monkeypatch, conflict):
+    binding = episode_binding(repository)
+    episode_edit(binding, "notes.txt" if conflict else "episode.txt", "episode\n")
+    run("commit_leftovers", binding=binding)
+    (repository / "notes.txt").write_text("human\n")
+    git(repository, "commit", "-am", "Human work")
+    registered = git(repository, "worktree", "list", "--porcelain")
+    current = run("merge_preview", binding=binding)
+    monkeypatch.setattr(conversation_worktree, "_GIT_VERSION", (2, 34, 1))
+    older = run("merge_preview", binding=binding)
+    keys = ["status", "conflict_files", "source_commit", "target_commit", "commits_ahead"]
+    assert [older[key] for key in keys] == [current[key] for key in keys]
+    assert older["status"] == ("conflict" if conflict else "clean")
+    assert git(repository, "worktree", "list", "--porcelain") == registered
+    if not conflict:
+        assert older["tree"] == current["tree"]
+        prepared = run("prepare_landing", binding=binding, **older)
+        assert run("land", binding=binding, **older, **prepared) == prepared
+
+
 @pytest.mark.parametrize("moved", ["source", "target"])
 def test_episode_landing_refuses_moved_input(repository, moved):
     binding = episode_binding(repository)
@@ -595,7 +617,7 @@ def test_episode_old_git_refuses_merge_before_writes(repository, monkeypatch):
 
     def old_git(arguments, **kwargs):
         if arguments == ["git", "--version"]:
-            return subprocess.CompletedProcess(arguments, 0, "git version 2.37.0\n", "")
+            return subprocess.CompletedProcess(arguments, 0, "git version 2.33.0\n", "")
         return original(arguments, **kwargs)
 
     monkeypatch.setattr(conversation_worktree, "_GIT_VERSION", None)

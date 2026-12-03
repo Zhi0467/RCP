@@ -413,9 +413,9 @@ def test_agent_schema_allows_a_new_ready_decision() -> None:
     assert patch.ops[0].nodes[0].status == "ready"  # type: ignore[union-attr]
 
 
-def test_agent_schema_rejects_a_decision_proposal() -> None:
-    raw = {
-        "summary": "Tried to propose a Decision outcome.",
+def _decision_choice_patch(changes: dict) -> dict:
+    return {
+        "summary": "Recorded the member's budget choice.",
         "ops": [
             {
                 "op": "create_proposals",
@@ -424,28 +424,16 @@ def test_agent_schema_rejects_a_decision_proposal() -> None:
                         "id": "prop/select-budget",
                         "title": "Select the larger budget",
                         "card": {
-                            "situation_cold": "The evaluation budget is ready to choose.",
-                            "why_human_now": "The choice affects experiment cost.",
+                            "situation_cold": "The member chose the larger budget in chat.",
+                            "why_human_now": "Choosing a Decision is the member's.",
                             "consequences": "The larger evaluation will run.",
-                            "decision_needed": "Select the large budget option.",
+                            "decision_needed": "Confirm the large budget.",
                         },
                         "ops": [
                             {
                                 "op": "update_nodes",
                                 "intent": "status_change",
-                                "nodes": [
-                                    {
-                                        "id": "dec/evaluation-budget",
-                                        "changes": {
-                                            "selected_option": "large",
-                                            "status": "decided",
-                                        },
-                                        "cause": {
-                                            "kind": "evidence_edge",
-                                            "ref_id": "ev/result::informs::dec/evaluation-budget",
-                                        },
-                                    }
-                                ],
+                                "nodes": [{"id": "dec/evaluation-budget", "changes": changes}],
                             }
                         ],
                     }
@@ -454,8 +442,14 @@ def test_agent_schema_rejects_a_decision_proposal() -> None:
         ],
     }
 
-    with pytest.raises(ValidationError, match="Hypothesis status"):
-        AgentPatch.model_validate(raw)
+
+def test_agent_schema_takes_a_decision_choice_proposal_of_one_option_decided() -> None:
+    AgentPatch.model_validate(
+        _decision_choice_patch({"selected_option": "large", "status": "decided"})
+    )
+
+    with pytest.raises(ValidationError):
+        AgentPatch.model_validate(_decision_choice_patch({"selected_option": "large"}))
 
 
 def test_agent_schema_requires_an_evidence_cause_on_a_hypothesis_proposal() -> None:

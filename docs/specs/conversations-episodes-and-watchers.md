@@ -899,7 +899,10 @@ state is separate. Children, Add N turns and human Experiments on its branch use
 Truth membership is unchanged.
 
 Code isolation requires one writable repository on the run machine, named by the
-launch, and Git 2.38+ on the execution host. A grant covering the shared checkout makes it ineligible. Every launch
+launch, and Git 2.34+ on the execution host. A grant covering the shared checkout makes it ineligible.
+An explicit worktree choice that fails admission is refused with its
+`episode_isolation_*` code and a readable reason; the Git one names the found
+and needed versions. It never falls back to a run without the worktree. Every launch
 rechecks grants and binding; Work/orchestration write the worktree, not the shared
 checkout. Resume, Retry and restart retain it; missing/moved worktrees fail.
 
@@ -1031,10 +1034,9 @@ is refused with `episode_action_not_granted`.
 of its run workspace. At turn start RCP writes every open or parked plan card of
 the chat there as `<card id>.json`, from the card as it stands, and keeps that
 view as the turn's baseline. The file holds `kind`, `node`, `goal`,
-`invocation_limit`, and optional `provider`, `model`, `reasoning`, `fast`, and the
-Auto-research `code_worktree`, `worktree_repository` and `branch_name`. A new plan
-without `fast` inherits its proposing turn; an explicit false keeps it off. Existing
-cards without the field stay off. `state`
+`invocation_limit`, and optional `provider`, `model`, `reasoning`, and the
+Auto-research `code_worktree`, `worktree_repository` and `branch_name`. Episodes never
+run in Fast mode, so a plan carries no Fast choice and its picker shows none. `state`
 (`waiting` or `parked`) and `version` (the card's hash) are RCP's. When the turn
 ends, a new file asks for a new card and a changed file revises its card, only
 while the card still carries the staged `version`; a member's edit during the

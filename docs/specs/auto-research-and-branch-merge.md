@@ -187,7 +187,7 @@ Auto-research always isolates its graph. The start dialog turns code isolation
 on by default with the first writable repository on the orchestrator's machine;
 when several qualify, the human picks one, and the run writes only that one. With
 none, the option is off and disabled. An API start that names neither choice gets
-code isolation only with one repository, Git 2.38+, and no overlapping writable
+code isolation only with one repository, Git 2.34+, and no overlapping writable
 shared-checkout grant. Explicit ineligible choices are refused. The root owns the optional worktree.
 Children, continuations, and human-started Experiments there share the immutable
 [isolation binding](conversations-episodes-and-watchers.md#episode-isolation).
@@ -385,7 +385,9 @@ Merge reserves the owner and persists an attempt before committing leftovers.
 [Merge implementation](../../src/rcp/runs/episodes/merge.py) owns persisted phases.
 Startup or the next Merge reconciles recorded commits separately from the immutable
 binding. The human chooses a local target, defaulting to the starting branch,
-with Git 2.38+. Missing targets and self-targets are refused. So are targets
+with Git 2.34+. Git before 2.38 lacks `merge-tree --write-tree`, so RCP runs
+the same ort merge in a detached scratch worktree it removes afterwards. Missing
+targets and self-targets are refused. So are targets
 checked out elsewhere, dirty target checkouts, unfinished Git operations, an
 unmerged index, and dirty submodules. RCP commits ordinary episode leftovers with
 `git add -A` under its fixed identity. It ignores ignored files. It never commits

@@ -103,7 +103,6 @@ class ExperimentStartOverrides(BaseModel):
     provider: ProviderId | None = None
     model: str | None = None
     reasoning: str | None = None
-    fast: bool = False
     node_rev: int = Field(ge=0)
 
 
@@ -118,7 +117,6 @@ class AutoResearchStartOverrides(BaseModel):
     provider: ProviderId | None = None
     model: str | None = None
     reasoning: str | None = None
-    fast: bool = False
 
 
 PlanStartOverrides = Annotated[

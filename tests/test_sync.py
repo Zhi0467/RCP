@@ -922,6 +922,45 @@ def test_graph_sync_removes_node_and_its_incident_edges(app) -> None:
     assert remove_operation.node_ids == ["rq/learning-after-shift"]
 
 
+def test_a_staged_node_edit_previews_and_syncs_after_an_unrelated_graph_move(app) -> None:
+    service = app.state.service
+    node = service.history.state().nodes["rq/learning-after-shift"]
+    append_fixture_patch(
+        service,
+        Patch(
+            kind="approval",
+            author="human",
+            summary="An agent moved another node after the draft opened.",
+            ops=[
+                {
+                    "op": "set_standing",
+                    "node_id": "hyp/replanning-restores-plasticity",
+                    "standing": "contested",
+                }
+            ],
+        ),
+    )
+    draft = {
+        "base_revision": 2,
+        "nodes": [
+            {
+                "node_id": node.id,
+                "base_updated_rev": node.updated_rev,
+                "changes": {"title": "Learning after a task shift"},
+            }
+        ],
+    }
+    preview = signed_in_client(app).post(
+        f"/api/projects/{app.state.default_project_id}/sync/preview", json=draft
+    )
+    assert preview.status_code == 200, preview.text
+
+    response = _sync(app, **draft)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["nodes"][node.id]["title"] == "Learning after a task shift"
+
+
 def test_graph_sync_removal_preserves_base_revision_conflict(app) -> None:
     service = app.state.service
     append_fixture_patch(
@@ -1500,7 +1539,7 @@ def test_graph_sync_refuses_stale_project_draft(app) -> None:
     )
 
     assert response.status_code == 409
-    assert "graph changed" in response.json()["detail"].lower()
+    assert node.id in response.json()["detail"]
 
 
 def test_interrupted_transition_patch_write_exposes_none_of_the_sync(manifest, monkeypatch) -> None:

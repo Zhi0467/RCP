@@ -769,7 +769,10 @@ and commits once or not at all.
 
 Human Sync accepts built-in and active custom nodes through the existing
 `custom_nodes` collection, plus `added_edges` and `removed_edge_ids`. Preview and
-commit share the same backend owner and exact base revision. Edge replacements
+commit share the same backend owner. A draft of node edits and new nodes rebases onto
+the live head: each edited node carries its own base, and only that node moving
+refuses it, so agents writing elsewhere never block a member's Sync. Proposal judgments,
+edge changes, node removals and ontology edits keep the draft's exact base revision. Edge replacements
 remove the old edge before creating its replacement in the same transition;
 layers are resolved by the backend. The membership-protected `graph-edit-options`
 endpoint publishes built-in relation names with their endpoint types and

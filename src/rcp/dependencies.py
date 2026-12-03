@@ -17,7 +17,7 @@ Roles:
 Required means an agent run on that machine cannot finish without the program,
 so a definite absence refuses the run. Optional means only one feature stops
 working; the entry says which, and what the user sees instead. A missing
-optional program never refuses a run. Version and feature contracts (git 2.38
+optional program never refuses a run. Version and feature contracts (git 2.34
 worktrees, the rsync transfer contract, Node 20, the hiding probes) stay with
 the modules that use them; this list records presence only.
 """

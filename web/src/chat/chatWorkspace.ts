@@ -16,6 +16,7 @@ import type {
   ChatSummary,
   GraphTargetRef,
   SkillDefaults,
+  WatcherRecord,
   WorktreeIntegrationOption,
 } from "../core/types";
 
@@ -415,7 +416,8 @@ export function orchestratorChatTurns(
 
 /** What a conversation's latest turn asks of the human, for the Agents panel. */
 export type ConversationAgentState = "stopped" | "working" | "unread" | "failed" | "done" | "draft";
-export type ConversationAgentGroup = "new_reply" | "failed" | "stopped" | "working" | "done";
+export type ConversationAgentGroup =
+  "new_reply" | "failed" | "stopped" | "working" | "waiting" | "done";
 export interface ConversationAgentStatus {
   state: ConversationAgentState;
   group: ConversationAgentGroup;
@@ -428,10 +430,37 @@ export const CONVERSATION_AGENT_GROUPS: readonly ConversationAgentGroup[] = [
   "failed",
   "stopped",
   "working",
+  "waiting",
   "done",
 ];
 
+export type ChatWakeWatchers = ReadonlyMap<string, readonly WatcherRecord[]>;
+const NO_WAKE_WATCHERS: ChatWakeWatchers = new Map();
+
+/** Each chat's live watchers that will wake it. */
+export function chatWakeWatchers(watchers: readonly WatcherRecord[]): ChatWakeWatchers {
+  const byChat = new Map<string, WatcherRecord[]>();
+  for (const watcher of watchers) {
+    if (!watcher.wakes_chat || (watcher.status !== "active" && watcher.status !== "degraded"))
+      continue;
+    byChat.set(watcher.chat_id, [...(byChat.get(watcher.chat_id) ?? []), watcher]);
+  }
+  return byChat;
+}
+
+/** A settled agent that a live watcher will wake is Waiting, not Done. */
 export function conversationAgentStatus(
+  conversation: ChatConversation,
+  unreadChatIds: ReadonlySet<string>,
+  wakeWatchers: ChatWakeWatchers = NO_WAKE_WATCHERS,
+): ConversationAgentStatus {
+  const status = turnAgentStatus(conversation, unreadChatIds);
+  return status.group === "done" && wakeWatchers.has(conversation.chatId)
+    ? { ...status, group: "waiting" }
+    : status;
+}
+
+function turnAgentStatus(
   conversation: ChatConversation,
   unreadChatIds: ReadonlySet<string>,
 ): ConversationAgentStatus {
@@ -506,6 +535,7 @@ export function groupConversationAgents(
   unreadChatIds: ReadonlySet<string>,
   query = "",
   pinnedChatIds: readonly string[] = [],
+  wakeWatchers: ChatWakeWatchers = NO_WAKE_WATCHERS,
 ): Record<AgentListSection, ConversationAgentRow[]> {
   const terms = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const pinOrder = new Map(pinnedChatIds.map((chatId, index) => [chatId, index]));
@@ -515,6 +545,7 @@ export function groupConversationAgents(
     failed: [],
     stopped: [],
     working: [],
+    waiting: [],
     done: [],
   };
   for (const conversation of conversations) {
@@ -522,7 +553,7 @@ export function groupConversationAgents(
       const text = conversationSearchText(conversation);
       if (!terms.every((term) => text.includes(term))) continue;
     }
-    const status = conversationAgentStatus(conversation, unreadChatIds);
+    const status = conversationAgentStatus(conversation, unreadChatIds, wakeWatchers);
     groups[pinOrder.has(conversation.chatId) ? "pinned" : status.group].push({
       conversation,
       status,

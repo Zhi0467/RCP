@@ -76,6 +76,7 @@ pythonpath = ["supervisor/src"]
 # worker, which bounds the fixture churn and keeps a failure reproducible with a
 # plain single-file run. Pass `-n0` to debug serially.
 addopts = "-q --strict-markers -n auto --dist loadfile"
+tmp_path_retention_policy = "failed"
 markers = [
   "real_provider_discovery: exercise the real provider discovery helper; only for a test that replaces `PATH` and the OS account home itself, in every process it runs",
 ]

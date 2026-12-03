@@ -46,7 +46,7 @@ if TYPE_CHECKING:
     from rcp.core.validation.settings import ValidationContext
 
 
-AGENT_GRAPH_AUTHORITY_POLICY_VERSION = "s115-v2"
+AGENT_GRAPH_AUTHORITY_POLICY_VERSION = "s115-v3"
 
 AgentProfile = Literal["ordinary", "orchestrator"]
 DispatchPatchKind = Literal["work", "experiment_loop"]
@@ -524,8 +524,8 @@ def _render_agent_graph_authority_body(project_type: ProjectType) -> str:
   an asserted or contested ordinary node also removes its edges; never directly remove an accepted
   node or {a_control} with an active bounded-loop attempt.
 - Agents may create {a_chooser} as `open` or `ready`, and may queue an existing {chooser} as `open`,
-  `ready`, or `revisit`. Agents never write `selected_option` or set `status="decided"`; every
-  agent-created {belief} starts `status="proposed"`.
+  `ready`, or `revisit`. Agents never write `selected_option` or set `status="decided"` directly;
+  every agent-created {belief} starts `status="proposed"`.
 - Legal edges are direct except {relations}
   restructuring an existing belief. Same-Patch nodes and {outcome}/{control} relations stay direct.
 - Agents may remove, supersede, or merge ordinary nodes.
@@ -535,11 +535,15 @@ Proposal-only changes:
   {protected} waits for a human. Put exactly one semantic operation in the
   Proposal and declare its `intent` as `content_change`, `removal`, `supersede`, `merge`,
   `protected_relation_change`, or `status_change`; never bundle separate changes.
-- `status_change` updates exactly one {belief}'s `status`, including one created earlier in the
-  same outer Patch, and requires `kind="evidence_edge"` naming a valid {outcome} -> {belief}
-  epistemic edge. A {content_lifecycle} lifecycle change uses `content_change`, like its other
+- Apart from a recorded choice (below), `status_change` updates exactly one {belief}'s `status`,
+  including one created earlier in the same outer Patch, and requires `kind="evidence_edge"`
+  naming a valid {outcome} -> {belief} epistemic edge. A {content_lifecycle} lifecycle change uses `content_change`, like its other
   human-held fields, and carries no evidence cause. Other intents likewise carry their reasoning in
   the Proposal card and do not carry a cause.
+- When the human settles a choice in conversation, record it: create or reuse {a_chooser} whose
+  `options` include their choice, then add one `status_change` Proposal whose update sets exactly
+  `selected_option` to that option and `status="decided"`, with no cause. The human confirms it
+  with one tap on its card; never record a choice they did not make.
 Human-only authority:
 - Agents never set `standing`, approve, or reject Proposals; they may withdraw any pending Proposal
   with `withdraw_proposals` when obsolete or duplicated. Withdrawal applies no semantic operations.

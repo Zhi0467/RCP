@@ -89,7 +89,11 @@ def test_auto_code_default_is_resolved_and_persisted(manifest, tmp_path, monkeyp
     )
     monkeypatch.setattr(
         "rcp.conversation_worktrees.worktree_command",
-        lambda *a, **kw: {"version": [2, 38, 0], "supported": ineligible != "git"},
+        lambda *a, **kw: {
+            "version": [2, 33, 0],
+            "supported": ineligible != "git",
+            "required": [2, 34, 0],
+        },
     )
     if ineligible == "grant":
         card = store.space_machine_for("") or store.create_space_machine(
@@ -227,7 +231,7 @@ def test_code_admission_refuses_old_execution_host_git(manifest, tmp_path, monke
 
     def probe(*args, **kwargs):
         operations.append(kwargs["operation"])
-        return {"version": [2, 37, 9], "supported": False}
+        return {"version": [2, 33, 9], "supported": False, "required": [2, 34, 0]}
 
     monkeypatch.setattr("rcp.conversation_worktrees.worktree_command", probe)
     with pytest.raises(ValueError) as error:
@@ -236,7 +240,8 @@ def test_code_admission_refuses_old_execution_host_git(manifest, tmp_path, monke
             "project",
             RunRequest(code_worktree=True, run_on="backend", run_truth_scope=["repo-a"]),
         )
-    assert error.value.args == ("episode_isolation_git_version",)
+    assert error.value.code == "episode_isolation_git_version"
+    assert "2.33.9" in str(error.value) and "2.34.0" in str(error.value)
     assert operations == ["git_version"]
     assert store.episodes("project") == []
 

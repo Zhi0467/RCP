@@ -295,7 +295,7 @@ browser preparation. Prompts render its exact paths and effective status for
 Discuss, Work, Experiment, orchestration, correction, consolidation
 and Paper.
 
-Code defaults cover RCP databases/backups/checkpoints, provider credentials,
+Code defaults cover RCP databases/backups/checkpoints,
 mailbox checkpoints, service keys, remote Claude tokens, private sockets and
 selected WebKit storage. They also cover `<data dir>/paper-git`, which holds each
 linked paper's deploy key and bare repository
@@ -303,13 +303,9 @@ linked paper's deploy key and bare repository
 whole from every launch, and no grant makes it writable, because RCP's data
 directory is never a write root. Where a provider cannot hide reads, the
 launch's `unhidden` status covers it. The key writes to one paper repository
-and nothing else. Added-login provider homes, under
-`<data dir>/provider-homes` and `~/.rcp/provider-homes`, are hidden whole from
-Claude, OpenCode and Antigravity runs. An Antigravity run still reads its own
-token, because the CLI reads it directly and its overlay's links resolve into
-the machine home. Codex runs name only each home's `auth.json`, through a
-glob over login IDs, so a sign-in added later is covered too; only the browser
-daemon applies it, because Codex runs [unsandboxed](#codex).
+and nothing else. Provider sign-ins, the machine's own and every added login
+home, stay readable, so an agent's shell can run any signed-in provider CLI on
+the member's behalf.
 
 Private SSH identities and deploy keys are hidden only after the right agent
 lists their decoded public-key SHA256 fingerprint and a bounded signing check
@@ -322,9 +318,9 @@ canonicalizes and rejects overlap with checkouts, stages, tools, binaries,
 command sockets and readable keys. Launch drops an invalid or duplicate saved
 folder, and a newly conflicting one with `hidden_folder_conflict`, preserving
 code defaults. Any member may edit these machine settings; they are not project
-manifest policy. Tool environments drop only `CLAUDE_CODE_OAUTH_TOKEN`, the
-sign-in RCP exports; a lab's own tokens, cloud, and package-index variables
-reach tool calls. Provider authentication stays outside the wrapper. Direct-tool credentials such as
+manifest policy. Tool environments keep every variable, including the
+`CLAUDE_CODE_OAUTH_TOKEN` sign-in RCP exports; a lab's own tokens, cloud, and
+package-index variables reach tool calls. Provider authentication stays outside the wrapper. Direct-tool credentials such as
 `~/.config/gh`, `~/.netrc` and `~/.aws` are not default denies; Keychain stays open.
 
 Deploy keys use `~/.rcp/ssh-agent/agent.sock`; user identities use the account's
@@ -531,7 +527,7 @@ name the already-open session and invocation directory, starting with `goto`.
 The CLI tool directory prefixes PATH; SSH uses the host's PATH after login-shell
 initialization, never the controller's. Codex's `shell_environment_policy`
 inherits the whole environment, sets nothing, and excludes only the
-hidden-read environment deny list (`CLAUDE_CODE_OAUTH_TOKEN`).
+hidden-read environment deny list, which is empty.
 Owners release grants even on prompt failures. Detached remote work retains its
 lease until settlement proves the provider stopped; restart restores routing and
 adopts pending leases. Settlement records browser status before deferred cleanup,
@@ -1577,14 +1573,13 @@ the home is idle.
 A machine lock serializes migrations from different logins. SQLite's own WAL
 locking coordinates native writers; RCP does not merge their databases.
 
-The session indexer reads the machine Codex root. Hidden read hides every added
-login home from Claude and OpenCode runs, and each home's `auth.json` from a
-Codex run's browser daemon. Agents read shared transcripts at their machine-home paths.
+The session indexer reads the machine Codex root. Agents read shared transcripts
+at their machine-home paths.
 Only the local machine sign-in keeps the cross-process credential startup lock.
 
 Credentials live under `<data_dir>/providers/<provider>/machine-<machine_id>/`.
 Every member's agents run as the same OS account, so any agent can read any
-token in `providers/` and any added home; hidden read is cooperative. Each task
+token in `providers/` and any added home; hidden read leaves them readable. Each task
 records the `login_id` it ran on.
 
 ### Login state and failure

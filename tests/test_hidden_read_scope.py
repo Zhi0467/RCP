@@ -31,7 +31,6 @@ def test_defaults_hide_owned_secrets_without_operational_paths() -> None:
         home="/home/research",
         app_data_dir="/data",
         credential_roots=("/provider-store",),
-        provider_login_files=("/provider/auth.json",),
         control_socket_dir="/control",
     )
 
@@ -47,19 +46,19 @@ def test_defaults_hide_owned_secrets_without_operational_paths() -> None:
         "/data/chat-attachments/member/file",
         "/data/run-stage/project-transfer-activation/request/rcp.sqlite3",
         "/data/run-stage/backup-123/rcp.sqlite3",
-        "/data/providers/claude/token",
         "/data/providers/command-mailboxes/mailbox.json",
         "/data/service-connections/member/connections/id/key",
-        "/provider/auth.json",
         "/control/socket",
-        "/home/research/.config/rcp/claude-setup-token",
-        "/home/research/.config/rcp/logins/login/claude-setup-token",
-        "/home/research/.rcp/provider-homes/codex/login/auth.json",
         "/home/research/.rcp/hidden-read/policy/rcp-hidden-read.py.policy.json",
     ):
         assert hidden(path)
     for path in (
         "/data/tools/tool",
+        "/data/providers/claude/token",
+        "/home/research/.codex/auth.json",
+        "/home/research/.config/rcp/claude-setup-token",
+        "/home/research/.config/rcp/logins/login/claude-setup-token",
+        "/home/research/.rcp/provider-homes/codex/login/auth.json",
         "/data/providers/git-identities/identity.gitconfig",
         "/data/run-stage/task/workspace/file",
         "/home/research/.rcp/sockets/command.sock",
@@ -93,7 +92,7 @@ def test_defaults_hide_owned_secrets_without_operational_paths() -> None:
         )
     }
     kept = clean_environment({"env_deny_list": HIDDEN_READ_ENV_DENY_LIST}, environment)
-    assert set(kept) == set(environment) - {"CLAUDE_CODE_OAUTH_TOKEN"}
+    assert set(kept) == set(environment)
 
 
 @pytest.mark.parametrize("folder", ["/protected", "/protected/child", "/"])
@@ -155,7 +154,6 @@ def _resolve(manifest, tmp_path, monkeypatch, *, readiness=None, **changes):
         return {
             "home": str(tmp_path / "home"),
             "os_account": "research",
-            "provider_login_files": [str(tmp_path / "home/.codex/auth.json")],
             "paths": {path: os.path.realpath(path) for path in paths},
             "runtime_paths": ["/opt/python/bin"],
             "readiness": readiness or {"ready": True, "platform": "linux", "reason": None},
@@ -192,7 +190,7 @@ def test_launch_drops_only_a_folder_covering_runtime_executables(
     scope = _resolve(manifest, tmp_path, monkeypatch, machine_hidden_folders=[folder, private])
     assert folder not in scope.hidden_directories
     assert private in scope.hidden_directories
-    assert str(tmp_path / "data/providers/claude") in scope.hidden_directories
+    assert str(tmp_path / "data/service-connections") in scope.hidden_directories
     assert scope.enforcement.reasons == ("hidden_folder_conflict",)
 
 
@@ -207,10 +205,10 @@ def test_adding_folder_changes_fingerprint(manifest: Manifest, tmp_path: Path, m
 
 
 @pytest.mark.parametrize("provider", ["codex", "claude", "opencode"])
-def test_login_homes_are_readable_only_to_their_provider(
+def test_every_provider_sign_in_stays_readable_to_every_agent(
     manifest, tmp_path, monkeypatch, provider
 ) -> None:
-    """Covers a sign-in added after the launch resolved."""
+    """An agent's shell runs any signed-in provider CLI on the member's behalf."""
     import re
     from uuid import uuid4
 
@@ -218,14 +216,7 @@ def test_login_homes_are_readable_only_to_their_provider(
     from rcp.agents.staged_hidden_read import glob_path_regex
 
     credentials = ProviderCredentialStore.for_data_dir(tmp_path / "data")
-    local = credentials.login_home("codex", str(uuid4()))
-    remote = tmp_path / "home/.rcp/provider-homes/codex" / str(uuid4())
-    for home in (local, remote):
-        (home / "tmp/arg0-linux").mkdir(parents=True)
-        (home / "auth.json").write_text("dummy")
     scope = _resolve(manifest, tmp_path, monkeypatch, provider=provider)
-    later = credentials.login_home("codex", str(uuid4()))
-    later.mkdir(parents=True)
 
     def hidden(path: Path) -> bool:
         text = str(path)
@@ -235,17 +226,18 @@ def test_login_homes_are_readable_only_to_their_provider(
             or any(re.fullmatch(glob_path_regex(item), text) for item in scope.hidden_globs)
         )
 
-    assert all(hidden(home / "auth.json") for home in (local, remote, later))
-    assert hidden(tmp_path / "data/providers/codex/local/logins/id/codex-home/auth.json")
     agy_token = ".gemini/antigravity-cli/antigravity-oauth-token"
-    assert hidden(credentials.login_home("agy", str(uuid4())) / agy_token)
-    assert hidden(tmp_path / "home/.rcp/provider-homes/agy" / str(uuid4()) / agy_token)
-    if provider == "codex":
-        assert not any(hidden(home / "tmp/arg0-linux") for home in (local, remote, later))
-        assert len([item for item in scope.hidden_globs if "/provider-homes/" in item]) == 2
-    else:
-        assert str(tmp_path / "data/provider-homes") in scope.hidden_directories
-        assert str(tmp_path / "home/.rcp/provider-homes") in scope.hidden_directories
+    for path in (
+        credentials.login_home("codex", str(uuid4())) / "auth.json",
+        tmp_path / "home/.rcp/provider-homes/codex" / str(uuid4()) / "auth.json",
+        tmp_path / "data/providers/codex/local/logins/id/codex-home/auth.json",
+        credentials.login_home("agy", str(uuid4())) / agy_token,
+        tmp_path / "home/.codex/auth.json",
+        tmp_path / "home/.claude/.credentials.json",
+    ):
+        assert not hidden(path), path
+    assert hidden(tmp_path / "data/rcp.sqlite3")
+    assert scope.env_deny_list == ()
 
 
 def test_tool_wrapper_lives_in_a_hidden_folder(manifest, tmp_path, monkeypatch) -> None:
@@ -293,7 +285,6 @@ def test_only_confirmed_keys_hidden_and_exempt_parents_stay_readable(
     )
     scope = _resolve(manifest, tmp_path, monkeypatch, key_evidence=(key,))
     assert (path in scope.hidden_files) == confirmed
-    assert (str(tmp_path / "data/providers/claude") in scope.hidden_directories) == confirmed
     assert (scope.enforcement.status == "enforced") == confirmed
     if not confirmed:
         covered = _resolve(
@@ -320,7 +311,6 @@ def test_every_confirmed_key_is_hidden_alongside_the_defaults(manifest, tmp_path
     )
     scope = _resolve(manifest, tmp_path, monkeypatch, key_evidence=keys)
     assert {key.path for key in keys} < set(scope.hidden_files)
-    assert str(tmp_path / "home/.codex/auth.json") in scope.hidden_files
     assert scope.enforcement.status == "enforced"
 
 
@@ -342,7 +332,6 @@ def test_remote_canonicalization_uses_shipped_source(manifest, tmp_path, monkeyp
                 {
                     "home": "/remote/home",
                     "os_account": "remote",
-                    "provider_login_files": [],
                     "runtime_paths": ["/usr/bin"],
                     "readiness": {"ready": True, "platform": "linux", "reason": None},
                     "paths": {path: path.replace("/alias", "/remote/private") for path in paths},
@@ -406,7 +395,7 @@ def test_invalid_and_duplicate_saved_folders_are_dropped_at_launch(manifest, tmp
     assert not any("relative" in path or ".." in path for path in scope.hidden_directories)
 
 
-def test_profile_gaps_mark_scope_unhidden_and_hide_login_folders(manifest, tmp_path, monkeypatch):
+def test_profile_gaps_mark_scope_unhidden(manifest, tmp_path, monkeypatch):
     from rcp.providers import profile_for
 
     monkeypatch.setattr(
@@ -418,17 +407,3 @@ def test_profile_gaps_mark_scope_unhidden_and_hide_login_folders(manifest, tmp_p
     scope = _resolve(manifest, tmp_path, monkeypatch, provider="codex")
     assert scope.enforcement.status == "unhidden"
     assert "provider_native_tools_uncovered" in scope.enforcement.reasons
-    assert str(tmp_path / "data/provider-homes") in scope.hidden_directories
-    assert str(tmp_path / "home/.rcp/provider-homes") in scope.hidden_directories
-
-
-def test_host_facts_include_machine_agy_token(tmp_path, monkeypatch):
-    from rcp.agents import staged_hidden_read
-
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setattr(staged_hidden_read, "probe_hidden_read_wrapper", lambda: {})
-    facts = staged_hidden_read.host_facts()
-    assert (
-        str(tmp_path / ".gemini/antigravity-cli/antigravity-oauth-token")
-        in facts["provider_login_files"]
-    )

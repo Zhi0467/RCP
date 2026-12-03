@@ -375,9 +375,12 @@ The message has no box of its own, starts one line tall, and eases taller with
 its text. A second row holds the caller's own tools, such as worktree
 integration, only when it has any. Docked comments show as one count above the
 row.
-The list groups appear in this order: New reply, Failed, Stopped, Working, and Done.
+The list groups appear in this order: New reply, Failed, Stopped, Working, Waiting, and Done.
 New reply contains unread successes. Stopped contains paused or interrupted turns.
-Done contains read successes, unsent drafts, or unloaded turns.
+Waiting contains read successes with a live watcher that will wake the chat.
+Its rows show an eye and the watcher count in place of the age; hover lists
+what each watcher waits for.
+Done contains the other read successes, unsent drafts, or unloaded turns.
 Pins lead only the All view, newest first. Filters and counts ignore pins.
 Group headings carry color and counts, without redundant row dots.
 Unread cards have a tint, an accent edge, a bold title, and New.
@@ -385,6 +388,7 @@ Failed or stopped unread cards retain their group.
 Retry or Resume remains visible. Working rows show phase and elapsed time.
 Search matches every word against loaded card and turn content.
 The filters are All and Working, plus Archived while any chat is archived.
+Working shows and counts both Working and Waiting.
 
 Recovery uses the backend-labelled banner, except plain Retry is one icon action
 on the failed turn's error row. Only the latest eligible turn offers recovery.
@@ -396,7 +400,7 @@ Attention belongs to the orchestrator. Posting and ownership follow the API spec
 
 Entry reopens the chat left open in this project, else the member's own project
 thread; the board opens only when the member has none. A link that selects a chat
-opens it. The list's board button opens the board. The columns are Needs you, Working, Done, and Archived. Archived starts folded;
+opens it. The list's board button opens the board. The columns are Needs you, Working, Done, and Archived. Waiting cards sit in Working. Archived starts folded;
 folding is per viewer.
 Cards show a logo or spinner, title, provider, model, effort, type, state, age,
 and offered recovery. Branch cards also show their source chat.
