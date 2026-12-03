@@ -767,7 +767,7 @@ Sign-ins, and the model picker, locally and on an SSH execution machine.
 Launch receipts record project, execution machine id, capability, canonical
 write roots, fingerprint, enforcement mode and fresh/resumed state. Their
 canonical-state boundary is `file_tools_only` where file tools are bounded and
-the Work shell is not (Claude, OpenCode), and `none` where nothing is (Codex). A resumed
+the Work shell is not (Claude, OpenCode, Antigravity), and `none` where nothing is (Codex). A resumed
 launch checks that its stage still belongs to the same project and machine id, then
 records the scope it built; the provider receives exactly that scope.
 
@@ -1850,7 +1850,8 @@ one RCP process only. Mid-turn provider refresh remains outside this startup pro
 
 Credential-touching readiness is durable per `(provider, machine_id, login_id,
 executable)` and version. Implicit reads run `--version` under the gate and reuse
-matching answers. Refresh and version change invalidate them; verify, sign-in and
+an answer only when both that output and the running RCP version match. Refresh,
+a CLI version change and an RCP update invalidate them; verify, sign-in and
 sign-out invalidate that login's answers only. Native
 skill inventory similarly reuses matching executable/version/probe-command
 results; explicit Refresh probes all targets, including edited native skills.

@@ -612,7 +612,7 @@ refusals, 403, 404, 422 or 503. The
 pinning, admission and delivery.
 
 Node and project chats show every question card in the transcript scroll, the
-chat's own in its turn and its runs' at the time they became the member's;
+chat's own in its turn, after the turn's answer while it waits on the member, and its runs' at the time they became the member's;
 resolved ones are read-only. The composer retains its steering behavior.
 A single choice submits immediately; multiple choices use toggles and explicit
 submission. Free text remains available with either choice format, and
@@ -2336,15 +2336,21 @@ The stored artifact `viewer` and `content` routes accept `presentation=inline`;
 `panel`, the default, is unchanged and any other value is a validation error.
 The inline content route also reads `theme` and `color_mode`, falling back to
 the app's default appearance for an unknown value. The chat fixes every inline
-frame's height; no frame reports or changes it. Every inline frame speaks
-protocol version 1 over `postMessage`:
+frame's height; no frame reports or changes it. Inline frames speak
+protocol version 1 over `postMessage`, keyed by `type`:
 
-- chat to shell: `rcp-inline-comment-mode` with `enabled`, and
-  `rcp-inline-selection-clear`. The shell maps them onto the existing
+- chat to shell: `rcp-inline-comment-mode` with `enabled`,
+  `rcp-inline-selection-clear`, and `rcp-artifact-locate` with `id`, `anchor`
+  and `scroll` for comment pins. The shell maps the first two onto the existing
   `rcp-artifact-selection-enable`, `rcp-artifact-selection-disable`, and
   `rcp-artifact-selection-clear` frame messages.
 - shell to chat: `rcp-artifact-selection` with the bounded `selection`, or
-  null, and a one-line `description`.
+  null, and a one-line `description`; `rcp-artifact-position` with `id` and
+  `rect` for pin placement; and, in Paper previews, `rcp-paper-source` with `word` and
+  `occurrence` and `rcp-paper-selection` with `text` and `rect`.
+
+Page errors travel unversioned and keyed by `kind`: `rcp-artifact-error` with
+`message` and `count`, and `rcp-artifact-error-clear`.
 
 The chat accepts these only from that embed's own same-origin shell frame.
 

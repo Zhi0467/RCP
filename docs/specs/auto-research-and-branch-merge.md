@@ -254,7 +254,8 @@ keyed Apply, status, worker and Experiment lifecycle, star mail, fork merge and
 archive, inbox harvest and clear, Bulletin while enabled, root ask, guarded
 finish, a one-time self-name, and the graph history reads. Graph conditions are
 not a verb; the orchestrator arms them through its watcher folder. Workers get
-validation, status, message, and the same Bulletin and history verbs. Spawn and kickoff may choose the provider, model, and effort.
+validation, message, the one-time self-name, and the same Bulletin and history
+verbs, plus generic launch when compute is available. Spawn and kickoff may choose the provider, model, and effort.
 The root has no helper verbs. Child Work uses ordinary generic launch or direct
 scheduler submission.
 

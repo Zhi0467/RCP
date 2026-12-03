@@ -483,7 +483,7 @@ def approval_pins(
     """Pin content and authority-relevant facts, excluding volatile probe timestamps.
 
     Graph pins read `state` when given, so a caller pairs them with that state's revision;
-    a Proposal's state is its `proposal_graph`.
+    a Proposal's state is its `action_graph`.
     """
     if action.kind == "proposal":
         return _proposal_pins(state or action_graph(service, action).history.state(), action)

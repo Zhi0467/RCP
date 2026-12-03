@@ -334,7 +334,7 @@ selection; RCP offers Approve and Decline. The action models live in
 repository truth membership, graph-branch merge, episode merge, and Experiment
 start. A Proposal
 judgment names an optional `branch_id`: without it the Proposal is on main, with
-it on that graph branch (`proposal_graph`). A stored action from before
+it on that graph branch (`action_graph`). A stored action from before
 `branch_id` existed reads as main. The model also keeps Auto-research
 authorization, which no thread kind may newly ask: a new ask is refused with
 `auto_research_uses_plan_file` because the member's Work chat raises its plan card
