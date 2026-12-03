@@ -203,6 +203,14 @@ test("shell messages are read only from that frame and bounded", () => {
     selection: null,
     description: "",
   });
+  const picked = read({
+    type: "rcp-artifact-selection",
+    version: 1,
+    selection: { kind: "element", path: "x".repeat(600), label: "Tab", text: "y", extra: 1 },
+  });
+  assert.equal(picked.selection.kind, "element");
+  assert.equal(picked.selection.path.length, 512);
+  assert.equal("extra" in picked.selection, false);
 });
 
 test("Markdown hands an embedded image to the reply's renderer and keeps other images", () => {

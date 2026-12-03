@@ -782,8 +782,8 @@ Live relay is one-way.
 An inline artifact opens with comment mode off, so the page takes its own
 clicks and drags; a hairline marks its edge. Comment turns comment mode on and
 dashes the edge, and Done hands the page back. Readers can select with a
-mouse or pen; at phone width a tap picks an element and a long-press drag draws
-an area. Comment saves a [shared thread](#shared-comments) drawn on the shown
+mouse or pen; a click or tap picks an element, and at phone width a long-press
+drag draws an area. Comment saves a [shared thread](#shared-comments) drawn on the shown
 version, and its pin shows inline and in the expanded viewer. The composer can
 send open threads of one artifact of this chat as artifact context.
 Cancel or Escape in the window discards its text. A cancel in the frame, a new

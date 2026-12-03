@@ -53,6 +53,13 @@ function boundedSelection(raw) {
       text: bounded(raw.text, 4096),
       surrounding_text: bounded(raw.surrounding_text, 6144),
     };
+  if (raw.kind === "element")
+    return {
+      kind: "element",
+      path: bounded(raw.path, 512) || "body",
+      label: bounded(raw.label, 256),
+      text: bounded(raw.text, 512),
+    };
   if (
     raw.kind === "box" &&
     raw.rect &&
