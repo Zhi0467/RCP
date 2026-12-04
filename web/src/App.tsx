@@ -171,7 +171,6 @@ import {
   mergeEpisodeToMain,
   mergeGraphFork,
   refreshEdge,
-  refreshProposal,
   sendEpisodeMessage,
   setChatArchived,
   startEpisode,
@@ -244,7 +243,6 @@ import {
 import { useProjectSession } from "./graph/useProjectSession";
 import { AutoResearchDialog } from "./experiments/AutoResearchDialog";
 import { AgentTaskInspector } from "./agents/AgentTaskInspector";
-import { AttentionRail, ProposalJudgmentSection } from "./graph/AttentionRail";
 import { ConsolidationInbox } from "./projects/ConsolidationInbox";
 import { CommentMentionsInbox } from "./projects/CommentMentionsInbox";
 import {
@@ -381,6 +379,7 @@ import { voiceTerminalToolDefinitions } from "./voice/voiceTerminal";
 import { openTerminalSocket } from "./terminals/terminalSocket";
 import { useVoiceAgent, type VoicePageState } from "./voice/useVoiceAgent";
 import { useAgentThreads } from "./agents/useAgentThreads";
+import { useAgentCards } from "./agents/useAgentCards";
 import { useEpisodeActions } from "./experiments/episodeActions";
 import { VoicePanel } from "./voice/VoicePanel";
 
@@ -462,6 +461,17 @@ export {
 
 const AttentionOverview = lazy(() =>
   import("./graph/GraphViews").then((module) => ({ default: module.AttentionOverview })),
+);
+const ProjectCardInbox = lazy(() =>
+  import("./graph/ProjectCardInbox").then((module) => ({ default: module.ProjectCardInbox })),
+);
+const ProposalJudgmentSection = lazy(() =>
+  import("./graph/AttentionRail").then((module) => ({
+    default: module.ProposalJudgmentSection,
+  })),
+);
+const AttentionRail = lazy(() =>
+  import("./graph/AttentionRail").then((module) => ({ default: module.AttentionRail })),
 );
 const DagView = lazy(() =>
   import("./graph/GraphViews").then((module) => ({ default: module.DagView })),
@@ -2917,6 +2927,16 @@ function MemberApp({
       }),
     [attentionGraph.proposals, presentedAttention.pending_proposal_ids],
   );
+  const inboxCards = useAgentCards(
+    projectId && graphTarget.kind === "main" ? { inboxProjectId: projectId } : null,
+    String(graph.revision),
+  );
+  const parkedProposalIds = new Set(
+    inboxCards.proposals.flatMap((view) => (view.parked ? [view.proposal.id] : [])),
+  );
+  const neededProposals = pendingProposals.filter(
+    (proposal) => !parkedProposalIds.has(proposal.id),
+  );
   const attentionDecisions = useMemo(
     () =>
       decisionsAwaitingChoice(
@@ -4789,7 +4809,7 @@ function MemberApp({
   const consolidationCount =
     consolidationAttentionCount(openConsolidation, needsConsolidationRenewal) + flagRows.length;
   const attentionCount =
-    pendingProposals.length + attentionDecisions.length + openBlockers.length + consolidationCount;
+    neededProposals.length + attentionDecisions.length + openBlockers.length + consolidationCount;
   const showTrustFilter = view === "scientific" || view === "dag";
   const replayWarning = projectGraphMutationFailureLabel(project);
   const selectedExperimentExecution = projectExperimentExecution(
@@ -5488,7 +5508,7 @@ function MemberApp({
                     presentedTransitionProjection?.counts ?? project.counts,
                   )}
                   graph={presentedGraph}
-                  pendingProposals={pendingProposals}
+                  pendingProposals={neededProposals}
                   decisionsAwaitingChoice={attentionDecisions}
                   latestRevisionSummary={
                     latestRevisionSummary?.to_revision === graph.revision
@@ -5513,37 +5533,38 @@ function MemberApp({
                 <div className="attention-page">
                   <div className="attention-main">
                     <AttentionOverview
-                      proposals={pendingProposals}
+                      proposals={neededProposals}
                       decisions={attentionDecisions}
                       blockers={openBlockers}
                       consolidationCount={consolidationCount}
                       onSelectNode={openNode}
                     />
                     <CommentMentionsInbox projectId={project.id} />
-                    <ProposalJudgmentSection
-                      proposals={pendingProposals}
-                      graph={attentionGraph}
-                      proposalActions={presentedAttention.proposal_actions}
-                      staleProposalIds={presentedAttention.stale_proposal_ids}
-                      refreshableProposalIds={
-                        graphTarget.kind === "main"
-                          ? canonicalAttention.refreshable_proposal_ids
-                          : []
-                      }
-                      onRefresh={async (proposal) =>
-                        (await refreshProposal(apiBase, proposal.id)).chat_id
-                      }
-                      onOpenChat={openChats}
-                      onOpenNode={openNodeById}
-                      glossaryIndex={glossaryIndex}
-                      draft={mutationsDisabled ? null : humanDraft}
-                      mutationsDisabled={mutationsDisabled}
-                      onDecision={(proposal, decision) =>
-                        updateHumanDraft((draft) =>
-                          stageProposalDecision(draft, graph, proposal.id, decision),
-                        )
-                      }
-                    />
+                    {graphTarget.kind === "main" ? (
+                      <ProjectCardInbox
+                        projectId={project.id}
+                        cards={inboxCards}
+                        actorId={draftActorId}
+                        glossaryIndex={glossaryIndex}
+                        onOpenChat={openChats}
+                      />
+                    ) : (
+                      <ProposalJudgmentSection
+                        proposals={pendingProposals}
+                        graph={attentionGraph}
+                        proposalActions={presentedAttention.proposal_actions}
+                        staleProposalIds={presentedAttention.stale_proposal_ids}
+                        onOpenNode={openNodeById}
+                        glossaryIndex={glossaryIndex}
+                        draft={mutationsDisabled ? null : humanDraft}
+                        mutationsDisabled={mutationsDisabled}
+                        onDecision={(proposal, decision) =>
+                          updateHumanDraft((draft) =>
+                            stageProposalDecision(draft, graph, proposal.id, decision),
+                          )
+                        }
+                      />
+                    )}
                     <EvidenceFlagInbox
                       key={project.id}
                       apiBase={apiBase}
@@ -5575,11 +5596,13 @@ function MemberApp({
                       onOpenSettings={() => openProjectSettings("consolidation")}
                     />
                   </div>
-                  <AttentionRail
-                    decisions={attentionDecisions}
-                    blockers={openBlockers}
-                    onSelectNode={openNodeById}
-                  />
+                  {attentionDecisions.length + openBlockers.length > 0 && (
+                    <AttentionRail
+                      decisions={attentionDecisions}
+                      blockers={openBlockers}
+                      onSelectNode={openNodeById}
+                    />
+                  )}
                 </div>
               )}
               {view === "scientific" && (

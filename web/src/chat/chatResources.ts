@@ -36,7 +36,7 @@ export function chatsResourceProfile(
 ): ResourceProfile<ChatsResource> {
   return {
     key: chatsResourceKey(projectId),
-    watch: [{ name: "watchers" }, { name: "questions" }],
+    watch: [{ name: "watchers" }, { name: "questions" }, { name: "graph", ref: "main" }],
     async fetch(signal) {
       const [summaries, reads] = await Promise.all([
         loadChatInventory(apiBase, (path) => api(path, { signal })),

@@ -34,7 +34,7 @@ import type {
   ProviderReadiness,
   WatcherRecord,
 } from "../core/types";
-import type { CardSource } from "./ApprovalCardStack";
+import type { CardSource } from "./useAgentCards";
 import { browserTimezone, latestTurnId } from "./agentThreadModel";
 import {
   loadThreadQueue,

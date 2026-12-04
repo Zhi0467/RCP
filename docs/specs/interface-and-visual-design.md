@@ -446,6 +446,12 @@ reader is more than one viewport above the bottom. It fades in and out, is a
 44px target on phones, and names itself only on hover. Clicking it scrolls
 smoothly to the bottom, instantly under reduced motion, and the chat follows new
 content again from the click, even while the scroll is still moving.
+While an open card that needs the member (not parked, not settled) sits outside
+the visible transcript, a pill at the transcript's bottom right, above the
+composer, shows an inbox icon and the count of open cards. It fades in and out
+and names itself only on hover. Clicking it scrolls to the nearest open card
+above the view, else the nearest below, smoothly or instantly under reduced
+motion, and focuses it. It hides once every open card is in view.
 On touch phones, Return inserts a newline. Only Send sends.
 In an empty composer, Up and Down scroll the transcript; once it holds text, or
 the package menu is open, they move the caret or the highlight as before.
@@ -777,12 +783,16 @@ A tap that decides a Proposal card or a card the chat does not own removes it at
 once, and a later read that still lists it does not bring it back. A refused
 tap keeps the card with its reason. The turn keeps its "sent to Inbox" chip, which
 opens the Inbox. Any chat, shared, node, Experiment or private, draws a card for
-each pending Proposal its own turns raised, parked ones collapsed, from the same
-list the Inbox reads, so the two never diverge. A stale one shows "Out of date" with the
-Inbox's Refresh when the Proposal is refreshable and an Open Inbox link, where
-Reject withdraws it. A tap that finds the Proposal already decided shows "Already
+each pending Proposal its own turns raised, from the same pending list the Inbox
+reads, so the two never diverge. A stale one keeps its title, marks itself
+"Out of date", also at phone width, and trades Approve for Refresh when the
+Proposal is refreshable. Park for later sits between Decline and Approve, as on a
+plan card; a parked Proposal folds to the same one-line parked form, whose head
+unfolds it to Unpark. A tap that finds the Proposal already decided shows "Already
 approved" or "Already declined"; one that finds it stale or no longer pending
-shows "Out of date" with an Open Inbox link. A failed card
+shows "Out of date" with an Open Inbox link. Each quiet line names the Proposal.
+Decline on a stale one withdraws it. A chat whose turns raised an unparked pending
+Proposal sits in Needs you. A failed card
 fetch hides the relayed cards and leaves the transcript as it is; an amber
 cards icon at the end of the scroll, in every agent view, says so on hover and
 leaves at the next good read. In the Space thread, relayed Proposal, asked and

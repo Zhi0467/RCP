@@ -20,6 +20,7 @@ import type { AgentWindowScroll } from "../agentWindow/useAgentWindowScroll";
 import { projectAgentWindowEndpoints } from "../agentWindow/agentWindowEndpoints";
 import { ProviderSwitchHint } from "./ProviderSwitchHint";
 import { ChatOriginLink } from "./ChatOriginLink";
+import { OpenCardsPill } from "./OpenCardsPill";
 import { ChatComposer, ComposerField } from "./ChatComposer";
 import { AgentPane, useAgentPaneLayout, useChatArtifacts } from "./AgentPane";
 import { ChatHeaderMenu, type ChatHeaderAction } from "./ChatHeaderMenu";
@@ -46,9 +47,9 @@ import {
   ChatCardView,
   proposalChatCard,
   relayedChatCards,
-  useAgentCards,
 } from "../agents/ApprovalCardStack";
-import { AskedApprovalCard } from "../agents/ApprovalCard";
+import { proposalCardKey, useAgentCards } from "../agents/useAgentCards";
+import { AskedApprovalCard, ProposalPaneRow } from "../agents/ApprovalCard";
 import { useComposerAttachments } from "./composerAttachments";
 import { referenceDraftKey } from "../core/projectReferences";
 import { QuestionCard } from "./QuestionCard";
@@ -649,23 +650,31 @@ export function AgentChatView({
     cards.unread,
     ...chatCards.map(
       (card) =>
-        `${card.key}:${card.kind === "proposal" ? String(card.view.stale) : card.kind === "run" ? card.run.episode.presentation.phase : card.question.state}`,
+        `${card.key}:${card.kind === "proposal" ? `${card.view.stale}:${card.view.parked}` : card.kind === "run" ? card.run.episode.presentation.phase : card.question.state}`,
     ),
   ].join("\n");
-  const pane = agentPaneContent(cards.episodes, questionState.questions, chatArtifacts);
+  const pane = agentPaneContent(
+    cards.episodes,
+    [...questionState.questions, ...relayedPlans],
+    cards.proposals,
+    chatArtifacts,
+  );
   const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const scrollToCard = (selector: string): boolean => {
     const target = dockRef.current?.querySelector<HTMLElement>(
       `.agent-chat-view-lines ${selector}`,
     );
     if (!target) return false;
+    showCard(target);
+    return true;
+  };
+  const showCard = (target: HTMLElement) => {
     if (!paneLayout.beside) setPaneOpen(false);
     target.scrollIntoView({
       block: "center",
       behavior: prefersReducedMotion() ? "auto" : "smooth",
     });
     target.focus({ preventScroll: true });
-    return true;
   };
   const showTaskCard = (id: string | undefined) =>
     Boolean(id) && scrollToCard(`[data-task-card="${CSS.escape(id!)}"]`);
@@ -1979,8 +1988,17 @@ export function AgentChatView({
           top={paneLayout.top}
           renderTask={(section, index) => {
             if (section === "artifacts") return null;
+            const parked = section === "parked" ? pane.parked[index] : null;
+            if (parked?.kind === "proposal")
+              return (
+                <ProposalPaneRow
+                  key={proposalCardKey(parked.view)}
+                  view={parked.view}
+                  onShow={() => void showTaskCard(proposalCardKey(parked.view))}
+                />
+              );
             const run = section === "parked" ? null : pane[section][index];
-            const question = run ? runCard(run, questionState.questions) : pane.parked[index];
+            const question = run ? runCard(run, questionState.questions) : parked?.question;
             return (
               <TaskCardRow
                 key={run?.episode.episode_id ?? question?.question_id}
@@ -2261,6 +2279,7 @@ export function AgentChatView({
             {submitError}
           </div>
         )}
+        <OpenCardsPill linesRef={chatLinesRef} onJump={showCard} />
       </AgentWindowLines>
       {queue && <ThreadQueue items={queue} onRemove={removeQueued} />}
       {isArchived ? (

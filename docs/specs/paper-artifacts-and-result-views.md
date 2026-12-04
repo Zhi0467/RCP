@@ -831,7 +831,7 @@ Every agent view has one side pane for what its agent runs and makes, so runs
 and artifacts are not only cards scattered through the transcript. That covers
 project chats, node chats, orchestrator chats, Paper coach chats, Space threads,
 and floating windows. A header button, always shown, opens and closes it. Its
-count is the running runs, parked plans and artifacts, it is pressed while the
+count is the running runs, parked cards and artifacts, it is pressed while the
 pane is open, and it has "Tasks and artifacts" as its hover name. In a dock at
 least 640px wide the pane is a 340px right column beside the chat; in a narrower
 dock it covers the chat at full width, and opening an artifact or going to a
@@ -843,14 +843,16 @@ A section header folds its section and shows the count while folded; the fold
 is remembered per section on the device. Running and Ended follow the
 [dock feed's](api-web-and-desktop-projections.md#agent-thread-api) `episodes`
 by each run's presentation section, in the server's order. Parked lists the
-chat's parked plan cards, newest first.
+chat's parked plan cards and parked Proposals, newest first: a plan by when it
+was parked, a Proposal by its raising turn, the one time its card carries.
 
 Running, Parked and Ended rows are
 [task cards](interface-and-visual-design.md#agent-view) in one line: the icon,
 the title, the state badge, an Open agent icon on a run, and a menu. The menu
 holds the run's controls, Open agent, Open report once a run ended, and Delete
-on a parked plan. Clicking a row never leaves the agent view. A row whose card
-is in the transcript scrolls the chat to it. A run started from its node page
+on a parked plan. A parked Proposal's row has no menu; Unpark is on its card.
+Clicking a row never leaves the agent view. A row whose card is in the
+transcript scrolls the chat to it, and a parked card unfolds there. A run started from its node page
 has no turn, so its row expands the full card in place. Only Open agent
 navigates.
 

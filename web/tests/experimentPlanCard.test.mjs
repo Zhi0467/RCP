@@ -192,7 +192,9 @@ test("a card joins its run by the episode ids it names and renders in its revisi
   );
 });
 
-test("the pane lists runs by their published section and parked plans newest first", () => {
+const proposalView = (id, extra) => ({ proposal: { id }, stale: false, ...extra });
+
+test("the pane lists runs by their published section and parked plans and Proposals newest first", () => {
   const run = (episode_id, section) => ({ episode: { episode_id, presentation: { section } } });
   const parked = (question_id, shelved_at) =>
     question({ question_id, card: card({ state: "parked", shelved_at }) });
@@ -208,6 +210,15 @@ test("the pane lists runs by their published section and parked plans newest fir
         ? { ...item, card: { ...item.card, result: { outcome: "declined" } } }
         : item,
     ),
+    [
+      proposalView("p-parked", { parked: true, turn_created_at: "2026-11-18T12:00:00Z" }),
+      proposalView("p-open", { parked: false, turn_created_at: "2026-11-21T10:00:00Z" }),
+      proposalView("p-stale", {
+        parked: true,
+        stale: true,
+        turn_created_at: "2026-11-21T10:00:00Z",
+      }),
+    ],
     [{ artifact_id: "x" }],
   );
   assert.deepEqual(
@@ -219,10 +230,12 @@ test("the pane lists runs by their published section and parked plans newest fir
     ["b"],
   );
   assert.deepEqual(
-    content.parked.map((item) => item.question_id),
-    ["new", "old"],
+    content.parked.map((item) =>
+      item.kind === "plan" ? item.question.question_id : item.view.proposal.id,
+    ),
+    ["new", "p-parked", "old"],
   );
-  assert.equal(taskCards.agentPaneCount(content), 5);
+  assert.equal(taskCards.agentPaneCount(content), 6);
 });
 
 test("a node edit Syncs from the draft's revision and a moved node is a conflict", async () => {

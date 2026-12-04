@@ -4,10 +4,8 @@ import { errorMessage } from "../core/errors";
 import { api } from "../core/api";
 import { MAIN_GRAPH, graphTargetUrl } from "../core/graphTarget";
 import type {
-  AgentQuestion,
   AgentRunConfig,
   ApprovalCard,
-  ApprovalCardAction,
   ApprovalCardDecision,
   ApprovalCardDecisionKind,
   ApprovalCardResult,
@@ -17,28 +15,16 @@ import type {
   GraphTargetRef,
 } from "../core/types";
 import { resolveApprovalCard } from "./agentThreadsApi";
+import { type AutoResearchAction, type ExperimentStartAction, type PlanAction } from "./planCards";
 
-export type AutoResearchAction = Extract<ApprovalCardAction, { kind: "auto_research" }>;
-export type PlanAction = ExperimentStartAction | AutoResearchAction;
-
-export type ExperimentStartAction = Extract<ApprovalCardAction, { kind: "experiment_start" }>;
+export { isPlanCardQuestion, planCardAction } from "./planCards";
+export type { AutoResearchAction, ExperimentStartAction, PlanAction } from "./planCards";
 
 /** The human's Start inputs, seeded from the card and edited in place. */
 export interface PlanInputs {
   goal: string;
   invocationCeiling: number;
   config: AgentRunConfig | null;
-}
-
-export function planCardAction(card: ApprovalCard | null | undefined): PlanAction | null {
-  return card?.action.kind === "experiment_start" || card?.action.kind === "auto_research"
-    ? card.action
-    : null;
-}
-
-/** Plan cards render in their turn's line; every other card keeps its usual place. */
-export function isPlanCardQuestion(question: AgentQuestion): boolean {
-  return planCardAction(question.card) !== null;
 }
 
 export function planGraphTarget(action: PlanAction): GraphTargetRef {

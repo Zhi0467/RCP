@@ -206,6 +206,8 @@ export const proposalCard = (id, title, extra = {}) => ({
   project_id: "p1",
   project_name: "Sparse attention",
   thread_id: "moss",
+  chat_title: "Moss",
+  parked: false,
   turn_id: "op-moss",
   turn_created_at: ago(9),
   proposal: {

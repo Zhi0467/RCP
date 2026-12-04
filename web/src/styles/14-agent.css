@@ -1071,20 +1071,20 @@ button.approval-head {
   text-align: left;
   width: 100%;
 }
-.approval-card.plan.folded {
+.approval-card.folded {
   box-shadow: none;
   gap: 0;
   padding: 10px 14px;
   transition: border-color 0.15s ease;
 }
-.approval-card.plan.folded:hover {
+.approval-card.folded:hover {
   border-color: var(--line-strong);
 }
-.approval-card.plan.folded .approval-icon {
+.approval-card.folded .approval-icon {
   height: 26px;
   width: 26px;
 }
-.approval-card.plan.folded .approval-title strong {
+.approval-card.folded .approval-title strong {
   font-size: var(--type-md);
 }
 .approval-card .approval-sub,
@@ -1513,23 +1513,23 @@ button.approval-head {
     display: none;
   }
   .approval-card.episode-run-card .question-state,
-  .approval-card.plan:is(.parked, .task) .question-state {
+  .approval-card.plan.task .question-state {
     display: inline;
   }
-  .approval-card.plan:is(.parked, .task) .card-asked {
+  .approval-card:is(.parked, .stale) .question-state {
+    display: inline-grid;
+  }
+  .approval-card:is(.parked, .stale, .plan.task) .card-asked {
     display: none;
   }
-  .approval-card.plan .approval-actions .button {
-    flex: 1 1 auto;
-  }
-  .approval-card.task[data-state="pending"] .approval-head {
+  .approval-card:is(.task, .stale)[data-state="pending"] .approval-head {
     flex-wrap: wrap;
     row-gap: 6px;
   }
-  .approval-card.task[data-state="pending"] .approval-title {
+  .approval-card:is(.task, .stale)[data-state="pending"] .approval-title {
     flex: 1 1 calc(100% - 42px);
   }
-  .approval-card.task[data-state="pending"] .question-state {
+  .approval-card:is(.task, .stale)[data-state="pending"] .question-state {
     margin-left: 42px;
     max-width: calc(100% - 42px);
   }
@@ -1581,8 +1581,9 @@ button.approval-head {
     justify-content: center;
   }
   .approval-actions .button {
-    flex: 1 1 0;
+    flex: 1 1 auto;
     min-height: 44px;
+    white-space: nowrap;
   }
   .upcoming-popover {
     right: 0;
