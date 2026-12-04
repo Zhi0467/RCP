@@ -8,13 +8,13 @@ chain artifact so a citation of it still resolves.
 
 from __future__ import annotations
 
-import shutil
 import sqlite3
+from hashlib import sha256
 from itertools import groupby
 from pathlib import Path
 
 from rcp.storage.artifact_models import Artifact, ArtifactVersion, artifact_version_files
-from rcp.storage.artifacts import ArtifactStoreMixin
+from rcp.storage.artifacts import ArtifactStoreMixin, write_artifact_file
 
 
 def migrate_chain_report_artifacts(connection: sqlite3.Connection, file_root: Path) -> None:
@@ -62,8 +62,17 @@ def _fold(connection: sqlite3.Connection, root: Path, target_id: str, source_id:
     ):
         return
     source_files = artifact_version_files(source_versions)
-    if not all(_file(root, source_id, entry.file_id).is_file() for entry in source_files):
-        return
+    contents = {}
+    for entry in source_files:
+        path = _file(root, source_id, entry.file_id)
+        data = path.read_bytes() if path.is_file() else None
+        if (
+            data is None
+            or len(data) != entry.size_bytes
+            or sha256(data).hexdigest() != entry.sha256
+        ):
+            return
+        contents[entry.file_id] = data
 
     current = next(v for v in target_versions if v.version_id == target.current_version)
     lineage = [
@@ -71,10 +80,9 @@ def _fold(connection: sqlite3.Connection, root: Path, target_id: str, source_id:
     ] + [current.version_id]
     offset = max(v.sequence for v in target_versions) + 1
     for entry in source_files:
-        destination = _file(root, target_id, entry.file_id)
-        if not destination.exists():
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(_file(root, source_id, entry.file_id), destination)
+        write_artifact_file(
+            root, entry.model_copy(update={"artifact_id": target_id}), contents[entry.file_id]
+        )
     for version in source_versions:
         if version.version_id in taken:
             continue
@@ -106,6 +114,14 @@ def _fold(connection: sqlite3.Connection, root: Path, target_id: str, source_id:
         update={
             "current_version": source.current_version,
             "kept_at": target.kept_at or source.kept_at,
+            **(
+                {}
+                if target.display_title_by_human
+                else {
+                    "display_title": source.display_title,
+                    "display_title_by_human": source.display_title_by_human,
+                }
+            ),
         }
     )
     connection.execute(

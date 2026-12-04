@@ -591,7 +591,11 @@ class ArtifactStoreMixin(StoreMixinBase):
                     "WHERE later.parent_operation_id = g.operation_id)",
                     (artifact_id, *statuses),
                 ).fetchall()
-            pinned = {row[0] for row in pending}
+                reports = connection.execute(
+                    "SELECT artifact_version_id FROM episode_reports WHERE artifact_id = ?",
+                    (artifact_id,),
+                ).fetchall()
+            pinned = {row[0] for row in [*pending, *reports]}
 
             retained = [
                 versions[0],
@@ -702,7 +706,24 @@ class ArtifactStoreMixin(StoreMixinBase):
             publishing = connection.execute(
                 "SELECT episode_id FROM episodes WHERE wrapup_state IN ('pending', 'running')"
             ).fetchall()
-        running = frozenset(value for row in rows for value in row if isinstance(value, str))
+            chain_reports = connection.execute(
+                """
+                WITH RECURSIVE chain(episode_id) AS (
+                    SELECT continues_episode_id FROM episodes
+                    WHERE wrapup_state IN ('pending', 'running')
+                    AND continues_episode_id IS NOT NULL
+                    UNION
+                    SELECT episodes.continues_episode_id FROM episodes
+                    JOIN chain ON episodes.episode_id = chain.episode_id
+                    WHERE episodes.continues_episode_id IS NOT NULL
+                )
+                SELECT episode_reports.artifact_id FROM episode_reports
+                JOIN chain ON episode_reports.episode_id = chain.episode_id
+                """
+            ).fetchall()
+        running = frozenset(
+            value for row in [*rows, *chain_reports] for value in row if isinstance(value, str)
+        )
         return ArtifactDeletionHolds(
             running | cast("AppStore", self).legacy_artifact_import_ids(),
             frozenset(row[0] for row in publishing),

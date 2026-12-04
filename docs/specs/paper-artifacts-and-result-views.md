@@ -676,7 +676,8 @@ Endings other than Stop use [visual wrap-up](conversations-episodes-and-watchers
 to write the exact file `episode-report.html`. RCP validates and captures bounded,
 immutable bytes. The lifecycle binds the first version permanently without storing
 HTML. A continuation chain has one report artifact: each continuation's report is its
-next version, and an episode's Open report opens that artifact's current version. Viewing cannot resettle the episode. The official skill asks for visual
+next version, and an episode's Open report opens that artifact's current version.
+Version retention never drops a version an episode's report is bound to. Viewing cannot resettle the episode. The official skill asks for visual
 retrospectives, rather than runtime aesthetic scoring. Experiment reports cover
 the method, configuration, attempts, observations, Evidence, failures, limits, and
 next step. Auto-research adds belief movement, Decisions, delegation, and handback.

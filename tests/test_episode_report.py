@@ -1626,7 +1626,7 @@ def test_old_chain_report_artifacts_fold_into_one(manifest, tmp_path) -> None:
         )
         store.complete_agent_task(f"{episode_id}-operation", applied_revision=None, result={})
         attempt = store.allocate_episode_report_attempt(episode_id)
-        html = f"<h1>Report {episode_id}</h1>"
+        html = f"<title>Report {episode_id}</title><h1>Report {episode_id}</h1>"
         report = stored_report(
             store,
             html=html,
@@ -1643,6 +1643,8 @@ def test_old_chain_report_artifacts_fold_into_one(manifest, tmp_path) -> None:
     _continue_chain(store, EPISODE, NEWER_EPISODE)
     older, newer = reports
     store.keep_artifact(newer.artifact_id)
+    newer_title = store.artifact(newer.artifact_id).display_title
+    assert newer_title != store.artifact(older.artifact_id).display_title
 
     def snapshot() -> list[list[tuple]]:
         with store.connection() as connection:
@@ -1662,13 +1664,14 @@ def test_old_chain_report_artifacts_fold_into_one(manifest, tmp_path) -> None:
     assert store.artifact(newer.artifact_id) is None
     merged = store.artifact(older.artifact_id)
     assert merged is not None and merged.kept_at is not None
+    assert merged.display_title == newer_title
     assert merged.current_version == newer.artifact_version_id
     assert [v.version_id for v in store.artifact_versions(older.artifact_id)] == [
         older.artifact_version_id,
         newer.artifact_version_id,
     ]
     assert store.read_artifact_bytes(older.artifact_id, older.artifact_version_id) == (
-        f"<h1>Report {EPISODE}</h1>".encode()
+        f"<title>Report {EPISODE}</title><h1>Report {EPISODE}</h1>".encode()
     )
     assert store.episode_report(NEWER_EPISODE).artifact_id == older.artifact_id
     assert store.readable_artifact(project_id, newer.artifact_id).artifact_id == older.artifact_id
@@ -1683,3 +1686,93 @@ def test_old_chain_report_artifacts_fold_into_one(manifest, tmp_path) -> None:
     for episode_id in (EPISODE, NEWER_EPISODE):
         listed = client.get(f"{base}/episodes/{episode_id}/artifacts").json()
         assert listed[0]["artifact_id"] == older.artifact_id
+
+
+def test_a_publishing_continuation_holds_its_chain_report_from_delete(manifest, tmp_path) -> None:
+    from .episode_report_helpers import stored_report
+
+    store = AppStore(tmp_path / "app.sqlite3")
+    _setup_report(
+        manifest,
+        tmp_path,
+        store=store,
+        episode_id=EPISODE,
+        allocation_operation_id=f"{EPISODE}-report-allocation",
+    )
+    store.complete_agent_task(f"{EPISODE}-operation", applied_revision=None, result={})
+    attempt = store.allocate_episode_report_attempt(EPISODE)
+    html = "<h1>Report</h1>"
+    report = stored_report(
+        store,
+        html=html,
+        report_id=f"{EPISODE}-report",
+        episode_id=EPISODE,
+        attempt_id=attempt.attempt_id,
+        allocation_operation_id=attempt.allocation_operation_id,
+        ending="completed",
+        sha256=hashlib.sha256(html.encode()).hexdigest(),
+        created_at=store.now(),
+    )
+    store.finish_episode_report_ready(attempt.attempt_id, report)
+    artifact = store.artifact(report.artifact_id)
+    assert store.artifact_delete_refusal(artifact, store.artifact_deletion_holds()) is None
+
+    _setup_report(
+        manifest,
+        tmp_path,
+        store=store,
+        episode_id=NEWER_EPISODE,
+        allocation_operation_id=f"{NEWER_EPISODE}-report-allocation",
+    )
+    _continue_chain(store, EPISODE, NEWER_EPISODE)
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE episodes SET wrapup_state = 'running' WHERE episode_id = ?", (NEWER_EPISODE,)
+        )
+
+    assert store.artifact_delete_refusal(artifact, store.artifact_deletion_holds()) is not None
+
+
+def test_later_versions_keep_every_episode_bound_report_version(manifest, tmp_path) -> None:
+    from .episode_report_helpers import stored_report
+
+    store = AppStore(tmp_path / "app.sqlite3")
+    _setup_report(
+        manifest,
+        tmp_path,
+        store=store,
+        episode_id=EPISODE,
+        allocation_operation_id=f"{EPISODE}-report-allocation",
+    )
+    store.complete_agent_task(f"{EPISODE}-operation", applied_revision=None, result={})
+    attempt = store.allocate_episode_report_attempt(EPISODE)
+    html = "<h1>Report</h1>"
+    report = stored_report(
+        store,
+        html=html,
+        report_id=f"{EPISODE}-report",
+        episode_id=EPISODE,
+        attempt_id=attempt.attempt_id,
+        allocation_operation_id=attempt.allocation_operation_id,
+        ending="completed",
+        sha256=hashlib.sha256(html.encode()).hexdigest(),
+        created_at=store.now(),
+    )
+    store.finish_episode_report_ready(attempt.attempt_id, report)
+    artifact_id = report.artifact_id
+    base = report.artifact_version_id
+    bound = None
+    for index in range(8):
+        base = store.publish_artifact_version(
+            artifact_id, base_version=base, operation_id=f"edit-{index}", data=f"v{index}".encode()
+        ).version_id
+        if index == 0:
+            bound = base
+            with store.connection() as connection:
+                connection.execute(
+                    "UPDATE episode_reports SET artifact_version_id = ? WHERE episode_id = ?",
+                    (bound, EPISODE),
+                )
+
+    assert bound in {v.version_id for v in store.artifact_versions(artifact_id)}
+    assert store.read_artifact_bytes(artifact_id, bound) == b"v0"

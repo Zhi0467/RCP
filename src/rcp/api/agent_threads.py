@@ -356,10 +356,12 @@ def chat_cards(
         raise HTTPException(status_code=404, detail="Project not found")
     try:
         state = catalog.open_display(project_id).history.state()
-    except (StateUnavailable, ReplayHalted, OSError, KeyError) as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except (StateUnavailable, ReplayHalted, OSError, KeyError):
+        state = None
     return {
-        "proposal_cards": chat_proposal_cards(store, project, state, chat_id),
+        "proposal_cards": []
+        if state is None
+        else chat_proposal_cards(store, project, state, chat_id),
         **chat_dock(store, catalog, user_id, project_id, chat_id, relay_project=False),
     }
 
