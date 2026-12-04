@@ -21,6 +21,7 @@ from rcp.limits import (
 from rcp.projects import ProjectCatalog
 from rcp.runs.agent_thread_commands import _TRANSIENT_DELIVERY, _thread_request
 from rcp.runs.agent_threads import agent_turn_busy, latest_agent_turn
+from rcp.runs.proposal_auto_refresh import proposal_auto_refresh_due
 from rcp.runs.turn_attachments import claim_turn_attachments
 from rcp.storage import AppStore
 from rcp.storage.agent_threads import AgentThreadQueueRecord
@@ -174,6 +175,12 @@ def _admit_queued_message(
     row: AgentThreadQueueRecord,
     project_admission: Callable[[str], AbstractContextManager[object]],
 ) -> str | None:
+    due = proposal_auto_refresh_due(store, catalog, row)
+    if due is False:
+        store.remove_agent_thread_queue_item(row.queue_id)
+        return None
+    if due is None:
+        return None
     thread = store.agent(row.thread_id)
     ready = _queue_ready(store, thread, row)
     if isinstance(ready, str):

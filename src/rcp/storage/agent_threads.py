@@ -622,6 +622,19 @@ class AgentThreadStoreMixin(StoreMixinBase):
         with self.connection() as connection:
             return _queue_row_for_key(connection, thread_id, idempotency_key)
 
+    def agent_thread_queue_with_key_prefix(
+        self, thread_id: str, key_prefix: str
+    ) -> list[AgentThreadQueueRecord]:
+        """The thread's messages whose key starts with `key_prefix`, started or not,
+        removed ones left out."""
+        with self.connection() as connection:
+            rows = connection.execute(
+                "SELECT * FROM agent_thread_queue WHERE thread_id=? AND removed_at IS NULL "
+                "AND substr(idempotency_key,1,?)=?",
+                (thread_id, len(key_prefix), key_prefix),
+            ).fetchall()
+        return [AgentThreadQueueRecord.model_validate(dict(row)) for row in rows]
+
     def agent_thread_queue_item(self, queue_id: str) -> AgentThreadQueueRecord | None:
         with self.connection() as connection:
             row = connection.execute(

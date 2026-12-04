@@ -7,6 +7,7 @@ import type {
   RunPresentation,
   RunTone,
 } from "../core/types";
+import { isParkedPlan } from "./planCards.ts";
 
 type SettledResult = NonNullable<ApprovalCard["result"]>;
 
@@ -127,10 +128,6 @@ export function cardTurnId(question: AgentQuestion): string {
   return question.card?.revised_operation_id ?? question.operation_id;
 }
 
-export function isParkedPlan(question: AgentQuestion): boolean {
-  return taskCardView(question.card).phase === "parked";
-}
-
 export const PANE_SECTIONS = ["running", "parked", "ended", "artifacts"] as const;
 export type PaneSection = (typeof PANE_SECTIONS)[number];
 
@@ -163,7 +160,7 @@ export function agentPaneContent(
       at: question.card?.shelved_at ?? question.created_at,
     })),
     ...proposals
-      .filter((view) => view.parked && !view.stale)
+      .filter((view) => view.parked)
       .map((view) => ({ kind: "proposal" as const, view, at: view.turn_created_at })),
   ];
   return {

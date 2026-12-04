@@ -1350,6 +1350,7 @@ def test_member_cards_skip_an_unreadable_project_and_list_open_asked_cards(
 
     monkeypatch.setattr(app.state.catalog, "open_display", unreadable)
     assert client.get("/api/agent-threads/cards?thread_id=private").status_code == 503
+    assert client.get(f"/api/projects/{project_id}/cards").status_code == 503
     body = client.get("/api/agent-threads/cards").json()
     assert body["proposal_cards"] == []
     assert [row["question_id"] for row in body["asked_cards"]] == [

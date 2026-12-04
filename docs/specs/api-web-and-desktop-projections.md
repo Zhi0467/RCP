@@ -1447,8 +1447,10 @@ the thread's comment link. On main, Needs you lists the project card list
 questions, drawn by the same card components a chat draws and decided through the
 same card routes, so the chat and the Inbox never diverge. Each card names the chat
 it came from, which opens that chat. A collapsed Parked fold below holds parked
-Proposals and plan cards in their one-line form. Inbox counts leave parked
-Proposals out. On a branch target, a Proposal keeps inline judgment because
+Proposals, stale ones included, and plan cards in their one-line form. Every
+Inbox count, the Needs you badge, the Inbox heading and the nav badge, takes its
+cards from the length of that Needs you list, parked cards left out; a failed card
+read shows the amber cards icon in place of the list. On a branch target, a Proposal keeps inline judgment because
 it is not a node. Its proposed action links each existing node the Proposal
 changes, both ends of a relation included. A stale Proposal card has a red edge and replaces Approve with
 one icon-only Refresh, which then opens the refresh chat; a failed Refresh turns
@@ -2679,13 +2681,14 @@ Answers use `POST /api/projects/{project_id}/questions/{question_id}/answer`.
 `{proposal_cards, asked_cards, questions}`, the Inbox's cards and the union of the
 member's docks for the project. `proposal_cards` lists every pending main
 Proposal; `thread_id` is null when no member chat raised it, and `chat_title` is
-set only for a chat the member can open. A Proposal filed by no task has empty
-`turn_id` and `turn_created_at`. `asked_cards` are the card questions the member
-can answer from every project chat that can still take a turn, and from their
+set only for a chat the member can open. A Proposal filed by no task has an
+empty `turn_id`, and its `turn_created_at` is its filing revision's time. `asked_cards` are the card questions the member
+can answer from every project chat that can still take a turn, other members'
+private threads left out, and from their
 default Space thread when the card acts on this project, each with `chat_title`.
 `questions` are the project's relayed questions for the member, as above. Each
-list is newest first, parked rows included. Proposal cards are empty when the
-project state cannot be read.
+list is newest first, parked rows included. An unreadable project state is a
+503.
 
 `POST /api/projects/{project_id}/proposals/{proposal_id}/park` takes
 `{"parked": bool}` and returns `{"parked": bool}` under project write admission

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from datetime import datetime
 from uuid import uuid4
 
 from tests import test_api_questions as api_fixtures
 from tests.lifecycles.proposals import (
     EV,
     PROPOSAL,
+    api_card,
     append_agent_patch,
     file_proposal,
     proposal_filing,
@@ -130,8 +132,26 @@ def test_the_project_card_list_is_the_union_of_the_docks_plus_raiserless_proposa
     assert asked and ids(listed["asked_cards"], "question_id") == ids(asked, "question_id")
     assert {card["card"]["state"] for card in listed["asked_cards"]} == {"parked"}
     assert set(listed) == {"proposal_cards", "asked_cards", "questions"}
-    times = [card["turn_created_at"] for card in listed["proposal_cards"]]
+    times = [datetime.fromisoformat(card["turn_created_at"]) for card in listed["proposal_cards"]]
     assert times == sorted(times, reverse=True)
+
+
+def test_another_members_private_chat_keeps_its_cards_and_title_out_of_the_inbox(
+    questions_api,
+):
+    app, client, store, project_id = questions_api
+    _raised_proposals(questions_api)
+    question, _card = api_card(questions_api)
+    listed = client.get(f"/api/projects/{project_id}/cards").json()
+    assert question.question_id in {row["question_id"] for row in listed["asked_cards"]}
+
+    with store.connection() as connection:
+        connection.execute("UPDATE agent_threads SET user_id=? WHERE thread_id='private'", ("bo",))
+    listed = client.get(f"/api/projects/{project_id}/cards").json()
+
+    assert listed["asked_cards"] == []
+    assert listed["proposal_cards"]
+    assert {card["chat_title"] for card in listed["proposal_cards"]} == {None}
 
 
 def test_a_stale_proposal_queues_one_refresh_turn_in_its_chat_unless_parked(questions_api):
@@ -177,3 +197,81 @@ def test_auto_refresh_skips_proposals_already_stale_when_the_upgrade_lands(quest
     assert queue_stale_proposal_refreshes(store, catalog, project_id) == [stale_after]
     assert queue_stale_proposal_refreshes(store, catalog, project_id) == []
     assert store.agent_thread_queue(stale_before) == []
+
+
+def test_a_chat_holds_one_unstarted_auto_refresh_and_a_daily_cap(questions_api):
+    from rcp.limits import PROPOSAL_AUTO_REFRESH_MAX_PER_DAY
+    from rcp.runs.proposal_auto_refresh import queue_stale_proposal_refreshes
+
+    app, _client, store, project_id = questions_api
+    catalog = app.state.catalog
+    catalog.on_accepted_transition = None
+    service, chat_id = _shared_chat_proposal(questions_api)
+    operation_id = f"turn-{chat_id}"
+    for index in range(PROPOSAL_AUTO_REFRESH_MAX_PER_DAY):
+        append_agent_patch(
+            service, [proposal_filing(f"prop/shared/{index}")], source_operation_id=operation_id
+        )
+    append_agent_patch(service, _REWORD)
+
+    def sweep_and_start():
+        swept = queue_stale_proposal_refreshes(store, catalog, project_id)
+        assert queue_stale_proposal_refreshes(store, catalog, project_id) == []
+        assert len(store.agent_thread_queue(chat_id)) == len(swept)
+        with store.connection() as connection:
+            connection.execute(
+                "UPDATE agent_thread_queue SET operation_id=queue_id WHERE thread_id=?",
+                (chat_id,),
+            )
+        return swept
+
+    started = [sweep_and_start() for _ in range(PROPOSAL_AUTO_REFRESH_MAX_PER_DAY + 1)]
+
+    assert started == [[chat_id]] * PROPOSAL_AUTO_REFRESH_MAX_PER_DAY + [[]]
+
+
+def test_deciding_a_parked_proposal_drops_its_park_mark(questions_api):
+    from rcp.runs.proposal_auto_refresh import queue_stale_proposal_refreshes
+
+    app, client, store, project_id = questions_api
+    app.state.catalog.on_accepted_transition = None
+    _shared_chat_proposal(questions_api)
+    _shared_chat_proposal(questions_api, "prop/shared/kept")
+    _park(client, project_id, "prop/shared", True)
+    _park(client, project_id, "prop/shared/kept", True)
+    assert _decide(client, project_id, "prop/shared", "rejected").status_code == 200
+
+    queue_stale_proposal_refreshes(store, app.state.catalog, project_id)
+
+    assert store.parked_proposal_ids(project_id) == {"prop/shared/kept"}
+
+
+def test_a_queued_auto_refresh_whose_proposal_was_parked_or_declined_never_starts(
+    questions_api,
+):
+    from rcp.runs.agent_thread_queue import dispatch_thread_queue
+    from rcp.runs.proposal_auto_refresh import (
+        proposal_auto_refresh_due,
+        queue_stale_proposal_refreshes,
+    )
+
+    app, client, store, project_id = questions_api
+    catalog = app.state.catalog
+    catalog.on_accepted_transition = None
+    service, chat_id = _shared_chat_proposal(questions_api)
+    _service, declined_chat = _shared_chat_proposal(questions_api, "prop/shared/declined")
+    append_agent_patch(service, _REWORD)
+    assert sorted(queue_stale_proposal_refreshes(store, catalog, project_id)) == sorted(
+        [chat_id, declined_chat]
+    )
+    [queued] = store.agent_thread_queue(chat_id)
+    assert proposal_auto_refresh_due(store, catalog, queued) is True
+    _park(client, project_id, "prop/shared", True)
+    assert _decide(client, project_id, "prop/shared/declined", "rejected").status_code == 200
+
+    admitted = dispatch_thread_queue(store, catalog, None, project_admission=None)
+
+    assert admitted == []
+    assert store.agent_thread_queue(chat_id) == store.agent_thread_queue(declined_chat) == []
+    _park(client, project_id, "prop/shared", False)
+    assert queue_stale_proposal_refreshes(store, catalog, project_id) == []

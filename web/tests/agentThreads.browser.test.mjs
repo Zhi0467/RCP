@@ -2831,6 +2831,40 @@ test("Pip's Running button counts what needs the member and each row opens its r
   });
 });
 
+test("an open-card move during a thread-list load reloads the list once that load ends", async () => {
+  await withFixture(async (browser, base) => {
+    const page = await browser.newPage();
+    await mockApi(page, []);
+    let reads = 0;
+    let held = null;
+    await page.route(
+      (url) => url.pathname === "/api/agent-threads",
+      async (route) => {
+        reads += 1;
+        if (held) {
+          const release = held;
+          held = null;
+          await page.evaluate(() => (window.agentCardsVersion = "2"));
+          await page.waitForTimeout(1500);
+          release();
+        }
+        await route.fallback();
+      },
+    );
+    await page.goto(`${base}#/agent/space`);
+    await page.getByRole("region", { name: "Pip" }).locator(".chat-composer").waitFor();
+    await page.waitForTimeout(500);
+    const ended = new Promise((resolve) => (held = resolve));
+    await page.evaluate(() => (window.agentThreadsVersion = "2"));
+    await ended;
+    const before = reads;
+    for (let waited = 0; reads === before && waited < 3000; waited += 100)
+      await page.waitForTimeout(100);
+    assert.ok(reads > before);
+    await page.close();
+  });
+});
+
 test("a Running read that a version overtakes is read again", async () => {
   await withFixture(async (browser, base) => {
     const page = await browser.newPage();
@@ -3715,6 +3749,73 @@ test("parking a Proposal in its chat moves it to Parked in the chat, its pane an
   });
 });
 
+test("a parked Proposal that goes stale stays parked and uncounted until Unpark makes it a stale card", async () => {
+  await withFixture(async (browser, base) => {
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await mockApi(page, []);
+      await page.route("**/api/projects/p1/chats/moss/questions", (route) =>
+        route.fulfill({ json: [] }),
+      );
+      const served = inboxCards();
+      served.proposals = served.proposals.map((view) =>
+        view.proposal.id === "proposal/parked" ? { ...view, stale: true, refreshable: true } : view,
+      );
+      served.questions = served.questions.map((question) => ({ ...question, state: "parked" }));
+      await serveProjectCards(page, served);
+      await page.goto(`${base}?view=inbox&chat`);
+      const moss = page.getByRole("region", { name: "Moss" });
+      const needs = page.getByRole("region", { name: "Needs you" });
+      const inChat = moss.locator('.approval-card[aria-label*="Merge H3 into H2"]');
+      await inChat.waitFor();
+      assert.ok(await inChat.evaluate((node) => node.matches(".parked.folded:not(.stale)")));
+      assert.equal(await inChat.getAttribute("data-needs-you"), null);
+      await moss.locator(".agent-pane-button").click();
+      await moss
+        .getByRole("complementary")
+        .getByRole("list", { name: "Parked" })
+        .locator(".task-row", { hasText: "Merge H3 into H2" })
+        .waitFor();
+
+      await needs.locator("[data-question-id='q-ask'][data-needs-you]").waitFor();
+      assert.equal(
+        await needs.locator(".rail-heading .count-badge").innerText(),
+        String(await needs.locator(".inbox-card").count()),
+      );
+      assert.equal(await needs.locator('[aria-label*="Merge H3 into H2"]').count(), 0);
+      const parked = page.getByRole("region", { name: "Parked" });
+      await parked.getByRole("button", { name: "Parked" }).click();
+      const inInbox = parked.locator('.approval-card.parked[aria-label*="Merge H3 into H2"]');
+      await inInbox.locator(".approval-head").click();
+      assert.equal(await inInbox.getByRole("button", { name: "Refresh proposal" }).count(), 0);
+      await inInbox.getByRole("button", { name: "Unpark" }).click();
+      const unparked = needs.locator('.approval-card.stale[aria-label*="Merge H3 into H2"]');
+      await unparked.waitFor();
+      assert.equal(await unparked.getByRole("button", { name: "Approve" }).count(), 0);
+      assert.equal(await unparked.getByRole("button", { name: "Park for later" }).count(), 0);
+      await unparked.getByRole("button", { name: "Refresh proposal" }).waitFor();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  });
+});
+
+test("an Inbox whose card read fails says so instead of showing nothing", async () => {
+  await withFixture(async (browser, base) => {
+    const page = await browser.newPage();
+    await mockApi(page, []);
+    await page.route("**/api/projects/p1/cards", (route) =>
+      route.fulfill({ status: 503, json: { detail: "offline" } }),
+    );
+    await page.goto(`${base}?view=inbox`);
+    await page.locator(".attention-main .agent-cards-unavailable").waitFor();
+    await page.close();
+  });
+});
+
 test("open cards out of view show a counted pill that scrolls to the next one and hides once all are in view", async () => {
   await withFixture(async (browser, base) => {
     for (const width of [1440, 390]) {
@@ -3758,6 +3859,13 @@ test("open cards out of view show a counted pill that scrolls to the next one an
       assert.ok(pillBox.y + pillBox.height <= composer.y);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
       await shootUnify(page, `open-cards-pill-${width}`);
+      if (width === 390) {
+        const paneButton = thread.locator(".agent-pane-button");
+        await paneButton.click();
+        await thread.locator(".open-cards-pill").waitFor({ state: "detached" });
+        await paneButton.click();
+        await pill.waitFor();
+      }
 
       await pill.click();
       await page.waitForFunction(() => {

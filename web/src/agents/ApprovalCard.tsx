@@ -427,7 +427,8 @@ export function ProposalPaneRow({ view, onShow }: { view: ProposalCardView; onSh
 
 /**
  * A pending Proposal, drawn live by the server, the same in a chat and the Inbox. A tap
- * decides it as the member; Park for later folds it to one line until Unpark.
+ * decides it as the member; Park for later folds it to one line until Unpark. Parked wins
+ * over stale: only after Unpark does a stale card offer Refresh.
  */
 export function ProposalApprovalCard({
   view,
@@ -467,7 +468,7 @@ export function ProposalApprovalCard({
         )}
       </div>
     );
-  const parked = !view.stale && (parkedHere?.source === view ? parkedHere.to : view.parked);
+  const parked = parkedHere?.source === view ? parkedHere.to : view.parked;
   const folded = parked && !expanded;
   const decide = async (decision: "approve" | "decline") => {
     const release = tap();
@@ -519,12 +520,12 @@ export function ProposalApprovalCard({
     <ApprovalCardShell
       icon={Lightbulb}
       title={title}
-      className={view.stale ? "stale" : parked ? `parked${folded ? " folded" : ""}` : undefined}
+      className={parked ? `parked${folded ? " folded" : ""}` : view.stale ? "stale" : undefined}
       cardId={proposalCardKey(view)}
       onReveal={parked ? () => setExpanded(true) : undefined}
       state="pending"
       needsYou={!parked}
-      stateLabel={view.stale ? "Out of date" : parked ? "Parked" : "Needs you"}
+      stateLabel={parked ? "Parked" : view.stale ? "Out of date" : "Needs you"}
       project={showProject ? { id: view.project_id, name: view.project_name } : null}
       askedAt={view.turn_created_at}
       onOpen={parked ? () => setExpanded(!expanded) : undefined}
@@ -536,7 +537,9 @@ export function ProposalApprovalCard({
       onApprove={view.stale ? undefined : () => void decide("approve")}
       onDecline={() => void decide("decline")}
       extraAction={
-        view.stale ? view.refreshable && <RefreshStaleProposal view={view} /> : parkButton
+        view.stale && !parked
+          ? view.refreshable && <RefreshStaleProposal view={view} />
+          : parkButton
       }
     />
   );

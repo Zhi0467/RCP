@@ -12,6 +12,7 @@ import type { AgentQuestion } from "../core/types";
 
 /** When a card was asked, at the end of its header. */
 export function AskedTime({ at }: { at: string }) {
+  if (Number.isNaN(Date.parse(at))) return null;
   return (
     <time className="card-asked" dateTime={at}>
       {askedLabel(at, new Date())}
@@ -99,7 +100,7 @@ export function QuestionCard({
       aria-labelledby={labelId}
       data-question-id={question.question_id}
       data-agent-waiting={open && question.agent_waiting}
-      data-needs-you={(open && question.state === "pending") || undefined}
+      data-needs-you={open || undefined}
       data-question-state={
         question.withdrawn_readonly ? "ended" : withAgent ? "with-agent" : question.state
       }

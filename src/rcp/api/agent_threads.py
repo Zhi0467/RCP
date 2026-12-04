@@ -395,7 +395,8 @@ def project_cards(
     """The project's Inbox: every pending main Proposal, raised by any chat or none, the
     member's answerable card questions from every chat that can still take a turn and from
     their Space thread when the card acts here, and the questions relayed to the member.
-    The same rows the member's docks draw, parked ones included, newest first."""
+    The same rows the member's docks draw, parked ones included, newest first. An
+    unreadable graph state is a 503, never a list without its Proposals."""
     project_id = catalog.resolve_project_id(project_id)
     require_registered_project(catalog, project_id)
     user_id = identity_access.acting_user(request).user_id
@@ -403,16 +404,18 @@ def project_cards(
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
     try:
-        state = catalog.open_display(project_id).history.state()
-    except (StateUnavailable, ReplayHalted, OSError, KeyError):
-        state = None
-    drawn = [] if state is None else project_proposal_cards(store, project, state, user_id)
+        history = catalog.open_display(project_id).history
+        state = history.state()
+    except (StateUnavailable, ReplayHalted, OSError, KeyError) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    drawn = project_proposal_cards(store, project, history, state, user_id)
     drawn.sort(key=lambda card: card.turn_created_at, reverse=True)
     chats = sorted(
         {
             question.origin.owner_id
             for question in store.list_questions(project_id=project_id, owner_kind="chat")
             if question.state == "pending"
+            and store.private_chat_owner(question.origin.owner_id) in {None, user_id}
             and store.chat_turn_refusal(project_id, question.origin.owner_id) is None
         }
     )

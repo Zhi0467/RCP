@@ -26,7 +26,7 @@ from rcp.core.attention import project_graph_attention
 from rcp.core.models import AuthorizedHuman, GraphState, Proposal
 from rcp.core.transition_models import GraphTargetRef, ProposalActionLine
 from rcp.core.validation.proposals import proposal_is_stale
-from rcp.history import ReplayHalted
+from rcp.history import HistoryManager, ReplayHalted
 from rcp.limits import ASK_MAX_ATTEMPTS, ASK_QUESTION_MAX_LENGTH, COMMAND_CLIENT_WAIT_SECONDS
 from rcp.runs.experiment_admission import experiment_node
 from rcp.runs.shared import turn_first_attempt
@@ -146,21 +146,37 @@ def chat_proposal_cards(
 
 
 def project_proposal_cards(
-    store: AppStore, project: ProjectRecord, state: GraphState, viewer_id: str
+    store: AppStore,
+    project: ProjectRecord,
+    history: HistoryManager,
+    state: GraphState,
+    viewer_id: str,
 ) -> list[ProposalCardView]:
     """Every pending Proposal on main, raised by any chat or none, each naming its chat's
-    title when the viewer can open that chat; writes nothing."""
+    title when the viewer can open that chat; writes nothing. A Proposal no task filed
+    takes its filing revision's time."""
     cards = _cards(store, project, state, lambda _chat_id: True)
     raisers = [card.thread_id for card in cards if card.thread_id is not None]
     with store.connection() as connection:
         titles = chat_titles(connection, project.project_id, raisers)
     return [
-        card.model_copy(update={"chat_title": titles.get(card.thread_id)})
-        if card.thread_id is not None
-        and store.private_chat_owner(card.thread_id) in {None, viewer_id}
-        else card
+        card.model_copy(
+            update={
+                "chat_title": titles.get(card.thread_id)
+                if card.thread_id is not None
+                and store.private_chat_owner(card.thread_id) in {None, viewer_id}
+                else None,
+                "turn_created_at": card.turn_created_at
+                or _filed_at(history, int(card.proposal["raised_rev"])),
+            }
+        )
         for card in cards
     ]
+
+
+def _filed_at(history: HistoryManager, revision: int) -> str:
+    filed = history.slice(revision, revision)
+    return str(filed[0]["created_at"]) if filed else ""
 
 
 def chats_with_pending_proposals(
