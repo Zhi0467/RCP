@@ -200,6 +200,14 @@ def html_document_title(document: str) -> str | None:
     return title or None
 
 
+def normalized_display_title(title: str | None) -> str | None:
+    """One line within the display limit; blank clears the name to its default."""
+    title = " ".join((title or "").split())
+    if len(title) > ARTIFACT_DISPLAY_TITLE_MAX_CHARS:
+        raise ValueError(f"A name has at most {ARTIFACT_DISPLAY_TITLE_MAX_CHARS} characters.")
+    return title or None
+
+
 def artifact_id(scope_id: str, name: str) -> str:
     """Return an opaque, task-scope-bound identifier without exposing a path."""
     return hashlib.sha256(f"{scope_id}\0{name}".encode()).hexdigest()[:24]

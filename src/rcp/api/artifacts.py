@@ -40,7 +40,13 @@ from rcp.artifact_views import (
     artifact_content,
     artifact_viewer_document,
 )
-from rcp.artifacts import AgentArtifactDescriptor, ArtifactMediaType, ArtifactView, artifact_view
+from rcp.artifacts import (
+    AgentArtifactDescriptor,
+    ArtifactMediaType,
+    ArtifactView,
+    artifact_view,
+    normalized_display_title,
+)
 from rcp.attachments import ChatAttachmentStore
 from rcp.background import BackgroundAgentTasks
 from rcp.comments.models import COMMENT_MEDIA_TYPES
@@ -48,7 +54,7 @@ from rcp.comments.send import artifact_thread_context
 from rcp.core.models import AuthorizedHuman
 from rcp.limits import ARTIFACT_CONTEXT_MAX_SELECTIONS
 from rcp.projects import ProjectCatalog
-from rcp.report_reader import downloadable_report, reader_report_bytes, report_frame_addon
+from rcp.report_reader import html_download
 from rcp.runs.agent_threads import agent_turn_busy
 from rcp.runs.artifact_edit_admission import (
     ArtifactEditAvailability,
@@ -337,7 +343,7 @@ def saved_artifacts(
             entries.append(
                 SavedArtifactResponse(
                     id=f"artifact:{task.operation_id}:{artifact.artifact_id}",
-                    name=artifact.name,
+                    name=projected.display_name,
                     kind="artifact",
                     created_at=artifact.kept_at or task.created_at,
                     path=f"artifacts/{artifact.kept_filename}" if artifact.kept_filename else None,
@@ -461,8 +467,19 @@ def _name_artifact_branches(
             entry.graph_branch_archived = target.branch_id in archived
 
 
+class ArtifactMoved(Exception):
+    """A folded report artifact id: the request is redirected to the artifact it now names."""
+
+    def __init__(self, alias_id: str, artifact_id: str) -> None:
+        super().__init__(alias_id)
+        self.alias_id = alias_id
+        self.artifact_id = artifact_id
+
+
 def _stored_artifact(store: AppStore, project_id: str, artifact_id: str):
     artifact = store.artifact(artifact_id)
+    if artifact is None and (merged := store.artifact_alias(artifact_id)) is not None:
+        raise ArtifactMoved(artifact_id, merged)
     if artifact is None:
         status = store.artifact_import_status(artifact_id)
         if status is not None and status["project_id"] == project_id:
@@ -612,14 +629,24 @@ def run_artifacts(
             if child.project_id == project_id
         )
     now = store.now()
+    own_report = store.episode_report(episode_id)
+    report_ids = {
+        report.artifact_id
+        for member in episode_ids
+        if (report := store.episode_report(member)) is not None
+    }
     artifacts = [
         artifact
         for artifact in store.artifacts(project_id)
-        if artifact.episode_id in episode_ids and _unexpired(artifact, now)
+        if (artifact.episode_id in episode_ids or artifact.artifact_id in report_ids)
+        and _unexpired(artifact, now)
     ]
     artifacts.sort(
         key=lambda artifact: (
-            not (artifact.supplier == "episode_ending" and artifact.episode_id == episode_id),
+            not (
+                (own_report is not None and artifact.artifact_id == own_report.artifact_id)
+                or (artifact.supplier == "episode_ending" and artifact.episode_id == episode_id)
+            ),
             artifact.created_at,
             artifact.artifact_id,
         )
@@ -742,16 +769,11 @@ def stored_artifact_content(
     )
     try:
         data = store.read_artifact_bytes(artifact_id, version_id)
-        report = artifact.supplier == "episode_ending" and artifact.media_type == "text/html"
         document, media_type, csp = artifact_content(
             artifact.source_name,
             artifact.media_type,
-            reader_report_bytes(data) if report else data,
-            frame_addon=report_frame_addon()
-            if report
-            else selection_frame_addon()
-            if artifact.media_type == "text/html"
-            else None,
+            data,
+            frame_addon=selection_frame_addon() if artifact.media_type == "text/html" else None,
             inline=inline,
         )
     except (OSError, KeyError, ValueError) as exc:
@@ -875,6 +897,43 @@ def keep_stored_artifact(
         return store.keep_artifact(artifact_id, resolved_by=human)
 
 
+class ArtifactRenameBody(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    display_title: str | None = None
+
+
+@router.patch(
+    "/api/projects/{project_id}/artifacts/{artifact_id}",
+    dependencies=[Depends(require_project_write_admission)],
+)
+def rename_stored_artifact(
+    project_id: str,
+    artifact_id: str,
+    body: ArtifactRenameBody,
+    request: Request,
+    *,
+    store: Annotated[AppStore, Depends(get_store)],
+    identity_access: Annotated[IdentityAccess, Depends(get_identity_access)],
+):
+    """Rename the display name only; the stored file and its path stay."""
+    try:
+        title = normalized_display_title(body.display_title)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    user_id = identity_access.acting_user(request).user_id
+    with store.artifact_lock(artifact_id):
+        artifact = _stored_artifact(store, project_id, artifact_id)
+        with store.connection() as connection:
+            if private_artifact_owner(connection, artifact) not in {None, user_id}:
+                raise HTTPException(status_code=404, detail="Artifact not found")
+        renamed = store.rename_artifact(artifact_id, title)
+    return {
+        "artifact_id": renamed.artifact_id,
+        "name": renamed.display_title or renamed.source_name,
+    }
+
+
 @router.delete(
     "/api/projects/{project_id}/artifacts/{artifact_id}",
     status_code=204,
@@ -908,8 +967,8 @@ def download_stored_artifact(
     artifact = _stored_artifact(store, project_id, artifact_id)
     try:
         data = store.read_artifact_bytes(artifact_id)
-        if artifact.supplier == "episode_ending" and artifact.media_type == "text/html":
-            data = downloadable_report(data.decode("utf-8")).encode("utf-8")
+        if artifact.media_type == "text/html":
+            data = html_download(data)
     except (OSError, KeyError, ValueError) as exc:
         raise HTTPException(status_code=410, detail="Artifact unavailable") from exc
     return Response(

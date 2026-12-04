@@ -278,8 +278,11 @@ def assemble_digest(
     runs: dict[str, str] | None = None,
     chain: frozenset[str] = frozenset(),
     archived: frozenset[str] = frozenset(),
+    parked: frozenset[str] = frozenset(),
 ) -> dict:
     """The sole rendered-line grouping function, also used by landing counts.
+
+    A main Proposal in `parked` stays pending but is no Needs you line.
 
     `target` is the graph the reader has open. `runs` names each Auto-research
     run by its branch target key, and `chain` holds every orchestrator
@@ -384,6 +387,8 @@ def assemble_digest(
     for item in attention.values():
         # An archived branch is silenced: nothing on it needs the human.
         if not item.pop("active") or item["target"] in archived:
+            continue
+        if item["kind"] == "proposal" and item["target"] == "main" and item["item_id"] in parked:
             continue
         run = item["target"] in runs and (item["kind"] == "episode" or target == "main")
         if run:
@@ -586,6 +591,7 @@ def _assemble_current(store, project_id, user_id, events, mark, cursor, state=No
         runs=runs,
         chain=chain,
         archived=archived,
+        parked=store.parked_proposal_ids(project_id),
     )
     _present_current(store, project_id, result, state, runs)
     return result
@@ -659,6 +665,17 @@ def _present_current(store, project_id, result, state, runs) -> None:
             artifact_id, title = report_rows[item["item_id"]]
             item["report_artifact_id"] = artifact_id
             item["title"] = title or item["title"]
+    newest: dict[str, dict] = {}
+    for item in reports:
+        key = item["report_artifact_id"] or item["item_id"]
+        if key not in newest or item["created_at"] > newest[key]["created_at"]:
+            newest[key] = item
+    result["reports"] = [
+        item
+        for item in reports
+        if newest.get(item["report_artifact_id"] or item["item_id"]) is item
+    ]
+    result["count"] -= len(reports) - len(result["reports"])
     for group in result["changed"]:
         if group["source_kind"] == "episode":
             # A merged branch is named by its branch, like its run line was.

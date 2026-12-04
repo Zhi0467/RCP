@@ -1693,6 +1693,7 @@ test(
       graph_branch: branchRef("b1"),
       tasks: [],
       chain: [],
+      started_by: { kind: "human", human: null, auto_research_episode_id: null },
     };
     const watcher = {
       watcher_id: "branch-watcher",

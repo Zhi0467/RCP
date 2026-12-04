@@ -13,7 +13,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { api } from "../core/api";
 import { chooseDesktopRepositoryFolder, isDesktopRuntime } from "../core/desktopRuntime";
@@ -43,7 +43,6 @@ import { PathPicker } from "./PathPicker";
 import { useSpaceMachines } from "./useSpaceMachines";
 import { setupMachineSelection } from "./spaceMachines";
 import { TeamProjectSetup } from "./TeamProjectSetup";
-import { TransferProjectSetup } from "./TransferProjectSetup";
 import type {
   AgentExecutionProfile,
   ExistingResearchAction,
@@ -59,6 +58,10 @@ import type {
   SetupRepository,
   SpaceMachine,
 } from "../core/types";
+
+const TransferProjectSetup = lazy(() =>
+  import("./TransferProjectSetup").then((module) => ({ default: module.TransferProjectSetup })),
+);
 
 interface Props {
   projectCreation: ProjectCreationControl;
@@ -171,11 +174,13 @@ export function ProjectSetup({
       {setupError ? (
         <SetupRouteFailure message={setupError} onCancel={onCancel} />
       ) : intent === "move_personal_project_to_team" ? (
-        <TransferProjectSetup
-          route={setupRoute as Extract<ProjectSetupRoute, { kind: "move" }>}
-          intentChooser={intentChooser}
-          onCancel={onCancel}
-        />
+        <Suspense fallback={null}>
+          <TransferProjectSetup
+            route={setupRoute as Extract<ProjectSetupRoute, { kind: "move" }>}
+            intentChooser={intentChooser}
+            onCancel={onCancel}
+          />
+        </Suspense>
       ) : intent === "create_shared_team_project" ? (
         <TeamProjectSetup intentChooser={intentChooser} onCancel={onCancel} onCreated={onCreated} />
       ) : (

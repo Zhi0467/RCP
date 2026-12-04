@@ -237,7 +237,7 @@ export function InlineArtifact({
       </span>
       <span className="chat-inline-artifact-bar">
         <span className="chat-inline-artifact-name" title={artifact.name}>
-          {title}
+          {state?.name ?? title}
           {state && state.version_number > 1 && <em>v{state.version_number}</em>}
           {state?.live && (
             <em className={`chat-inline-artifact-live ${state.live}`}>

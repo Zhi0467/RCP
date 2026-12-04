@@ -179,6 +179,9 @@ class AppStoreBase:
         (100, "chat_fork_cut_points_v1"),
         (101, "parent_first_questions_v1"),
         (102, "agent_fast_mode_v1"),
+        (103, "chain_report_artifacts_v1"),
+        (104, "proposal_parks_v1"),
+        (105, "proposal_refresh_baselines_v1"),
     )
     _SCHEMA_NORMALIZED_TABLES: ClassVar[frozenset[str]] = frozenset(
         {
@@ -1281,6 +1284,27 @@ class AppStoreBase:
             version=102,
             name="agent_fast_mode_v1",
             migration=migrate_agent_fast_mode,
+        )
+        from rcp.storage.report_chains import migrate_chain_report_artifacts
+
+        self._run_storage_schema_migration(
+            connection,
+            version=103,
+            name="chain_report_artifacts_v1",
+            migration=lambda conn: migrate_chain_report_artifacts(conn, file_root),
+        )
+        from rcp.storage.proposal_parks import migrate_proposal_parks
+
+        self._run_storage_schema_migration(
+            connection, version=104, name="proposal_parks_v1", migration=migrate_proposal_parks
+        )
+        from rcp.storage.proposal_refresh_baselines import migrate_proposal_refresh_baselines
+
+        self._run_storage_schema_migration(
+            connection,
+            version=105,
+            name="proposal_refresh_baselines_v1",
+            migration=migrate_proposal_refresh_baselines,
         )
         if schema_capture is not None:
             schema_capture.extend(self._storage_schema(connection))

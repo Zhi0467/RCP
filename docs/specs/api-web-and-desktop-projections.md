@@ -1442,7 +1442,15 @@ truthful operation fallbacks without inventing causality.
 Inbox contains pending protected-belief Proposals, Decisions in `ready` or
 `revisit`, and asserted open Blockers. A Mentions section above Proposals lists
 the caller's comment mentions whose thread is open and readable; each row opens
-the thread's comment link. A Proposal keeps inline judgment because
+the thread's comment link. On main, Needs you lists the project card list
+(`GET /api/projects/{project_id}/cards`) newest first: Proposals, plan cards and
+questions, drawn by the same card components a chat draws and decided through the
+same card routes, so the chat and the Inbox never diverge. Each card names the chat
+it came from, which opens that chat. A collapsed Parked fold below holds parked
+Proposals, stale ones included, and plan cards in their one-line form. Every
+Inbox count, the Needs you badge, the Inbox heading and the nav badge, takes its
+cards from the length of that Needs you list, parked cards left out; a failed card
+read shows the amber cards icon in place of the list. On a branch target, a Proposal keeps inline judgment because
 it is not a node. Its proposed action links each existing node the Proposal
 changes, both ends of a relation included. A stale Proposal card has a red edge and replaces Approve with
 one icon-only Refresh, which then opens the refresh chat; a failed Refresh turns
@@ -2613,14 +2621,18 @@ current text. An unreadable turn, and a file the turn did not change, answer
 project threads: `thread_id`, `kind`, `is_default` (the place's original
 thread; every other thread of the place is a branch), `project_id`, `project_name`,
 `agent_name`, `unread`, `last_finished_at`, `last_activity_at`, `live_state`,
-`live_label`, `watching`, `latest_operation_id`, `browser_requested`,
+`chat_state`, `live_label`, `watching`, `latest_operation_id`, `browser_requested`,
 `capabilities`, `archived`, and `agent` (the thread's saved agent pick, or null). The Space
 thread comes first, then project threads by latest activity. `live_state` is idle, queued, running,
 paused (also an interrupted turn), `failed` (the latest turn failed and no retry or resume of it started)
 or `needs_you` (one of the thread's own questions or cards is open, including a
-Space thread's approval card). `watching` counts the active or
-degraded watchers the thread armed itself; an episode's watchers are the
-episode's. `live_label` is the state's short text for the Running list, null
+Space thread's approval card, or its turns raised an unparked pending Proposal). `chat_state` is the thread's one
+[chat state](interface-and-visual-design.md), also served as `chat_state` on each
+`GET /api/projects/{project_id}/chats` summary (null for an Auto-research
+orchestrator); a closed thread is done. Its waiting counts every live watcher of
+the chat and of the runs it started. `watching` counts only the active or
+degraded watchers the thread armed outside a run; a run's watchers are counted
+once, on that run's Running row. `live_label` is the state's short text for the Running list, null
 when idle without watchers; a failure reads as a sign-in need when its
 `failure_kind` is `provider_auth`, else as a session limit when
 `classify_terminal_error` says so. `latest_operation_id` names
@@ -2644,11 +2656,11 @@ forks and archives, so the view shows those controls without a flag.
 projects: not closed, not archived, and never ensured by this read. A named
 thread must be the member's own; a named Space thread returns only the cards it
 asked, while open and unarchived.
-`proposal_cards` are `ProposalCardView`s (project, thread, the raising turn's
-first attempt and its creation time, the Proposal, `stale`, and attention's
-change lines), newest turn first. `asked_cards` are the threads' pending card
-questions the member can answer, including claimed ones, with `project_name`,
-newest first. The member-wide read's `asked_cards` also include the cards the
+`proposal_cards` are `ProposalCardView`s (project, raising thread, `chat_title`,
+`parked`, the raising turn's first attempt and its creation time, the Proposal,
+`stale`, `refreshable`, and attention's change lines), newest turn first.
+`asked_cards` are the threads' pending card questions the member can answer,
+including claimed and parked ones, with `project_name`, newest first. The member-wide read's `asked_cards` also include the cards the
 member's open default Space thread asked; a Space branch's cards never relay. State comes from each project's local display snapshot, so no
 remote read happens. A member-wide read skips and logs a project whose state
 cannot be read; for a named thread that failure is 503.
@@ -2665,11 +2677,32 @@ or the chat or thread title, null when the chat has none) and
 `answer_continues` computed as the episode question list computes it.
 Answers use `POST /api/projects/{project_id}/questions/{question_id}/answer`.
 
+`GET /api/projects/{project_id}/cards` returns `ProjectCardList`
+`{proposal_cards, asked_cards, questions}`, the Inbox's cards and the union of the
+member's docks for the project. `proposal_cards` lists every pending main
+Proposal; `thread_id` is null when no member chat raised it, and `chat_title` is
+set only for a chat the member can open. A Proposal filed by no task has an
+empty `turn_id`, and its `turn_created_at` is its filing revision's time. `asked_cards` are the card questions the member
+can answer from every project chat that can still take a turn, other members'
+private threads left out, and from their
+default Space thread when the card acts on this project, each with `chat_title`.
+`questions` are the project's relayed questions for the member, as above. Each
+list is newest first, parked rows included. An unreadable project state is a
+503.
+
+`POST /api/projects/{project_id}/proposals/{proposal_id}/park` takes
+`{"parked": bool}` and returns `{"parked": bool}` under project write admission
+for a patch-capable member. Parking a Proposal that is not pending on main returns
+409 `proposal_not_pending`; unparking always succeeds. A park or unpark moves the
+project's `chats`, `questions` and `digest` versions and both member watermark
+versions (`agent_threads`, `agent_cards`).
+
 A named thread's `asked_cards`, `questions` and `episodes` come from `chat_dock`
 in [`api/agent_threads.py`](../../src/rcp/api/agent_threads.py), which
 `GET /api/projects/{project_id}/chats/{chat_id}/cards` also calls for a shared or
 node chat, under the chat question route's membership and private-owner checks;
-that route's `proposal_cards` is empty. `episodes` lists the chat's runs, newest
+that route's `proposal_cards` lists the pending Proposals this chat's own turns
+raised, stale ones included, and is empty when the project state cannot be read. `episodes` lists the chat's runs, newest
 first, each the current member of its continuation chain. A `chat` run is one
 whose chain root names a turn of this chat. A `node` run, listed for a node chat
 only, is an Experiment run of that chat's node that no chat and no

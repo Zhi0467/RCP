@@ -13,7 +13,8 @@ export type InlineArtifactState = Pick<
   | "fresh_session_required"
   | "live"
   | "editing_operation_id"
->;
+> &
+  Partial<Pick<ArtifactViewerState, "name">>;
 
 export function spaceArtifactStateProfile(
   threadId: string,

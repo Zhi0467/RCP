@@ -18,7 +18,7 @@ from rcp.limits import (
     BULLETIN_RENDER_MAX_BYTES,
     BULLETIN_ROSTER_MAX_COUNT,
 )
-from rcp.project_references import resolve_project_artifact
+from rcp.project_references import readable_project_artifacts, resolve_project_artifact
 from rcp.storage import AppStore
 from rcp.transport import StateUnavailable
 from rcp.transport.workspace_mailbox import RunStageMailbox
@@ -200,7 +200,14 @@ def handle_bulletin(
                 raise BulletinError("bulletin_link_not_artifact")
             linked = artifact_id(scope_id, request.arguments.file_name)
             result = {"artifact_id": linked, "token": f"<artifact:{linked}>"}
-        if request.arguments.action == "artifact":
+        if request.arguments.action == "artifact" and request.arguments.artifact_id is None:
+            listed, omitted = readable_project_artifacts(
+                store,
+                project_id,
+                viewer_id=task.authorized_by.user_id if task.authorized_by else None,
+            )
+            result = {"artifacts": listed, "omitted": omitted}
+        elif request.arguments.action == "artifact":
             if mailbox is None:
                 raise BulletinError("bulletin_stage_unavailable")
             assert request.arguments.artifact_id is not None

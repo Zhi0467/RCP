@@ -375,20 +375,29 @@ The message has no box of its own, starts one line tall, and eases taller with
 its text. A second row holds the caller's own tools, such as worktree
 integration, only when it has any. Docked comments show as one count above the
 row.
-The list groups appear in this order: New reply, Failed, Stopped, Working, Waiting, and Done.
-New reply contains unread successes. Stopped contains paused or interrupted turns.
-Waiting contains read successes with a live watcher that will wake the chat.
-Its rows show an eye and the watcher count in place of the age; hover lists
-what each watcher waits for.
-Done contains the other read successes, unsent drafts, or unloaded turns.
+The list groups appear in this order: Needs you, Working, Waiting, and Done.
+Each chat's group is its one chat state, which the backend computes with the
+conversation inventory and the agent-thread list (`chat_states` in
+`runs/agent_threads.py`). Needs you holds a chat only when something in it needs
+the member: an open question or unparked plan card of the chat or of a run it
+started, an unparked pending Proposal its turns raised, or a latest turn that
+paused, was interrupted, or failed. A reply alone never
+counts. Working holds a chat whose latest turn is queued or running. Waiting
+holds a chat that a live (active or degraded) watcher will continue, armed by
+the chat itself or by a run it started, loop-armed watchers included. Done holds
+the rest, unsent drafts included. A draft and an Auto-research orchestrator,
+which the backend does not state, read their loaded turns by the same rules.
+Waiting rows show an eye, with the count of this view's live watchers of that
+chat when it has any, in place of the age; hover lists what each waits for.
 Pins lead only the All view, newest first. Filters and counts ignore pins.
 Group headings carry color and counts, without redundant row dots.
-Unread cards have a tint, an accent edge, a bold title, and New.
-Failed or stopped unread cards retain their group.
+Unread is separate from the state: an unread card stays in its group and has a
+tint, an accent edge, a bold title, and New. Opening the chat clears it.
 Retry or Resume remains visible. Working rows show phase and elapsed time.
 Search matches every word against loaded card and turn content.
 The filters are All and Working, plus Archived while any chat is archived.
-Working shows and counts both Working and Waiting.
+Working shows and counts only agents whose latest turn is queued or running.
+A read mark the backend refuses is not retried for the same reply.
 
 Recovery uses the backend-labelled banner, except plain Retry is one icon action
 on the failed turn's error row. Only the latest eligible turn offers recovery.
@@ -400,7 +409,7 @@ Attention belongs to the orchestrator. Posting and ownership follow the API spec
 
 Entry reopens the chat left open in this project, else the member's own project
 thread; the board opens only when the member has none. A link that selects a chat
-opens it. The list's board button opens the board. The columns are Needs you, Working, Done, and Archived. Waiting cards sit in Working. Archived starts folded;
+opens it. The list's board button opens the board. The columns are Needs you, Working, Waiting, Done, and Archived. Archived starts folded;
 folding is per viewer.
 Cards show a logo or spinner, title, provider, model, effort, type, state, age,
 and offered recovery. Branch cards also show their source chat.
@@ -425,15 +434,26 @@ New chats open at the bottom and follow new content.
 Each chat's place lasts for the page session only, as its bottom or an exact
 position above it, decided by distance from the bottom alone. A chat left at
 its bottom reopens at its bottom, below anything that arrived meanwhile. A
-scrolled-up chat reopens at its exact position despite later loads. A turn link
-wins over either. The place is saved on every scroll, as the view follows, and
-when the chat closes.
+scrolled-up chat reopens at its exact position once its transcript fills the
+view, or at its bottom when that position lies past it, and is never moved back
+there later. A turn link wins over either. Away from the bottom, the line at the
+top of the view stays put while content above it loads or resizes and while the
+view narrows or widens, such as when the side pane opens. The place is saved on
+every scroll, as the view follows, and when the chat closes.
 Every agent window transcript, including chats, threads, and the Paper coach,
 shows a round Jump to latest arrow centered above the composer edge once the
 reader is more than one viewport above the bottom. It fades in and out, is a
 44px target on phones, and names itself only on hover. Clicking it scrolls
 smoothly to the bottom, instantly under reduced motion, and the chat follows new
 content again from the click, even while the scroll is still moving.
+While an open card that needs the member (not parked, not settled) sits outside
+the visible transcript, a pill at the transcript's bottom right, above the
+composer, shows an inbox icon and the count of open cards. Every card labelled
+Needs you counts, and no other. It hides while the agent pane covers the
+transcript. It fades in and out
+and names itself only on hover. Clicking it scrolls to the nearest open card
+above the view, else the nearest below, smoothly or instantly under reduced
+motion, and focuses it. It hides once every open card is in view.
 On touch phones, Return inserts a newline. Only Send sends.
 In an empty composer, Up and Down scroll the transcript; once it holds text, or
 the package menu is open, they move the caret or the highlight as before.
@@ -442,6 +462,16 @@ the package menu is open, they move the caret or the highlight as before.
 and Escape dismisses the picker. Selections are per turn.
 Settings supplies fresh-chat defaults. Sessions retain their profile.
 The + menu holds Upload file and From RCP, then the turn's options.
+From RCP stays open while the reader picks several items. Click or Enter picks a
+row and marks it with a check; the same on a checked row removes it. Hover or
+Up and Down only highlight; Escape or ✕ closes without adding the highlighted row.
+An open Reports or Artifacts folder grows a preview column to the right of the
+list, whose left edge never moves. The column shows the highlighted item through
+the saved-artifact inline embed, read-only in the same sandbox. It loads only
+after the pointer rests, so sweeping the list fetches nothing, and it fades in
+unless the reader prefers reduced motion. Phones have no column: a tap picks or
+removes, and a long press opens a bottom sheet with the preview and one Pick or
+Remove button. A swipe down or a scrim tap closes the sheet.
 Start episode's picker takes an optional starting message.
 
 Machine tiles show the name, host, provider status, writable-path count, and
@@ -573,8 +603,8 @@ the API module chooses. Every agent shows its queue.
 
 Every agent view, the floating node chat included, uses one header row: the
 title on the left, then icon chips that each carry a count, in this order: on
-the original Space thread the Running button, then schedules, running subagents,
-compactions, the context ring (`141k / 258k`), watchers, and comments. A chip
+the original Space thread the Running button, then schedules, the run chip,
+running subagents, compactions, the context ring (`141k / 258k`), watchers, and comments. A chip
 shows only when it has something. The Tasks and artifacts pane button follows
 them and always shows, with its count. A ⋯ menu ends the row; a floating window adds
 Minimize after it. The menu starts with Rename wherever the agent's name can be
@@ -593,8 +623,16 @@ Settings appears without a reload. Until the member picks, the row shows the
 project's Settings profile, or for the Space thread the backend machine's first
 signed-in provider, else its first registered provider. The schedules chip
 counts the schedules that will run without the member and opens a popover of
-them. The watcher chip opens the chat watcher bar, which lists the live
-watchers that wake the conversation. Work in a worktree sits in the composer's
+them. The run chip shows in a chat whose agent runs an Experiment (its newest
+episode, read with the chat's cards) and in an Auto-research orchestrator's
+conversation. It reads `Experiment Spec`, with the node title on hover, or the
+Auto-research branch name. Its label opens the Experiment's node; its chevron
+opens a popover with the node title or branch name, the run's state line
+(`Running · turn 3 of 4`), the full Handoff behind Show more, and Open node and
+Jump to plan. Jump to plan appears only for a run a chat's plan card started and
+opens that chat at the turn that raised the card. At <=560px the chip is its
+glyph, which opens the popover as a bottom sheet. The watcher chip opens the chat
+watcher bar, which lists the live watchers that wake the conversation. Work in a worktree sits in the composer's
 + menu and needs a project.
 Browser loss shows on its turn. The composer holds the voice button where the
 Space voice agent is available, else dictation. Once a thread's transcript has
@@ -745,9 +783,19 @@ member's ([placement](conversations-episodes-and-watchers.md#private-agent-threa
 leaves this scroll once resolved. Each card decides only itself.
 A tap that decides a Proposal card or a card the chat does not own removes it at
 once, and a later read that still lists it does not bring it back. A refused
-tap keeps the card with its reason. The turn keeps its "sent to Inbox" chip. A stale Proposal
-stays out of the chat; the Inbox still lists it. A card whose Proposal was
-decided elsewhere shows "Out of date" with an Open Inbox link. A failed card
+tap keeps the card with its reason. The turn keeps its "sent to Inbox" chip, which
+opens the Inbox. Any chat, shared, node, Experiment or private, draws a card for
+each pending Proposal its own turns raised, from the same pending list the Inbox
+reads, so the two never diverge. A stale one keeps its title, marks itself
+"Out of date", also at phone width, and trades Approve for Refresh when the
+Proposal is refreshable. Park for later sits between Decline and Approve, as on a
+plan card; a parked Proposal folds to the same one-line parked form, whose head
+unfolds it to Unpark. A parked Proposal that goes stale keeps that parked form and
+leaves the pill's count; after Unpark it is a stale card with Decline and Refresh. A tap that finds the Proposal already decided shows "Already
+approved" or "Already declined"; one that finds it stale or no longer pending
+shows "Out of date" with an Open Inbox link. Each quiet line names the Proposal.
+Decline on a stale one withdraws it. A chat whose turns raised an unparked pending
+Proposal sits in Needs you. A failed card
 fetch hides the relayed cards and leaves the transcript as it is; an amber
 cards icon at the end of the scroll, in every agent view, says so on hover and
 leaves at the next good read. In the Space thread, relayed Proposal, asked and

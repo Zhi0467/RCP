@@ -94,6 +94,7 @@ TRANSFER_EXCLUDED_PROJECT_TABLES = frozenset(
         "_legacy_campaign_reports_archive",
         "_legacy_campaigns_archive",
         "artifact_revision_candidates",
+        "artifact_aliases",
         "chat_session_contexts",
         # A fork names a native session that stays on the source installation.
         "chat_forks",
@@ -134,6 +135,8 @@ TRANSFER_EXCLUDED_PROJECT_TABLES = frozenset(
         "comment_posts",
         "comment_mentions",
         "share_links",
+        "proposal_parks",
+        "proposal_refresh_baselines",
         "evidence_flags",
         "evidence_flag_carries",
         "evidence_flag_command_receipts",

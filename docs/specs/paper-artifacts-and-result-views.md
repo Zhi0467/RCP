@@ -675,7 +675,9 @@ views. Revision heads do not reconstruct change history.
 Endings other than Stop use [visual wrap-up](conversations-episodes-and-watchers.md#visual-wrap-up)
 to write the exact file `episode-report.html`. RCP validates and captures bounded,
 immutable bytes. The lifecycle binds the first version permanently without storing
-HTML. Viewing cannot resettle the episode. The official skill asks for visual
+HTML. A continuation chain has one report artifact: each continuation's report is its
+next version, and an episode's Open report opens that artifact's current version.
+Version retention never drops a version an episode's report is bound to. Viewing cannot resettle the episode. The official skill asks for visual
 retrospectives, rather than runtime aesthetic scoring. Experiment reports cover
 the method, configuration, attempts, observations, Evidence, failures, limits, and
 next step. Auto-research adds belief movement, Decisions, delegation, and handback.
@@ -683,23 +685,31 @@ Reports have no mutation, watcher, command, or approval channel. They cannot dec
 verdicts. Generation failure is visible and nonblocking. The viewer shows the
 current version and Download without repository copies.
 
-A report is a long-form article. The skill fixes its skeleton: a body that directly
-holds `article.report` with a title block, a summary, one section per finding,
-`aside` side notes, captioned figures, and one collapsed appendix. Capture never
-rejects a report for its shape. RCP owns the layout and adds it when it shows or
-downloads a report, never in the stored bytes: a collapsible contents rail from the
+### Report reader
+
+Any HTML report is a long-form article, whoever writes it. The official
+`episode-report` skill, enabled by default like every official skill, fixes its
+skeleton for every report: a body that directly holds `article.report` with a
+title block, a summary, one section per finding, `aside` side notes, captioned
+figures, and one collapsed appendix. The artifact contract requires that
+skeleton when an agent writes a report. Capture never rejects a report for its
+shape. RCP adds the layout at the shared HTML rendering boundary and on every
+HTML download, so a chat turn's preview and inline frame, the viewer, the
+Artifacts panel, a Paper preview, and the episode report all read alike; it never
+changes the stored bytes. The layout is a collapsible contents rail from the
 section headings, a centred serif reading column, side notes in the right margin
 beside the paragraph each precedes, and numbered figures. The report's own styles
 sit in a lower cascade layer, so the layout and text colours win while figures keep
 their styling. Below 1280px the contents fold into a bar and notes sit above their
-paragraph. A report without the article shows exactly as written.
+paragraph. HTML without the skeleton, including an older episode report written
+before it, shows exactly as written with its own cascade.
 **Why:** one reader layout keeps every report equally readable, and adding it at
 display time keeps the agent's bytes as evidence and updates older reports.
 
 ## Artifacts panel
 
 Artifacts inventories kept outputs and undeleted reports across all history,
-including archives. Temporary outputs remain in chats until kept. Auto-research
+including archives, listing a chain's report once. Temporary outputs remain in chats until kept. Auto-research
 child Experiment reports also need Keep. Chain reports summarize them. Revisits
 paint the cache first. Rows group by branch, with the branch having the newest
 output first. Device folds are shared with From RCP. Archived branches sit in a
@@ -718,6 +728,27 @@ appears as Report. One origin resolver verifies the transcript and exact target
 for the inventory and viewer, including edits and children. Orchestrator outputs
 link to Runs. Unverifiable origins retain viewing without source links.
 Unsupported files download. PDFs open in the viewer.
+
+### One name per artifact
+
+An artifact has one display name, `Artifact.display_title` or else its file
+name, and every surface shows it: Files, the viewer header, a chat's artifact
+pane, reply cards and embed bars, references, and agent reads. A chat card's
+`name` stays the tracked file name, because inline embeds match cited paths on
+it; its `display_name` is the shown name. A member renames an artifact by
+clicking its name in Files or in the viewer header. In the viewer, one click
+waits out a double click, so the title bar still drags and toggles full screen.
+`PATCH /api/projects/{project_id}/artifacts/{artifact_id}` sets the name under the
+artifact lock and project write admission. A blank name restores the default:
+the file name, or a report's own title. Another member's private artifact reads
+as missing. Renaming never moves, copies, or renames the stored file, so its id,
+versions, comments, kept state, and download name stay.
+
+An agent renames an HTML artifact by changing the `<title>` in its tracked file
+in place. When a published version's title differs from its base's, the new title
+becomes the display name; a report's stored title follows. A member's name
+(`display_title_by_human`) holds over later title edits until the member clears
+it. Old rows without a display name show their file name.
 
 ## Unified artifact viewer
 
@@ -800,7 +831,7 @@ Every agent view has one side pane for what its agent runs and makes, so runs
 and artifacts are not only cards scattered through the transcript. That covers
 project chats, node chats, orchestrator chats, Paper coach chats, Space threads,
 and floating windows. A header button, always shown, opens and closes it. Its
-count is the running runs, parked plans and artifacts, it is pressed while the
+count is the running runs, parked cards and artifacts, it is pressed while the
 pane is open, and it has "Tasks and artifacts" as its hover name. In a dock at
 least 640px wide the pane is a 340px right column beside the chat; in a narrower
 dock it covers the chat at full width, and opening an artifact or going to a
@@ -812,14 +843,16 @@ A section header folds its section and shows the count while folded; the fold
 is remembered per section on the device. Running and Ended follow the
 [dock feed's](api-web-and-desktop-projections.md#agent-thread-api) `episodes`
 by each run's presentation section, in the server's order. Parked lists the
-chat's parked plan cards, newest first.
+chat's parked plan cards and parked Proposals, newest first: a plan by when it
+was parked, a Proposal by its raising turn, the one time its card carries.
 
 Running, Parked and Ended rows are
 [task cards](interface-and-visual-design.md#agent-view) in one line: the icon,
 the title, the state badge, an Open agent icon on a run, and a menu. The menu
 holds the run's controls, Open agent, Open report once a run ended, and Delete
-on a parked plan. Clicking a row never leaves the agent view. A row whose card
-is in the transcript scrolls the chat to it. A run started from its node page
+on a parked plan. A parked Proposal's row has no menu; Unpark is on its card.
+Clicking a row never leaves the agent view. A row whose card is in the
+transcript scrolls the chat to it, and a parked card unfolds there. A run started from its node page
 has no turn, so its row expands the full card in place. Only Open agent
 navigates.
 

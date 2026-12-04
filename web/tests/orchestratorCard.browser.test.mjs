@@ -25,6 +25,7 @@ async function withCard(chain, check) {
         return route.fulfill({ json: { threads: [] } });
       if (url.endsWith("/agent-threads/root-episode/artifact-list"))
         return route.fulfill({ json: [] });
+      if (url.endsWith("/projects/project/graph-refs")) return route.fulfill({ json: [] });
       if (url.endsWith("/chat-display"))
         return route.fulfill({ json: { archived: [], titles: {}, pinned: [] } });
       // Listed from main, the card reads its own branch's watchers.
@@ -67,8 +68,8 @@ test("A running orchestrator card shows its turns and its composer messages the 
       order.map((text) => texts.findIndex((line) => line.includes(text))),
       [0, 1, 2, 3],
     );
-    // An open question puts the card in the stopped group, and no chat composer is offered.
-    assert.equal(await page.locator('[data-group="stopped"]').getByRole("option").count(), 1);
+    // An open question puts the card in the Needs you group, and no chat composer is offered.
+    assert.equal(await page.locator('[data-group="needs_you"]').getByRole("option").count(), 1);
     assert.equal(await page.getByRole("textbox", { name: "Message", exact: true }).count(), 0);
 
     await page.getByRole("textbox", { name: "Message orchestrator" }).fill("Try the ablation.");

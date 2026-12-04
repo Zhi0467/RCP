@@ -37,11 +37,11 @@ def create_saved_artifact(
     kept: bool = True,
     graph_target: GraphTargetRef | None = None,
     with_chat: bool = True,
+    data: bytes = b"<!doctype html><h1>Saved comparison</h1>",
 ):
     """Real persisted output and bytes for inventory and served-viewer checks."""
     store = app.state.background_tasks.store
     operation_id = str(uuid.uuid4())
-    data = b"<!doctype html><h1>Saved comparison</h1>"
     now = store.now()
     artifact = descriptor_for(
         operation_id, "comparison.html", media_type="text/html", size_bytes=len(data)

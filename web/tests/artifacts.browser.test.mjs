@@ -1345,3 +1345,139 @@ print(json.dumps(dict(page=shell("tall.html", "text/html", "/tall-content"), ima
     await server.close();
   }
 });
+
+test("clicking an artifact's name renames it in place at phone width", async () => {
+  const server = await createServer({
+    root: new URL("..", import.meta.url).pathname,
+    logLevel: "silent",
+    server: { host: "127.0.0.1", port: 0 },
+  });
+  let browser;
+  try {
+    await server.listen();
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    let name = "steering.html";
+    const renames = [];
+    await page.route("**/api/projects/project/artifacts", (route) =>
+      route.fulfill({
+        json: [
+          {
+            id: "artifact:plot",
+            artifact_id: "plot",
+            name,
+            kind: "artifact",
+            view: "html",
+            created_at: "2026-09-10T12:00:00Z",
+            available: true,
+            can_open: true,
+            can_download: true,
+            download_url: "/api/projects/project/artifacts/plot/download",
+            download_name: "steering.html",
+            viewer_url: "/viewer-shell/plot",
+            graph_branch_name: "main",
+          },
+        ],
+      }),
+    );
+    await page.route("**/api/projects/project/artifacts/plot", (route) => {
+      const body = route.request().postDataJSON();
+      renames.push([route.request().method(), body]);
+      name = body.display_title || "steering.html";
+      return route.fulfill({ json: { artifact_id: "plot", name } });
+    });
+    await page.goto(
+      `http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/artifacts.html`,
+    );
+    await artifactsChanged(page, "listed");
+    await page.getByRole("button", { name: "steering.html", exact: true }).click();
+    const field = page.getByRole("textbox", { name: "Artifact name" });
+    await field.fill("Steering fits");
+    await field.press("Enter");
+    await page.getByRole("button", { name: "Steering fits", exact: true }).waitFor();
+    assert.deepEqual(renames, [["PATCH", { display_title: "Steering fits" }]]);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await page.getByRole("button", { name: "Steering fits", exact: true }).click();
+    await field.press("Escape");
+    await page.getByRole("button", { name: "Steering fits", exact: true }).waitFor();
+    assert.equal(renames.length, 1);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
+test("clicking the viewer's title renames the artifact", async () => {
+  const server = await createServer({
+    root: new URL("..", import.meta.url).pathname,
+    logLevel: "silent",
+    server: { host: "127.0.0.1", port: 0 },
+  });
+  let browser;
+  try {
+    await server.listen();
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const renames = [];
+    await page.route("**/api/projects/project/artifacts", (route) =>
+      route.fulfill({
+        json: [
+          {
+            id: "artifact:plot",
+            artifact_id: "plot",
+            name: "Saved plot",
+            kind: "artifact",
+            view: "html",
+            created_at: "2026-09-10T12:00:00Z",
+            available: true,
+            can_open: true,
+            can_download: true,
+            download_url: "/api/projects/project/artifacts/plot/download",
+            download_name: "plot.html",
+            viewer_url: "/viewer-shell/plot",
+            graph_branch_name: "main",
+          },
+        ],
+      }),
+    );
+    await page.route("**/api/projects/project/artifacts/plot/state", (route) =>
+      route.fulfill({ json: viewerState("plot") }),
+    );
+    await page.route("**/viewer-shell/*", (route) =>
+      route.fulfill({ contentType: "text/html", body: "<p>Artifact content</p>" }),
+    );
+    await page.route("**/api/projects/project/artifacts/plot", (route) => {
+      renames.push(route.request().postDataJSON());
+      return route.fulfill({ json: { artifact_id: "plot", name: "Plot fits" } });
+    });
+    await page.goto(
+      `http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/artifacts.html`,
+    );
+    await artifactsChanged(page, "listed");
+    await page.getByRole("link", { name: "Open Saved plot", exact: true }).click();
+    await page.locator(".artifact-viewer iframe").waitFor();
+    await page.locator(".artifact-viewer .artifact-name").click();
+    const field = page.getByRole("textbox", { name: "Artifact name" });
+    await field.fill("Plot fits");
+    await field.press("Enter");
+    assert.deepEqual(renames, [{ display_title: "Plot fits" }]);
+    const viewer = page.locator(".artifact-viewer");
+    const before = await viewer.boundingBox();
+    const handle = await viewer.locator("[data-drag-handle]").first().boundingBox();
+    await viewer
+      .locator("[data-drag-handle]")
+      .first()
+      .dispatchEvent("pointerdown", {
+        pointerId: 7,
+        clientX: handle.x + 4,
+        clientY: handle.y + 4,
+        bubbles: true,
+      });
+    await page.mouse.move(before.x + 40, before.y + 40);
+    await page.mouse.move(before.x + 240, before.y + 200);
+    assert.deepEqual(await viewer.boundingBox(), before);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});

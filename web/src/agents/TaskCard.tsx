@@ -20,7 +20,7 @@ import { useResource } from "../core/useResource";
 import type { OverflowMenuItem } from "../ui/OverflowMenu";
 import { SmoothHeight } from "../ui/SmoothHeight";
 import { ApprovalCardShell } from "./ApprovalCard";
-import { approvalCardTitle } from "./agentThreadModel";
+import { approvalCardTitle, planCardTitle } from "./agentThreadModel";
 import { EpisodePlanCard, HandoffText, PlanNodeChip } from "./EpisodePlanCard";
 import { planCardAction, planGraphTarget, tapPlanCard } from "./experimentPlanModel";
 import { TaskStateBadge } from "./TaskCardHeader";
@@ -200,6 +200,7 @@ function StartedTaskCard({
       className={`plan task${handoffShown ? " open" : ""}`}
       cardId={question?.question_id ?? episode?.episode_id}
       state={view.state}
+      needsYou={view.phase === "needs_you"}
       stateLabel={view.label}
       tone={view.tone}
       project={null}
@@ -240,7 +241,7 @@ function usePlanTitle(question: AgentQuestion | null): string {
   if (!question?.card) return "";
   const node =
     action?.kind === "experiment_start" ? graph.value?.graph.nodes[action.node_id] : undefined;
-  return node?.title ?? approvalCardTitle(question.card);
+  return planCardTitle(question.card, node);
 }
 
 /**

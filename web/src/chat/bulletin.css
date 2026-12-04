@@ -435,9 +435,6 @@ button.bulletin-roster-name:hover {
 .bulletin-message-action.armed-delete {
   border-color: var(--red);
   color: var(--red);
-  gap: 5px;
-  padding: 0 8px;
-  width: auto;
 }
 
 .bulletin-composer {

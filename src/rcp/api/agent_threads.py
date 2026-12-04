@@ -42,6 +42,7 @@ from rcp.api.chats import (
     chat,
     chat_browser,
     mark_chat_read,
+    proposing_chats,
     remove_attachment,
     rename_chat,
     set_chat_browser,
@@ -110,7 +111,13 @@ from rcp.runs.agent_threads import (
     thread_projections,
     thread_scope_id,
 )
-from rcp.runs.approval_cards import ProposalCardView, draws_proposal_cards, proposal_cards
+from rcp.runs.approval_cards import (
+    ProposalCardView,
+    chat_proposal_cards,
+    draws_proposal_cards,
+    project_proposal_cards,
+    proposal_cards,
+)
 from rcp.runs.artifact_edit_admission import admit_space_artifact_comment
 from rcp.runs.experiment_loop import experiment_mail_wait
 from rcp.runs.space_chat import admit_space_invocations, space_transcript_lock
@@ -175,7 +182,13 @@ def owned_space_thread(store: AppStore, thread_id: str, user_id: str) -> AgentTh
 
 
 @router.get("/api/agent-threads")
-def agent_threads(request: Request, *, store: StoreDependency, identity_access: IdentityDependency):
+def agent_threads(
+    request: Request,
+    *,
+    store: StoreDependency,
+    catalog: CatalogDependency,
+    identity_access: IdentityDependency,
+):
     user = identity_access.acting_user(request)
     project_ids = store.member_project_ids(user.user_id)
     threads = store.ensure_agent_threads(
@@ -184,17 +197,28 @@ def agent_threads(request: Request, *, store: StoreDependency, identity_access: 
     for thread in threads:
         if thread.project_id and thread.project_id not in project_ids and not thread.closed_at:
             store.close_agent_thread(thread.thread_id, reason="access_lost")
+    shown = [
+        thread
+        for thread in threads
+        if thread.project_id is None or thread.project_id in project_ids
+    ]
     rows = thread_projections(
         store,
-        [
-            thread
-            for thread in threads
-            if thread.project_id is None or thread.project_id in project_ids
-        ],
+        shown,
+        proposing_chats(
+            store, catalog, [thread.project_id for thread in shown if thread.project_id]
+        ),
     )
     rows.sort(key=lambda row: str(row["last_activity_at"] or ""), reverse=True)
     rows.sort(key=lambda row: row["kind"] != "space")
     return {"threads": rows}
+
+
+def _projection(
+    store: AppStore, catalog: ProjectCatalog, thread: AgentThreadRecord
+) -> dict[str, object]:
+    projects = [thread.project_id] if thread.project_id else []
+    return thread_projection(store, thread, proposing_chats(store, catalog, projects))
 
 
 def _card_threads(store: AppStore, user_id: str, thread_id: str | None) -> list[AgentThreadRecord]:
@@ -285,13 +309,8 @@ def agent_thread_cards(
                 relay_project=thread.is_default,
             ),
         }
-    space = [
-        thread
-        for thread in store.agent_threads(user_id)
-        if thread.kind == "space" and thread.is_default and thread.closed_at is None
-    ]
     asked.extend(
-        _asked_cards(store, store.space_id, [thread.thread_id for thread in space], user_id)
+        _asked_cards(store, store.space_id, _open_space_thread_ids(store, user_id), user_id)
     )
     asked.sort(key=lambda row: row["created_at"], reverse=True)
     rows = []
@@ -341,16 +360,88 @@ def chat_cards(
     catalog: CatalogDependency,
     identity_access: IdentityDependency,
 ):
-    """A shared or node chat's dock (`chat_dock`); it draws no Proposal cards."""
+    """A shared or node chat's dock (`chat_dock`) and the Proposals its own turns raised."""
     project_id = catalog.resolve_project_id(project_id)
     require_registered_project(catalog, project_id)
     user_id = identity_access.acting_user(request).user_id
     _require_question_owner(store, chat_id, user_id)
-    if store.project(project_id) is None:
+    project = store.project(project_id)
+    if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
+    try:
+        state = catalog.open_display(project_id).history.state()
+    except (StateUnavailable, ReplayHalted, OSError, KeyError):
+        state = None
     return {
-        "proposal_cards": [],
+        "proposal_cards": []
+        if state is None
+        else chat_proposal_cards(store, project, state, chat_id),
         **chat_dock(store, catalog, user_id, project_id, chat_id, relay_project=False),
+    }
+
+
+@router.get(
+    "/api/projects/{project_id}/cards",
+    dependencies=[Depends(require_project_membership)],
+)
+def project_cards(
+    project_id: str,
+    request: Request,
+    *,
+    store: StoreDependency,
+    catalog: CatalogDependency,
+    identity_access: IdentityDependency,
+):
+    """The project's Inbox: every pending main Proposal, raised by any chat or none, the
+    member's answerable card questions from every chat that can still take a turn and from
+    their Space thread when the card acts here, and the questions relayed to the member.
+    The same rows the member's docks draw, parked ones included, newest first. An
+    unreadable graph state is a 503, never a list without its Proposals."""
+    project_id = catalog.resolve_project_id(project_id)
+    require_registered_project(catalog, project_id)
+    user_id = identity_access.acting_user(request).user_id
+    project = store.project(project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    try:
+        history = catalog.open_display(project_id).history
+        state = history.state()
+    except (StateUnavailable, ReplayHalted, OSError, KeyError) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    drawn = project_proposal_cards(store, project, history, state, user_id)
+    drawn.sort(key=lambda card: card.turn_created_at, reverse=True)
+    chats = sorted(
+        {
+            question.origin.owner_id
+            for question in store.list_questions(project_id=project_id, owner_kind="chat")
+            if question.state == "pending"
+            and store.private_chat_owner(question.origin.owner_id) in {None, user_id}
+            and store.chat_turn_refusal(project_id, question.origin.owner_id) is None
+        }
+    )
+    space = _open_space_thread_ids(store, user_id)
+    with store.connection() as connection:
+        titles = {
+            **chat_titles(connection, project_id, chats),
+            **chat_titles(connection, store.space_id, space),
+        }
+    asked = [
+        {**row, "chat_title": titles.get(row["owner_id"])}
+        for row in [
+            *_asked_cards(store, project_id, chats, user_id),
+            *_asked_cards(store, store.space_id, space, user_id),
+        ]
+        if row["card"]["action"]["project_id"] == project_id
+    ]
+    asked.sort(key=lambda row: row["created_at"], reverse=True)
+    questions = _relayed_rows(
+        store, catalog, project, _relayable_questions(store, project_id, user_id), user_id
+    )
+    questions.sort(key=lambda row: row["created_at"], reverse=True)
+    return {
+        "proposal_cards": [card.model_dump(mode="json") for card in drawn],
+        "asked_cards": asked,
+        "questions": questions,
     }
 
 
@@ -396,6 +487,7 @@ def chat_dock(
     return {
         "asked_cards": asked,
         "next_expiry_at": None,
+        "run": _chat_run(store, catalog, project_id, chat_id),
         "episodes": [
             {
                 "episode": episode.model_dump(mode="json"),
@@ -422,6 +514,20 @@ def chat_dock(
             user_id,
         ),
     }
+
+
+def _chat_run(
+    store: AppStore, catalog: ProjectCatalog, project_id: str, chat_id: str
+) -> dict[str, Any] | None:
+    """The Experiment episode this chat's agent runs, for the header's run chip."""
+    episode = store.chat_newest_experiment_episode(project_id, chat_id)
+    if episode is None:
+        return None
+    run = serialize_episode(store, project_id, episode, include_graph_branch=False)
+    refined = experiment_run_presentations(store, catalog, project_id, [run])
+    return run.model_copy(
+        update={"presentation": refined.get(run.episode_id, run.presentation)}
+    ).model_dump(mode="json")
 
 
 def _episode_link(project_id: str, target: GraphTargetRef, episode_id: str) -> str:
@@ -599,7 +705,11 @@ def running_list(
         )
         for entry in episodes
     ]
-    for thread in thread_projections(store, _card_threads(store, user_id, None)):
+    threads = _card_threads(store, user_id, None)
+    proposing = proposing_chats(
+        store, catalog, [thread.project_id for thread in threads if thread.project_id]
+    )
+    for thread in thread_projections(store, threads, proposing):
         state = thread["live_state"]
         if state not in _RUNNING_THREAD_STATES and not thread["watching"]:
             continue
@@ -626,14 +736,21 @@ def running_list(
     )
 
 
+def _open_space_thread_ids(store: AppStore, user_id: str) -> list[str]:
+    """The member's open default Space thread, whose cards may act on a project."""
+    return [
+        thread.thread_id
+        for thread in store.agent_threads(user_id)
+        if thread.kind == "space" and thread.is_default and thread.closed_at is None
+    ]
+
+
 def _asked_cards(
     store: AppStore, scope_id: str, chat_ids: Iterable[str], user_id: str
 ) -> list[dict[str, Any]]:
-    """The answerable pending card questions of these chats under `scope_id`, each naming
-    the project its action acts on, and only while the member still belongs to it.
-
-    A parked plan waits in its turn and the pane, never in a dock.
-    """
+    """The answerable pending card questions of these chats under `scope_id`, parked ones
+    too, each naming the project its action acts on, and only while the member still
+    belongs to it."""
     asked = []
     for chat_id in chat_ids:
         pending = [
@@ -644,7 +761,7 @@ def _asked_cards(
             if question.state == "pending"
         ]
         for row in _serialize_all(store, pending, viewer_id=user_id):
-            if row.card is None or not row.can_answer or row.card["state"] == "parked":
+            if row.card is None or not row.can_answer:
                 continue
             project_id = row.card["action"]["project_id"]
             project = store.project(project_id)
@@ -836,12 +953,12 @@ def rename_thread(
                 store=store,
                 identity_access=identity_access,
             )
-        return thread_projection(store, thread)
+        return _projection(store, catalog, thread)
     try:
         store.set_chat_title(thread_scope_id(store, thread), thread_id, thread.user_id, body.title)
     except ChatNameError as exc:
         raise HTTPException(status_code=422, detail=exc.code) from exc
-    return thread_projection(store, thread)
+    return _projection(store, catalog, thread)
 
 
 _PickName = Annotated[str, Field(min_length=1, max_length=200)]
@@ -874,7 +991,7 @@ def pick_thread_agent(
         store_thread_pick(store, catalog, thread, **body.model_dump(), wait_for_sign_in=True)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return thread_projection(store, store.agent_thread(thread_id) or thread)
+    return _projection(store, catalog, store.agent_thread(thread_id) or thread)
 
 
 @router.post("/api/agent-threads/{thread_id}/read", dependencies=[_agent_member])
@@ -907,7 +1024,7 @@ def read_thread(
         )
     thread = owned_thread(store, thread_id, identity_access.acting_user(request).user_id)
     if thread.project_id:
-        mark_chat_read(
+        reads = mark_chat_read(
             thread.project_id,
             thread_id,
             body,
@@ -915,12 +1032,16 @@ def read_thread(
             catalog=catalog,
             store=store,
             identity_access=identity_access,
+            branch_id=branch_id,
+            inventory=inventory,
         )
+        if inventory:
+            return reads
     else:
         store.mark_chat_read(
             thread_scope_id(store, thread), thread_id, thread.user_id, body.read_through
         )
-    return thread_projection(store, thread)
+    return _projection(store, catalog, thread)
 
 
 @router.get(

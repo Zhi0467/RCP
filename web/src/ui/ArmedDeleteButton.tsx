@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 const ARMED_MS = 4000;
 
 /**
- * Two-click Delete: the first click arms it and shows "Delete" beside the icon,
+ * Two-click Delete: the first click arms it, turning it red at the same size,
  * the second confirms; blur or time disarms. A failure marks it with its message.
  */
 export function ArmedDeleteButton({
@@ -41,7 +41,7 @@ export function ArmedDeleteButton({
       className={`${className}${armed ? " armed-delete" : failed ? " failed" : ""}`}
       aria-label={armed ? "Confirm delete" : label}
       aria-invalid={failed || undefined}
-      title={failed ? failure : undefined}
+      title={failed ? failure : armed ? "Click again to delete" : undefined}
       disabled={disabled || busy}
       onBlur={() => setArmed(false)}
       onClick={() => {
@@ -54,7 +54,6 @@ export function ArmedDeleteButton({
       ) : (
         <Trash2 size={iconSize} aria-hidden="true" />
       )}
-      {armed && "Delete"}
     </button>
   );
 }

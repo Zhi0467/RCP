@@ -89,6 +89,9 @@ unchanged.
 
 Ordinary decisions require an explicit human ballot. Sync commits the selection,
 decided status, accepted standing, and withdrawal of competing pending Proposals.
+A Decision records a choice that changes the research's direction. Budgets, run
+counts, retries, schedules and tooling stay in the Experiment's design or the
+reply, and an agent asks instead of creating a Decision to pose a question.
 Most decisions are made in conversation, so an agent records one the member
 settled as a `status_change` Proposal that sets exactly `selected_option` to one
 of the Decision's options and `status` to `decided`, with no cause. It may create
@@ -301,29 +304,62 @@ origin operation's thread; nothing new enters a Patch, so replay is unchanged.
 Protected acts wait for the member through a card: a derived Proposal card, an
 asked card, or an [episode plan card](#episode-plan-cards).
 
-**Proposal cards are derived, never stored.** Each pending Proposal on live main
-whose `created_by_operation_id` names a turn of the member's open project thread
-gets one card (`raising_turn` and `proposal_cards` in
-[`runs/approval_cards.py`](../../src/rcp/runs/approval_cards.py)). `bound_thread`
-alone decides which thread raised it; receipts never do. The draw writes and
-caches nothing. A card carries Approve and Decline, and an open card never blocks
+**Proposal cards are derived, never stored.** Every pending Proposal on live main
+is one card. Its raising chat is the chat that `created_by_operation_id` is a turn
+of, if any: a node or project chat turn of the project, bound to its member thread
+when the chat is one (`raising_chat` and `raised_proposals` in
+[`runs/approval_cards.py`](../../src/rcp/runs/approval_cards.py)). An Experiment a
+chat started carries its chat id but is no turn of it, and receipts never decide.
+That one rule picks the chat docks that draw the card (`proposal_cards`,
+`chat_proposal_cards`), the project's card list (`project_proposal_cards`), and the
+chats it puts in Needs you (`chats_with_pending_proposals`), so the docks and the
+Inbox never diverge. A Proposal no member chat raised shows only in the Inbox.
+Stale ones are drawn too, marked `stale` and `refreshable` from the same attention
+the Inbox reads. The draw writes and caches nothing. A card carries Approve and Decline, and an open card never blocks
 the agent. Approve and Decline call `decide_proposal`, which
 admits like an Inbox decision: a patch-capable member, project membership and
 write admission. A thread check would add no authority, so the route is not tied
-to a thread. It reads live main and decides only a pending, non-stale Proposal,
-fenced at the revision it read. No presented hash is needed: a Proposal's content
+to a thread. It reads live main and decides only a pending Proposal, fenced at the
+revision it read. Approval needs it fresh; rejecting a stale one withdraws it, as an
+Inbox Sync does. No presented hash is needed: a Proposal's content
 never changes under its id, and staleness is rechecked at that revision. The
 recorded reason is "Approved from an approval card" or "Declined from an approval
 card". A Proposal that another tap, the Inbox or a withdrawal ended first answers
-`proposal_decided` with its `status`; a pending one that went stale answers
-`proposal_stale`. When another write moves the graph mid-decide and the Proposal is
+`proposal_decided` with its `status`; approving a pending one that went stale
+answers `proposal_stale`. When another write moves the graph mid-decide and the Proposal is
 still pending and fresh at the new head, the decision rechecks and syncs again there,
 up to `PROPOSAL_DECISION_ATTEMPTS`; only a graph that keeps moving answers
 `graph_changed`. A tap starts no agent turn. Graph watchers armed on the
 Proposal fire as after any human Sync.
-Proposals raised by a Space turn, a node chat, an Experiment or a scheduled
-consolidation get no derived card, because no member project thread raised them;
-the member's Space thread can still ask one.
+
+**A Proposal parks project-wide, outside the graph.** Park for later stores one
+`proposal_parks` row per project and Proposal, with who parked it and when; Unpark
+deletes it. The Proposal stays pending, so parking writes no Patch. A parked
+Proposal's card still shows, marked `parked`, but it leaves every Needs you count:
+its chat's state and the digest's Needs you lines. Parked wins over stale: a parked
+Proposal that goes stale stays parked everywhere and gets no automatic refresh
+until Unpark. Only a pending main Proposal parks. The sweep after each accepted
+main transition drops the rows of Proposals no longer pending, however they were
+decided.
+
+**A stale Proposal gets one automatic refresh turn.** When a pending, unparked
+Proposal a member chat raised is refreshable, RCP queues the refresh message the
+Inbox's Refresh would send into that raising chat, as the member whose turn raised
+it, through the chat's ordinary queue (`queue_stale_proposal_refreshes` in
+[`runs/proposal_auto_refresh.py`](../../src/rcp/runs/proposal_auto_refresh.py)).
+The sweep runs after each accepted main transition and after a chat turn settles.
+It skips a chat that cannot take a turn, a member who left the project, and a chat
+whose turn is running; that turn's settlement sweeps again. The queue row's key
+names the Proposal and its `raised_rev`, so one filing gets at most one automatic
+turn across sweeps and restarts. A Proposal that goes stale again under the same
+filing keeps only the card's manual Refresh. A chat holds at most one unstarted
+automatic refresh turn, so a later stale Proposal there waits for the sweep after
+that turn, and takes at most `PROPOSAL_AUTO_REFRESH_MAX_PER_DAY` such turns in a
+rolling day; past that, its cards keep the manual Refresh. A queued refresh rechecks
+its Proposal when the queue would start it: one no longer pending, parked, refiled or
+no longer refreshable is dropped unstarted, and its key still blocks a requeue. The upgrade that adds this gives each
+existing project a baseline: its first sweep records the Proposals already stale
+then and never queues a turn for them, so an upgrade starts no burst of turns.
 
 A member's private thread, project or Space, may attach a strict action to
 `ask`. Work and the Space handler resolve this grant once with their verbs
@@ -491,7 +527,8 @@ proposed it" compares against the turn that last revised a card, so recovery of
 an older request never overwrites a newer revision. Start runs from the revising
 turn, which supplies the truth scope and graph target the card shows.
 
-A member revision (**Save**, and the draft step of **Park for later**) uses the
+A member revision (**Save**, and the draft step of **Park for later** and
+**Unpark**) uses the
 same method with the hash the member's draft started from. It writes only the
 member's run fields into the action, keeps the stored pins and the revising
 turn, and, when those fields change the action, issues a new request id and
@@ -502,8 +539,11 @@ takes the Start claim, so crash recovery never sees it.
 **Park for later** sets `shelved_at` in that same transaction and appends an
 inactive attention event; it sends the agent nothing. A parked card never
 expires: the expiry sweep and the claim skip it, and only its thread closing
-settles it `expired`. Nothing un-parks a card; Start or Delete (decline) settles
-it. Attention and digest counts, the card lists, and `list_questions(open_only=True)`
+settles it `expired`. **Unpark**, on the parked card where Park for later was,
+clears `shelved_at` in the same transaction, renews the expiry to
+`APPROVAL_CARD_TTL_HOURS` from now, and appends an active attention event, so the
+card counts in Needs you again. Start or Delete (decline) settles a parked card.
+Attention and digest counts, the card lists, and `list_questions(open_only=True)`
 treat a parked card as inactive. The agent's question snapshot marks it
 `shelved: true` and sorts it after every other pending item, so a backlog of
 parked plans never crowds out a newer question. The state is named `shelved` in
@@ -523,7 +563,10 @@ Decision decided since the card was raised: deciding what blocked the run readie
 
 **Start** goes through the card's tap route with the human's own handoff (the
 action's `goal`, the text the run starts with), limit,
-profile and the node revision the card showed. Under the project lock, a moved
+profile and the node revision the card showed. Before sending, the card reads the
+node again: an unchanged title, design and done-when send the current revision, so a
+card whose graph copy lagged still starts; a changed plan refreshes the card instead.
+Under the project lock, a moved
 revision or changed governing links answer `plan_changed` and keep the card
 pending, as do a missing start (`experiment_start_required`) and a blank or
 oversized goal (`goal_invalid`). The card's limit is the run's: the node's
@@ -541,7 +584,11 @@ the same pin and node-revision checks as Start, it queues one message to the
 card's own chat as the tapping member, through the chat's ordinary message queue
 under the card's request id, so a busy chat keeps it and the member authorizes
 it as any message they send. The message carries the card's handoff and the
-node's design and completion criteria. It runs with the chat's own agent, so the
+node's design and completion criteria (the handoff only when it differs from the
+design), and asks the agent to run the Experiment by the
+[running rule](conversations-episodes-and-watchers.md#running-an-experiment).
+It is a prompt only: no episode, budget or Stop fence applies.
+It runs with the chat's own agent, so the
 turn continues that chat; the card's agent picks apply only to Start, as the
 button's hover says. The card settles `run_here` with that
 turn's operation id, and the answer is recorded as received by that turn, so no

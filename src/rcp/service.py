@@ -407,6 +407,7 @@ class ChatSummary(BaseModel):
     # Every listed agent shows its own setup, not only those whose turns are loaded.
     agent_setup: ChatAgentSetup | None = None
     focus: Literal["paper"] | None = None
+    chat_state: Literal["needs_you", "working", "waiting", "done"] | None = None
 
 
 class ChatSummaryPage(BaseModel):

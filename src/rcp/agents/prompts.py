@@ -226,10 +226,12 @@ REPLY_STYLE = """Writing the reply:
 APP_PLACES = """Where the member acts in the RCP app:
 - Some steps only the member can take in the app. When one blocks the work, name its place:
   provider sign-ins and machines under Space Settings -> Machines, on the machine's card; a
-  project's repositories, machines and agent defaults in that project's Settings; waiting
-  Proposals and questions in the project's Inbox; the graph drawn as a map in the project's
-  Research view; Experiment and Auto-research runs, their logs and Stop in the project's Runs
-  view; branches in the branch picker of the project's top bar.
+  project's repositories, machines and agent defaults in that project's Settings; the graph
+  drawn as a map in the project's Research view; Experiment and Auto-research runs, their logs
+  and Stop in the project's Runs view; branches in the branch picker of the project's top bar.
+- A Proposal, plan card, or question you raise shows as a card in this chat and in the project's
+  Inbox, where the member acts on it or parks it for later, so raise the card rather than sending
+  the member elsewhere.
 - When a command or tool fails for a reason outside the request, such as an offline machine, a
   signed-out provider or an unreachable RCP, tell the member it is a temporary tooling problem,
   quote its message, and do not loop on it."""
@@ -267,7 +269,8 @@ BULLETIN_RULES = (
 )
 BULLETIN_SYNTAX = (
     "Mention a member with <@member:ID> or an agent with <@agent:ID>; use the ids in the roster.",
-    "Link nodes with #node-id and artifacts with <artifact:ID>. Read an artifact with --artifact ID.",
+    "Link nodes with #node-id and artifacts with <artifact:ID>. Read an artifact with --artifact ID; "
+    "--artifact alone lists every project artifact and report you may read.",
     "Reads and new posts default to your own channel. Use --channel with main or a branch name/id "
     "when the message belongs there. Replies use their thread's channel.",
     "You may edit or delete only your own posts.",
@@ -971,9 +974,9 @@ _INLINE_CONTINUATION_RULES = {
 
 
 # Bumped by hand when the stable policy prose of `discuss_task_contract` changes.
-DISCUSS_POLICY_VERSION = "discuss-v22"
+DISCUSS_POLICY_VERSION = "discuss-v23"
 # Bumped by hand when the stable policy prose of `work_task_contract` changes.
-WORK_POLICY_VERSION = "work-v53"
+WORK_POLICY_VERSION = "work-v54"
 
 
 class PromptFactory:

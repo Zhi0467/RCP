@@ -1200,6 +1200,10 @@ a.digest-title:hover {
   max-width: 1280px;
   padding: 28px 30px 70px;
 }
+.attention-page:not(:has(> .attention-rail)) {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 1000px;
+}
 .attention-page .view-panel {
   margin: 0;
   padding: 0;

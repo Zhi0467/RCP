@@ -101,6 +101,30 @@ DoctorBackupState = Literal[
 ]
 
 
+_STARTUP_ORDERING_KEYS = frozenset({"After", "Requires", "RequiresMountsFor", "Wants"})
+
+
+def _only_orders_startup(path: Path) -> bool:
+    """A drop-in that only orders startup, such as waiting for a mount, keeps the service contract."""
+
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return False
+    section = None
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith(("#", ";")):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line
+            continue
+        key = line.partition("=")[0].strip()
+        if section != "[Unit]" or key not in _STARTUP_ORDERING_KEYS:
+            return False
+    return True
+
+
 class _StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
@@ -1114,7 +1138,8 @@ class LinuxServerDoctorMachine:
         loaded_unit_matches = (
             reload_needed == "no"
             and fragment_path == str(self.layout.systemd_unit)
-            and drop_ins == ""
+            and drop_ins is not None
+            and all(_only_orders_startup(Path(path)) for path in drop_ins.split())
         )
         if not loaded_unit_matches:
             add_problem("systemd has not loaded the exact unit without overrides")

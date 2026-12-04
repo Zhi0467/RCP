@@ -2,10 +2,12 @@ import type {
   AgentQuestion,
   ApprovalCard,
   DockEpisode,
+  ProposalCardView,
   RunArtifactEntry,
   RunPresentation,
   RunTone,
 } from "../core/types";
+import { isParkedPlan } from "./planCards.ts";
 
 type SettledResult = NonNullable<ApprovalCard["result"]>;
 
@@ -126,31 +128,44 @@ export function cardTurnId(question: AgentQuestion): string {
   return question.card?.revised_operation_id ?? question.operation_id;
 }
 
-export function isParkedPlan(question: AgentQuestion): boolean {
-  return taskCardView(question.card).phase === "parked";
-}
-
 export const PANE_SECTIONS = ["running", "parked", "ended", "artifacts"] as const;
 export type PaneSection = (typeof PANE_SECTIONS)[number];
 
+/** One parked card the pane lists: a plan card or a Proposal card, with when it was parked. */
+export type PaneParked =
+  | { kind: "plan"; question: AgentQuestion; at: string }
+  | { kind: "proposal"; view: ProposalCardView; at: string };
+
 export interface AgentPaneContent {
   running: DockEpisode[];
-  parked: AgentQuestion[];
+  parked: PaneParked[];
   ended: DockEpisode[];
   artifacts: RunArtifactEntry[];
 }
 
-/** The pane's four lists. Parked plans are newest first; runs keep the server's order. */
+/**
+ * The pane's four lists. Parked cards are newest first: a plan by when it was shelved, a
+ * Proposal by its raising turn, the one time its card carries. Runs keep the server's order.
+ */
 export function agentPaneContent(
   episodes: readonly DockEpisode[],
   questions: readonly AgentQuestion[],
+  proposals: readonly ProposalCardView[],
   artifacts: RunArtifactEntry[],
 ): AgentPaneContent {
+  const parked: PaneParked[] = [
+    ...questions.filter(isParkedPlan).map((question) => ({
+      kind: "plan" as const,
+      question,
+      at: question.card?.shelved_at ?? question.created_at,
+    })),
+    ...proposals
+      .filter((view) => view.parked)
+      .map((view) => ({ kind: "proposal" as const, view, at: view.turn_created_at })),
+  ];
   return {
     running: episodes.filter((run) => run.episode.presentation.section === "running"),
-    parked: questions
-      .filter(isParkedPlan)
-      .sort((a, b) => (b.card?.shelved_at ?? "").localeCompare(a.card?.shelved_at ?? "")),
+    parked: parked.sort((a, b) => b.at.localeCompare(a.at)),
     ended: episodes.filter((run) => run.episode.presentation.section === "ended"),
     artifacts,
   };

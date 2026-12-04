@@ -41,8 +41,11 @@ from rcp.conversation_worktrees import (
     remove_conversation_worktree,
 )
 from rcp.core.transition_models import GraphTargetRef
+from rcp.history import ReplayHalted
 from rcp.limits import CHAT_PAGE_DEFAULT_LIMIT, CHAT_PAGE_MAX_LIMIT
 from rcp.projects import ProjectCatalog
+from rcp.runs.agent_threads import chat_states
+from rcp.runs.approval_cards import chats_with_pending_proposals
 from rcp.runs.browser_lifecycle import close_chat_browser_owners
 from rcp.runs.chat_admission import require_chat_graph_target
 from rcp.runs.shared import turn_first_attempt
@@ -61,6 +64,7 @@ from rcp.service import (
 from rcp.storage import AgentTaskAdmissionConflict, AgentTaskRecord, AppStore
 from rcp.storage.chat_forks import ChatForkRefused
 from rcp.storage.chat_names import ChatNameError
+from rcp.transport.state import StateUnavailable
 
 router = APIRouter(dependencies=[Depends(require_project_membership)])
 agent_router = APIRouter()
@@ -559,7 +563,7 @@ def chats(
     )
     project_id = catalog.resolve_project_id(project_id)
     user = get_identity_access(request).acting_user(request)
-    return service.chat_summaries(
+    page = service.chat_summaries(
         excluded_chat_ids=store.private_chat_ids_except(user.user_id),
         offset=offset,
         limit=limit,
@@ -568,6 +572,43 @@ def chats(
             ChatSummary.model_validate(row) for row in store.chat_inventory(project_id)
         ],
     )
+    states = chat_states(
+        store,
+        [
+            (project_id, item.chat_id, item.kind)
+            for item in page.items
+            if item.orchestrator_episode_id != item.chat_id
+        ],
+        proposing_chats(store, catalog, [project_id]),
+    )
+    return page.model_copy(
+        update={
+            "items": [
+                item.model_copy(update={"chat_state": states.get((project_id, item.chat_id))})
+                for item in page.items
+            ]
+        }
+    )
+
+
+def proposing_chats(
+    store: AppStore, catalog: ProjectCatalog, project_ids: Iterable[str]
+) -> set[tuple[str, str]]:
+    """The (project, chat) pairs whose turns raised an unparked pending Proposal, read from
+    each project's display snapshot; an unreadable project names none."""
+    pairs = set()
+    for project_id in sorted(set(project_ids)):
+        project = store.project(project_id)
+        if project is None:
+            continue
+        try:
+            state = catalog.open_display(project_id).history.state()
+        except (StateUnavailable, ReplayHalted, OSError, KeyError):
+            continue
+        pairs |= {
+            (project_id, chat_id) for chat_id in chats_with_pending_proposals(store, project, state)
+        }
+    return pairs
 
 
 def _with_received_mail(

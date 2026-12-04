@@ -1281,6 +1281,23 @@ only that. Merges stay approval cards.
 
 ## Experiment-loop graph authority
 
+### Running an Experiment
+
+An agent running an Experiment, in a loop episode or a chat's Run in this chat,
+keeps it moving until its completion criteria are met. It runs and acts on the
+design's own checks and gates, arms watchers for long jobs and continues when
+they wake it. It never ends a turn handing a choice back in prose. When it needs
+the human's input, a Decision's choice, or would end short of the criteria, such as
+abandoning, it uses `ask`; an open question is the run's continuation, and an
+answer directs the work without deciding the Decision. It stops without asking
+only on a blocker it cannot resolve. In a loop, a Patch that queues a Decision
+`ready` or `revisit`, creates a Hypothesis Proposal, or links a same-Patch Blocker
+ends the episode as an authority pause, so the agent makes that exit only when
+the work cannot continue without the human. A run keeps one report: a loop's
+turns write none and RCP requests the episode's report at its end, and a chat run
+revises its report in place. Why: an agent that stops to report at every gate
+moves the run's attention onto the human.
+
 Each invocation receives focused Experiment authority and a compact control file:
 phase, episode/target, counts, pinned Decisions, drift, completion criteria and
 delivered watchers. Watcher state is separate; no prior transcript is supplied.
@@ -1600,7 +1617,15 @@ older RCP requeued in place launches as it is, under its dispatch-reset fence.
 Old attempts remain history.
 
 Valid `episode-report.html` becomes an Artifact whose lifecycle binds its
-original version in the opaque sandbox. It has no graph, Proposal, watcher
+original version in the opaque sandbox. A continuation chain keeps one report:
+a continuation's report becomes the next version of the newest surviving report
+of the episodes it continues, and binds that version. Its report turn also reads
+that report's current version as a staged input and rewrites it to cover the
+whole chain. When no earlier report survives, the first report written creates
+the chain's artifact. An upgrade folded chains that already had several report
+artifacts into their oldest one as later versions, keeping bytes, comments, pins
+and Keep; a folded id redirects to the chain artifact.
+**Why:** one continuous stream of work needs one overall report, not one per stop. It has no graph, Proposal, watcher
 or command channel and cannot change the ending. Final report failure is visible
 beside the ending, nonblocking, with no manual report Retry; it never becomes
 episode health, a recommendation or a reason to withhold controls.

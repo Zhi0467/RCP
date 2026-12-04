@@ -51,7 +51,7 @@ function RailRow({
         role="option"
         aria-selected={active}
         aria-current={active ? "page" : undefined}
-        aria-label={`${thread.agent_name}, ${subtitle}${unread ? ", unread" : ""}${thread.live_state === "needs_you" ? ", needs you" : ""}`}
+        aria-label={`${thread.agent_name}, ${subtitle}${unread ? ", unread" : ""}${thread.chat_state === "needs_you" ? ", needs you" : ""}`}
         className={`${active ? "active" : ""}${unread ? " has-unread" : ""}`}
         data-state={thread.live_state}
         onClick={onOpen}
@@ -61,7 +61,7 @@ function RailRow({
             <LayoutGrid size={15} />
           ) : threadIsLive(thread) ? (
             <LoaderCircle className="spin" size={14} />
-          ) : thread.live_state === "needs_you" ? (
+          ) : thread.chat_state === "needs_you" ? (
             <span className="needs-you-dot" />
           ) : unread ? (
             <span className="unread-dot" />

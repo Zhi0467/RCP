@@ -381,3 +381,21 @@ def test_a_retried_interrupted_edit_releases_its_base(store, monkeypatch):
     store.create_agent_task(retry)
     _publish(store, "next", base=base.version_id, data=b"next-one")
     assert base.version_id not in {v.version_id for v in store.artifact_versions("one")}
+
+
+def test_a_title_edit_renames_in_place_until_a_human_names_it(store):
+    _artifact(store)
+    _publish(store, "same-title", data=b"<p>no title</p>")
+    assert store.artifact("one").display_title is None
+    _publish(store, "titled", data=b"<title>Steering fits</title><p>v</p>")
+    _publish(store, "body", data=b"<title>Steering fits</title><p>v2</p>")
+    assert store.artifact("one").display_title == "Steering fits"
+    store.rename_artifact("one", "Mine")
+    _publish(store, "retitled", data=b"<title>Other</title>")
+    renamed = store.artifact("one")
+    assert (renamed.display_title, renamed.source_name) == ("Mine", "page.html")
+    store.rename_artifact("one", None)
+    assert store.artifact("one").display_title is None
+    _publish(store, "after-clear", data=b"<title>Agent again</title>")
+    assert store.artifact("one").display_title == "Agent again"
+    assert [artifact.artifact_id for artifact in store.artifacts("project")] == ["one"]

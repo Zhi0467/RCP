@@ -33,7 +33,7 @@ import { readinessProfile } from "../projects/projectResources";
 import { hasStagedHumanDraft } from "../graph/projectSession";
 import { relativeTime } from "../projects/commentMentions";
 import { ApprovalCardShell } from "./ApprovalCard";
-import { approvalCardTitle } from "./agentThreadModel";
+import { approvalCardTitle, planCardTitle } from "./agentThreadModel";
 import {
   autoResearchInputsReady,
   autoResearchStartDecision,
@@ -50,6 +50,8 @@ import {
   planNodeDraftStale,
   planStartDecision,
   savePlanNodeEdit,
+  seenPlanNodeRev,
+  PLAN_CHANGED,
   tapPlanCard,
   type ExperimentStartAction,
   type PlanDecisionKind,
@@ -459,9 +461,10 @@ function usePlanTaps(
   const [busy, setBusy] = useState<PlanBusy>(null);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
-  const [parkedHere, setParkedHere] = useState(false);
+  const [parkedHere, setParkedHere] = useState<{ source: ApprovalCard; to: boolean } | null>(null);
   const view = taskCardView(card);
-  const parked = view.phase === "parked" || parkedHere;
+  const serverParked = view.phase === "parked";
+  const parked = parkedHere?.source === card ? parkedHere.to : serverParked;
   const send = async (
     decision: PlanDecisionKind,
     request: Parameters<typeof tapPlanCard>[1],
@@ -469,11 +472,11 @@ function usePlanTaps(
     const outcome = await tapPlanCard(question.question_id, request, resolve);
     if (outcome.kind === "kept") {
       plan.adopt(outcome.revision.pinned_sha256);
-      if (decision === "park") {
+      if (decision === "park" || decision === "unpark") {
         setExpanded(false);
-        setParkedHere(true);
-        plan.parked();
+        setParkedHere({ source: card, to: decision === "park" });
       }
+      if (decision === "park") plan.parked();
     }
     await Promise.resolve(onSettled(outcome.kind === "settled" ? outcome.result : null)).catch(
       () => undefined,
@@ -489,8 +492,9 @@ function usePlanTaps(
     setError,
     parked,
     folded: parked && !expanded,
-    label: parked ? "Parked" : view.label,
+    label: parked ? "Parked" : serverParked ? "Needs you" : view.label,
     toggleFold: () => setExpanded((open) => !open),
+    reveal: () => setExpanded(true),
     locked: !question.can_answer || busy !== null || card.state === "running",
     send,
   };
@@ -533,7 +537,8 @@ function PlanActions({
   return (
     <>
       {quiet("decline", parked ? "Delete" : "Don't run")}
-      {parked ? dirty && quiet("save", "Save") : quiet("park", "Park for later")}
+      {parked && dirty && quiet("save", "Save")}
+      {parked ? quiet("unpark", "Unpark") : quiet("park", "Park for later")}
       {runHereDisabled !== undefined && (
         <button
           className="button"
@@ -620,7 +625,8 @@ function ExperimentPlanCardView({
       await taps.send(decision, { decision, pinned_sha256: plan.sha });
       return;
     }
-    if (decision !== "park" && decision !== "save" && staged()) return setError(SYNC_BEFORE_START);
+    if (!["park", "unpark", "save"].includes(decision) && staged())
+      return setError(SYNC_BEFORE_START);
     if (!node) return;
     setBusy(decision);
     setError(null);
@@ -650,6 +656,21 @@ function ExperimentPlanCardView({
         setBusy(null);
         return;
       }
+    } else {
+      try {
+        const seen = await seenPlanNodeRev(node, action.project_id, target, graph);
+        if (seen === null) {
+          onPlanChanged();
+          setError(PLAN_CHANGED);
+          setBusy(null);
+          return;
+        }
+        nodeRev = seen;
+      } catch (failure) {
+        setError(errorMessage(failure));
+        setBusy(null);
+        return;
+      }
     }
     const outcome = await taps.send(
       decision,
@@ -670,7 +691,6 @@ function ExperimentPlanCardView({
       JSON.stringify(planStartDecision(card, initial, { updated_rev: 0 }).start);
   const body = (
     <div className="approval-details plan-body">
-      {node && <h4>{node.title}</h4>}
       <PlanField
         key={`design:${nodeMoves}`}
         title="Design"
@@ -736,16 +756,18 @@ function ExperimentPlanCardView({
   return (
     <ApprovalCardShell
       icon={FlaskConical}
-      title={approvalCardTitle(card)}
+      title={planCardTitle(card, node)}
       className={`plan${taps.parked ? " parked" : ""}${taps.folded ? " folded" : ""}`}
       cardId={question.question_id}
       state="pending"
+      needsYou={!taps.parked}
       stateLabel={taps.label}
       project={null}
       chip={<PlanNodeChip action={action} onOpenNode={onOpenNode} />}
       askedAt={question.created_at}
       body={taps.folded ? undefined : body}
       onOpen={taps.parked ? taps.toggleFold : undefined}
+      onReveal={taps.parked ? taps.reveal : undefined}
       error={taps.error}
       actions={
         taps.folded ? null : (
@@ -899,6 +921,7 @@ function AutoResearchPlanCardView({
       className={`plan${taps.parked ? " parked" : ""}${taps.folded ? " folded" : ""}`}
       cardId={question.question_id}
       state="pending"
+      needsYou={!taps.parked}
       stateLabel={taps.label}
       project={null}
       chip={
@@ -912,6 +935,7 @@ function AutoResearchPlanCardView({
       askedAt={question.created_at}
       body={taps.folded ? undefined : body}
       onOpen={taps.parked ? taps.toggleFold : undefined}
+      onReveal={taps.parked ? taps.reveal : undefined}
       error={taps.error}
       actions={
         taps.folded ? null : (

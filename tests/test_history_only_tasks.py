@@ -344,6 +344,7 @@ def test_history_only_fence_preserves_history_and_removes_every_continuation(
     }
     assert artifacts["kept.html"] == {
         **kept.model_dump(mode="json"),
+        "display_name": kept.name,
         "available": True,
         "unavailable_reason": None,
         "view": "html",
@@ -358,6 +359,7 @@ def test_history_only_fence_preserves_history_and_removes_every_continuation(
     assert (reason is None) == retained_temporary
     assert artifacts["temporary.html"] == {
         **temporary.model_dump(mode="json"),
+        "display_name": temporary.name,
         "available": retained_temporary,
         "view": "html",
         "can_open": retained_temporary,

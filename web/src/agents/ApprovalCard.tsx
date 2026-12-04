@@ -7,13 +7,17 @@ import {
   LoaderCircle,
   LockKeyhole,
   Rocket,
+  RotateCw,
   type LucideIcon,
 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
+import { chatsResourceKey } from "../chat/chatResources";
 import { AskedTime } from "../chat/QuestionCard";
-import { ApiError } from "../core/api";
+import { ApiError, refreshProposal } from "../core/api";
 import { errorMessage } from "../core/errors";
 import { MAIN_GRAPH, projectViewHash } from "../core/graphTarget";
+import { resourceKeyId } from "../core/resourceStore";
+import { useRefreshRuntime } from "../core/useResource";
 import type {
   AgentQuestion,
   ApprovalCard,
@@ -23,7 +27,8 @@ import type {
 } from "../core/types";
 import { approvalCardDetails, approvalCardTitle, askedCardOpen } from "./agentThreadModel";
 import { taskCardView } from "./taskCardModel";
-import { decideProposalCard, resolveApprovalCard } from "./agentThreadsApi";
+import { decideProposalCard, parkProposal, resolveApprovalCard } from "./agentThreadsApi";
+import { proposalCardKey } from "./useAgentCards";
 
 const ICONS: Record<ApprovalCardKind, LucideIcon> = {
   proposal: Lightbulb,
@@ -65,6 +70,7 @@ export function ApprovalCardShell({
   icon: Icon,
   title,
   state,
+  needsYou,
   stateLabel,
   project,
   chip,
@@ -81,17 +87,21 @@ export function ApprovalCardShell({
   running,
   onApprove,
   onDecline,
+  extraAction,
   actions,
   tone,
   sub,
   cardId,
   onOpen,
+  onReveal,
 }: {
   icon: LucideIcon;
   title: string;
   askedAt: string;
   /** "pending" while open, else the settled outcome. */
   state: string;
+  /** Open and the member's to act on: the transcript's open-card count includes it. */
+  needsYou?: boolean;
   stateLabel: string;
   project: { id: string; name: string } | null;
   /** Shown under the title whether open or settled, in place of the project chip. */
@@ -106,8 +116,11 @@ export function ApprovalCardShell({
   error: string | null;
   busy?: Busy;
   running?: boolean;
+  /** Approve is left out without it. */
   onApprove?: () => void;
   onDecline?: () => void;
+  /** One more button, between Decline and Approve. */
+  extraAction?: ReactNode;
   actions?: ReactNode;
   /** The run tone the state badge takes. */
   tone?: string | null;
@@ -116,6 +129,8 @@ export function ApprovalCardShell({
   /** Names the card so a pane row can scroll to it. */
   cardId?: string;
   onOpen?: () => void;
+  /** Unfolds the card when a pane row or a tap on the card itself focuses it. */
+  onReveal?: () => void;
 }) {
   const [toggled, setOpen] = useState(false);
   const open = toggled || body !== undefined;
@@ -126,9 +141,11 @@ export function ApprovalCardShell({
       className={`approval-card${open ? " open" : ""}${className ? ` ${className}` : ""}`}
       tabIndex={-1}
       data-state={state}
+      data-needs-you={needsYou || undefined}
       data-tone={tone ?? undefined}
       data-task-card={cardId}
       aria-label={title}
+      onFocus={onReveal && ((event) => event.target === event.currentTarget && onReveal())}
     >
       <Head
         className="approval-head"
@@ -162,7 +179,7 @@ export function ApprovalCardShell({
         <AskedTime at={askedAt} />
       </Head>
       {sub && <p className="approval-sub">{sub}</p>}
-      {body ?? (open && <div className="approval-details">{details}</div>)}
+      {body ?? (open && details !== undefined && <div className="approval-details">{details}</div>)}
       {error && (
         <p className="approval-error" role="alert">
           {error}
@@ -193,17 +210,20 @@ export function ApprovalCardShell({
             {busy === "decline" && <LoaderCircle className="spin" size={14} />}
             {declineLabel}
           </button>
-          <button
-            className="button primary"
-            type="button"
-            disabled={running || approveDisabled}
-            onClick={onApprove}
-          >
-            {(busy === "approve" || (running && busy === null)) && (
-              <LoaderCircle className="spin" size={14} />
-            )}
-            {approveLabel}
-          </button>
+          {extraAction}
+          {onApprove && (
+            <button
+              className="button primary"
+              type="button"
+              disabled={running || approveDisabled}
+              onClick={onApprove}
+            >
+              {(busy === "approve" || (running && busy === null)) && (
+                <LoaderCircle className="spin" size={14} />
+              )}
+              {approveLabel}
+            </button>
+          )}
         </div>
       )}
     </section>
@@ -281,6 +301,7 @@ export function AskedApprovalCard({
       icon={ICONS[card.kind]}
       title={approvalCardTitle(card)}
       state={state}
+      needsYou={state === "pending"}
       stateLabel={stateLabel}
       project={projectName ? { id: card.action.project_id, name: projectName } : null}
       askedAt={question.created_at}
@@ -319,9 +340,95 @@ const QUIET_OUTCOMES = {
   rejected: "Already declined",
 } as const;
 
+/** The Inbox's Refresh: one server-keyed light chat, opened once it starts. */
+function RefreshStaleProposal({ view }: { view: ProposalCardView }) {
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      const { chat_id } = await refreshProposal(
+        `/api/projects/${encodeURIComponent(view.project_id)}`,
+        view.proposal.id,
+      );
+      window.location.hash = projectViewHash(view.project_id, MAIN_GRAPH, "chats", {
+        chatId: chat_id,
+      });
+    } catch (error) {
+      setFailure(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button
+      type="button"
+      className={`icon-button proposal-refresh${failure ? " failed" : ""}`}
+      aria-label="Refresh proposal"
+      title={failure ?? "Refresh proposal"}
+      disabled={busy}
+      onClick={() => void run()}
+    >
+      <RotateCw size={14} />
+    </button>
+  );
+}
+
+function ProposalDetails({ view }: { view: ProposalCardView }) {
+  return (
+    <>
+      <dl className="approval-prose">
+        {PROPOSAL_DETAILS.map(([field, label]) =>
+          view.proposal.card?.[field] ? (
+            <div key={field}>
+              <dt>{label}</dt>
+              <dd>{view.proposal.card[field]}</dd>
+            </div>
+          ) : null,
+        )}
+      </dl>
+      {view.changes.length > 0 && (
+        <ul className="approval-changes">
+          {view.changes.map((change, index) => (
+            <li key={`${index}:${change.text}`}>
+              {change.label && <strong>{change.label}</strong>}
+              {change.before != null && <span>{change.before} → </span>}
+              <span>{change.text}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function proposalCardTitle(view: ProposalCardView): string {
+  return `Approve Proposal: ${view.proposal.title}?`;
+}
+
+/** A parked Proposal's row in the chat's pane; a tap shows its card. */
+export function ProposalPaneRow({ view, onShow }: { view: ProposalCardView; onShow: () => void }) {
+  const title = proposalCardTitle(view);
+  return (
+    <li className="task-row" data-phase="parked">
+      <div className="task-row-line">
+        <button type="button" className="task-row-main" onClick={onShow}>
+          <span className="approval-icon" aria-hidden="true">
+            <Lightbulb size={14} />
+          </span>
+          <strong title={title}>{title}</strong>
+          <span className="question-state">Parked</span>
+        </button>
+      </div>
+    </li>
+  );
+}
+
 /**
- * A pending Proposal a turn of this thread raised, drawn live by the server. A tap
- * decides it as the member, the same as an Inbox decision.
+ * A pending Proposal, drawn live by the server, the same in a chat and the Inbox. A tap
+ * decides it as the member; Park for later folds it to one line until Unpark. Parked wins
+ * over stale: only after Unpark does a stale card offer Refresh.
  */
 export function ProposalApprovalCard({
   view,
@@ -335,19 +442,34 @@ export function ProposalApprovalCard({
   onChanged: () => void;
 }) {
   const [busy, setBusy] = useState<Busy>(null);
+  const [parking, setParking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [quiet, setQuiet] = useState<keyof typeof QUIET_OUTCOMES | null>(null);
+  const [parkedHere, setParkedHere] = useState<{
+    source: ProposalCardView;
+    to: boolean;
+  } | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const tap = useTapGuard();
-  const title = `Approve Proposal: ${view.proposal.title}?`;
+  const { store } = useRefreshRuntime();
+  const changed = () => {
+    store.invalidate(resourceKeyId(chatsResourceKey(view.project_id)));
+    onChanged();
+  };
+  const title = proposalCardTitle(view);
   if (quiet)
     return (
       <div className="approval-quiet" role="status" title={title} tabIndex={-1}>
-        <span>{QUIET_OUTCOMES[quiet]}</span>
+        <span>
+          {QUIET_OUTCOMES[quiet]}: {view.proposal.title}
+        </span>
         {quiet === "stale" && (
           <a href={projectViewHash(view.project_id, MAIN_GRAPH, "attention")}>Open Inbox</a>
         )}
       </div>
     );
+  const parked = parkedHere?.source === view ? parkedHere.to : view.parked;
+  const folded = parked && !expanded;
   const decide = async (decision: "approve" | "decline") => {
     const release = tap();
     if (!release) return;
@@ -365,46 +487,60 @@ export function ProposalApprovalCard({
     else if (result.outcome === "gone") setQuiet("stale");
     else if (result.outcome === "retry") setError("Try again");
     else if (result.outcome === "refused") setError(result.reason);
-    onChanged();
+    changed();
   };
+  const park = async () => {
+    const release = tap();
+    if (!release) return;
+    setParking(true);
+    setError(null);
+    try {
+      const result = await parkProposal(view.project_id, view.proposal.id, !parked);
+      setParkedHere({ source: view, to: result.parked });
+      setExpanded(false);
+    } catch (failure) {
+      setError(errorMessage(failure));
+    }
+    setParking(false);
+    release();
+    changed();
+  };
+  const parkButton = (
+    <button
+      className="button secondary"
+      type="button"
+      disabled={busy !== null || parking}
+      aria-busy={parking || undefined}
+      onClick={() => void park()}
+    >
+      {parked ? "Unpark" : "Park for later"}
+    </button>
+  );
   return (
     <ApprovalCardShell
       icon={Lightbulb}
       title={title}
+      className={parked ? `parked${folded ? " folded" : ""}` : view.stale ? "stale" : undefined}
+      cardId={proposalCardKey(view)}
+      onReveal={parked ? () => setExpanded(true) : undefined}
       state="pending"
-      stateLabel="Needs you"
+      needsYou={!parked}
+      stateLabel={parked ? "Parked" : view.stale ? "Out of date" : "Needs you"}
       project={showProject ? { id: view.project_id, name: view.project_name } : null}
       askedAt={view.turn_created_at}
-      details={
-        <>
-          <dl className="approval-prose">
-            {PROPOSAL_DETAILS.map(([field, label]) =>
-              view.proposal.card?.[field] ? (
-                <div key={field}>
-                  <dt>{label}</dt>
-                  <dd>{view.proposal.card[field]}</dd>
-                </div>
-              ) : null,
-            )}
-          </dl>
-          {view.changes.length > 0 && (
-            <ul className="approval-changes">
-              {view.changes.map((change, index) => (
-                <li key={`${index}:${change.text}`}>
-                  {change.label && <strong>{change.label}</strong>}
-                  {change.before != null && <span>{change.before} → </span>}
-                  <span>{change.text}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      }
+      onOpen={parked ? () => setExpanded(!expanded) : undefined}
+      details={folded ? undefined : <ProposalDetails view={view} />}
+      actions={folded ? null : undefined}
       error={error}
       busy={busy}
-      running={busy !== null}
-      onApprove={() => void decide("approve")}
+      running={busy !== null || parking}
+      onApprove={view.stale ? undefined : () => void decide("approve")}
       onDecline={() => void decide("decline")}
+      extraAction={
+        view.stale && !parked
+          ? view.refreshable && <RefreshStaleProposal view={view} />
+          : parkButton
+      }
     />
   );
 }

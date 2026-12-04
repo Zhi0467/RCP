@@ -128,6 +128,7 @@ const episode = {
   can_message: true,
   message_requires_continuation: !running,
   message_refusal: null,
+  started_by: { kind: "human", human: null, auto_research_episode_id: null },
 } as unknown as Episode;
 
 const otherEpisode = {

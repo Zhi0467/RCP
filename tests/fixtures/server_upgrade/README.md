@@ -290,3 +290,9 @@ points (migration 100), questions gain parent holders (migration 101), and
 threads gain fast mode (migration 102). Exact source
 `368950cae32968dd12bc02fad040cd40dcd1d280` upgrades a copy of
 `pre-agent-mail-v56-3317d4b` through the existing fixture builder.
+
+`pre-chain-reports-v58-12c87cc` freezes migration 102 before an episode
+continuation chain's report artifacts fold into one artifact with aliases
+(migration 103). Exact source `12c87cc1647301808e78f37b1c4984957ebb9432`
+upgrades a copy of `pre-parent-first-v57-368950c` through the existing fixture
+builder.

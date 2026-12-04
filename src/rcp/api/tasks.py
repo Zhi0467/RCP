@@ -73,6 +73,7 @@ from rcp.keyed_locks import ExperimentAdmission, KeyedLocks
 from rcp.limits import ARTIFACT_CONTEXT_MAX_SELECTIONS, STEERING_MESSAGE_MAX_CHARS
 from rcp.projects import ProjectCatalog
 from rcp.providers import runtime_compacts_first
+from rcp.report_reader import html_download
 from rcp.runs.agent_threads import task_owner
 from rcp.runs.auto_research import AutoResearchRunRequest
 from rcp.runs.chat import (
@@ -158,6 +159,7 @@ class TrackedFileLocation(BaseModel):
 class AgentArtifactResponse(AgentArtifactDescriptor):
     """One stored descriptor plus backend-owned availability decisions."""
 
+    display_name: str
     view: ArtifactView
     available: bool
     unavailable_reason: str | None
@@ -212,6 +214,9 @@ def _agent_artifact_response(
     )
     return AgentArtifactResponse(
         **descriptor.model_dump(mode="python"),
+        display_name=(stored.display_title or stored.source_name)
+        if stored is not None
+        else descriptor.name,
         available=available,
         unavailable_reason=unavailable_reason,
         view=artifact_view(descriptor.media_type),
@@ -1054,6 +1059,11 @@ async def download_agent_artifact(
         artifact_id,
         "download",
     )
+    if descriptor.media_type == "text/html":
+        try:
+            data = html_download(data)
+        except ValueError as exc:
+            raise HTTPException(status_code=410, detail="Artifact unavailable") from exc
     suffix = Path(descriptor.name).suffix.casefold()
     fallback = f"artifact{suffix}" if re.fullmatch(r"\.[a-z0-9]{1,16}", suffix) else "artifact"
     disposition = (

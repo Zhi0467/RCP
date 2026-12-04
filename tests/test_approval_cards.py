@@ -1243,6 +1243,46 @@ def test_thread_cards_are_this_threads_pending_proposals(questions_api):
     assert client.get("/api/agent-threads/cards").json()["proposal_cards"] == cards
 
 
+def test_a_shared_chat_draws_the_proposals_its_turns_raised_as_the_inbox_lists_them(
+    questions_api,
+):
+    from rcp.core.attention import project_graph_attention
+    from rcp.runs.agent_threads import chat_states
+    from rcp.runs.approval_cards import chats_with_pending_proposals
+    from tests.helpers import authorized_human
+    from tests.lifecycles.proposals import EV, proposal_filing
+
+    app, client, store, project_id = questions_api
+    service = app.state.catalog.open(project_id)
+    file_proposal(service)
+    chat_id = str(uuid4())
+    _thread_turn(store, project_id, "shared-turn", human=authorized_human(app), thread_id=chat_id)
+    append_agent_patch(service, [proposal_filing("prop/shared")], source_operation_id="shared-turn")
+    url = f"/api/projects/{project_id}/chats/{chat_id}/cards"
+
+    def drawn():
+        cards = client.get(url).json()["proposal_cards"]
+        return {card["proposal"]["id"]: (card["thread_id"], card["stale"]) for card in cards}
+
+    assert drawn() == {"prop/shared": (chat_id, False)}
+    project = store.project(project_id)
+    raised = chats_with_pending_proposals(store, project, service.history.state())
+    assert raised == {chat_id}
+    assert chat_states(
+        store,
+        [(project_id, chat_id, "project_chat")],
+        {(project_id, raised_chat) for raised_chat in raised},
+    ) == {(project_id, chat_id): "needs_you"}
+    append_agent_patch(
+        service,
+        [{"op": "update_nodes", "nodes": [{"id": EV, "changes": {"observation": "Narrower."}}]}],
+    )
+    attention = project_graph_attention(service.history.state())
+    assert "prop/shared" in attention.stale_proposal_ids
+    assert "prop/shared" in attention.pending_proposal_ids
+    assert drawn() == {"prop/shared": (chat_id, True)}
+
+
 def test_space_closed_and_archived_threads_have_no_cards(questions_api):
     app, client, store, project_id = questions_api
     _raised_proposals(questions_api)
@@ -1310,6 +1350,7 @@ def test_member_cards_skip_an_unreadable_project_and_list_open_asked_cards(
 
     monkeypatch.setattr(app.state.catalog, "open_display", unreadable)
     assert client.get("/api/agent-threads/cards?thread_id=private").status_code == 503
+    assert client.get(f"/api/projects/{project_id}/cards").status_code == 503
     body = client.get("/api/agent-threads/cards").json()
     assert body["proposal_cards"] == []
     assert [row["question_id"] for row in body["asked_cards"]] == [
@@ -1540,9 +1581,9 @@ def test_declining_an_approve_card_rejects_or_says_why(questions_api, monkeypatc
     assert shown["card"]["result"] == {
         key: stored[key] for key in ("outcome", "rejected", "reason") if key in stored
     }
-    if before == "none":
+    if before in {"none", "stale"}:
         assert result["rejected"] is True
-        assert status == "rejected"
+        assert status == ("rejected" if before == "none" else "withdrawn")
         assert stored["rejected"] is True
         return
     if before == "inbox":

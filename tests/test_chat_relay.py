@@ -96,6 +96,7 @@ def test_chat_runs_follow_continuations_and_keep_long_ended_runs(tmp_path) -> No
     }
     started = store.episode_started_from_chat("continued")
     assert started is not None and started.chat_id == "chat"
+    assert started.operation_id == "turn" and started.graph_target.kind == "main"
     assert store.episode_started_from_chat("elsewhere").chat_id == "other-chat"  # type: ignore[union-attr]
 
 
@@ -323,3 +324,25 @@ def test_node_chat_dock_shows_its_nodes_page_started_run_with_its_question(quest
     ]
     assert [row["question_id"] for row in body["episodes"][0]["questions"]] == [asked.question_id]
     assert body["questions"] == []
+
+
+def test_an_experiment_chat_card_read_names_the_run_it_speaks_in(questions_api) -> None:
+    _app, client, store, project_id = questions_api
+    _chat_turn(store, project_id, "work-chat", "work-turn")
+    _chat_turn(store, project_id, "experiment-chat", "experiment-turn")
+    _child(store, project_id, "run", started_from="work-turn")
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE graph_runs SET request_json=json_set(request_json, '$.message', 'Sweep α.') "
+            "WHERE operation_id='run-root'"
+        )
+        connection.execute("UPDATE episodes SET agent_id='experiment-chat' WHERE episode_id='run'")
+
+    run = client.get(f"/api/projects/{project_id}/chats/experiment-chat/cards").json()["run"]
+    plain = client.get(f"/api/projects/{project_id}/chats/work-chat/cards").json()["run"]
+
+    assert run["episode_id"] == "run"
+    assert run["starting_instruction"] == "Sweep α."
+    assert run["started_by"]["chat_id"] == "work-chat"
+    assert run["started_by"]["operation_id"] == "work-turn"
+    assert plain is None

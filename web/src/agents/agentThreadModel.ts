@@ -61,6 +61,11 @@ export function threadIsLive(thread: AgentThread): boolean {
   return thread.live_state === "running" || thread.live_state === "queued";
 }
 
+/** The team list's Working filter holds a thread whose turn is queued or running. */
+export function threadIsActive(thread: AgentThread): boolean {
+  return thread.chat_state === "working";
+}
+
 /** The rail's right edge: "live" while working, else how long ago it last moved. */
 export function threadTimeLabel(thread: AgentThread, now: number): string {
   return threadIsLive(thread) ? "live" : sinceLabel(thread.last_activity_at, now);
@@ -194,6 +199,11 @@ export function approvalCardTitle(card: ApprovalCard): string {
     case "merge_episode":
       return `Merge this run into ${action.target_branch ?? "main"}?`;
   }
+}
+
+/** A plan card's title wherever it shows: its Experiment's, once the graph is read. */
+export function planCardTitle(card: ApprovalCard, node?: { title: string } | null): string {
+  return node?.title || approvalCardTitle(card);
 }
 
 /** A pinned fact as one detail row; nested values read as compact JSON. */

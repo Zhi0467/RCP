@@ -19,7 +19,9 @@ import type {
   ApprovalCardResult,
   ChatMessage,
   ChatTranscript,
+  ProjectCardList,
   ProposalCardDecisionResult,
+  ProposalParkRequest,
   RunningList,
   SteerRequest,
   WatcherRecord,
@@ -311,13 +313,13 @@ export function loadThreadSchedules(
   return request(`${threadPath(threadId)}/schedules`);
 }
 
-/** The live watchers this thread's agent armed. */
+/** The live watchers this thread's agent armed, loop-armed ones included. */
 export async function loadThreadWatchers(
   thread: ThreadTaskOwner,
   request: Request = api,
 ): Promise<WatcherRecord[]> {
   const watchers: WatcherRecord[] = await request(`${threadPath(thread.thread_id)}/watchers`);
-  return watchers.filter((watcher) => watcher.wakes_chat);
+  return watchers.filter((watcher) => watcher.status === "active" || watcher.status === "degraded");
 }
 
 export function stopThreadWatcher(
@@ -416,6 +418,30 @@ export function readChatCards(
   return request<AgentCardList>(
     `/api/projects/${encodeURIComponent(projectId)}/chats/${encodeURIComponent(chatId)}/cards`,
   ).catch(() => null);
+}
+
+/** A project's Inbox cards; like `readAgentCards`, a failed read is null. */
+export function readProjectCards(
+  projectId: string,
+  request: Request = api,
+): Promise<ProjectCardList | null> {
+  return request<ProjectCardList>(`/api/projects/${encodeURIComponent(projectId)}/cards`).catch(
+    () => null,
+  );
+}
+
+/** Parks a pending Proposal for later, or brings it back to Needs you. */
+export function parkProposal(
+  projectId: string,
+  proposalId: string,
+  parked: boolean,
+  request: Request = api,
+): Promise<ProposalParkRequest> {
+  const body: ProposalParkRequest = { parked };
+  return request(
+    `/api/projects/${encodeURIComponent(projectId)}/proposals/${encodeURIComponent(proposalId)}/park`,
+    { method: "POST", body: JSON.stringify(body) },
+  );
 }
 
 /** The member's runs and project agents across their projects, for the Space thread. */

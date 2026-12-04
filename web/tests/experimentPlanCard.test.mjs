@@ -19,6 +19,7 @@ const { EpisodePlanCardView: ExperimentPlanCardView } = await server.ssrLoadModu
 const { approvalCardTitle } = await server.ssrLoadModule("/src/agents/agentThreadModel.ts");
 const { ApiError } = await server.ssrLoadModule("/src/core/api.ts");
 const taskCards = await server.ssrLoadModule("/src/agents/taskCardModel.ts");
+const { needsYouCardCount } = await server.ssrLoadModule("/src/agents/useAgentCards.ts");
 const { hasStagedHumanDraft, persistProjectHumanDraft } = await server.ssrLoadModule(
   "/src/graph/projectSession.ts",
 );
@@ -192,7 +193,9 @@ test("a card joins its run by the episode ids it names and renders in its revisi
   );
 });
 
-test("the pane lists runs by their published section and parked plans newest first", () => {
+const proposalView = (id, extra) => ({ proposal: { id }, stale: false, ...extra });
+
+test("the pane lists runs by their published section and parked plans and Proposals newest first", () => {
   const run = (episode_id, section) => ({ episode: { episode_id, presentation: { section } } });
   const parked = (question_id, shelved_at) =>
     question({ question_id, card: card({ state: "parked", shelved_at }) });
@@ -208,6 +211,15 @@ test("the pane lists runs by their published section and parked plans newest fir
         ? { ...item, card: { ...item.card, result: { outcome: "declined" } } }
         : item,
     ),
+    [
+      proposalView("p-parked", { parked: true, turn_created_at: "2026-11-18T12:00:00Z" }),
+      proposalView("p-open", { parked: false, turn_created_at: "2026-11-21T10:00:00Z" }),
+      proposalView("p-stale", {
+        parked: true,
+        stale: true,
+        turn_created_at: "2026-11-21T10:00:00Z",
+      }),
+    ],
     [{ artifact_id: "x" }],
   );
   assert.deepEqual(
@@ -219,10 +231,27 @@ test("the pane lists runs by their published section and parked plans newest fir
     ["b"],
   );
   assert.deepEqual(
-    content.parked.map((item) => item.question_id),
-    ["new", "old"],
+    content.parked.map((item) =>
+      item.kind === "plan" ? item.question.question_id : item.view.proposal.id,
+    ),
+    ["p-stale", "new", "p-parked", "old"],
   );
-  assert.equal(taskCards.agentPaneCount(content), 5);
+  assert.equal(taskCards.agentPaneCount(content), 7);
+});
+
+test("the Needs you count takes every open card kind and leaves parked ones out", () => {
+  const parkedPlan = question({ question_id: "p", card: card({ state: "parked" }) });
+  const count = needsYouCardCount({
+    proposals: [
+      proposalView("open"),
+      proposalView("stale", { stale: true }),
+      proposalView("parked", { parked: true, stale: true }),
+    ],
+    asked: [question({ question_id: "asked" })],
+    plans: [question({ question_id: "plan" }), parkedPlan],
+    questions: [{ question_id: "relayed", state: "parked" }],
+  });
+  assert.equal(count, 5);
 });
 
 test("a node edit Syncs from the draft's revision and a moved node is a conflict", async () => {
@@ -557,4 +586,22 @@ test("plan cards start with Fast off, even when the card was stored with it on",
   const auto = model.initialAutoResearchInputs(autoCard.action, fallback);
   assert.equal(auto.config.fast, false);
   assert.equal("fast" in model.autoResearchStartDecision(autoCard, auto).start, false);
+});
+
+test("Start names the current node revision unless the plan the member read moved", async () => {
+  const at = (rev, extra = {}) => ({
+    read: async () => ({
+      revision: 9,
+      nodes: { [node.id]: { ...node, updated_rev: rev, ...extra } },
+    }),
+  });
+  assert.equal(await model.seenPlanNodeRev(node, "p", { kind: "main" }, at(50)), 50);
+  assert.equal(
+    await model.seenPlanNodeRev(node, "p", { kind: "main" }, at(50, { design: "Rewritten" })),
+    null,
+  );
+  assert.equal(
+    await model.seenPlanNodeRev(node, "p", { kind: "main" }, { read: async () => ({ nodes: {} }) }),
+    null,
+  );
 });

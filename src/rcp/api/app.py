@@ -37,6 +37,7 @@ from rcp.api.agent_schedules import router as agent_schedules_router
 from rcp.api.agent_threads import router as agent_threads_router
 from rcp.api.approval_cards import membership_router as approval_cards_membership_router
 from rcp.api.approval_cards import router as approval_cards_router
+from rcp.api.artifacts import ArtifactMoved
 from rcp.api.artifacts import agent_router as agent_artifacts_router
 from rcp.api.artifacts import router as artifacts_router
 from rcp.api.bulletin import router as bulletin_router
@@ -1300,6 +1301,16 @@ def create_app(
         except Exception:
             logger.exception("Could not reconcile agent thread handoffs")
 
+    def refresh_stale_proposals(project_id: str) -> None:
+        """Queue automatic Proposal refreshes off the publishing or settling thread."""
+        from rcp.runs.proposal_auto_refresh import queue_stale_proposal_refreshes
+
+        def sweep() -> None:
+            if queue_stale_proposal_refreshes(store, catalog, project_id):
+                reconcile_thread_handoffs()
+
+        background_tasks.schedule_deferred_pass(f"proposal_auto_refresh:{project_id}", 0, sweep)
+
     machine_power = (
         MachinePowerController(
             store, demand_reader=lambda: demand_snapshot(store, background_tasks)
@@ -1526,6 +1537,7 @@ def create_app(
                     )
                 return
             reconcile_question_answers(project_id)
+            refresh_stale_proposals(project_id)
             watcher_delivery.evaluate_graph_conditions_after_task(
                 project_id,
                 kind,
@@ -1821,6 +1833,7 @@ def create_app(
     def signal_graph_observers(project_id: str, revision: int) -> None:
         notification_sender.signal(project_id, revision)
         digest_projector.signal(project_id, revision)
+        refresh_stale_proposals(project_id)
 
     catalog.on_accepted_transition = signal_graph_observers
     catalog.on_accepted_branch_transition = digest_projector.signal_branch
@@ -2913,6 +2926,12 @@ def create_app(
             status_code=exc.status_code,
             content={"detail": {"code": exc.code, "message": str(exc)}},
         )
+
+    @app.exception_handler(ArtifactMoved)
+    async def artifact_moved(request: Request, exc: ArtifactMoved) -> RedirectResponse:
+        path = request.url.path.replace(f"/{exc.alias_id}", f"/{exc.artifact_id}", 1)
+        query = f"?{request.url.query}" if request.url.query else ""
+        return RedirectResponse(path + query, status_code=308)
 
     @app.exception_handler(StateUnavailable)
     async def state_unavailable(_: Request, exc: StateUnavailable) -> JSONResponse:

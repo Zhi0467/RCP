@@ -2426,7 +2426,10 @@ export type AgentArtifactMediaType =
 
 export interface AgentArtifactDescriptor {
   artifact_id: string;
+  /** The tracked file name, which inline embeds match on. */
   name: string;
+  /** The one name every surface shows; absent on cards from before it existed. */
+  display_name?: string;
   media_type: AgentArtifactMediaType;
   view: ArtifactView;
   size_bytes?: number | null;
@@ -2772,6 +2775,9 @@ export interface EpisodeStarter {
   /** For `chat`: the conversation whose Work turn started it, on the episode's target. */
   chat_id?: string | null;
   chat_name?: string | null;
+  /** For `chat`: the Work turn that raised the plan card, and that conversation's graph. */
+  operation_id?: string | null;
+  graph_target?: GraphTargetRef | null;
 }
 
 export interface LoopCheckout {
@@ -3119,7 +3125,12 @@ export interface ChatSummary {
   last_message_preview: string;
   /** "paper" for a Coach chat, fixed by its first turn. */
   focus?: "paper" | null;
+  /** The server's one state; null for an Auto-research orchestrator. */
+  chat_state?: ChatState | null;
 }
+
+/** Needs you only for a member action, Working while a turn runs, Waiting on a live watcher. */
+export type ChatState = "needs_you" | "working" | "waiting" | "done";
 
 /** Per-project display choices: archived chats and human-given names. */
 export interface ChatDisplay {
@@ -4239,6 +4250,7 @@ export interface AgentThread {
   last_finished_at: string | null;
   last_activity_at: string | null;
   live_state: AgentThreadLiveState;
+  chat_state: ChatState;
   /** The thread's newest visible task, running or settled. */
   latest_operation_id: string | null;
   browser_requested: boolean;
@@ -4472,11 +4484,12 @@ export interface AutoResearchStartOverrides {
   reasoning?: string | null;
 }
 
-export type ApprovalCardDecisionKind = "approve" | "decline" | "park" | "save" | "run_here";
+export type ApprovalCardDecisionKind =
+  "approve" | "decline" | "park" | "unpark" | "save" | "run_here";
 
 export interface ApprovalCardDecision {
   /**
-   * `park` and `save` are plan card decisions and write the member's `start` fields into
+   * `park`, `unpark` and `save` are plan card decisions and write the member's `start` fields into
    * the card; `run_here` is an Experiment plan card's and requires `start`.
    */
   decision: ApprovalCardDecisionKind;
@@ -4493,9 +4506,9 @@ export interface ApprovalCardResult {
   rejected?: boolean;
 }
 
-/** A Park or Save reply: the card stays open under the hash the saving tab adopts. */
+/** A Park, Unpark or Save reply: the card stays open under the hash the saving tab adopts. */
 export interface ApprovalCardRevision {
-  outcome: "parked" | "saved";
+  outcome: "parked" | "unparked" | "saved";
   pinned_sha256: string;
 }
 
@@ -4503,16 +4516,39 @@ export interface ApprovalCardRevision {
 export interface ProposalCardView {
   project_id: string;
   project_name: string;
-  thread_id: string;
+  /** The chat whose turn raised it; null when no member chat did. */
+  thread_id: string | null;
+  /** That chat's title, when the viewer can open it. */
+  chat_title: string | null;
+  /** Parked for later: it stays pending, out of Needs you counts. */
+  parked: boolean;
   /** The first attempt of the raising turn. */
   turn_id: string;
   turn_created_at: string;
   proposal: Proposal;
   stale: boolean;
+  refreshable: boolean;
   changes: ProposalActionLine[];
 }
 
-export type AskedApprovalCardView = AgentQuestion & { project_name: string };
+export type AskedApprovalCardView = AgentQuestion & {
+  project_name: string;
+  /** The asking chat's title; set on the project list. */
+  chat_title?: string | null;
+};
+
+/** `GET /api/projects/{project_id}/cards`: the Inbox's cards, the union of every chat dock
+ * the member can see plus Proposals no member chat raised, parked ones included, newest first. */
+export interface ProjectCardList {
+  proposal_cards: ProposalCardView[];
+  asked_cards: AskedApprovalCardView[];
+  questions: RelayedQuestion[];
+}
+
+/** `POST /api/projects/{project_id}/proposals/{proposal_id}/park`. */
+export interface ProposalParkRequest {
+  parked: boolean;
+}
 
 export type RelayedQuestion = AgentQuestion & {
   project_id: string;
@@ -4541,6 +4577,8 @@ export interface AgentCardList {
   questions?: RelayedQuestion[];
   /** The named chat's runs, newest first: every open one and the newest ended ones. */
   episodes?: DockEpisode[];
+  /** A shared or node chat's read: the Experiment episode its own agent runs. */
+  run?: Episode | null;
 }
 
 export type RunningRowKind = "experiment_loop" | "auto_research" | "thread";

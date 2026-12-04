@@ -1203,13 +1203,7 @@ button.agent-provider-label {
   --agent-failed: var(--coral);
   --agent-stopped: var(--mustard);
 }
-.agent-group[data-group="new_reply"] .agent-group-heading {
-  color: var(--agent-new);
-}
-.agent-group[data-group="failed"] .agent-group-heading {
-  color: var(--agent-failed);
-}
-.agent-group[data-group="stopped"] .agent-group-heading {
+.agent-group[data-group="needs_you"] .agent-group-heading {
   color: var(--agent-stopped);
 }
 .agent-group[data-group="working"] .agent-group-heading,
@@ -3749,7 +3743,7 @@ button.provider-path-state.available:disabled {
   align-items: stretch;
   display: grid;
   gap: 12px;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 .agent-board-column {
   background: color-mix(in srgb, var(--paper) 70%, var(--line));
@@ -3964,6 +3958,11 @@ button.provider-path-state.available:disabled {
 .agent-card-state[data-state="stopped"] {
   color: color-mix(in srgb, var(--agent-stopped) 70%, var(--ink));
   font-weight: 650;
+}
+@media (max-width: 1180px) {
+  .agent-board {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 @media (max-width: 920px) {
   .agent-board {

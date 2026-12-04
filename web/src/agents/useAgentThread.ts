@@ -1,12 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type RefObject,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   profileRunConfig,
   providerModels,
@@ -28,7 +20,6 @@ import {
   threadAgentWindowEndpoints,
   type AgentWindowEndpoints,
 } from "../agentWindow/agentWindowEndpoints";
-import type { AgentWindowScroll } from "../agentWindow/useAgentWindowScroll";
 import type {
   AgentQuestion,
   AgentRunConfig,
@@ -43,7 +34,7 @@ import type {
   ProviderReadiness,
   WatcherRecord,
 } from "../core/types";
-import type { CardSource } from "./ApprovalCardStack";
+import type { CardSource } from "./useAgentCards";
 import { browserTimezone, latestTurnId } from "./agentThreadModel";
 import {
   loadThreadQueue,
@@ -140,17 +131,6 @@ function unchanged<T>(previous: T | undefined, next: T): T {
   return previous !== undefined && JSON.stringify(previous) === JSON.stringify(next)
     ? previous
     : next;
-}
-
-/** The first row showing at the top of the transcript, and where it sits. */
-function topRow(root: HTMLElement | null): { row: HTMLElement; top: number } | null {
-  if (!root) return null;
-  const edge = root.getBoundingClientRect().top;
-  for (const row of root.querySelectorAll<HTMLElement>(".agent-chat-view-line")) {
-    const box = row.getBoundingClientRect();
-    if (box.bottom > edge) return { row, top: box.top };
-  }
-  return null;
 }
 
 /** A thread turn's request from the composer's submission; the thread stores its own session. */
@@ -268,7 +248,6 @@ export function useAgentThread({
   revision,
   onThreadChanged,
   linesRef,
-  scroll,
 }: {
   thread: AgentThread | null;
   threads?: readonly AgentThread[];
@@ -277,7 +256,6 @@ export function useAgentThread({
   revision: string | null;
   onThreadChanged?: (thread: AgentThread) => void;
   linesRef: RefObject<HTMLDivElement | null>;
-  scroll: RefObject<AgentWindowScroll | null>;
 }): AgentThreadFeed | null {
   const threadId = thread?.thread_id ?? null;
   const projectId = thread?.project_id ?? null;
@@ -505,14 +483,6 @@ export function useAgentThread({
       observer.observe(row);
     return () => observer.disconnect();
   }, [linesRef, threadId, messages, tasks]);
-  /** A loaded turn can grow a row above the reader; the row at the top stays where it was. */
-  const readerAnchor = useRef<{ row: HTMLElement; top: number } | null>(null);
-  useLayoutEffect(() => {
-    const anchor = readerAnchor.current;
-    readerAnchor.current = null;
-    if (anchor && linesRef.current)
-      linesRef.current.scrollTop += anchor.row.getBoundingClientRect().top - anchor.top;
-  }, [linesRef, turnTasks]);
   /** A newer turn can end an older turn's branchability, so each read names the latest it saw. */
   const readAtLatest = useRef(new Map<string, string | null>());
   useEffect(() => {
@@ -531,16 +501,13 @@ export function useAgentThread({
     void Promise.all(wanted.map((id) => owner.loadTask(id).catch(() => null))).then((loaded) => {
       const settled = loaded.filter((task): task is AgentTask => Boolean(task?.settled));
       if (!settled.length || !alive.current) return;
-      readerAnchor.current = scroll.current?.shouldStickToBottomRef.current
-        ? null
-        : topRow(linesRef.current);
       setTurnTasks((known) => {
         const next = new Map(known);
         for (const task of settled) next.set(task.operation_id, task);
         return next;
       });
     });
-  }, [nearTurns, historyTurnIds, turnTasks, latestId, linesRef, scroll]);
+  }, [nearTurns, historyTurnIds, turnTasks, latestId]);
 
   /** Reading marks the thread read through the turn its reloaded transcript shows. */
   const newest = view?.finishedAt ?? null;

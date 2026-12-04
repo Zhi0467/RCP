@@ -9,7 +9,10 @@ import { loadAgentThreads } from "./agentThreadsApi";
  * The member's threads. The refresh scheduler reads the `agent_threads`
  * watermark, which moves on any turn, read, rename, schedule or question; each
  * move reloads the list, and `revision` tells the open thread to reload too.
- * A failed list read backs off and retries at the same version.
+ * A move of the open-card version reloads the list alone, since a card parked,
+ * decided or raised changes a thread's Needs you without a thread change; a move
+ * during a load reloads once that load ends. A failed list read backs off and
+ * retries at the same version.
  */
 export function useAgentThreads(enabled = true) {
   const { scheduler } = useRefreshRuntime();
@@ -32,30 +35,46 @@ export function useAgentThreads(enabled = true) {
     let loading = false;
     let failures = 0;
     let retryAt = 0;
-    // Undefined until the first read, so the first answer always loads the list.
+    // Undefined until the first answer, so the first answer always loads the list.
+    let latest: string | null | undefined;
     let seen: string | null | undefined;
-    const observe = (version: string | null) => {
-      if (stopped || loading || version === seen || Date.now() < retryAt) return;
+    let cardsMoved = false;
+    const load = () => {
+      const threadsMoved = latest !== undefined && latest !== seen && Date.now() >= retryAt;
+      if (stopped || loading || !(threadsMoved || cardsMoved)) return;
+      const version = latest;
       loading = true;
+      cardsMoved = false;
       void reload().then((loaded) => {
         loading = false;
         if (stopped) return;
         // A version counts as seen only once its list loaded.
-        if (loaded) {
+        if (loaded && threadsMoved) {
           failures = 0;
           retryAt = 0;
           seen = version;
-          setRevision(version);
-        } else {
+          setRevision(version ?? null);
+        } else if (!loaded && threadsMoved) {
           failures += 1;
           retryAt = Date.now() + retryBackoffMs(failures);
         }
+        load();
       });
     };
-    const unwatch = scheduler.watchAgentThreads(observe);
+    const unwatch = scheduler.watchAgentThreads((version) => {
+      latest = version;
+      load();
+    });
+    let cards: string | null | undefined;
+    const unwatchCards = scheduler.watchAgentCards((version) => {
+      cardsMoved ||= cards !== undefined && cards !== version;
+      cards = version;
+      load();
+    });
     return () => {
       stopped = true;
       unwatch();
+      unwatchCards();
     };
   }, [enabled, reload, scheduler]);
   const patch = useCallback((thread: AgentThread) => {

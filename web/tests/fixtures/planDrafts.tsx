@@ -66,6 +66,10 @@ createRoot(document.getElementById("root")!).render(
               staged={() => false}
               onPlanChanged={() => undefined}
               onSettled={() => undefined}
+              graph={{
+                read: async () => snapshot.graph,
+                sync: async () => snapshot.graph,
+              }}
               resolve={async (id, decision) => {
                 window.planDecisions.push({ id, decision });
                 return { outcome: "approved" };

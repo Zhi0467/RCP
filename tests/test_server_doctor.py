@@ -460,26 +460,57 @@ def test_doctor_names_each_live_operation_during_member_removal() -> None:
     )
 
 
-def test_doctor_rejects_systemd_drop_ins(tmp_path: Path) -> None:
+def _inspect_with_drop_ins(tmp_path: Path, drop_ins: dict[str, str]) -> tuple[str, list[str]]:
     layout = _layout(tmp_path)
-    uid = os.getuid()
-    gid = os.getgid()
-    _prepare_layout(layout, uid=uid, gid=gid)
+    _prepare_layout(layout, uid=os.getuid(), gid=os.getgid())
+    directory = tmp_path / "rcp.service.d"
+    directory.mkdir()
+    paths = []
+    for name, text in drop_ins.items():
+        (directory / name).write_text(text, encoding="utf-8")
+        paths.append(str(directory / name))
     problems: list[str] = []
     runner = _HealthyRunner(
         layout=layout,
         commit=COMMIT,
         pid=os.getpid(),
-        systemd_overrides={"DropInPaths": "/etc/systemd/system/rcp.service.d/override.conf"},
+        systemd_overrides={"DropInPaths": " ".join(paths)},
     )
-
     _active, _enabled, _pid, reload_mode = LinuxServerDoctorMachine(
         layout,
         runner=runner,
     )._inspect_service(problems.append)
+    return reload_mode, problems
+
+
+@pytest.mark.parametrize(
+    "drop_ins",
+    [
+        {"override.conf": "[Service]\nExecReload=/bin/kill -HUP $MAINPID\n"},
+        {
+            "10-need-data.conf": "[Unit]\nRequiresMountsFor=/data\n",
+            "20-env.conf": "[Service]\nEnvironment=A=1\n",
+        },
+        {"10-unit.conf": "[Unit]\nDescription=other\n"},
+    ],
+)
+def test_doctor_rejects_drop_ins_that_change_the_service(
+    tmp_path: Path, drop_ins: dict[str, str]
+) -> None:
+    reload_mode, problems = _inspect_with_drop_ins(tmp_path, drop_ins)
 
     assert reload_mode == "unknown"
     assert "systemd has not loaded the exact unit without overrides" in problems
+
+
+def test_doctor_accepts_a_drop_in_that_only_waits_for_mounts(tmp_path: Path) -> None:
+    reload_mode, problems = _inspect_with_drop_ins(
+        tmp_path,
+        {"10-need-data.conf": "[Unit]\nRequiresMountsFor=/data\nAfter=network-online.target\n"},
+    )
+
+    assert reload_mode == "disabled"
+    assert problems == []
 
 
 @pytest.mark.parametrize("linger", ["no", None])

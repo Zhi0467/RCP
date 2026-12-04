@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, cast
 
+from rcp.artifacts import html_document_title
 from rcp.core.models import AuthorizedHuman
 from rcp.limits import ARTIFACT_MAX_VERSION_BYTES, ARTIFACT_RECENT_VERSIONS
 from rcp.live_artifacts import ResolvedLiveVersion
@@ -102,6 +103,10 @@ def _lock(root: Path, artifact_id: str) -> threading.RLock:
         return _LOCKS.setdefault(key, threading.RLock())
 
 
+def _page_title(data: bytes) -> str | None:
+    return html_document_title(data.decode("utf-8", errors="replace"))
+
+
 def write_artifact_file(root: Path, entry: ArtifactFile, data: bytes) -> Path:
     if len(data) != entry.size_bytes or hashlib.sha256(data).hexdigest() != entry.sha256:
         raise ValueError("artifact bytes do not match their inventory")
@@ -144,6 +149,14 @@ def insert_artifact(
         )
 
 
+def artifact_alias_in(connection: sqlite3.Connection, artifact_id: str) -> str | None:
+    """The artifact a folded report artifact id now names."""
+    row = connection.execute(
+        "SELECT artifact_id FROM artifact_aliases WHERE alias_id = ?", (artifact_id,)
+    ).fetchone()
+    return row[0] if row else None
+
+
 def readable_artifact_in(
     connection: sqlite3.Connection, project_id: str, artifact_id: str, *, now: str
 ) -> Artifact | None:
@@ -154,7 +167,10 @@ def readable_artifact_in(
         (artifact_id, project_id),
     ).fetchone()
     if row is None:
-        return None
+        merged = artifact_alias_in(connection, artifact_id)
+        if merged is None:
+            return None
+        return readable_artifact_in(connection, project_id, merged, now=now)
     artifact = Artifact.model_validate_json(row[0])
     if (
         artifact.expires_at is not None
@@ -184,6 +200,10 @@ class ArtifactStoreMixin(StoreMixinBase):
                 "SELECT metadata FROM artifacts WHERE artifact_id = ?", (artifact_id,)
             ).fetchone()
         return Artifact.model_validate_json(row[0]) if row else None
+
+    def artifact_alias(self, artifact_id: str) -> str | None:
+        with self.connection() as connection:
+            return artifact_alias_in(connection, artifact_id)
 
     def readable_artifact(self, project_id: str, artifact_id: str) -> Artifact | None:
         with self.connection() as connection:
@@ -365,6 +385,33 @@ class ArtifactStoreMixin(StoreMixinBase):
         )
         return artifact
 
+    def rename_artifact(self, artifact_id: str, display_title: str | None) -> Artifact:
+        """Set the one name every surface shows; None restores the default.
+
+        The default is the file name, or a report's own title. A human's name holds
+        until a human clears it. The stored file, its name and its path never change.
+        """
+        with self.artifact_lock(artifact_id):
+            artifact = self.artifact(artifact_id)
+            if artifact is None:
+                raise KeyError(artifact_id)
+            by_human = display_title is not None
+            if display_title is None and artifact.supplier == "episode_ending":
+                display_title = _page_title(self.read_artifact_bytes(artifact_id))
+            artifact = artifact.model_copy(
+                update={"display_title": display_title, "display_title_by_human": by_human}
+            )
+            with self.connection() as connection:
+                connection.execute(
+                    "UPDATE artifacts SET metadata = ? WHERE artifact_id = ?",
+                    (artifact.model_dump_json(), artifact_id),
+                )
+                connection.execute(
+                    "UPDATE episode_reports SET display_title = ? WHERE artifact_id = ?",
+                    (display_title, artifact_id),
+                )
+            return artifact
+
     def session_artifacts(
         self, project_id: str, stage_machine_id: str, stage_root: str
     ) -> list[Artifact]:
@@ -544,7 +591,11 @@ class ArtifactStoreMixin(StoreMixinBase):
                     "WHERE later.parent_operation_id = g.operation_id)",
                     (artifact_id, *statuses),
                 ).fetchall()
-            pinned = {row[0] for row in pending}
+                reports = connection.execute(
+                    "SELECT artifact_version_id FROM episode_reports WHERE artifact_id = ?",
+                    (artifact_id,),
+                ).fetchall()
+            pinned = {row[0] for row in [*pending, *reports]}
 
             retained = [
                 versions[0],
@@ -578,14 +629,29 @@ class ArtifactStoreMixin(StoreMixinBase):
                 raise ArtifactByteLimitError(
                     "original and new artifact version exceed storage byte limit"
                 )
+            renamed = artifact.media_type == "text/html" and not artifact.display_title_by_human
+            title = _page_title(data) if renamed else None
+            renamed = renamed and title != _page_title(
+                self.read_artifact_bytes(artifact_id, base_version)
+            )
             write_artifact_file(self.path.parent, version, data)
-            artifact = artifact.model_copy(update={"current_version": version.version_id})
+            artifact = artifact.model_copy(
+                update={
+                    "current_version": version.version_id,
+                    **({"display_title": title} if renamed else {}),
+                }
+            )
             with self.connection() as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 connection.execute(
                     "UPDATE artifacts SET metadata = ? WHERE artifact_id = ?",
                     (artifact.model_dump_json(), artifact_id),
                 )
+                if renamed:
+                    connection.execute(
+                        "UPDATE episode_reports SET display_title = ? WHERE artifact_id = ?",
+                        (title, artifact_id),
+                    )
                 connection.execute(
                     "DELETE FROM artifact_versions WHERE artifact_id = ?", (artifact_id,)
                 )
@@ -640,7 +706,24 @@ class ArtifactStoreMixin(StoreMixinBase):
             publishing = connection.execute(
                 "SELECT episode_id FROM episodes WHERE wrapup_state IN ('pending', 'running')"
             ).fetchall()
-        running = frozenset(value for row in rows for value in row if isinstance(value, str))
+            chain_reports = connection.execute(
+                """
+                WITH RECURSIVE chain(episode_id) AS (
+                    SELECT continues_episode_id FROM episodes
+                    WHERE wrapup_state IN ('pending', 'running')
+                    AND continues_episode_id IS NOT NULL
+                    UNION
+                    SELECT episodes.continues_episode_id FROM episodes
+                    JOIN chain ON episodes.episode_id = chain.episode_id
+                    WHERE episodes.continues_episode_id IS NOT NULL
+                )
+                SELECT episode_reports.artifact_id FROM episode_reports
+                JOIN chain ON episode_reports.episode_id = chain.episode_id
+                """
+            ).fetchall()
+        running = frozenset(
+            value for row in [*rows, *chain_reports] for value in row if isinstance(value, str)
+        )
         return ArtifactDeletionHolds(
             running | cast("AppStore", self).legacy_artifact_import_ids(),
             frozenset(row[0] for row in publishing),

@@ -3,7 +3,7 @@ from __future__ import annotations
 import faulthandler
 import os
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
 
@@ -29,3 +29,22 @@ def hang_guard() -> Iterator[None]:
     timer.start()
     yield
     timer.cancel()
+
+
+@pytest.fixture(autouse=True)
+def stale_proposal_sweep_runs_inside_the_step(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Explored worlds are rebooted without a shutdown, so the stale-Proposal sweep a step
+    triggers runs inside that step instead of on a thread that outlives the world."""
+    from rcp.background import BackgroundAgentTasks
+
+    deferred = BackgroundAgentTasks.schedule_deferred_pass
+
+    def schedule(
+        self: BackgroundAgentTasks, key: str, delay: float, dispatch: Callable[[], object]
+    ) -> None:
+        if key.startswith("proposal_auto_refresh:"):
+            dispatch()
+            return
+        deferred(self, key, delay, dispatch)
+
+    monkeypatch.setattr(BackgroundAgentTasks, "schedule_deferred_pass", schedule)

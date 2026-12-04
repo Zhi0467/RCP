@@ -915,7 +915,8 @@ revisions keep their original tracked path; a new copy is for a distinct
 deliverable or an explicit human request. A viewable file delivered or materially
 revised as the answer uses inline embed syntax at that path. Supporting files
 remain optional, and prose answers stay prose. The `live-pages` package supplies
-examples; only episodes offer episode needs. Existing sessions keep their master
+examples; only episodes offer episode needs. A written report must use the
+[reader skeleton](paper-artifacts-and-result-views.md#report-reader). Existing sessions keep their master
 until its version key changes.
 
 A report is a separate prompt node: it points to its staged report contract,
@@ -2047,7 +2048,7 @@ episode's Bulletin is on; only Auto-research start can turn it off, and a run
 with no episode always holds it. Holding it means `bulletin --read [--cursor C] [--channel C]`,
 `bulletin --post --key K [--reply-to P | --channel C] <body-file>`,
 `bulletin --edit P --key K <body-file>`, `bulletin --delete P --key K`, and
-`bulletin --artifact ID`, plus `bulletin --link FILE` in Work-family launches (Work,
+`bulletin --artifact [ID]`, plus `bulletin --link FILE` in Work-family launches (Work,
 Auto-research child Work, Experiment, Graph consolidation), whose turns write an
 artifact directory; the usage and the dispatcher read the same Work fact. References come from inline `#node-id` and
 `<artifact:ID>` text. The parser and usage renderer share option records. That
@@ -2155,7 +2156,11 @@ It uses the existing project-reference byte limits and local/remote input stagin
 This is a read: it changes no artifact, post, or graph, and requires no mutation
 key. The Bulletin grant, enabled state, and live authorizing membership still
 apply. Artifact bytes are untrusted context; opening HTML still uses the existing
-opaque artifact viewer.
+opaque artifact viewer. `bulletin --artifact` without an id lists every artifact
+the same read would resolve, reports included: id, display name, file name, kind,
+media type, episode, kept state, and creation time, newest first, at most
+`BULLETIN_ARTIFACT_LIST_MAX_COUNT` with an omitted count. Another member's private
+artifacts are left out.
 
 `bulletin --link FILE` names one file the agent wrote to this turn's artifact
 directory and returns its artifact id and `<artifact:ID>` token. The id is the one

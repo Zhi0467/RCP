@@ -224,6 +224,7 @@ class TransferProjectFileCapture(BaseModel):
             ):
                 raise ValueError("artifact original or current version is missing")
         by_id = {item.artifact_id: item for item in self.artifacts}
+        episodes = {episode.episode_id: episode for episode in self.records.episodes}
         for episode in self.records.episodes:
             report = episode.report
             if report is None or report.html is not None:
@@ -231,25 +232,31 @@ class TransferProjectFileCapture(BaseModel):
             if report.deleted_at is not None:
                 continue
             owner = by_id.get(report.artifact_id)
-            original = next(
+            bound = next(
                 (
                     v
                     for v in self.artifact_versions
                     if v.artifact_id == report.artifact_id
                     and v.version_id == report.artifact_version_id
-                    and v.sequence == 0
                 ),
                 None,
             )
-            if (
-                owner is None
-                or original is None
-                or original.sha256 != report.sha256
-                or owner.episode_id != episode.episode_id
-                or owner.expires_at is not None
-                or owner.origin_operation_id != report.allocation_operation_id
-            ):
-                raise ValueError("report binding differs from its original artifact version")
+            if owner is None or owner.expires_at is not None:
+                raise ValueError("report binding differs from its artifact")
+            if owner.episode_id == episode.episode_id:
+                if (
+                    bound is None
+                    or bound.sequence != 0
+                    or bound.sha256 != report.sha256
+                    or owner.origin_operation_id != report.allocation_operation_id
+                ):
+                    raise ValueError("report binding differs from its original artifact version")
+                continue
+            earlier = episodes.get(episode.continues_episode_id or "")
+            while earlier is not None and earlier.episode_id != owner.episode_id:
+                earlier = episodes.get(earlier.continues_episode_id or "")
+            if earlier is None or (bound is not None and bound.sha256 != report.sha256):
+                raise ValueError("a continuation's report must version its chain's report")
         if any(item.project_id != self.project_id for item in self.artifacts):
             raise ValueError("artifact belongs to another project")
         return self

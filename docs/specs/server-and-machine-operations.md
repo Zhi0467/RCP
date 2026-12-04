@@ -285,6 +285,14 @@ provider output and stderr stay on the task row, never in journald, because they
 may contain secrets. [agents/launcher.py](../../src/rcp/agents/launcher.py) owns
 this boundary.
 
+### Service unit contract
+
+Doctor expects systemd to run RCP's own `rcp.service` without reload. A drop-in
+that only orders startup passes: a `[Unit]` section with `After`, `Requires`,
+`RequiresMountsFor` or `Wants`, such as one that makes RCP wait for a data mount.
+Any other drop-in key is a problem, because it can change how the service runs.
+[server_ops/doctor.py](../../src/rcp/server_ops/doctor.py) owns the check.
+
 ### Recurring service errors
 
 On Linux, doctor reads `rcp.service`'s own journal over a recent window. It uses

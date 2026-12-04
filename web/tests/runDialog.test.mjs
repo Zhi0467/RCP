@@ -1386,7 +1386,7 @@ test("a selected inventory row cannot mount the composer on another target", () 
   assert.match(render({ kind: "branch", branch_id: "b" }), /class="chat-composer/);
 });
 
-test("the Working chip counts waiting agents, whose rows show their watchers", () => {
+test("the Working chip counts only running agents; waiting rows show their watchers", () => {
   const turn = (chatId, status) => ({
     operation_id: `${chatId}-turn`,
     project_id: "project",
@@ -1398,7 +1398,7 @@ test("the Working chip counts waiting agents, whose rows show their watchers", (
     phase: status,
     elapsed_seconds: 60,
   });
-  const conversation = (chatId, status) => ({
+  const conversation = (chatId, status, chatState) => ({
     chatId,
     kind: "project_chat",
     nodeId: null,
@@ -1407,14 +1407,15 @@ test("the Working chip counts waiting agents, whose rows show their watchers", (
     updatedAt: "2026-12-01T00:00:00Z",
     graphTarget: { kind: "main" },
     conversationKind: "chat",
+    chatState,
   });
   const html = renderMarkup(
     React.createElement(ChatsWorkspace, {
       project: { ...project, id: "project" },
       conversations: [
-        conversation("running", "running"),
-        conversation("watching", "succeeded"),
-        conversation("finished", "succeeded"),
+        conversation("running", "running", "working"),
+        conversation("watching", "succeeded", "waiting"),
+        conversation("finished", "succeeded", "done"),
       ],
       selectedChatId: null,
       board: false,
@@ -1436,7 +1437,7 @@ test("the Working chip counts waiting agents, whose rows show their watchers", (
       chatTranscripts: new Map(),
     }),
   );
-  assert.match(html, /data-filter="working"[^>]*>[^<]*<span>2<\/span>/);
+  assert.match(html, /data-filter="working"[^>]*>[^<]*<span>1<\/span>/);
   assert.match(html, /data-group="waiting"/);
   assert.match(html, /class="agent-row-waiting" title="train\neval"[^>]*>.*?2<\/span>/s);
 });

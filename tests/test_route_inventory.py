@@ -257,6 +257,7 @@ _FROZEN_ROUTE_INVENTORY: tuple[RouteEntry, ...] = (
     (("POST",), "/api/projects/{project_id}/consolidation/evidence-flags/{flag_id}/address"),
     (("POST",), "/api/projects/{project_id}/consolidation/evidence-flags/address"),
     (("POST",), "/api/projects/{project_id}/proposals/{proposal_id:path}/refresh"),
+    (("POST",), "/api/projects/{project_id}/proposals/{proposal_id:path}/park"),
     (("POST",), "/api/projects/{project_id}/edges/{edge_id:path}/refresh"),
     (("GET",), "/api/projects/{project_id}/research-views"),
     (("POST",), "/api/projects/{project_id}/research-views"),
@@ -269,6 +270,7 @@ _FROZEN_ROUTE_INVENTORY: tuple[RouteEntry, ...] = (
     (("GET",), "/api/projects/{project_id}/chats/{chat_id}"),
     (("GET",), "/api/projects/{project_id}/chats/{chat_id}/questions"),
     (("GET",), "/api/projects/{project_id}/chats/{chat_id}/cards"),
+    (("GET",), "/api/projects/{project_id}/cards"),
     (("POST",), "/api/projects/{project_id}/questions/{question_id}/answer"),
     (("POST",), "/api/projects/{project_id}/questions/{question_id}/dismiss"),
     (("POST",), "/api/projects/{project_id}/questions/{question_id}/send-back"),
@@ -304,6 +306,7 @@ _FROZEN_ROUTE_INVENTORY: tuple[RouteEntry, ...] = (
     (("HEAD",), "/api/projects/{project_id}/artifacts/{artifact_id}/download"),
     (("GET",), "/api/projects/{project_id}/artifacts/{artifact_id}/download"),
     (("POST",), "/api/projects/{project_id}/artifacts/{artifact_id}/keep"),
+    (("PATCH",), "/api/projects/{project_id}/artifacts/{artifact_id}"),
     (("DELETE",), "/api/projects/{project_id}/artifacts/{artifact_id}"),
     (("POST",), "/api/projects/{project_id}/artifacts/{artifact_id}/comments"),
     (("GET",), "/api/projects/{project_id}/comment-threads"),
@@ -439,10 +442,18 @@ _LEGACY_AGENT_ROUTES: frozenset[RouteEntry] = frozenset(
 )
 
 
+_PROJECT_INBOX_ROUTES_LISTING_EVERY_CHAT: frozenset[RouteEntry] = frozenset(
+    {(("GET",), "/api/projects/{project_id}/cards")}
+)
+
+
 def _duplicated_agent_actions(inventory: Iterable[RouteEntry]) -> frozenset[tuple[str, str]]:
     prefixes: dict[tuple[str, str], set[str]] = defaultdict(set)
     for methods, path in inventory:
-        if (methods, path) in _LEGACY_AGENT_ROUTES:
+        if (methods, path) in _LEGACY_AGENT_ROUTES or (
+            methods,
+            path,
+        ) in _PROJECT_INBOX_ROUTES_LISTING_EVERY_CHAT:
             continue
         prefix = next((item for item in _AGENT_PREFIXES if path.startswith(item + "/")), None)
         if prefix is None:
@@ -514,8 +525,8 @@ def test_frozen_route_inventory(route_app: FastAPI) -> None:
     entries = tuple(_route_entry(route) for route in routes)
 
     assert len(entries) == len(_FROZEN_ROUTE_INVENTORY)
-    assert len(_FROZEN_ROUTE_INVENTORY) == 361
+    assert len(_FROZEN_ROUTE_INVENTORY) == 364
     assert frozenset(entries) == frozenset(_FROZEN_ROUTE_INVENTORY)
 
-    assert sum(isinstance(route, APIRoute) for route in routes) == 357
+    assert sum(isinstance(route, APIRoute) for route in routes) == 360
     assert len(routes) - sum(isinstance(route, APIRoute) for route in routes) == 4

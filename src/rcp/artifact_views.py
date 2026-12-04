@@ -32,6 +32,7 @@ from rcp.limits import (
     LIVE_ARTIFACT_MESSAGE_MAX_BYTES,
     LIVE_ARTIFACT_REFRESH_SECONDS,
 )
+from rcp.report_reader import report_view
 
 ARTIFACT_TEXT_CSP = (
     "sandbox; default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; "
@@ -468,11 +469,13 @@ def artifact_content(
     view = artifact_view(media_type)
     try:
         if view == "html":
+            data, reader = report_view(data)
             document, csp = html_preview_document(
                 data,
                 frame_addon=combined_addon(
                     live_frame_addon(),
                     frame_addon,
+                    reader,
                     inline_frame_addon(inline) if inline else None,
                 ),
             )

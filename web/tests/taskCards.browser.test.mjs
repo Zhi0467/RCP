@@ -320,6 +320,65 @@ test("Park folds the card into the pane, and Delete takes it out", async () => {
   });
 });
 
+test("a parked plan card and its pane row share one title, and Unpark reopens the card", async () => {
+  await withPage(PHONE, async (page, url) => {
+    const state = {
+      questions: [planQuestion()],
+      graph: graphOf(),
+      onSync: () => ({ body: { graph: state.graph } }),
+      onDecision: (body) => {
+        if (body.decision === "park") {
+          parkedCard(state);
+          return { body: { outcome: "parked", pinned_sha256: "sha-2" } };
+        }
+        state.questions = [
+          planQuestion(
+            {},
+            {
+              ...state.questions[0].card,
+              state: "pending",
+              shelved_at: null,
+              pinned_sha256: "sha-3",
+            },
+          ),
+        ];
+        return { body: { outcome: "unparked", pinned_sha256: "sha-3" } };
+      },
+    };
+    const log = await serveTaskCards(page, state);
+    await page.goto(url);
+    const card = page.locator(CARD);
+    await card.getByRole("button", { name: "Park for later", exact: true }).click();
+    await page.locator(`${CARD}.folded`).waitFor();
+    await motionDone(page);
+    const heading = await card.locator(".approval-title strong").innerText();
+    await paneButton(page).click();
+    const row = page
+      .getByRole("complementary")
+      .getByRole("list", { name: "Parked" })
+      .locator(".task-row strong");
+    assert.equal(await row.innerText(), heading);
+    await paneButton(page).click();
+    await motionDone(page);
+
+    await card.locator("button.approval-head").click();
+    await card.getByRole("button", { name: "Unpark", exact: true }).click();
+    await page.locator(`${CARD}[data-needs-you]:not(.parked)`).waitFor();
+    await card.getByRole("button", { name: "Park for later", exact: true }).waitFor();
+    assert.deepEqual(
+      log.decisions.map((sent) => [sent.decision, sent.pinned_sha256]),
+      [
+        ["park", "sha-1"],
+        ["unpark", "sha-2"],
+      ],
+    );
+    await page.waitForFunction(
+      () => document.querySelector(".agent-pane-button").textContent.trim() === "0",
+    );
+    await noSidewaysScroll(page);
+  });
+});
+
 test("an agent revision drops the member's draft, notes who changed it, and moves the card", async () => {
   for (const viewport of [WIDE, PHONE])
     await withPage(viewport, async (page, url) => {

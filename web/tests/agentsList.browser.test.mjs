@@ -16,6 +16,9 @@ test("Agents keeps archived chats hidden across revisits and shows provider logo
     const page = await browser.newPage({ viewport: { width: 1100, height: 700 } });
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
+    await page.route("**/api/**", (route) =>
+      route.fulfill({ status: 404, json: { detail: "not in this fixture" } }),
+    );
     await page.route("**/api/projects/project/chats/*/worktree**", (route) =>
       route.fulfill({ json: { show_chooser: false, binding: null, integration_options: [] } }),
     );
@@ -77,6 +80,9 @@ test("Agents board spins working logos, drags to reorder and archive, and opens 
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
+    await page.route("**/api/**", (route) =>
+      route.fulfill({ status: 404, json: { detail: "not in this fixture" } }),
+    );
     await page.route("**/api/projects/project/chats/*/worktree**", (route) =>
       route.fulfill({ json: { show_chooser: false, binding: null, integration_options: [] } }),
     );
@@ -188,6 +194,9 @@ test("Agents lists only the viewed branch's chats, without a graph filter or tag
     const page = await browser.newPage();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
+    await page.route("**/api/**", (route) =>
+      route.fulfill({ status: 404, json: { detail: "not in this fixture" } }),
+    );
     await page.route("**/api/projects/*/chat-display", (route) =>
       route.fulfill({ json: { archived: [], titles: {}, pinned: [] } }),
     );
