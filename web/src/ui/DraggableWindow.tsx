@@ -210,13 +210,18 @@ export function DraggableWindow({
             placement: floatViewer(viewer.placement, viewport),
             pointer: { x: event.clientX, y: event.clientY },
           };
-          event.currentTarget.setPointerCapture(event.pointerId);
           return;
         }
         drag.current = { origin: position, pointer: { x: event.clientX, y: event.clientY } };
-        event.currentTarget.setPointerCapture(event.pointerId);
       }}
       onPointerMove={(event) => {
+        const pressed = viewerDrag.current?.pointer ?? drag.current?.pointer;
+        if (
+          pressed &&
+          Math.abs(event.clientX - pressed.x) + Math.abs(event.clientY - pressed.y) > 3 &&
+          !event.currentTarget.hasPointerCapture(event.pointerId)
+        )
+          event.currentTarget.setPointerCapture(event.pointerId);
         if (viewer && viewerDrag.current) {
           const delta = {
             x: event.clientX - viewerDrag.current.pointer.x,

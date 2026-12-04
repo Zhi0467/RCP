@@ -10,7 +10,7 @@ import {
 } from "./chatResources";
 import { MAIN_GRAPH, sameGraphTarget } from "../core/graphTarget";
 import type { GraphTargetRef } from "../core/types";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ApiError, markChatRead } from "../core/api";
 import { chatSummariesForTarget, mergeChatSummaryPage } from "./chatApi";
 import {
@@ -380,12 +380,15 @@ export function useChatState({
   const refreshChatReads = useCallback(async () => {
     if (projectId) store.invalidate(resourceKeyId(chatsResourceKey(projectId)));
   }, [store, projectId]);
+  const refusedReads = useRef(new Set<string>());
   const markVisibleChatRead = useCallback(
     (tasks: AgentTask[], visibleChatId: string | null) => {
       if (!projectId || !visibleChatId || !chatReads) return;
       const readThrough = chatReadThrough(tasks, chatReads, visibleChatId);
       const marker = chatReads.reads[visibleChatId] ?? chatReads.baseline;
       if (!readThrough || Date.parse(readThrough) <= Date.parse(marker)) return;
+      const attempt = `${visibleChatId} ${readThrough}`;
+      if (refusedReads.current.has(attempt)) return;
       const id = resourceKeyId(chatsResourceKey(projectId));
       const mutation = store.beginMutation(
         crypto.randomUUID(),
@@ -414,6 +417,7 @@ export function useChatState({
           mutation.settle(current ? new Map([[id, { ...current, reads }]]) : undefined);
         })
         .catch((error) => {
+          if (error instanceof ApiError && error.status < 500) refusedReads.current.add(attempt);
           mutation.fail();
           reportError(
             `Chat could not be marked read: ${error instanceof Error ? error.message : String(error)}`,

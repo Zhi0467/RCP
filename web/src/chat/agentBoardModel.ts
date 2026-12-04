@@ -1,17 +1,17 @@
 import type { ConversationAgentGroup } from "./chatWorkspace";
 
 /** The Agents board's columns. State columns follow the run; only Archived is a human choice. */
-export type AgentBoardColumn = "needs_you" | "working" | "done" | "archived";
+export type AgentBoardColumn = "needs_you" | "working" | "waiting" | "done" | "archived";
 export const AGENT_BOARD_COLUMNS: readonly AgentBoardColumn[] = [
   "needs_you",
   "working",
+  "waiting",
   "done",
   "archived",
 ];
 const ORDER_LIMIT = 500;
 
 export function agentBoardColumn(group: ConversationAgentGroup): AgentBoardColumn {
-  if (group === "working" || group === "waiting") return "working";
   return group;
 }
 

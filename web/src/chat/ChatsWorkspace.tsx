@@ -386,6 +386,7 @@ type BoardCard = AgentBoardCard & {
 const BOARD_LABELS: Record<AgentBoardColumn, string> = {
   needs_you: "Needs you",
   working: "Working",
+  waiting: "Waiting",
   done: "Done",
   archived: "Archived",
 };
@@ -515,7 +516,6 @@ export function ChatsWorkspace({
     query,
     filter === "all" ? display.pinned : [],
   );
-  // Filter counts ignore pins, so Working counts every working and waiting agent.
   const activeGroups = groupConversationAgents(
     filteredConversations.filter((conversation) => !archivedChatIds.has(conversation.chatId)),
     unreadChatIds,
@@ -537,10 +537,7 @@ export function ChatsWorkspace({
       : activeBranches;
   const pinnedChatIds = new Set(display.pinned);
   const visibleGroups = AGENT_LIST_SECTIONS.filter(
-    (group) =>
-      filter === "all" ||
-      showingArchived ||
-      (filter === "working" && (group === "working" || group === "waiting")),
+    (group) => filter === "all" || showingArchived || (filter === "working" && group === "working"),
   );
   const now = Date.now();
   const selected =
@@ -694,6 +691,7 @@ export function ChatsWorkspace({
         const columns: Record<AgentBoardColumn, BoardCard[]> = {
           needs_you: [],
           working: [],
+          waiting: [],
           done: [],
           archived: [],
         };
@@ -1092,10 +1090,7 @@ export function ChatsWorkspace({
                   ? archivedCount
                   : value === "all"
                     ? allCount
-                    : activeGroups.working.length +
-                      activeGroups.waiting.length +
-                      (ownThreadLive ? 1 : 0) +
-                      liveBranches.length;
+                    : activeGroups.working.length + (ownThreadLive ? 1 : 0) + liveBranches.length;
               return (
                 <button
                   type="button"

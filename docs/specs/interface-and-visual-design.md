@@ -395,7 +395,8 @@ tint, an accent edge, a bold title, and New. Opening the chat clears it.
 Retry or Resume remains visible. Working rows show phase and elapsed time.
 Search matches every word against loaded card and turn content.
 The filters are All and Working, plus Archived while any chat is archived.
-Working shows and counts both Working and Waiting.
+Working shows and counts only agents whose turn is running.
+A read mark the backend refuses is not retried for the same reply.
 
 Recovery uses the backend-labelled banner, except plain Retry is one icon action
 on the failed turn's error row. Only the latest eligible turn offers recovery.
@@ -407,7 +408,7 @@ Attention belongs to the orchestrator. Posting and ownership follow the API spec
 
 Entry reopens the chat left open in this project, else the member's own project
 thread; the board opens only when the member has none. A link that selects a chat
-opens it. The list's board button opens the board. The columns are Needs you, Working, Done, and Archived. Waiting cards sit in Working. Archived starts folded;
+opens it. The list's board button opens the board. The columns are Needs you, Working, Waiting, Done, and Archived. Archived starts folded;
 folding is per viewer.
 Cards show a logo or spinner, title, provider, model, effort, type, state, age,
 and offered recovery. Branch cards also show their source chat.

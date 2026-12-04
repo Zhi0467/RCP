@@ -1406,3 +1406,63 @@ test("clicking an artifact's name renames it in place at phone width", async () 
     await server.close();
   }
 });
+
+test("clicking the viewer's title renames the artifact", async () => {
+  const server = await createServer({
+    root: new URL("..", import.meta.url).pathname,
+    logLevel: "silent",
+    server: { host: "127.0.0.1", port: 0 },
+  });
+  let browser;
+  try {
+    await server.listen();
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const renames = [];
+    await page.route("**/api/projects/project/artifacts", (route) =>
+      route.fulfill({
+        json: [
+          {
+            id: "artifact:plot",
+            artifact_id: "plot",
+            name: "Saved plot",
+            kind: "artifact",
+            view: "html",
+            created_at: "2026-09-10T12:00:00Z",
+            available: true,
+            can_open: true,
+            can_download: true,
+            download_url: "/api/projects/project/artifacts/plot/download",
+            download_name: "plot.html",
+            viewer_url: "/viewer-shell/plot",
+            graph_branch_name: "main",
+          },
+        ],
+      }),
+    );
+    await page.route("**/api/projects/project/artifacts/plot/state", (route) =>
+      route.fulfill({ json: viewerState("plot") }),
+    );
+    await page.route("**/viewer-shell/*", (route) =>
+      route.fulfill({ contentType: "text/html", body: "<p>Artifact content</p>" }),
+    );
+    await page.route("**/api/projects/project/artifacts/plot", (route) => {
+      renames.push(route.request().postDataJSON());
+      return route.fulfill({ json: { artifact_id: "plot", name: "Plot fits" } });
+    });
+    await page.goto(
+      `http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/artifacts.html`,
+    );
+    await artifactsChanged(page, "listed");
+    await page.getByRole("link", { name: "Open Saved plot", exact: true }).click();
+    await page.locator(".artifact-viewer iframe").waitFor();
+    await page.locator(".artifact-viewer .artifact-name").click();
+    const field = page.getByRole("textbox", { name: "Artifact name" });
+    await field.fill("Plot fits");
+    await field.press("Enter");
+    assert.deepEqual(renames, [{ display_title: "Plot fits" }]);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});

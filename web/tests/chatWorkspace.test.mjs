@@ -710,7 +710,7 @@ test("the server's chat state groups a row, and an unread reply never moves it",
   assert.deepEqual(ids("needs_you"), ["card"]);
   assert.deepEqual(ids("working"), ["running"]);
   assert.equal(groups.waiting[1].status.unread, true);
-  assert.equal(agentBoardColumn("waiting"), "working");
+  assert.equal(agentBoardColumn("waiting"), "waiting");
   assert.equal(chatIndicator(conversations.slice(0, 3), unread), "unread");
 });
 
