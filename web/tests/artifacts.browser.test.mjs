@@ -1461,6 +1461,21 @@ test("clicking the viewer's title renames the artifact", async () => {
     await field.fill("Plot fits");
     await field.press("Enter");
     assert.deepEqual(renames, [{ display_title: "Plot fits" }]);
+    const viewer = page.locator(".artifact-viewer");
+    const before = await viewer.boundingBox();
+    const handle = await viewer.locator("[data-drag-handle]").first().boundingBox();
+    await viewer
+      .locator("[data-drag-handle]")
+      .first()
+      .dispatchEvent("pointerdown", {
+        pointerId: 7,
+        clientX: handle.x + 4,
+        clientY: handle.y + 4,
+        bubbles: true,
+      });
+    await page.mouse.move(before.x + 40, before.y + 40);
+    await page.mouse.move(before.x + 240, before.y + 200);
+    assert.deepEqual(await viewer.boundingBox(), before);
   } finally {
     await browser?.close();
     await server.close();

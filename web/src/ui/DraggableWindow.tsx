@@ -215,6 +215,11 @@ export function DraggableWindow({
         drag.current = { origin: position, pointer: { x: event.clientX, y: event.clientY } };
       }}
       onPointerMove={(event) => {
+        if (event.buttons === 0) {
+          viewerDrag.current = null;
+          drag.current = null;
+          return;
+        }
         const pressed = viewerDrag.current?.pointer ?? drag.current?.pointer;
         if (
           pressed &&
