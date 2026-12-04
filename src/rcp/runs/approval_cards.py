@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
-from typing import Any, Literal, get_args, get_origin
+from typing import Any, Literal, NamedTuple, get_args, get_origin
 
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel
@@ -32,7 +32,8 @@ from rcp.runs.shared import turn_first_attempt
 from rcp.runs.work_episode_controls import sha256_uuid4
 from rcp.service import ProjectService
 from rcp.storage import AgentTaskRecord, AppStore
-from rcp.storage.agent_threads import AgentThreadRecord, bound_thread
+from rcp.storage.agent_threads import AgentThreadRecord, bound_thread, thread_binds_task
+from rcp.storage.chat_names import chat_titles
 from rcp.storage.models import ProjectRecord
 from rcp.storage.question_models import QuestionOrigin, QuestionRecord
 from rcp.transport.state import StateUnavailable
@@ -45,17 +46,43 @@ PLAN_CARD_KINDS = frozenset({"experiment_start", "auto_research"})
 
 
 class ProposalCardView(BaseModel):
-    """A pending Proposal a turn of a chat raised, drawn live in that chat."""
+    """A pending Proposal, drawn live in the chat whose turn raised it and in the Inbox."""
 
     project_id: str
     project_name: str
-    thread_id: str
+    thread_id: str | None
+    chat_title: str | None = None
+    parked: bool
     turn_id: str
     turn_created_at: str
     proposal: dict[str, Any]
     stale: bool
     refreshable: bool
     changes: list[ProposalActionLine]
+
+
+class RaisedProposal(NamedTuple):
+    """A pending main Proposal, the task that filed it, and the chat that task is a turn of."""
+
+    proposal: Proposal
+    task: AgentTaskRecord | None
+    chat_id: str | None
+    parked: bool
+
+
+def raising_chat(store: AppStore, project_id: str, task: AgentTaskRecord) -> str | None:
+    """The chat `task` is a turn of: a node or project chat turn of this project, bound to
+    its member thread when the chat is one. An Experiment a chat started carries its chat id
+    but is no turn of it."""
+    chat_id = task.request.get("chat_id")
+    if (
+        task.project_id != project_id
+        or task.kind not in {"node_chat", "project_chat"}
+        or not isinstance(chat_id, str)
+    ):
+        return None
+    thread = store.agent_thread(chat_id)
+    return chat_id if thread is None or thread_binds_task(thread, task, store.space_id) else None
 
 
 def raising_turn(
@@ -68,75 +95,111 @@ def raising_turn(
     return (task, thread) if task is not None and thread is not None else None
 
 
+def raised_proposals(
+    store: AppStore, project: ProjectRecord, state: GraphState
+) -> list[RaisedProposal]:
+    """Every pending Proposal on main, with its raising chat, if any, and its park mark.
+
+    Reads state's pending set directly and the filing tasks in one batch, so a polled
+    chat list pays for neither attention nor a read per Proposal.
+    """
+    parked = store.parked_proposal_ids(project.project_id)
+    pending = sorted(
+        (proposal for proposal in state.proposals.values() if proposal.status == "pending"),
+        key=lambda proposal: proposal.id,
+    )
+    tasks = {
+        operation_id: task
+        for operation_id, task in store.agent_tasks_by_ids(
+            proposal.created_by_operation_id
+            for proposal in pending
+            if proposal.created_by_operation_id
+        ).items()
+        if task.project_id == project.project_id
+    }
+    chats = {
+        operation_id: raising_chat(store, project.project_id, task)
+        for operation_id, task in tasks.items()
+    }
+    return [
+        RaisedProposal(
+            proposal,
+            tasks.get(proposal.created_by_operation_id or ""),
+            chats.get(proposal.created_by_operation_id or ""),
+            proposal.id in parked,
+        )
+        for proposal in pending
+    ]
+
+
 def proposal_cards(
     store: AppStore, project: ProjectRecord, state: GraphState, threads: list[AgentThreadRecord]
 ) -> list[ProposalCardView]:
     """Cards for the pending Proposals that turns of `threads` raised; writes nothing."""
     wanted = {thread.thread_id for thread in threads}
-
-    def raiser(task: AgentTaskRecord) -> str | None:
-        thread = bound_thread(store, task)
-        return thread.thread_id if thread is not None and thread.thread_id in wanted else None
-
-    return _raised_cards(store, project, state, raiser)
+    return _cards(store, project, state, lambda chat_id: chat_id in wanted)
 
 
 def chat_proposal_cards(
     store: AppStore, project: ProjectRecord, state: GraphState, chat_id: str
 ) -> list[ProposalCardView]:
-    """Cards for the pending Proposals that this chat's own turns raised, stale ones too,
-    exactly as the Inbox lists them; writes nothing."""
-    return _raised_cards(
-        store,
-        project,
-        state,
-        lambda task: chat_id if task.request.get("chat_id") == chat_id else None,
-    )
+    """Cards for the pending Proposals that this chat's own turns raised, stale and parked
+    ones too, exactly as the Inbox lists them; writes nothing."""
+    return _cards(store, project, state, lambda raiser: raiser == chat_id)
+
+
+def project_proposal_cards(
+    store: AppStore, project: ProjectRecord, state: GraphState, viewer_id: str
+) -> list[ProposalCardView]:
+    """Every pending Proposal on main, raised by any chat or none, each naming its chat's
+    title when the viewer can open that chat; writes nothing."""
+    cards = _cards(store, project, state, lambda _chat_id: True)
+    raisers = [card.thread_id for card in cards if card.thread_id is not None]
+    with store.connection() as connection:
+        titles = chat_titles(connection, project.project_id, raisers)
+    return [
+        card.model_copy(update={"chat_title": titles.get(card.thread_id)})
+        if card.thread_id is not None
+        and store.private_chat_owner(card.thread_id) in {None, viewer_id}
+        else card
+        for card in cards
+    ]
 
 
 def chats_with_pending_proposals(
     store: AppStore, project: ProjectRecord, state: GraphState
 ) -> set[str]:
-    """The chats whose own turns raised a Proposal still pending, the same ones that draw a card."""
-    chats = set()
-    for proposal_id in project_graph_attention(state).pending_proposal_ids:
-        operation_id = state.proposals[proposal_id].created_by_operation_id
-        task = store.agent_task(operation_id) if operation_id else None
-        if (
-            task is not None
-            and task.project_id == project.project_id
-            and isinstance(chat_id := task.request.get("chat_id"), str)
-        ):
-            chats.add(chat_id)
-    return chats
+    """The chats whose own turns raised an unparked Proposal still pending, the ones whose
+    card counts in Needs you."""
+    return {
+        item.chat_id
+        for item in raised_proposals(store, project, state)
+        if item.chat_id is not None and not item.parked
+    }
 
 
-def _raised_cards(
+def _cards(
     store: AppStore,
     project: ProjectRecord,
     state: GraphState,
-    raiser: Callable[[AgentTaskRecord], str | None],
+    shown: Callable[[str | None], bool],
 ) -> list[ProposalCardView]:
     attention = project_graph_attention(state)
     cards = []
-    for proposal_id in attention.pending_proposal_ids:
-        proposal = state.proposals[proposal_id]
-        operation_id = proposal.created_by_operation_id
-        task = store.agent_task(operation_id) if operation_id else None
-        chat_id = (
-            raiser(task) if task is not None and task.project_id == project.project_id else None
-        )
-        if task is None or chat_id is None:
+    for item in raised_proposals(store, project, state):
+        if not shown(item.chat_id):
             continue
-        turn = turn_first_attempt(store, task)
+        proposal_id = item.proposal.id
+        turn = turn_first_attempt(store, item.task) if item.task is not None else None
         cards.append(
             ProposalCardView(
                 project_id=project.project_id,
                 project_name=project.name,
-                thread_id=chat_id,
-                turn_id=turn.operation_id,
-                turn_created_at=turn.created_at,
-                proposal=proposal.model_dump(mode="json"),
+                thread_id=item.chat_id,
+                parked=item.parked,
+                turn_id=turn.operation_id if turn is not None else "",
+                turn_created_at=turn.created_at if turn is not None else "",
+                proposal=item.proposal.model_dump(mode="json"),
                 stale=proposal_id in attention.stale_proposal_ids,
                 refreshable=proposal_id in attention.refreshable_proposal_ids,
                 changes=attention.proposal_actions.get(proposal_id, []),

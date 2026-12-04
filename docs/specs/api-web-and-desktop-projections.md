@@ -2624,7 +2624,7 @@ thread; every other thread of the place is a branch), `project_id`, `project_nam
 thread comes first, then project threads by latest activity. `live_state` is idle, queued, running,
 paused (also an interrupted turn), `failed` (the latest turn failed and no retry or resume of it started)
 or `needs_you` (one of the thread's own questions or cards is open, including a
-Space thread's approval card). `chat_state` is the thread's one
+Space thread's approval card, or its turns raised an unparked pending Proposal). `chat_state` is the thread's one
 [chat state](interface-and-visual-design.md), also served as `chat_state` on each
 `GET /api/projects/{project_id}/chats` summary (null for an Auto-research
 orchestrator); a closed thread is done. Its waiting counts every live watcher of
@@ -2654,11 +2654,11 @@ forks and archives, so the view shows those controls without a flag.
 projects: not closed, not archived, and never ensured by this read. A named
 thread must be the member's own; a named Space thread returns only the cards it
 asked, while open and unarchived.
-`proposal_cards` are `ProposalCardView`s (project, thread, the raising turn's
-first attempt and its creation time, the Proposal, `stale`, `refreshable`, and
-attention's change lines), newest turn first. `asked_cards` are the threads' pending card
-questions the member can answer, including claimed ones, with `project_name`,
-newest first. The member-wide read's `asked_cards` also include the cards the
+`proposal_cards` are `ProposalCardView`s (project, raising thread, `chat_title`,
+`parked`, the raising turn's first attempt and its creation time, the Proposal,
+`stale`, `refreshable`, and attention's change lines), newest turn first.
+`asked_cards` are the threads' pending card questions the member can answer,
+including claimed and parked ones, with `project_name`, newest first. The member-wide read's `asked_cards` also include the cards the
 member's open default Space thread asked; a Space branch's cards never relay. State comes from each project's local display snapshot, so no
 remote read happens. A member-wide read skips and logs a project whose state
 cannot be read; for a named thread that failure is 503.
@@ -2674,6 +2674,25 @@ threads have no relayed questions. These are pending questions with no card that
 or the chat or thread title, null when the chat has none) and
 `answer_continues` computed as the episode question list computes it.
 Answers use `POST /api/projects/{project_id}/questions/{question_id}/answer`.
+
+`GET /api/projects/{project_id}/cards` returns `ProjectCardList`
+`{proposal_cards, asked_cards, questions}`, the Inbox's cards and the union of the
+member's docks for the project. `proposal_cards` lists every pending main
+Proposal; `thread_id` is null when no member chat raised it, and `chat_title` is
+set only for a chat the member can open. A Proposal filed by no task has empty
+`turn_id` and `turn_created_at`. `asked_cards` are the card questions the member
+can answer from every project chat that can still take a turn, and from their
+default Space thread when the card acts on this project, each with `chat_title`.
+`questions` are the project's relayed questions for the member, as above. Each
+list is newest first, parked rows included. Proposal cards are empty when the
+project state cannot be read.
+
+`POST /api/projects/{project_id}/proposals/{proposal_id}/park` takes
+`{"parked": bool}` and returns `{"parked": bool}` under project write admission
+for a patch-capable member. Parking a Proposal that is not pending on main returns
+409 `proposal_not_pending`; unparking always succeeds. A park or unpark moves the
+project's `chats`, `questions` and `digest` versions and both member watermark
+versions (`agent_threads`, `agent_cards`).
 
 A named thread's `asked_cards`, `questions` and `episodes` come from `chat_dock`
 in [`api/agent_threads.py`](../../src/rcp/api/agent_threads.py), which

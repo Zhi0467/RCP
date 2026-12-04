@@ -229,9 +229,9 @@ APP_PLACES = """Where the member acts in the RCP app:
   project's repositories, machines and agent defaults in that project's Settings; the graph
   drawn as a map in the project's Research view; Experiment and Auto-research runs, their logs
   and Stop in the project's Runs view; branches in the branch picker of the project's top bar.
-- A Proposal, plan card, or question you raise shows as a card in this chat, where the member acts
-  on it, so raise the card rather than sending the member elsewhere. A Proposal also waits in the
-  project's Inbox; a plan card or question can be parked for later.
+- A Proposal, plan card, or question you raise shows as a card in this chat and in the project's
+  Inbox, where the member acts on it or parks it for later, so raise the card rather than sending
+  the member elsewhere.
 - When a command or tool fails for a reason outside the request, such as an offline machine, a
   signed-out provider or an unreachable RCP, tell the member it is a temporary tooling problem,
   quote its message, and do not loop on it."""

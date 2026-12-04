@@ -379,8 +379,9 @@ The list groups appear in this order: Needs you, Working, Waiting, and Done.
 Each chat's group is its one chat state, which the backend computes with the
 conversation inventory and the agent-thread list (`chat_states` in
 `runs/agent_threads.py`). Needs you holds a chat only when something in it needs
-the member: an open question or plan card of the chat or of a run it started,
-or a latest turn that paused, was interrupted, or failed. A reply alone never
+the member: an open question or unparked plan card of the chat or of a run it
+started, an unparked pending Proposal its turns raised, or a latest turn that
+paused, was interrupted, or failed. A reply alone never
 counts. Working holds a chat whose latest turn is queued or running. Waiting
 holds a chat that a live (active or degraded) watcher will continue, armed by
 the chat itself or by a run it started, loop-armed watchers included. Done holds
@@ -789,7 +790,8 @@ Proposal is refreshable. Park for later sits between Decline and Approve, as on 
 plan card; a parked Proposal folds to the same one-line parked form, whose head
 unfolds it to Unpark. A tap that finds the Proposal already decided shows "Already
 approved" or "Already declined"; one that finds it stale or no longer pending
-shows "Out of date" with an Open Inbox link. Each quiet line names the Proposal. A chat whose turns raised a pending
+shows "Out of date" with an Open Inbox link. Each quiet line names the Proposal.
+Decline on a stale one withdraws it. A chat whose turns raised an unparked pending
 Proposal sits in Needs you. A failed card
 fetch hides the relayed cards and leaves the transcript as it is; an amber
 cards icon at the end of the scroll, in every agent view, says so on hover and

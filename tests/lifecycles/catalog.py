@@ -1231,6 +1231,8 @@ NOT_LIFECYCLE: dict[str, str] = {
     "resource_deadlines": "resource expiry index",
     "resource_versions": "change counters",
     "resource_watermark_epoch": "singleton counter",
+    "proposal_parks": "per-project park marks, deleted with their project",
+    "proposal_refresh_baselines": "per-project stale Proposals that predate auto-refresh",
     "share_links": "write-once token rows, deleted with their project",
     "space_identity": "singleton space identity",
     "space_machines": "machine configuration rows",

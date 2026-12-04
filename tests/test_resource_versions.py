@@ -234,6 +234,7 @@ _EXEMPT_TABLES = {
     "chat_forks": "immutable origin",
     "artifact_aliases": "written only by the chain-report migration; reads resolve through it",
     "share_links": "write-once token; no view lists or polls it",
+    "proposal_refresh_baselines": "auto-refresh bookkeeping; no view reads it",
     "notification_episode_observations": "delivery",
     "notification_graph_markers": "delivery",
     "notification_outbox": "delivery",
@@ -328,6 +329,7 @@ def test_current_schema_classifies_every_table_and_installs_all_owner_triggers(t
             "paper_publication",
             "paper_state",
             "watcher_checks",
+            "proposal_parks",
         }
     )
     store = AppStore(tmp_path / "store.db")

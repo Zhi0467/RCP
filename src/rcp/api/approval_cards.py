@@ -706,8 +706,8 @@ def decide_proposal(
     decision: Literal["approved", "rejected"],
     branch_id: str | None = None,
 ) -> dict[str, Any]:
-    """Decide one pending, fresh Proposal of main or `branch_id` as the member, at the
-    revision it was read.
+    """Decide one pending Proposal of main or `branch_id` as the member, at the revision
+    it was read. Approval needs it fresh; a stale one can still be rejected.
 
     Authority is the patch-capable member, project membership and write admission,
     the same as an Inbox decision. A Proposal's content never changes under its id
@@ -766,8 +766,8 @@ def _sync_while_decidable(
 
 def _decidable_revision(service: ProjectService, action: ProposalAction) -> int:
     """The revision a card decision appends at, once the Proposal is pending and fresh
-    there. A decided or withdrawn one answers `proposal_decided` with its status; a
-    pending, stale one `proposal_stale`."""
+    there, or only pending for a rejection. A decided or withdrawn one answers
+    `proposal_decided` with its status; approving a pending, stale one `proposal_stale`."""
     try:
         graph = action_graph(service, action)
         state = graph.history.state()
@@ -780,7 +780,7 @@ def _decidable_revision(service: ProjectService, action: ProposalAction) -> int:
         raise _NotNow(404, "Proposal not found")
     if proposal.status != "pending":
         raise _NotNow(409, {"code": "proposal_decided", "status": proposal.status})
-    if proposal_is_stale(state, proposal):
+    if action.decision == "approved" and proposal_is_stale(state, proposal):
         raise _NotNow(409, {"code": "proposal_stale"})
     return state.revision
 
