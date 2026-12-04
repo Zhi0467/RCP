@@ -19,6 +19,7 @@ const { EpisodePlanCardView: ExperimentPlanCardView } = await server.ssrLoadModu
 const { approvalCardTitle } = await server.ssrLoadModule("/src/agents/agentThreadModel.ts");
 const { ApiError } = await server.ssrLoadModule("/src/core/api.ts");
 const taskCards = await server.ssrLoadModule("/src/agents/taskCardModel.ts");
+const { needsYouCardCount } = await server.ssrLoadModule("/src/agents/useAgentCards.ts");
 const { hasStagedHumanDraft, persistProjectHumanDraft } = await server.ssrLoadModule(
   "/src/graph/projectSession.ts",
 );
@@ -233,9 +234,24 @@ test("the pane lists runs by their published section and parked plans and Propos
     content.parked.map((item) =>
       item.kind === "plan" ? item.question.question_id : item.view.proposal.id,
     ),
-    ["new", "p-parked", "old"],
+    ["p-stale", "new", "p-parked", "old"],
   );
-  assert.equal(taskCards.agentPaneCount(content), 6);
+  assert.equal(taskCards.agentPaneCount(content), 7);
+});
+
+test("the Needs you count takes every open card kind and leaves parked ones out", () => {
+  const parkedPlan = question({ question_id: "p", card: card({ state: "parked" }) });
+  const count = needsYouCardCount({
+    proposals: [
+      proposalView("open"),
+      proposalView("stale", { stale: true }),
+      proposalView("parked", { parked: true, stale: true }),
+    ],
+    asked: [question({ question_id: "asked" })],
+    plans: [question({ question_id: "plan" }), parkedPlan],
+    questions: [{ question_id: "relayed", state: "parked" }],
+  });
+  assert.equal(count, 5);
 });
 
 test("a node edit Syncs from the draft's revision and a moved node is a conflict", async () => {

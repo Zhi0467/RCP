@@ -448,7 +448,9 @@ smoothly to the bottom, instantly under reduced motion, and the chat follows new
 content again from the click, even while the scroll is still moving.
 While an open card that needs the member (not parked, not settled) sits outside
 the visible transcript, a pill at the transcript's bottom right, above the
-composer, shows an inbox icon and the count of open cards. It fades in and out
+composer, shows an inbox icon and the count of open cards. Every card labelled
+Needs you counts, and no other. It hides while the agent pane covers the
+transcript. It fades in and out
 and names itself only on hover. Clicking it scrolls to the nearest open card
 above the view, else the nearest below, smoothly or instantly under reduced
 motion, and focuses it. It hides once every open card is in view.
@@ -788,7 +790,8 @@ reads, so the two never diverge. A stale one keeps its title, marks itself
 "Out of date", also at phone width, and trades Approve for Refresh when the
 Proposal is refreshable. Park for later sits between Decline and Approve, as on a
 plan card; a parked Proposal folds to the same one-line parked form, whose head
-unfolds it to Unpark. A tap that finds the Proposal already decided shows "Already
+unfolds it to Unpark. A parked Proposal that goes stale keeps that parked form and
+leaves the pill's count; after Unpark it is a stale card with Decline and Refresh. A tap that finds the Proposal already decided shows "Already
 approved" or "Already declined"; one that finds it stale or no longer pending
 shows "Out of date" with an Open Inbox link. Each quiet line names the Proposal.
 Decline on a stale one withdraws it. A chat whose turns raised an unparked pending

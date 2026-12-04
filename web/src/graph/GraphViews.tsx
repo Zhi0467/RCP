@@ -1911,6 +1911,8 @@ function formatEpisodeTimestamp(value: string): string {
 }
 
 interface AttentionOverviewProps {
+  /** The Needs you cards on main, the pending Proposals on a branch. */
+  cardCount: number;
   consolidationCount: number;
   proposals: Proposal[];
   decisions: GraphNode[];
@@ -1919,6 +1921,7 @@ interface AttentionOverviewProps {
 }
 
 export function AttentionOverview({
+  cardCount,
   consolidationCount,
   proposals,
   decisions,
@@ -1929,7 +1932,7 @@ export function AttentionOverview({
     <section className="view-panel">
       <ViewHeading
         title="Inbox"
-        aside={`${proposals.length + decisions.length + blockers.length + consolidationCount} open`}
+        aside={`${cardCount + decisions.length + blockers.length + consolidationCount} open`}
       />
       <div className="attention-overview-grid">
         <OverviewCard label="Pending proposals" value={proposals.length} />

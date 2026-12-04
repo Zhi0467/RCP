@@ -379,7 +379,7 @@ import { voiceTerminalToolDefinitions } from "./voice/voiceTerminal";
 import { openTerminalSocket } from "./terminals/terminalSocket";
 import { useVoiceAgent, type VoicePageState } from "./voice/useVoiceAgent";
 import { useAgentThreads } from "./agents/useAgentThreads";
-import { useAgentCards } from "./agents/useAgentCards";
+import { needsYouCardCount, useAgentCards } from "./agents/useAgentCards";
 import { useEpisodeActions } from "./experiments/episodeActions";
 import { VoicePanel } from "./voice/VoicePanel";
 
@@ -2931,12 +2931,13 @@ function MemberApp({
     projectId && graphTarget.kind === "main" ? { inboxProjectId: projectId } : null,
     String(graph.revision),
   );
-  const parkedProposalIds = new Set(
-    inboxCards.proposals.flatMap((view) => (view.parked ? [view.proposal.id] : [])),
+  const listedProposalIds = new Set(
+    inboxCards.proposals.flatMap((view) => (view.parked ? [] : [view.proposal.id])),
   );
-  const neededProposals = pendingProposals.filter(
-    (proposal) => !parkedProposalIds.has(proposal.id),
-  );
+  const neededProposals =
+    graphTarget.kind === "main"
+      ? pendingProposals.filter((proposal) => listedProposalIds.has(proposal.id))
+      : pendingProposals;
   const attentionDecisions = useMemo(
     () =>
       decisionsAwaitingChoice(
@@ -4808,8 +4809,10 @@ function MemberApp({
   );
   const consolidationCount =
     consolidationAttentionCount(openConsolidation, needsConsolidationRenewal) + flagRows.length;
+  const cardCount =
+    graphTarget.kind === "main" ? needsYouCardCount(inboxCards) : neededProposals.length;
   const attentionCount =
-    neededProposals.length + attentionDecisions.length + openBlockers.length + consolidationCount;
+    cardCount + attentionDecisions.length + openBlockers.length + consolidationCount;
   const showTrustFilter = view === "scientific" || view === "dag";
   const replayWarning = projectGraphMutationFailureLabel(project);
   const selectedExperimentExecution = projectExperimentExecution(
@@ -5533,6 +5536,7 @@ function MemberApp({
                 <div className="attention-page">
                   <div className="attention-main">
                     <AttentionOverview
+                      cardCount={cardCount}
                       proposals={neededProposals}
                       decisions={attentionDecisions}
                       blockers={openBlockers}

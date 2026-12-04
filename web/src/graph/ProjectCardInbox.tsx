@@ -1,15 +1,16 @@
 import { ChevronDown, MessageSquare } from "lucide-react";
 import { useState, type MouseEvent, type ReactNode } from "react";
 import {
+  AgentCardsUnavailable,
   askedChatCard,
   ChatCardView,
   proposalChatCard,
   relayedChatCards,
   type ChatCard,
 } from "../agents/ApprovalCardStack";
-import type { useAgentCards } from "../agents/useAgentCards";
+import { needsYouCardCount, type useAgentCards } from "../agents/useAgentCards";
 import { EpisodePlanDraftProvider } from "../agents/EpisodePlanCard";
-import { isParkedPlan } from "../agents/taskCardModel";
+import { isParkedPlan } from "../agents/planCards";
 import { TaskCard } from "../agents/TaskCard";
 import { QuestionCard } from "../chat/QuestionCard";
 import { MAIN_GRAPH, projectViewHash } from "../core/graphTarget";
@@ -60,7 +61,8 @@ function inboxItems(cards: InboxCards): InboxItem[] {
             : null,
     })),
   ];
-  return items.sort((a, b) => Date.parse(b.card.at) - Date.parse(a.card.at));
+  const time = (item: InboxItem) => Date.parse(item.card.at) || 0;
+  return items.sort((a, b) => time(b) - time(a));
 }
 
 function ChatSource({
@@ -140,6 +142,7 @@ export function ProjectCardInbox({
       )}
     </div>
   );
+  if (cards.unavailable) return <AgentCardsUnavailable />;
   if (items.length === 0) return null;
   return (
     <EpisodePlanDraftProvider questionIds={cards.plans.map((question) => question.question_id)}>
@@ -147,7 +150,7 @@ export function ProjectCardInbox({
         <section className="inbox-cards" aria-label="Needs you">
           <header className="rail-heading">
             <h2>Needs you</h2>
-            <span className="count-badge">{open.length}</span>
+            <span className="count-badge">{needsYouCardCount(cards)}</span>
           </header>
           {open.map(render)}
         </section>

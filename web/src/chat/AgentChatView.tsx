@@ -2279,7 +2279,9 @@ export function AgentChatView({
             {submitError}
           </div>
         )}
-        <OpenCardsPill linesRef={chatLinesRef} onJump={showCard} />
+        {!(paneOpen && !paneLayout.beside) && (
+          <OpenCardsPill linesRef={chatLinesRef} onJump={showCard} />
+        )}
       </AgentWindowLines>
       {queue && <ThreadQueue items={queue} onRemove={removeQueued} />}
       {isArchived ? (

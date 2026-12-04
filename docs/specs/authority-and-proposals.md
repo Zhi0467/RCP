@@ -336,8 +336,11 @@ Proposal fire as after any human Sync.
 `proposal_parks` row per project and Proposal, with who parked it and when; Unpark
 deletes it. The Proposal stays pending, so parking writes no Patch. A parked
 Proposal's card still shows, marked `parked`, but it leaves every Needs you count:
-its chat's state and the digest's Needs you lines. Only a pending main Proposal
-parks.
+its chat's state and the digest's Needs you lines. Parked wins over stale: a parked
+Proposal that goes stale stays parked everywhere and gets no automatic refresh
+until Unpark. Only a pending main Proposal parks. The sweep after each accepted
+main transition drops the rows of Proposals no longer pending, however they were
+decided.
 
 **A stale Proposal gets one automatic refresh turn.** When a pending, unparked
 Proposal a member chat raised is refreshable, RCP queues the refresh message the
@@ -349,7 +352,12 @@ It skips a chat that cannot take a turn, a member who left the project, and a ch
 whose turn is running; that turn's settlement sweeps again. The queue row's key
 names the Proposal and its `raised_rev`, so one filing gets at most one automatic
 turn across sweeps and restarts. A Proposal that goes stale again under the same
-filing keeps only the card's manual Refresh. The upgrade that adds this gives each
+filing keeps only the card's manual Refresh. A chat holds at most one unstarted
+automatic refresh turn, so a later stale Proposal there waits for the sweep after
+that turn, and takes at most `PROPOSAL_AUTO_REFRESH_MAX_PER_DAY` such turns in a
+rolling day; past that, its cards keep the manual Refresh. A queued refresh rechecks
+its Proposal when the queue would start it: one no longer pending, parked, refiled or
+no longer refreshable is dropped unstarted, and its key still blocks a requeue. The upgrade that adds this gives each
 existing project a baseline: its first sweep records the Proposals already stale
 then and never queues a turn for them, so an upgrade starts no burst of turns.
 

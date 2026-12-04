@@ -6,7 +6,9 @@ only its Needs you counts and its card's collapsed state read this table.
 
 from __future__ import annotations
 
+import json
 import sqlite3
+from collections.abc import Iterable
 
 from rcp.storage.mixin_base import StoreMixinBase
 from rcp.storage.resource_versions import install_project_versions
@@ -39,6 +41,15 @@ class ProposalParkStoreMixin(StoreMixinBase):
                     "DELETE FROM proposal_parks WHERE project_id=? AND proposal_id=?",
                     (project_id, proposal_id),
                 )
+
+    def forget_proposal_parks_except(self, project_id: str, pending: Iterable[str]) -> None:
+        """Drop the park marks of Proposals no longer pending, once they are decided."""
+        with self.connection() as connection:
+            connection.execute(
+                "DELETE FROM proposal_parks WHERE project_id=? "
+                "AND proposal_id NOT IN (SELECT value FROM json_each(?))",
+                (project_id, json.dumps(sorted(pending))),
+            )
 
     def parked_proposal_ids(self, project_id: str) -> frozenset[str]:
         with self.connection() as connection:

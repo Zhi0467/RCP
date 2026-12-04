@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { retryBackoffMs } from "../core/resourceStore";
 import type { AgentCardList, AgentQuestion, ProposalCardView } from "../core/types";
 import { readAgentCards, readChatCards, readProjectCards } from "./agentThreadsApi";
-import { isPlanCardQuestion } from "./planCards";
+import { isParkedPlan, isPlanCardQuestion } from "./planCards";
 import { useAgentCardsVersion } from "./useAgentThreads";
 
 export function proposalCardKey(view: ProposalCardView): string {
@@ -15,6 +15,21 @@ export function askedCardKey(question: AgentQuestion): string {
 
 export function questionCardKey(question: { question_id: string }): string {
   return `question:${question.question_id}`;
+}
+
+/** The length of the Inbox's Needs you list: its open cards of every kind, parked ones left out. */
+export function needsYouCardCount(cards: {
+  proposals: readonly ProposalCardView[];
+  asked: readonly AgentQuestion[];
+  plans: readonly AgentQuestion[];
+  questions: readonly unknown[];
+}): number {
+  return (
+    cards.proposals.filter((view) => !view.parked).length +
+    cards.asked.length +
+    cards.plans.filter((question) => !isParkedPlan(question)).length +
+    cards.questions.length
+  );
 }
 
 /** Whose cards a chat or a project's Inbox reads; null reads none. */
