@@ -50,6 +50,8 @@ import {
   planNodeDraftStale,
   planStartDecision,
   savePlanNodeEdit,
+  seenPlanNodeRev,
+  PLAN_CHANGED,
   tapPlanCard,
   type ExperimentStartAction,
   type PlanDecisionKind,
@@ -649,6 +651,21 @@ function ExperimentPlanCardView({
           return;
         }
         nodeRev = saved.nodeRev;
+      } catch (failure) {
+        setError(errorMessage(failure));
+        setBusy(null);
+        return;
+      }
+    } else {
+      try {
+        const seen = await seenPlanNodeRev(node, action.project_id, target, graph);
+        if (seen === null) {
+          onPlanChanged();
+          setError(PLAN_CHANGED);
+          setBusy(null);
+          return;
+        }
+        nodeRev = seen;
       } catch (failure) {
         setError(errorMessage(failure));
         setBusy(null);

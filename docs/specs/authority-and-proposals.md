@@ -563,7 +563,10 @@ Decision decided since the card was raised: deciding what blocked the run readie
 
 **Start** goes through the card's tap route with the human's own handoff (the
 action's `goal`, the text the run starts with), limit,
-profile and the node revision the card showed. Under the project lock, a moved
+profile and the node revision the card showed. Before sending, the card reads the
+node again: an unchanged title, design and done-when send the current revision, so a
+card whose graph copy lagged still starts; a changed plan refreshes the card instead.
+Under the project lock, a moved
 revision or changed governing links answer `plan_changed` and keep the card
 pending, as do a missing start (`experiment_start_required`) and a blank or
 oversized goal (`goal_invalid`). The card's limit is the run's: the node's

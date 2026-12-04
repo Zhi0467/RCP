@@ -587,3 +587,21 @@ test("plan cards start with Fast off, even when the card was stored with it on",
   assert.equal(auto.config.fast, false);
   assert.equal("fast" in model.autoResearchStartDecision(autoCard, auto).start, false);
 });
+
+test("Start names the current node revision unless the plan the member read moved", async () => {
+  const at = (rev, extra = {}) => ({
+    read: async () => ({
+      revision: 9,
+      nodes: { [node.id]: { ...node, updated_rev: rev, ...extra } },
+    }),
+  });
+  assert.equal(await model.seenPlanNodeRev(node, "p", { kind: "main" }, at(50)), 50);
+  assert.equal(
+    await model.seenPlanNodeRev(node, "p", { kind: "main" }, at(50, { design: "Rewritten" })),
+    null,
+  );
+  assert.equal(
+    await model.seenPlanNodeRev(node, "p", { kind: "main" }, { read: async () => ({ nodes: {} }) }),
+    null,
+  );
+});

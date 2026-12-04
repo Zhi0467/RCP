@@ -97,6 +97,23 @@ export function planNodeDraftStale(draft: PlanNodeDraft, node: GraphNode | null)
   );
 }
 
+/**
+ * The node revision a Start may name: the current one when the member saw the same
+ * title, design and done-when, or null when the plan itself moved under them.
+ */
+export async function seenPlanNodeRev(
+  shown: GraphNode,
+  projectId: string,
+  target: GraphTargetRef,
+  ports: PlanGraphPorts = PLAN_GRAPH,
+): Promise<number | null> {
+  const current = (await ports.read(projectId, target)).nodes[shown.id];
+  if (!current) return null;
+  const seen = (node: GraphNode) =>
+    JSON.stringify([node.title, node.design ?? "", node.completion_criteria ?? []]);
+  return seen(current) === seen(shown) ? current.updated_rev : null;
+}
+
 export interface PlanNodeSave {
   projectId: string;
   target: GraphTargetRef;
@@ -186,7 +203,7 @@ export type PlanResolve = (
   decision: ApprovalCardDecision,
 ) => Promise<ApprovalCardResult | ApprovalCardRevision>;
 
-const PLAN_CHANGED = "The plan changed since you opened it. Read it again, then Start.";
+export const PLAN_CHANGED = "The plan changed since you opened it. Read it again, then Start.";
 
 export type PlanTapOutcome =
   /** Settled, or taken by another tap whose outcome arrives with the refresh. */
