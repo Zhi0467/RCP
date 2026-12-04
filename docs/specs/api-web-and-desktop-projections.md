@@ -2033,6 +2033,10 @@ page navigation to a path the server does not serve redirects to the app. In the
 desktop app a link that names a new window opens the same way, because the shell
 plugin's own handler for such links fails without opening anything.
 
+A packaged launch has one 60-second deadline, from spawn to the backend's first
+healthy answer. That answer waits for app startup, which runs migrations after an
+update, so a separate shorter health wait would stop a healthy backend.
+
 A source-mode frontend rebuild preserves content-hashed assets from the prior
 build so an already-open window can keep lazy-loading its coherent bundle until
 the researcher reopens it. Packaging and server startup use a clean build. If a

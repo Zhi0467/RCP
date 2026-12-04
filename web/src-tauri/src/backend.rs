@@ -30,7 +30,6 @@ const DEFAULT_BACKEND_PORT: u16 = 8421;
 // Moves a test build off the released app's port. It needs its own
 // RCP_DATA_DIR too, because one process owns one data directory.
 const BACKEND_PORT_VARIABLE: &str = "RCP_PORT";
-const HEALTH_READY_TIMEOUT: Duration = Duration::from_secs(12);
 // The dev app runs the checkout backend with `--web-assets source`, and that mode
 // rebuilds the frontend unconditionally before the server reports its launch
 // result. A full `npm run build` takes far longer than a packaged backend's
@@ -748,7 +747,7 @@ async fn start(app: &AppHandle, force: bool) -> Result<StartedBackend, StartFail
         ));
     }
 
-    let health = match wait_for_health(&outcome).await {
+    let health = match wait_for_health(&outcome, launch_deadline).await {
         Ok(health) => health,
         Err(error) => {
             let child = UnconfirmedChild {
@@ -1125,7 +1124,10 @@ fn canonical_directory(path: &Path, label: &str) -> Result<PathBuf, String> {
     Ok(resolved)
 }
 
-async fn wait_for_health(outcome: &LaunchOutcome) -> Result<Health, String> {
+async fn wait_for_health(
+    outcome: &LaunchOutcome,
+    deadline: time::Instant,
+) -> Result<Health, String> {
     let expected = outcome
         .instance_id
         .as_deref()
@@ -1134,7 +1136,6 @@ async fn wait_for_health(outcome: &LaunchOutcome) -> Result<Health, String> {
         .timeout(Duration::from_secs(2))
         .build()
         .map_err(|error| format!("cannot build health client: {error}"))?;
-    let deadline = time::Instant::now() + HEALTH_READY_TIMEOUT;
     let mut last_error = "backend has not answered yet".to_string();
     while time::Instant::now() < deadline {
         match client
