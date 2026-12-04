@@ -288,7 +288,7 @@ class ApprovalCardStoreMixin(StoreMixinBase):
         operation_id: str | None = None,
         raised_kickoff_id: str | None = None,
         expected_sha256: str | None = None,
-        shelve: bool = False,
+        shelve: bool | None = None,
     ) -> str | None:
         """Rewrite one open card in place and return its hash, or None when the condition
         fails: the card is claimed or settled, or no longer carries `expected_sha256`.
@@ -296,7 +296,8 @@ class ApprovalCardStoreMixin(StoreMixinBase):
         An agent revision names its turn (`operation_id`), replaces the action, pins and
         question text, renews a pending card's expiry, and records that turn's raised
         receipt. A member revision names the hash its draft started from, keeps the stored
-        pins and the revising turn, and may park the card in the same transaction. A
+        pins and the revising turn, and may park the card (`shelve=True`) or unpark it
+        (`shelve=False`, which renews its expiry from now) in the same transaction. A
         changed card gets a new request id, so a Start never returns an episode started
         for the plan before the revision. It never takes the Start claim.
         """
@@ -349,10 +350,11 @@ class ApprovalCardStoreMixin(StoreMixinBase):
                     tier="diagnostic",
                     created_at=now,
                 )
-            if shelve and row["shelved_at"] is None:
+            if shelve is not None and (row["shelved_at"] is None) == shelve:
                 connection.execute(
-                    "UPDATE approval_cards SET shelved_at=? WHERE question_id=?",
-                    (now, question_id),
+                    "UPDATE approval_cards SET shelved_at=?,"
+                    "expires_at=coalesce(?,expires_at) WHERE question_id=?",
+                    (now if shelve else None, None if shelve else _expiry(now), question_id),
                 )
                 asked = connection.execute(
                     "SELECT * FROM questions WHERE question_id=?", (question_id,)

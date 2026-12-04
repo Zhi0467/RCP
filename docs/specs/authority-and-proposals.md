@@ -527,7 +527,8 @@ proposed it" compares against the turn that last revised a card, so recovery of
 an older request never overwrites a newer revision. Start runs from the revising
 turn, which supplies the truth scope and graph target the card shows.
 
-A member revision (**Save**, and the draft step of **Park for later**) uses the
+A member revision (**Save**, and the draft step of **Park for later** and
+**Unpark**) uses the
 same method with the hash the member's draft started from. It writes only the
 member's run fields into the action, keeps the stored pins and the revising
 turn, and, when those fields change the action, issues a new request id and
@@ -538,8 +539,11 @@ takes the Start claim, so crash recovery never sees it.
 **Park for later** sets `shelved_at` in that same transaction and appends an
 inactive attention event; it sends the agent nothing. A parked card never
 expires: the expiry sweep and the claim skip it, and only its thread closing
-settles it `expired`. Nothing un-parks a card; Start or Delete (decline) settles
-it. Attention and digest counts, the card lists, and `list_questions(open_only=True)`
+settles it `expired`. **Unpark**, on the parked card where Park for later was,
+clears `shelved_at` in the same transaction, renews the expiry to
+`APPROVAL_CARD_TTL_HOURS` from now, and appends an active attention event, so the
+card counts in Needs you again. Start or Delete (decline) settles a parked card.
+Attention and digest counts, the card lists, and `list_questions(open_only=True)`
 treat a parked card as inactive. The agent's question snapshot marks it
 `shelved: true` and sorts it after every other pending item, so a backlog of
 parked plans never crowds out a newer question. The state is named `shelved` in
