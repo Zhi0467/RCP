@@ -51,7 +51,7 @@ and its Sync, is out of reach here;
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -421,7 +421,6 @@ class Proposals:
         app = create_named_app(str(self.manifest_path), data_dir=root / "data")
         app.state.reconcile_question_answers = mock.Mock()
         app.state.background_tasks.store.now = clock.iso
-        app.state.background_tasks.schedule_deferred_pass = _run_now
         self.clock = clock
         return World(app, clock)
 
@@ -1072,8 +1071,3 @@ RULES = (
         allowed=lambda action: action.environment or action.name == RESTART,
     ),
 )
-
-
-def _run_now(key: str, delay: float, dispatch: Callable[[], object]) -> None:
-    """Explored worlds are never shut down, so a deferred pass runs inside its step."""
-    dispatch()
