@@ -1024,7 +1024,7 @@ def read_thread(
         )
     thread = owned_thread(store, thread_id, identity_access.acting_user(request).user_id)
     if thread.project_id:
-        mark_chat_read(
+        reads = mark_chat_read(
             thread.project_id,
             thread_id,
             body,
@@ -1032,7 +1032,11 @@ def read_thread(
             catalog=catalog,
             store=store,
             identity_access=identity_access,
+            branch_id=branch_id,
+            inventory=inventory,
         )
+        if inventory:
+            return reads
     else:
         store.mark_chat_read(
             thread_scope_id(store, thread), thread_id, thread.user_id, body.read_through

@@ -788,3 +788,23 @@ def test_private_parent_owns_send_back_and_its_wording(manifest, tmp_path):
             )
         ]
     assert titles and "Private rewording" not in titles
+
+
+def test_reading_my_private_project_thread_for_the_inventory_returns_read_markers(
+    manifest, tmp_path
+):
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    project_id = app.state.default_project_id
+    with signed_in_client(app) as client:
+        thread = next(
+            row
+            for row in client.get("/api/agent-threads").json()["threads"]
+            if row["project_id"] == project_id
+        )
+        read = client.post(
+            f"/api/agent-threads/{thread['thread_id']}/read?project_id={project_id}&inventory=true",
+            json={"read_through": app.state.background_tasks.store.now()},
+        )
+    assert read.status_code == 200, read.text
+    assert set(read.json()) == {"baseline", "reads", "latest_finished", "archived"}
+    assert thread["thread_id"] in read.json()["reads"]
