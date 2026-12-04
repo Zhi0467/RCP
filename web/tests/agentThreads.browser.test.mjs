@@ -3873,7 +3873,7 @@ test("open cards out of view show a counted pill that scrolls to the next one an
       if (width === 390) {
         const paneButton = thread.locator(".agent-pane-button");
         await paneButton.click();
-        await thread.locator(".open-cards-pill").waitFor({ state: "detached" });
+        await thread.locator(".open-cards-pill button").waitFor({ state: "hidden" });
         await paneButton.click();
         await pill.waitFor();
       }

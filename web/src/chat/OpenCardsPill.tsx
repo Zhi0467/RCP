@@ -30,9 +30,11 @@ export function nextOffscreenCard(
 export function OpenCardsPill({
   linesRef,
   onJump,
+  covered,
 }: {
   linesRef: RefObject<HTMLDivElement | null>;
   onJump: (card: HTMLElement) => void;
+  covered: boolean;
 }) {
   const [open, setOpen] = useState<HTMLElement[]>([]);
   const [hidden, setHidden] = useState<ReadonlySet<HTMLElement>>(() => new Set());
@@ -79,7 +81,7 @@ export function OpenCardsPill({
       visibility.disconnect();
     };
   }, [linesRef]);
-  const shown = open.some((card) => hidden.has(card));
+  const shown = !covered && open.some((card) => hidden.has(card));
   const jump = () => {
     const lines = linesRef.current;
     if (!lines) return;
@@ -91,11 +93,7 @@ export function OpenCardsPill({
     if (next) onJump(next);
   };
   return (
-    <div
-      className="open-cards-pill"
-      data-shown={shown || undefined}
-      data-reserve={open.length > 0 || undefined}
-    >
+    <div className="open-cards-pill" data-shown={shown || undefined}>
       <button
         type="button"
         className="button secondary"

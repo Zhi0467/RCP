@@ -1,7 +1,7 @@
 .open-cards-pill {
   --pill-size: 34px;
   bottom: 0;
-  height: 0;
+  height: calc(var(--pill-size) + 20px);
   opacity: 0;
   pointer-events: none;
   position: sticky;
@@ -12,9 +12,6 @@
     visibility 0s linear 150ms;
   visibility: hidden;
   z-index: 3;
-}
-.open-cards-pill[data-reserve] {
-  height: calc(var(--pill-size) + 20px);
 }
 .open-cards-pill[data-shown] {
   opacity: 1;
