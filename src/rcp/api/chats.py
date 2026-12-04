@@ -587,7 +587,7 @@ def chats(
         [
             (project_id, item.chat_id, item.kind)
             for item in page.items
-            if item.conversation_kind != "auto_research"
+            if item.orchestrator_episode_id != item.chat_id
         ],
         {(project_id, chat_id) for chat_id in proposing},
     )

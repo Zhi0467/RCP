@@ -111,6 +111,7 @@ from rcp.storage.models import (
     WatcherState,
 )
 from rcp.storage.projects import ProjectStoreMixin
+from rcp.storage.report_chains import _fold as fold_chain_report
 from rcp.storage.transfer import ProjectTransferStoreMixin
 from rcp.storage.watchers import WatcherStoreMixin, migrate_watcher_checks
 from tests.episode_report_helpers import stored_report
@@ -619,6 +620,7 @@ class Loop:
 
 _MIGRATIONS = (
     migrate_artifacts,
+    fold_chain_report,
     AppStoreBase._backfill_watcher_episode_lineage,
     AppStoreBase._derive_branch_episode_isolation,
     AppStoreBase._migrate_child_work_watchers,
@@ -649,6 +651,8 @@ _OTHER_MACHINES = {
     ),
     AgentTaskStoreMixin._reserve_merge_invocation: "branch merge, a catalog machine",
     ArtifactStoreMixin._remove_artifact: "artifact deletion, a catalog machine",
+    ArtifactStoreMixin.publish_artifact_version: "artifact publication, a catalog machine",
+    ArtifactStoreMixin.rename_artifact: "artifact rename, a catalog machine",
     AutoResearchStoreMixin.detach_auto_research_for_restore: "restore, a catalog machine",
     EpisodeStoreMixin.detach_episode_reports_for_restore: "restore, a catalog machine",
     EpisodeStoreMixin.detach_experiment_episodes_for_restore: "restore, a catalog machine",

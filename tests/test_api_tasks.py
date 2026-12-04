@@ -50,6 +50,7 @@ def test_remote_artifact_read_does_not_stall_health(
     descriptor = AgentArtifactResponse(
         artifact_id="a" * 24,
         name="plot.png",
+        display_name="plot.png",
         media_type="image/png",
         view="image",
         available=True,

@@ -74,6 +74,7 @@ PROJECT_LINKED_TABLES = {
     "agent_usage",
     "artifact_imports",
     "artifact_revision_candidates",
+    "artifact_aliases",
     "client_requests",
     "auto_research_apply_results",
     "auto_research_child_admissions",
