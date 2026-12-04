@@ -572,16 +572,6 @@ def chats(
             ChatSummary.model_validate(row) for row in store.chat_inventory(project_id)
         ],
     )
-    project = store.project(project_id)
-    try:
-        state = catalog.open_display(project_id).history.state()
-    except (StateUnavailable, ReplayHalted, OSError, KeyError):
-        state = None
-    proposing = (
-        set()
-        if project is None or state is None
-        else chats_with_pending_proposals(store, project, state)
-    )
     states = chat_states(
         store,
         [
@@ -589,7 +579,7 @@ def chats(
             for item in page.items
             if item.orchestrator_episode_id != item.chat_id
         ],
-        {(project_id, chat_id) for chat_id in proposing},
+        proposing_chats(store, catalog, [project_id]),
     )
     return page.model_copy(
         update={
@@ -599,6 +589,26 @@ def chats(
             ]
         }
     )
+
+
+def proposing_chats(
+    store: AppStore, catalog: ProjectCatalog, project_ids: Iterable[str]
+) -> set[tuple[str, str]]:
+    """The (project, chat) pairs whose turns raised an unparked pending Proposal, read from
+    each project's display snapshot; an unreadable project names none."""
+    pairs = set()
+    for project_id in sorted(set(project_ids)):
+        project = store.project(project_id)
+        if project is None:
+            continue
+        try:
+            state = catalog.open_display(project_id).history.state()
+        except (StateUnavailable, ReplayHalted, OSError, KeyError):
+            continue
+        pairs |= {
+            (project_id, chat_id) for chat_id in chats_with_pending_proposals(store, project, state)
+        }
+    return pairs
 
 
 def _with_received_mail(

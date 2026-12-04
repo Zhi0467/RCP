@@ -1580,9 +1580,9 @@ def test_declining_an_approve_card_rejects_or_says_why(questions_api, monkeypatc
     assert shown["card"]["result"] == {
         key: stored[key] for key in ("outcome", "rejected", "reason") if key in stored
     }
-    if before == "none":
+    if before in {"none", "stale"}:
         assert result["rejected"] is True
-        assert status == "rejected"
+        assert status == ("rejected" if before == "none" else "withdrawn")
         assert stored["rejected"] is True
         return
     if before == "inbox":

@@ -135,6 +135,7 @@ TRANSFER_EXCLUDED_PROJECT_TABLES = frozenset(
         "comment_posts",
         "comment_mentions",
         "share_links",
+        "proposal_parks",
         "evidence_flags",
         "evidence_flag_carries",
         "evidence_flag_command_receipts",

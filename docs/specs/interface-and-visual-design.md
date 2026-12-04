@@ -379,8 +379,9 @@ The list groups appear in this order: Needs you, Working, Waiting, and Done.
 Each chat's group is its one chat state, which the backend computes with the
 conversation inventory and the agent-thread list (`chat_states` in
 `runs/agent_threads.py`). Needs you holds a chat only when something in it needs
-the member: an open question or plan card of the chat or of a run it started,
-or a latest turn that paused, was interrupted, or failed. A reply alone never
+the member: an open question or unparked plan card of the chat or of a run it
+started, an unparked pending Proposal its turns raised, or a latest turn that
+paused, was interrupted, or failed. A reply alone never
 counts. Working holds a chat whose latest turn is queued or running. Waiting
 holds a chat that a live (active or degraded) watcher will continue, armed by
 the chat itself or by a run it started, loop-armed watchers included. Done holds
@@ -776,13 +777,12 @@ A tap that decides a Proposal card or a card the chat does not own removes it at
 once, and a later read that still lists it does not bring it back. A refused
 tap keeps the card with its reason. The turn keeps its "sent to Inbox" chip, which
 opens the Inbox. Any chat, shared, node, Experiment or private, draws a card for
-each pending Proposal its own turns raised, from the same pending list the Inbox
-reads, so the two never diverge. A stale one shows "Out of date" with the
+each pending Proposal its own turns raised, parked ones collapsed, from the same
+list the Inbox reads, so the two never diverge. A stale one shows "Out of date" with the
 Inbox's Refresh when the Proposal is refreshable and an Open Inbox link, where
 Reject withdraws it. A tap that finds the Proposal already decided shows "Already
 approved" or "Already declined"; one that finds it stale or no longer pending
-shows "Out of date" with an Open Inbox link. A chat whose turns raised a pending
-Proposal sits in Needs you. A failed card
+shows "Out of date" with an Open Inbox link. A failed card
 fetch hides the relayed cards and leaves the transcript as it is; an amber
 cards icon at the end of the scroll, in every agent view, says so on hover and
 leaves at the next good read. In the Space thread, relayed Proposal, asked and

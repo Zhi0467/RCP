@@ -204,9 +204,10 @@ def _card_projects(connection: sqlite3.Connection, user_id: str) -> list[str]:
 def _agent_cards_counters(connection: sqlite3.Connection, user_id: str) -> list[object]:
     """What the dock and the Running list read, without another member's private work.
 
-    The member's own thread rail, each member project's episode and watcher counters, and
-    the open questions the member can see. The project `questions` counter also moves on
-    another member's private-thread question, so the visible open set is read instead.
+    The member's own thread rail, each member project's episode and watcher counters and
+    park marks, and the open questions the member can see. The project `questions` counter
+    also moves on another member's private-thread question, so the visible open set is read
+    instead.
     """
     rail = connection.execute(
         "SELECT generation FROM resource_versions "
@@ -239,6 +240,7 @@ def _agent_cards_counters(connection: sqlite3.Connection, user_id: str) -> list[
     return [
         rail[0] if rail else 0,
         [list(row) for row in generations],
+        _proposal_parks(connection, user_id),
         [
             [
                 project_id,
@@ -250,6 +252,19 @@ def _agent_cards_counters(connection: sqlite3.Connection, user_id: str) -> list[
             ]
             for project_id, question_id, withdrawn, owner_kind, owner_id, held_at in questions
         ],
+    ]
+
+
+def _proposal_parks(connection: sqlite3.Connection, user_id: str) -> list[list[str]]:
+    """The member projects' park marks, which move chat states and cards without a graph write."""
+    return [
+        list(row)
+        for row in connection.execute(
+            "SELECT park.project_id, park.proposal_id FROM proposal_parks AS park "
+            "JOIN project_members AS member ON member.project_id = park.project_id "
+            "WHERE member.user_id = ? ORDER BY park.project_id, park.proposal_id",
+            (user_id,),
+        )
     ]
 
 
@@ -323,7 +338,13 @@ def resource_watermarks(
             agent_threads = AgentThreadsVersion(
                 version=hashlib.sha256(
                     json.dumps(
-                        [epoch, member.user_id, "agent_threads", counter[0] if counter else 0]
+                        [
+                            epoch,
+                            member.user_id,
+                            "agent_threads",
+                            counter[0] if counter else 0,
+                            _proposal_parks(connection, member.user_id),
+                        ]
                     ).encode()
                 ).hexdigest()
             )

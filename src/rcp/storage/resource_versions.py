@@ -150,6 +150,13 @@ def install_agent_thread_version(
     )
 
 
+def install_project_versions(
+    connection: sqlite3.Connection, table: str, resources: tuple[str, ...]
+) -> None:
+    """Invalidate these resources of the row's own project."""
+    _install(connection, table, [_bump("ROW.project_id", resource) for resource in resources])
+
+
 def install_project_question_version(
     connection: sqlite3.Connection, table: str, scope: str
 ) -> None:

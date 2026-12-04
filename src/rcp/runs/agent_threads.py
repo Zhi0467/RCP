@@ -45,14 +45,24 @@ def thread_scope_id(store: AppStore, thread: AgentThreadRecord) -> str:
     return thread.project_id or store.space_id
 
 
-def thread_projection(store: AppStore, thread: AgentThreadRecord) -> dict[str, object]:
-    return thread_projections(store, [thread])[0]
+def thread_projection(
+    store: AppStore,
+    thread: AgentThreadRecord,
+    proposing: AbstractSet[tuple[str, str]] = frozenset(),
+) -> dict[str, object]:
+    return thread_projections(store, [thread], proposing)[0]
 
 
 def thread_projections(
-    store: AppStore, threads: Sequence[AgentThreadRecord]
+    store: AppStore,
+    threads: Sequence[AgentThreadRecord],
+    proposing: AbstractSet[tuple[str, str]] = frozenset(),
 ) -> list[dict[str, object]]:
-    """Each thread's list row; a fixed number of reads whatever the thread count."""
+    """Each thread's list row; a fixed number of reads whatever the thread count.
+
+    `proposing` names the (scope, chat id) pairs whose turns raised an unparked pending
+    Proposal, as `chat_states` takes them; they need the member like an open question.
+    """
     if not threads:
         return []
     space_id = store.space_id
@@ -98,7 +108,7 @@ def thread_projections(
                 thread_ids,
             )
         }
-        states = _chat_states(store, connection, scopes, latest)
+        states = _chat_states(store, connection, scopes, latest, proposing)
         baseline = connection.execute(
             "SELECT completed_at FROM storage_schema_migrations "
             "WHERE migration_name = 'chat_reads_and_pins_v1'"
@@ -154,7 +164,7 @@ def thread_projections(
         state = "idle"
         if thread.closed_at:
             state = "closed"
-        elif (scope, thread_id) in open_questions:
+        elif (scope, thread_id) in open_questions or (scope, thread_id) in proposing:
             state = "needs_you"
         elif task["operation_id"] is not None:
             state = {

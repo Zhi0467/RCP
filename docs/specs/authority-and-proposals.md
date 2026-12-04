@@ -304,32 +304,52 @@ origin operation's thread; nothing new enters a Patch, so replay is unchanged.
 Protected acts wait for the member through a card: a derived Proposal card, an
 asked card, or an [episode plan card](#episode-plan-cards).
 
-**Proposal cards are derived, never stored.** Each pending Proposal on live main
-whose `created_by_operation_id` names a turn of the member's open project thread
-gets one card (`raising_turn` and `proposal_cards` in
-[`runs/approval_cards.py`](../../src/rcp/runs/approval_cards.py)). `bound_thread`
-alone decides which thread raised it; receipts never do. A shared, node or
-Experiment chat draws the same card for each pending Proposal whose raising turn
-names that chat (`chat_proposal_cards`). Stale ones are drawn too, marked `stale`
-and `refreshable` from the same attention the Inbox reads. The draw writes and
-caches nothing. A card carries Approve and Decline, and an open card never blocks
+**Proposal cards are derived, never stored.** Every pending Proposal on live main
+is one card. Its raising chat is the chat that `created_by_operation_id` is a turn
+of, if any: a node or project chat turn of the project, bound to its member thread
+when the chat is one (`raising_chat` and `raised_proposals` in
+[`runs/approval_cards.py`](../../src/rcp/runs/approval_cards.py)). An Experiment a
+chat started carries its chat id but is no turn of it, and receipts never decide.
+That one rule picks the chat docks that draw the card (`proposal_cards`,
+`chat_proposal_cards`), the project's card list (`project_proposal_cards`), and the
+chats it puts in Needs you (`chats_with_pending_proposals`), so the docks and the
+Inbox never diverge. A Proposal no member chat raised shows only in the Inbox.
+Stale ones are drawn too, marked `stale` and `refreshable` from the same attention
+the Inbox reads. The draw writes and caches nothing. A card carries Approve and Decline, and an open card never blocks
 the agent. Approve and Decline call `decide_proposal`, which
 admits like an Inbox decision: a patch-capable member, project membership and
 write admission. A thread check would add no authority, so the route is not tied
-to a thread. It reads live main and decides only a pending, non-stale Proposal,
-fenced at the revision it read. No presented hash is needed: a Proposal's content
+to a thread. It reads live main and decides only a pending Proposal, fenced at the
+revision it read. Approval needs it fresh; rejecting a stale one withdraws it, as an
+Inbox Sync does. No presented hash is needed: a Proposal's content
 never changes under its id, and staleness is rechecked at that revision. The
 recorded reason is "Approved from an approval card" or "Declined from an approval
 card". A Proposal that another tap, the Inbox or a withdrawal ended first answers
-`proposal_decided` with its `status`; a pending one that went stale answers
-`proposal_stale`. When another write moves the graph mid-decide and the Proposal is
+`proposal_decided` with its `status`; approving a pending one that went stale
+answers `proposal_stale`. When another write moves the graph mid-decide and the Proposal is
 still pending and fresh at the new head, the decision rechecks and syncs again there,
 up to `PROPOSAL_DECISION_ATTEMPTS`; only a graph that keeps moving answers
 `graph_changed`. A tap starts no agent turn. Graph watchers armed on the
 Proposal fire as after any human Sync.
-Proposals raised by a Space turn, a node chat, an Experiment or a scheduled
-consolidation get no derived card, because no member project thread raised them;
-the member's Space thread can still ask one.
+
+**A Proposal parks project-wide, outside the graph.** Park for later stores one
+`proposal_parks` row per project and Proposal, with who parked it and when; Unpark
+deletes it. The Proposal stays pending, so parking writes no Patch. A parked
+Proposal's card still shows, marked `parked`, but it leaves every Needs you count:
+its chat's state and the digest's Needs you lines. Only a pending main Proposal
+parks.
+
+**A stale Proposal gets one automatic refresh turn.** When a pending, unparked
+Proposal a member chat raised is refreshable, RCP queues the refresh message the
+Inbox's Refresh would send into that raising chat, as the member whose turn raised
+it, through the chat's ordinary queue (`queue_stale_proposal_refreshes` in
+[`runs/proposal_auto_refresh.py`](../../src/rcp/runs/proposal_auto_refresh.py)).
+The sweep runs after each accepted main transition and after a chat turn settles.
+It skips a chat that cannot take a turn, a member who left the project, and a chat
+whose turn is running; that turn's settlement sweeps again. The queue row's key
+names the Proposal and its `raised_rev`, so one filing gets at most one automatic
+turn across sweeps and restarts. A Proposal that goes stale again under the same
+filing keeps only the card's manual Refresh.
 
 A member's private thread, project or Space, may attach a strict action to
 `ask`. Work and the Space handler resolve this grant once with their verbs

@@ -328,6 +328,7 @@ def test_current_schema_classifies_every_table_and_installs_all_owner_triggers(t
             "paper_publication",
             "paper_state",
             "watcher_checks",
+            "proposal_parks",
         }
     )
     store = AppStore(tmp_path / "store.db")

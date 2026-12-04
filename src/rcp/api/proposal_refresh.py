@@ -1,4 +1,7 @@
-"""Refresh a stale pending Proposal or outcome edge through a light agent on main.
+"""Refresh a stale pending Proposal or outcome edge through a light agent on main, and park
+a pending Proposal for later.
+
+Parking writes only the local park mark, never the graph, so the Proposal stays pending.
 
 The light agent is an ordinary node Work chat. It runs the node-chat provider
 and model at the lowest effort that model's probed catalog lists; with no
@@ -110,6 +113,38 @@ def refresh_proposal(
         attachment_store=attachment_store,
         background_tasks=background_tasks,
     )
+
+
+class ProposalParkRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    parked: bool
+
+
+@router.post(
+    "/api/projects/{project_id}/proposals/{proposal_id:path}/park",
+    dependencies=[Depends(require_project_write_admission)],
+)
+def park_proposal(
+    project_id: str,
+    proposal_id: str,
+    payload: ProposalParkRequest,
+    request: Request,
+    *,
+    store: StoreDependency,
+    catalog: CatalogDependency,
+    identity_access: IdentityDependency,
+) -> dict[str, bool]:
+    """Park a pending main Proposal for the whole project, or unpark it."""
+    user = identity_access.require_patch_capable_identity(request)
+    project_id = catalog.resolve_project_id(project_id)
+    if payload.parked:
+        service = get_graph_service(catalog, project_id, initialize=False, write=True)
+        proposal = service.history.state().proposals.get(proposal_id)
+        if proposal is None or proposal.status != "pending":
+            raise _refused("proposal_not_pending")
+    store.set_proposal_parked(project_id, proposal_id, parked=payload.parked, user_id=user.user_id)
+    return {"parked": payload.parked}
 
 
 class EdgeRefreshRequest(BaseModel):

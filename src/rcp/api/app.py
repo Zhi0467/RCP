@@ -1301,6 +1301,16 @@ def create_app(
         except Exception:
             logger.exception("Could not reconcile agent thread handoffs")
 
+    def refresh_stale_proposals(project_id: str) -> None:
+        """Queue automatic Proposal refreshes off the publishing or settling thread."""
+        from rcp.runs.proposal_auto_refresh import queue_stale_proposal_refreshes
+
+        def sweep() -> None:
+            if queue_stale_proposal_refreshes(store, catalog, project_id):
+                reconcile_thread_handoffs()
+
+        background_tasks.schedule_deferred_pass(f"proposal_auto_refresh:{project_id}", 0, sweep)
+
     machine_power = (
         MachinePowerController(
             store, demand_reader=lambda: demand_snapshot(store, background_tasks)
@@ -1527,6 +1537,8 @@ def create_app(
                     )
                 return
             reconcile_question_answers(project_id)
+            if kind in {"node_chat", "project_chat"}:
+                refresh_stale_proposals(project_id)
             watcher_delivery.evaluate_graph_conditions_after_task(
                 project_id,
                 kind,
@@ -1822,6 +1834,7 @@ def create_app(
     def signal_graph_observers(project_id: str, revision: int) -> None:
         notification_sender.signal(project_id, revision)
         digest_projector.signal(project_id, revision)
+        refresh_stale_proposals(project_id)
 
     catalog.on_accepted_transition = signal_graph_observers
     catalog.on_accepted_branch_transition = digest_projector.signal_branch
