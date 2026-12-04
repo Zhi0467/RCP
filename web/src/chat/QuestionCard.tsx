@@ -99,6 +99,7 @@ export function QuestionCard({
       aria-labelledby={labelId}
       data-question-id={question.question_id}
       data-agent-waiting={open && question.agent_waiting}
+      data-needs-you={(open && question.state === "pending") || undefined}
       data-question-state={
         question.withdrawn_readonly ? "ended" : withAgent ? "with-agent" : question.state
       }

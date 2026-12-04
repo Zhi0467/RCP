@@ -200,6 +200,7 @@ function StartedTaskCard({
       className={`plan task${handoffShown ? " open" : ""}`}
       cardId={question?.question_id ?? episode?.episode_id}
       state={view.state}
+      needsYou={view.phase === "needs_you"}
       stateLabel={view.label}
       tone={view.tone}
       project={null}

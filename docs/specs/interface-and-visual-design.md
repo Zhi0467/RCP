@@ -445,6 +445,12 @@ reader is more than one viewport above the bottom. It fades in and out, is a
 44px target on phones, and names itself only on hover. Clicking it scrolls
 smoothly to the bottom, instantly under reduced motion, and the chat follows new
 content again from the click, even while the scroll is still moving.
+While an open card that needs the member (not parked, not settled) sits outside
+the visible transcript, a pill at the transcript's bottom right, above the
+composer, shows an inbox icon and the count of open cards. It fades in and out
+and names itself only on hover. Clicking it scrolls to the nearest open card
+above the view, else the nearest below, smoothly or instantly under reduced
+motion, and focuses it. It hides once every open card is in view.
 On touch phones, Return inserts a newline. Only Send sends.
 In an empty composer, Up and Down scroll the transcript; once it holds text, or
 the package menu is open, they move the caret or the highlight as before.

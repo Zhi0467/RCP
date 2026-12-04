@@ -28,6 +28,7 @@ import type {
 import { approvalCardDetails, approvalCardTitle, askedCardOpen } from "./agentThreadModel";
 import { taskCardView } from "./taskCardModel";
 import { decideProposalCard, parkProposal, resolveApprovalCard } from "./agentThreadsApi";
+import { proposalCardKey } from "./useAgentCards";
 
 const ICONS: Record<ApprovalCardKind, LucideIcon> = {
   proposal: Lightbulb,
@@ -69,6 +70,7 @@ export function ApprovalCardShell({
   icon: Icon,
   title,
   state,
+  needsYou,
   stateLabel,
   project,
   chip,
@@ -91,12 +93,15 @@ export function ApprovalCardShell({
   sub,
   cardId,
   onOpen,
+  onReveal,
 }: {
   icon: LucideIcon;
   title: string;
   askedAt: string;
   /** "pending" while open, else the settled outcome. */
   state: string;
+  /** Open and the member's to act on: the transcript's open-card count includes it. */
+  needsYou?: boolean;
   stateLabel: string;
   project: { id: string; name: string } | null;
   /** Shown under the title whether open or settled, in place of the project chip. */
@@ -124,6 +129,8 @@ export function ApprovalCardShell({
   /** Names the card so a pane row can scroll to it. */
   cardId?: string;
   onOpen?: () => void;
+  /** Unfolds the card when a pane row or a tap on the card itself focuses it. */
+  onReveal?: () => void;
 }) {
   const [toggled, setOpen] = useState(false);
   const open = toggled || body !== undefined;
@@ -134,9 +141,11 @@ export function ApprovalCardShell({
       className={`approval-card${open ? " open" : ""}${className ? ` ${className}` : ""}`}
       tabIndex={-1}
       data-state={state}
+      data-needs-you={needsYou || undefined}
       data-tone={tone ?? undefined}
       data-task-card={cardId}
       aria-label={title}
+      onFocus={onReveal && ((event) => event.target === event.currentTarget && onReveal())}
     >
       <Head
         className="approval-head"
@@ -292,6 +301,7 @@ export function AskedApprovalCard({
       icon={ICONS[card.kind]}
       title={approvalCardTitle(card)}
       state={state}
+      needsYou={state === "pending"}
       stateLabel={stateLabel}
       project={projectName ? { id: card.action.project_id, name: projectName } : null}
       askedAt={question.created_at}
@@ -393,6 +403,28 @@ function ProposalDetails({ view }: { view: ProposalCardView }) {
   );
 }
 
+function proposalCardTitle(view: ProposalCardView): string {
+  return `Approve Proposal: ${view.proposal.title}?`;
+}
+
+/** A parked Proposal's row in the chat's pane; a tap shows its card. */
+export function ProposalPaneRow({ view, onShow }: { view: ProposalCardView; onShow: () => void }) {
+  const title = proposalCardTitle(view);
+  return (
+    <li className="task-row" data-phase="parked">
+      <div className="task-row-line">
+        <button type="button" className="task-row-main" onClick={onShow}>
+          <span className="approval-icon" aria-hidden="true">
+            <Lightbulb size={14} />
+          </span>
+          <strong title={title}>{title}</strong>
+          <span className="question-state">Parked</span>
+        </button>
+      </div>
+    </li>
+  );
+}
+
 /**
  * A pending Proposal, drawn live by the server, the same in a chat and the Inbox. A tap
  * decides it as the member; Park for later folds it to one line until Unpark.
@@ -423,7 +455,7 @@ export function ProposalApprovalCard({
     store.invalidate(resourceKeyId(chatsResourceKey(view.project_id)));
     onChanged();
   };
-  const title = `Approve Proposal: ${view.proposal.title}?`;
+  const title = proposalCardTitle(view);
   if (quiet)
     return (
       <div className="approval-quiet" role="status" title={title} tabIndex={-1}>
@@ -488,7 +520,10 @@ export function ProposalApprovalCard({
       icon={Lightbulb}
       title={title}
       className={view.stale ? "stale" : parked ? `parked${folded ? " folded" : ""}` : undefined}
+      cardId={proposalCardKey(view)}
+      onReveal={parked ? () => setExpanded(true) : undefined}
       state="pending"
+      needsYou={!parked}
       stateLabel={view.stale ? "Out of date" : parked ? "Parked" : "Needs you"}
       project={showProject ? { id: view.project_id, name: view.project_name } : null}
       askedAt={view.turn_created_at}

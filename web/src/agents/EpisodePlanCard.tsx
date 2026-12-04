@@ -491,6 +491,7 @@ function usePlanTaps(
     folded: parked && !expanded,
     label: parked ? "Parked" : view.label,
     toggleFold: () => setExpanded((open) => !open),
+    reveal: () => setExpanded(true),
     locked: !question.can_answer || busy !== null || card.state === "running",
     send,
   };
@@ -740,12 +741,14 @@ function ExperimentPlanCardView({
       className={`plan${taps.parked ? " parked" : ""}${taps.folded ? " folded" : ""}`}
       cardId={question.question_id}
       state="pending"
+      needsYou={!taps.parked}
       stateLabel={taps.label}
       project={null}
       chip={<PlanNodeChip action={action} onOpenNode={onOpenNode} />}
       askedAt={question.created_at}
       body={taps.folded ? undefined : body}
       onOpen={taps.parked ? taps.toggleFold : undefined}
+      onReveal={taps.parked ? taps.reveal : undefined}
       error={taps.error}
       actions={
         taps.folded ? null : (
@@ -899,6 +902,7 @@ function AutoResearchPlanCardView({
       className={`plan${taps.parked ? " parked" : ""}${taps.folded ? " folded" : ""}`}
       cardId={question.question_id}
       state="pending"
+      needsYou={!taps.parked}
       stateLabel={taps.label}
       project={null}
       chip={
@@ -912,6 +916,7 @@ function AutoResearchPlanCardView({
       askedAt={question.created_at}
       body={taps.folded ? undefined : body}
       onOpen={taps.parked ? taps.toggleFold : undefined}
+      onReveal={taps.parked ? taps.reveal : undefined}
       error={taps.error}
       actions={
         taps.folded ? null : (

@@ -3581,9 +3581,9 @@ test("the Inbox lists a chat's Proposal, plan card and question newest first und
       );
       assert.equal(order.length, 4);
       assert.equal(order[0], "q-ask");
-      assert.match(order[1], /H2 standing/);
+      assert.equal(order[1], "proposal:p1:proposal/open");
       assert.equal(order[2], "q-plan");
-      assert.match(order[3], /Retire the 8k baseline/);
+      assert.equal(order[3], "proposal:p1:proposal/stale");
       const sources = await needs
         .locator(".inbox-card")
         .evaluateAll((items) =>
@@ -3617,59 +3617,160 @@ test("the Inbox lists a chat's Proposal, plan card and question newest first und
       assert.ok(box.height < 60);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
       await shootUnify(page, `chat-open-and-parked-${width}`);
+      await moss.locator(".agent-pane-button").click();
+      await moss
+        .getByRole("complementary")
+        .getByRole("list", { name: "Parked" })
+        .locator(".task-row", { hasText: "Merge H3 into H2" })
+        .waitFor();
+      await shootUnify(page, `chat-pane-parked-${width}`);
       assert.deepEqual(errors, []);
       await page.close();
     }
   });
 });
 
-test("parking a Proposal in its chat moves it to Parked in the chat and the Inbox, and Unpark brings it back", async () => {
+test("parking a Proposal in its chat moves it to Parked in the chat, its pane and the Inbox, and Unpark brings it back", async () => {
   await withFixture(async (browser, base) => {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    const errors = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    await mockApi(page, []);
-    await page.route("**/api/projects/p1/chats/moss/questions", (route) =>
-      route.fulfill({ json: [] }),
-    );
-    const parks = [];
-    await serveProjectCards(page, inboxCards(), parks);
-    await page.goto(`${base}?view=inbox&chat`);
-    const moss = page.getByRole("region", { name: "Moss" });
-    const needs = page.getByRole("region", { name: "Needs you" });
-    const inChat = moss.locator('.approval-card:not(.parked)[aria-label*="H2 standing"]');
-    await inChat.waitFor();
-    await needs.locator('.approval-card[aria-label*="H2 standing"]').waitFor();
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage({
+        viewport: { width, height: width === 390 ? 844 : 900 },
+      });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await mockApi(page, []);
+      await page.route("**/api/projects/p1/chats/moss/questions", (route) =>
+        route.fulfill({ json: [] }),
+      );
+      const parks = [];
+      await serveProjectCards(page, inboxCards(), parks);
+      await page.goto(`${base}?view=inbox&chat`);
+      const moss = page.getByRole("region", { name: "Moss" });
+      const needs = page.getByRole("region", { name: "Needs you" });
+      const inChat = moss.locator('.approval-card:not(.parked)[aria-label*="H2 standing"]');
+      await inChat.waitFor();
+      await needs.locator('.approval-card[aria-label*="H2 standing"]').waitFor();
 
-    await inChat.getByRole("button", { name: "Park for later" }).click();
-    const parkedInChat = moss.locator('.approval-card.parked[aria-label*="H2 standing"]');
-    await parkedInChat.waitFor();
-    assert.match(
-      await parkedInChat.locator(".approval-title strong").innerText(),
-      /H2 standing → supported/,
-    );
-    assert.ok(await parkedInChat.evaluate((node) => node.classList.contains("folded")));
-    assert.deepEqual(parks, [
-      { path: "/api/projects/p1/proposals/proposal%2Fopen/park", parked: true },
-    ]);
-    await needs.locator('.approval-card[aria-label*="H2 standing"]').waitFor({ state: "detached" });
-    const parked = page.getByRole("region", { name: "Parked" });
-    await page.waitForFunction(
-      () => document.querySelector("[aria-label='Parked'] .count-badge")?.textContent === "2",
-    );
-    await parked.getByRole("button", { name: "Parked" }).click();
-    const inInbox = parked.locator('.approval-card.parked[aria-label*="H2 standing"]');
-    await inInbox.waitFor();
+      await inChat.getByRole("button", { name: "Park for later" }).click();
+      const parkedInChat = moss.locator('.approval-card.parked[aria-label*="H2 standing"]');
+      await parkedInChat.waitFor();
+      assert.match(
+        await parkedInChat.locator(".approval-title strong").innerText(),
+        /H2 standing → supported/,
+      );
+      assert.ok(await parkedInChat.evaluate((node) => node.classList.contains("folded")));
+      assert.deepEqual(parks, [
+        { path: "/api/projects/p1/proposals/proposal%2Fopen/park", parked: true },
+      ]);
+      const paneButton = moss.locator(".agent-pane-button");
+      const openPane = async () => {
+        if ((await paneButton.getAttribute("aria-expanded")) !== "true") await paneButton.click();
+      };
+      await openPane();
+      const paneRow = moss
+        .getByRole("complementary")
+        .getByRole("list", { name: "Parked" })
+        .locator(".task-row", { hasText: "H2 standing" });
+      await paneRow.waitFor();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      await shootUnify(page, `pane-parked-${width}`);
+      await paneRow.locator(".task-row-main").click();
+      await page.waitForFunction(() => {
+        const card = document.querySelector(
+          '[aria-label="Moss"] .agent-chat-view-lines .approval-card.parked[aria-label*="H2 standing"]',
+        );
+        const lines = card?.closest(".agent-chat-view-lines")?.getBoundingClientRect();
+        const box = card?.getBoundingClientRect();
+        return (
+          card === document.activeElement &&
+          !card.classList.contains("folded") &&
+          box.bottom > lines.top &&
+          box.top < lines.bottom
+        );
+      });
+      await needs
+        .locator('.approval-card[aria-label*="H2 standing"]')
+        .waitFor({ state: "detached" });
+      const parked = page.getByRole("region", { name: "Parked" });
+      await page.waitForFunction(
+        () => document.querySelector("[aria-label='Parked'] .count-badge")?.textContent === "2",
+      );
+      await parked.getByRole("button", { name: "Parked" }).click();
+      const inInbox = parked.locator('.approval-card.parked[aria-label*="H2 standing"]');
+      await inInbox.waitFor();
 
-    await inInbox.locator(".approval-head").click();
-    await inInbox.getByRole("button", { name: "Unpark" }).click();
-    await needs.locator('.approval-card[aria-label*="H2 standing"]').waitFor();
-    await inChat.waitFor();
-    assert.deepEqual(parks.at(-1), {
-      path: "/api/projects/p1/proposals/proposal%2Fopen/park",
-      parked: false,
-    });
-    assert.deepEqual(errors, []);
-    await page.close();
+      await inInbox.locator(".approval-head").click();
+      await inInbox.getByRole("button", { name: "Unpark" }).click();
+      await needs.locator('.approval-card[aria-label*="H2 standing"]').waitFor();
+      await inChat.waitFor();
+      assert.deepEqual(parks.at(-1), {
+        path: "/api/projects/p1/proposals/proposal%2Fopen/park",
+        parked: false,
+      });
+      await openPane();
+      await paneRow.waitFor({ state: "detached" });
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  });
+});
+
+test("open cards out of view show a counted pill that scrolls to the next one and hides once all are in view", async () => {
+  await withFixture(async (browser, base) => {
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage({
+        viewport: { width, height: width === 390 ? 844 : 900 },
+      });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await mockApi(page, []);
+      await page.route("**/api/projects/p1/chats/moss/questions", (route) =>
+        route.fulfill({ json: [] }),
+      );
+      await serveCards(page, {
+        proposals: [proposalCard("proposal/a", "H2 standing → supported")],
+        asked: [],
+      });
+      const later = Array.from({ length: 8 }, (_, index) => [
+        message(`l${index}u`, "user", `Check run ${index} again`, `op-later-${index}`, {
+          timestamp: ago(7 - index / 2),
+        }),
+        message(
+          `l${index}a`,
+          "assistant",
+          "Validation loss at 32k context is flat across the last 2k steps.\n\nThe warmup arm stays ahead, and no spike shows in the gradient norm.",
+          `op-later-${index}`,
+          { timestamp: ago(7 - index / 2) },
+        ),
+      ]).flat();
+      await page.route("**/api/agent-threads/moss/transcript", (route) =>
+        route.fulfill({ json: transcript("moss", [...mossTranscript.messages, ...later]) }),
+      );
+      await page.goto(`${base}#/agent/moss`);
+      const thread = page.getByRole("region", { name: "Moss" });
+      const card = thread.locator('.approval-card[aria-label*="H2 standing"]');
+      await card.waitFor();
+      const pill = thread.locator(".open-cards-pill[data-shown] button");
+      await pill.waitFor();
+      assert.equal((await pill.innerText()).trim(), "1");
+      const pillBox = await pill.boundingBox();
+      const composer = await thread.locator(".chat-composer").boundingBox();
+      assert.ok(pillBox.y + pillBox.height <= composer.y);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      await shootUnify(page, `open-cards-pill-${width}`);
+
+      await pill.click();
+      await page.waitForFunction(() => {
+        const card = document.querySelector(
+          ".agent-chat-view-lines .approval-card[data-needs-you]",
+        );
+        const lines = card.closest(".agent-chat-view-lines").getBoundingClientRect();
+        const box = card.getBoundingClientRect();
+        return card === document.activeElement && box.bottom > lines.top && box.top < lines.bottom;
+      });
+      await thread.locator(".open-cards-pill:not([data-shown])").waitFor({ state: "attached" });
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
   });
 });

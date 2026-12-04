@@ -1,0 +1,47 @@
+.open-cards-pill {
+  bottom: 0;
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
+  position: sticky;
+  transform: translateY(6px);
+  transition:
+    opacity 150ms ease,
+    transform 150ms ease,
+    visibility 0s linear 150ms;
+  visibility: hidden;
+  z-index: 3;
+}
+.open-cards-pill[data-shown] {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 150ms ease,
+    transform 150ms ease;
+  visibility: visible;
+}
+.open-cards-pill > .button {
+  border-radius: 999px;
+  bottom: 12px;
+  box-shadow: 0 2px 8px rgb(var(--shadow-rgb) / 16%);
+  font-variant-numeric: tabular-nums;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  pointer-events: auto;
+  position: absolute;
+  right: 16px;
+}
+@media (max-width: 700px), (pointer: coarse) {
+  .open-cards-pill > .button {
+    min-height: 44px;
+    right: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .open-cards-pill,
+  .open-cards-pill[data-shown] {
+    transform: none;
+    transition: none;
+  }
+}
