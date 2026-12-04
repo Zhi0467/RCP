@@ -777,11 +777,13 @@ once, and a later read that still lists it does not bring it back. A refused
 tap keeps the card with its reason. The turn keeps its "sent to Inbox" chip, which
 opens the Inbox. Any chat, shared, node, Experiment or private, draws a card for
 each pending Proposal its own turns raised, from the same pending list the Inbox
-reads, so the two never diverge. A stale one shows "Out of date" with the
-Inbox's Refresh when the Proposal is refreshable and an Open Inbox link, where
-Reject withdraws it. A tap that finds the Proposal already decided shows "Already
+reads, so the two never diverge. A stale one keeps its title, marks itself
+"Out of date", also at phone width, and trades Approve for Refresh when the
+Proposal is refreshable. Park for later sits between Decline and Approve, as on a
+plan card; a parked Proposal folds to the same one-line parked form, whose head
+unfolds it to Unpark. A tap that finds the Proposal already decided shows "Already
 approved" or "Already declined"; one that finds it stale or no longer pending
-shows "Out of date" with an Open Inbox link. A chat whose turns raised a pending
+shows "Out of date" with an Open Inbox link. Each quiet line names the Proposal. A chat whose turns raised a pending
 Proposal sits in Needs you. A failed card
 fetch hides the relayed cards and leaves the transcript as it is; an amber
 cards icon at the end of the scroll, in every agent view, says so on hover and

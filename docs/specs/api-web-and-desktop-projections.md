@@ -1442,7 +1442,13 @@ truthful operation fallbacks without inventing causality.
 Inbox contains pending protected-belief Proposals, Decisions in `ready` or
 `revisit`, and asserted open Blockers. A Mentions section above Proposals lists
 the caller's comment mentions whose thread is open and readable; each row opens
-the thread's comment link. A Proposal keeps inline judgment because
+the thread's comment link. On main, Needs you lists the project card list
+(`GET /api/projects/{project_id}/cards`) newest first: Proposals, plan cards and
+questions, drawn by the same card components a chat draws and decided through the
+same card routes, so the chat and the Inbox never diverge. Each card names the chat
+it came from, which opens that chat. A collapsed Parked fold below holds parked
+Proposals and plan cards in their one-line form. Inbox counts leave parked
+Proposals out. On a branch target, a Proposal keeps inline judgment because
 it is not a node. Its proposed action links each existing node the Proposal
 changes, both ends of a relation included. A stale Proposal card has a red edge and replaces Approve with
 one icon-only Refresh, which then opens the refresh chat; a failed Refresh turns

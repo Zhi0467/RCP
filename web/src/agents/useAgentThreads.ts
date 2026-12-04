@@ -9,6 +9,8 @@ import { loadAgentThreads } from "./agentThreadsApi";
  * The member's threads. The refresh scheduler reads the `agent_threads`
  * watermark, which moves on any turn, read, rename, schedule or question; each
  * move reloads the list, and `revision` tells the open thread to reload too.
+ * A move of the open-card version reloads the list alone, since a card parked,
+ * decided or raised changes a thread's Needs you without a thread change.
  * A failed list read backs off and retries at the same version.
  */
 export function useAgentThreads(enabled = true) {
@@ -53,9 +55,16 @@ export function useAgentThreads(enabled = true) {
       });
     };
     const unwatch = scheduler.watchAgentThreads(observe);
+    let cards: string | null | undefined;
+    const unwatchCards = scheduler.watchAgentCards((version) => {
+      const moved = cards !== undefined && !loading;
+      cards = version;
+      if (moved) void reload();
+    });
     return () => {
       stopped = true;
       unwatch();
+      unwatchCards();
     };
   }, [enabled, reload, scheduler]);
   const patch = useCallback((thread: AgentThread) => {

@@ -46,8 +46,8 @@ import {
   ChatCardView,
   proposalChatCard,
   relayedChatCards,
-  useAgentCards,
 } from "../agents/ApprovalCardStack";
+import { useAgentCards } from "../agents/useAgentCards";
 import { AskedApprovalCard } from "../agents/ApprovalCard";
 import { useComposerAttachments } from "./composerAttachments";
 import { referenceDraftKey } from "../core/projectReferences";
@@ -649,7 +649,7 @@ export function AgentChatView({
     cards.unread,
     ...chatCards.map(
       (card) =>
-        `${card.key}:${card.kind === "proposal" ? String(card.view.stale) : card.kind === "run" ? card.run.episode.presentation.phase : card.question.state}`,
+        `${card.key}:${card.kind === "proposal" ? `${card.view.stale}:${card.view.parked}` : card.kind === "run" ? card.run.episode.presentation.phase : card.question.state}`,
     ),
   ].join("\n");
   const pane = agentPaneContent(cards.episodes, questionState.questions, chatArtifacts);

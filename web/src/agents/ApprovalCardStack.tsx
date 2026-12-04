@@ -1,7 +1,6 @@
 import { FlaskConical, Files, Telescope, SquareStack } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import type {
-  AgentCardList,
   AgentQuestion,
   DockEpisode,
   Episode,
@@ -10,16 +9,13 @@ import type {
   RelayedQuestion,
 } from "../core/types";
 import { AskedTime, QuestionCard } from "../chat/QuestionCard";
-import { retryBackoffMs } from "../core/resourceStore";
 import { episodeReportPreviewUrl } from "../experiments/campaigns";
 import { EpisodeControls } from "../experiments/EpisodeControls";
 import { EpisodeReportLink } from "../experiments/EpisodeReportLink";
 import { useEpisodeActions } from "../experiments/episodeActions";
 import { AskedApprovalCard, ProposalApprovalCard } from "./ApprovalCard";
-import { readAgentCards, readChatCards } from "./agentThreadsApi";
-import { isPlanCardQuestion } from "./experimentPlanModel";
 import { TaskCardHeader } from "./TaskCardHeader";
-import { useAgentCardsVersion } from "./useAgentThreads";
+import { askedCardKey, proposalCardKey, questionCardKey } from "./useAgentCards";
 
 export function AgentCardsUnavailable() {
   return (
@@ -45,18 +41,6 @@ export type ChatCard = { key: string; turnId: string | null; at: string } & (
   | { kind: "plan"; question: AgentQuestion }
   | { kind: "run"; run: DockEpisode }
 );
-
-function proposalCardKey(view: ProposalCardView): string {
-  return `proposal:${view.project_id}:${view.proposal.id}`;
-}
-
-function askedCardKey(question: AgentQuestion): string {
-  return `asked:${question.question_id}`;
-}
-
-function questionCardKey(question: { question_id: string }): string {
-  return `question:${question.question_id}`;
-}
 
 /** A question handed to the member counts from that hand-over, else from when it was asked. */
 function heldAt(question: { created_at: string; held_at?: string | null }): string {
@@ -300,107 +284,4 @@ function RunCard({
       </div>
     </section>
   );
-}
-
-/** Whose cards a chat reads; null reads none. */
-export type CardSource = { threadId: string | null } | { projectId: string; chatId: string } | null;
-
-/**
- * The member's open cards for one project thread, for every thread when `threadId`
- * is null, or for one shared or node chat. They reload when the open-card version or the thread
- * revision moves, and after each tap. Only the newest fetch's answer counts.
- * A failed read hides the cards and backs off before reading again. A card decided
- * or answered here leaves at once and stays gone until a read no longer lists it.
- */
-export function useAgentCards(source: CardSource, revision: string | null) {
-  const version = useAgentCardsVersion();
-  const threadId = source && "threadId" in source ? source.threadId : null;
-  const chatProject = source && "chatId" in source ? source.projectId : null;
-  const chatId = source && "chatId" in source ? source.chatId : null;
-  const scope =
-    source === null ? null : chatId ? `chat:${chatProject}:${chatId}` : (threadId ?? "");
-  const [loaded, setLoaded] = useState<{
-    scope: string | null;
-    list: AgentCardList | null;
-  } | null>(null);
-  const [readScope, setReadScope] = useState<string | null>(null);
-  const [settled, setSettled] = useState<ReadonlySet<string>>(() => new Set());
-  const latest = useRef(0);
-  const failures = useRef(0);
-  const retry = useRef<number | undefined>(undefined);
-  const [retryTick, setRetryTick] = useState(0);
-  const refetch = useCallback(async () => {
-    window.clearTimeout(retry.current);
-    if (scope === null) return;
-    const mine = ++latest.current;
-    const list =
-      chatProject && chatId
-        ? await readChatCards(chatProject, chatId)
-        : await readAgentCards(threadId ?? undefined);
-    if (mine !== latest.current) return;
-    failures.current = list ? 0 : failures.current + 1;
-    if (!list) {
-      retry.current = window.setTimeout(
-        () => setRetryTick((tick) => tick + 1),
-        retryBackoffMs(failures.current),
-      );
-    }
-    setLoaded({ scope, list });
-    if (list) setReadScope(scope);
-    if (list) {
-      const listed = new Set([
-        ...(list.proposal_cards ?? []).map(proposalCardKey),
-        ...(list.asked_cards ?? []).map(askedCardKey),
-        ...[
-          ...(list.questions ?? []),
-          ...(list.episodes ?? []).flatMap((run) => run.questions),
-        ].map(questionCardKey),
-      ]);
-      setSettled((known) => {
-        const next = new Set([...known].filter((id) => listed.has(id)));
-        return next.size === known.size ? known : next;
-      });
-    }
-  }, [chatId, chatProject, scope, threadId]);
-  const shownVersion = useRef(version);
-  useEffect(() => {
-    const moved = shownVersion.current !== null && shownVersion.current !== version;
-    shownVersion.current = version;
-    if (moved) void refetch();
-  }, [refetch, version]);
-  useEffect(() => {
-    void refetch();
-  }, [refetch, revision, retryTick]);
-  useEffect(() => () => window.clearTimeout(retry.current), []);
-  const list = loaded?.scope === scope ? loaded.list : null;
-  const proposals = (list?.proposal_cards ?? []).filter(
-    (view) => !settled.has(proposalCardKey(view)),
-  );
-  const plans = (list?.asked_cards ?? []).filter(isPlanCardQuestion);
-  const asked = (list?.asked_cards ?? []).filter(
-    (question) => !isPlanCardQuestion(question) && !settled.has(askedCardKey(question)),
-  );
-  const questions = (list?.questions ?? []).filter(
-    (question) => !settled.has(questionCardKey(question)),
-  );
-  const episodes = (list?.episodes ?? []).map((run) => ({
-    ...run,
-    questions: run.questions.filter((question) => !settled.has(questionCardKey(question))),
-  }));
-  const settle = useCallback((card: ChatCard) => {
-    setSettled((known) => new Set(known).add(card.key));
-  }, []);
-  return {
-    proposals,
-    asked,
-    plans,
-    episodes,
-    run: list?.run ?? null,
-    questions,
-    /** No read for this source has succeeded yet. */
-    unread: scope !== null && readScope !== scope,
-    unavailable: loaded?.scope === scope && loaded.list === null,
-    settle,
-    refetch,
-  };
 }

@@ -3,6 +3,8 @@ import { useLayoutEffect, useState } from "react";
 import { activateProject, ResourceRuntime } from "./resourceRuntime";
 import { createRoot } from "react-dom/client";
 import { ChatsWorkspace } from "../../src/chat/ChatsWorkspace";
+import { useAgentCards } from "../../src/agents/useAgentCards";
+import { ProjectCardInbox } from "../../src/graph/ProjectCardInbox";
 import { ProjectLanding } from "../../src/projects/ProjectLanding";
 import { buildGlossaryIndex } from "../../src/graph/glossary";
 import type { AgentThread, ProjectSnapshot } from "../../src/core/types";
@@ -13,6 +15,7 @@ import "../../src/styles.css";
 declare global {
   interface Window {
     voiceOpened: string[];
+    openedChats: string[];
     requestAddTeamSpace: () => void;
   }
 }
@@ -197,10 +200,47 @@ function Project() {
   );
 }
 
-const view = new URLSearchParams(location.search).get("view");
+window.openedChats = [];
+
+/** The project Inbox's card list as the app's attention page lays it out. */
+function Inbox() {
+  useLayoutEffect(() => activateProject(project.id), []);
+  const cards = useAgentCards({ inboxProjectId: project.id }, null);
+  return (
+    <div className="attention-page">
+      <div className="attention-main">
+        <ProjectCardInbox
+          projectId={project.id}
+          cards={cards}
+          actorId="alex"
+          glossaryIndex={buildGlossaryIndex({})}
+          onOpenChat={(chatId) => window.openedChats.push(chatId)}
+        />
+      </div>
+    </div>
+  );
+}
+
+const params = new URLSearchParams(location.search);
+const view = params.get("view");
 createRoot(document.getElementById("root")!).render(
   <ResourceRuntime>
-    {view === "project" ? <Project /> : <Space />}
+    {view === "inbox" ? (
+      params.has("chat") ? (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", height: "100vh" }}>
+          <div style={{ overflow: "auto" }}>
+            <Inbox />
+          </div>
+          <Project />
+        </div>
+      ) : (
+        <Inbox />
+      )
+    ) : view === "project" ? (
+      <Project />
+    ) : (
+      <Space />
+    )}
     <ArtifactViewer />
   </ResourceRuntime>,
 );

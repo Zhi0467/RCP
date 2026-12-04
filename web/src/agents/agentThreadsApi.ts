@@ -19,7 +19,9 @@ import type {
   ApprovalCardResult,
   ChatMessage,
   ChatTranscript,
+  ProjectCardList,
   ProposalCardDecisionResult,
+  ProposalParkRequest,
   RunningList,
   SteerRequest,
   WatcherRecord,
@@ -416,6 +418,30 @@ export function readChatCards(
   return request<AgentCardList>(
     `/api/projects/${encodeURIComponent(projectId)}/chats/${encodeURIComponent(chatId)}/cards`,
   ).catch(() => null);
+}
+
+/** A project's Inbox cards; like `readAgentCards`, a failed read is null. */
+export function readProjectCards(
+  projectId: string,
+  request: Request = api,
+): Promise<ProjectCardList | null> {
+  return request<ProjectCardList>(`/api/projects/${encodeURIComponent(projectId)}/cards`).catch(
+    () => null,
+  );
+}
+
+/** Parks a pending Proposal for later, or brings it back to Needs you. */
+export function parkProposal(
+  projectId: string,
+  proposalId: string,
+  parked: boolean,
+  request: Request = api,
+): Promise<ProposalParkRequest> {
+  const body: ProposalParkRequest = { parked };
+  return request(
+    `/api/projects/${encodeURIComponent(projectId)}/proposals/${encodeURIComponent(proposalId)}/park`,
+    { method: "POST", body: JSON.stringify(body) },
+  );
 }
 
 /** The member's runs and project agents across their projects, for the Space thread. */

@@ -19,6 +19,7 @@ import {
   mockApi,
   withFixture,
 } from "./fixtures/agentThreadsApi.mjs";
+import { planQuestion } from "./fixtures/taskCardsApi.mjs";
 
 const shots = process.env.RCP_AGENT_SHOTS;
 
@@ -2219,7 +2220,7 @@ test("a decided card leaves at once and a read that still lists it never brings 
   });
 });
 
-test("an out-of-date Proposal shows quiet with Refresh and Inbox, and a failed card read hides only the cards", async () => {
+test("an out-of-date Proposal keeps its title with Decline and Refresh, and a failed card read hides only the cards", async () => {
   await withFixture(async (browser, base) => {
     for (const refreshable of [true, false]) {
       const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -2234,11 +2235,14 @@ test("an out-of-date Proposal shows quiet with Refresh and Inbox, and a failed c
         route.fulfill({ json: [] }),
       );
       await page.goto(`${base}#/agent/moss`);
-      const quiet = page.getByRole("region", { name: "Moss" }).locator(".approval-quiet");
-      await quiet.waitFor();
-      assert.equal(await page.locator(".approval-card").count(), 0);
-      assert.equal(await quiet.getByRole("link").count(), 1);
-      assert.equal(await quiet.locator(".proposal-refresh").count(), refreshable ? 1 : 0);
+      const stale = page.getByRole("region", { name: "Moss" }).locator(".approval-card.stale");
+      await stale.waitFor();
+      assert.match(await stale.locator(".approval-title strong").innerText(), /H2 standing/);
+      assert.ok(await stale.locator(".question-state").isVisible());
+      assert.equal(await stale.getByRole("button", { name: "Approve" }).count(), 0);
+      assert.equal(await stale.getByRole("button", { name: "Decline" }).count(), 1);
+      assert.equal(await stale.locator(".proposal-refresh").count(), refreshable ? 1 : 0);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
       await page.close();
     }
 
@@ -3460,5 +3464,206 @@ test("a thread's job watchers show in the chat watcher bar, on a phone too", asy
       await shoot(page, `wakes-open-${width}`);
       await page.close();
     }
+  });
+});
+
+/** The project's Inbox card list and its Proposal park route, from one served state. */
+async function serveProjectCards(page, served, parks = []) {
+  await serveCards(page, served);
+  await page.route("**/api/projects/p1/cards", (route) =>
+    route.fulfill({
+      json: {
+        proposal_cards: served.proposals,
+        asked_cards: served.asked,
+        questions: served.questions ?? [],
+      },
+    }),
+  );
+  await page.route(/\/api\/projects\/p1\/proposals\/.+\/park$/, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const { parked } = request.postDataJSON();
+    parks.push({ path, parked });
+    const id = decodeURIComponent(path.split("/").at(-2));
+    served.proposals = served.proposals.map((view) =>
+      view.proposal.id === id ? { ...view, parked } : view,
+    );
+    await page.evaluate((next) => (window.agentCardsVersion = next), String(parks.length + 1));
+    return route.fulfill({ json: { parked } });
+  });
+}
+
+function inboxCards() {
+  const plan = {
+    ...planQuestion(
+      {
+        question_id: "q-plan",
+        owner_id: "moss",
+        operation_id: "op-moss",
+        created_at: ago(3),
+        project_name: "Sparse attention",
+        chat_title: "Moss",
+      },
+      {
+        action: {
+          kind: "experiment_start",
+          project_id: "p1",
+          node_id: "exp/warmup-sweep",
+          goal: "Sweep warmup length 0-4k on the 8k context and report loss spikes per arm.",
+          invocation_ceiling: 3,
+        },
+      },
+    ),
+  };
+  const question = {
+    ...card,
+    question_id: "q-ask",
+    owner_kind: "chat",
+    owner_id: "moss-lr",
+    operation_id: "op-lr",
+    question: "Which dataset should the shift study use?",
+    choices: ["Procgen", "Atari-100k"],
+    created_at: ago(1),
+    card: null,
+    project_id: "p1",
+    project_name: "Sparse attention",
+    source_label: "LR ablation",
+  };
+  return {
+    proposals: [
+      proposalCard("proposal/open", "H2 standing → supported", { turn_created_at: ago(2) }),
+      proposalCard("proposal/stale", "Retire the 8k baseline", {
+        stale: true,
+        refreshable: true,
+        turn_created_at: ago(20),
+      }),
+      proposalCard("proposal/parked", "Merge H3 into H2", {
+        parked: true,
+        turn_created_at: ago(30),
+      }),
+    ],
+    asked: [plan],
+    questions: [question],
+  };
+}
+
+async function shootUnify(page, name) {
+  const dir = process.env.RCP_UNIFY_SHOTS;
+  if (!dir) return;
+  mkdirSync(dir, { recursive: true });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${dir}/${name}.png`, fullPage: true });
+}
+
+test("the Inbox lists a chat's Proposal, plan card and question newest first under their chats, parked ones folded", async () => {
+  await withFixture(async (browser, base) => {
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await mockApi(page, []);
+      await page.route("**/api/projects/p1/chats/moss/questions", (route) =>
+        route.fulfill({ json: [] }),
+      );
+      await serveProjectCards(page, inboxCards());
+      await page.goto(`${base}?view=inbox`);
+      const needs = page.getByRole("region", { name: "Needs you" });
+      await needs.locator("[data-task-card='q-plan']").waitFor();
+      const order = await needs.locator(".inbox-card").evaluateAll((items) =>
+        items.map((item) => {
+          const card = item.querySelector(".approval-card, .question-card");
+          return (
+            card.getAttribute("data-question-id") ??
+            card.getAttribute("data-task-card") ??
+            card.getAttribute("aria-label")
+          );
+        }),
+      );
+      assert.equal(order.length, 4);
+      assert.equal(order[0], "q-ask");
+      assert.match(order[1], /H2 standing/);
+      assert.equal(order[2], "q-plan");
+      assert.match(order[3], /Retire the 8k baseline/);
+      const sources = await needs
+        .locator(".inbox-card")
+        .evaluateAll((items) =>
+          items.map((item) => item.querySelector(".inbox-card-source")?.getAttribute("href")),
+        );
+      assert.ok(sources.every((href) => href?.includes("chat=")));
+      const stale = needs.locator(".approval-card.stale");
+      assert.ok(await stale.locator(".question-state").isVisible());
+      assert.equal(await stale.getByRole("button", { name: "Approve" }).count(), 0);
+      await needs.locator(".inbox-card").nth(1).locator(".inbox-card-source").click();
+      assert.deepEqual(await page.evaluate(() => window.openedChats), ["moss"]);
+
+      const parked = page.getByRole("region", { name: "Parked" });
+      assert.equal(await parked.locator(".approval-card").count(), 0);
+      await parked.getByRole("button", { name: "Parked" }).click();
+      const folded = parked.locator(".approval-card.parked.folded");
+      await folded.waitFor();
+      assert.equal(await folded.getByRole("button", { name: "Approve" }).count(), 0);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      await shootUnify(page, `inbox-${width}`);
+
+      await page.goto(`${base}?view=project`);
+      const moss = page.getByRole("region", { name: "Moss" });
+      await moss.locator(".approval-card.parked").waitFor();
+      const park = moss
+        .locator('.approval-card[aria-label*="H2 standing"]')
+        .getByRole("button", { name: "Park for later" });
+      const box = await park.boundingBox();
+      assert.ok(box.height < 60);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      await shootUnify(page, `chat-open-and-parked-${width}`);
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  });
+});
+
+test("parking a Proposal in its chat moves it to Parked in the chat and the Inbox, and Unpark brings it back", async () => {
+  await withFixture(async (browser, base) => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await mockApi(page, []);
+    await page.route("**/api/projects/p1/chats/moss/questions", (route) =>
+      route.fulfill({ json: [] }),
+    );
+    const parks = [];
+    await serveProjectCards(page, inboxCards(), parks);
+    await page.goto(`${base}?view=inbox&chat`);
+    const moss = page.getByRole("region", { name: "Moss" });
+    const needs = page.getByRole("region", { name: "Needs you" });
+    const inChat = moss.locator('.approval-card[aria-label*="H2 standing"]');
+    await inChat.waitFor();
+    await needs.locator('.approval-card[aria-label*="H2 standing"]').waitFor();
+
+    await inChat.getByRole("button", { name: "Park for later" }).click();
+    const parkedInChat = moss.locator(".approval-card.parked").filter({ hasText: "proposal/open" });
+    await parkedInChat.waitFor();
+    assert.ok(await parkedInChat.evaluate((node) => node.classList.contains("folded")));
+    assert.deepEqual(parks, [
+      { path: "/api/projects/p1/proposals/proposal%2Fopen/park", parked: true },
+    ]);
+    await needs.locator('.approval-card[aria-label*="H2 standing"]').waitFor({ state: "detached" });
+    const parked = page.getByRole("region", { name: "Parked" });
+    await page.waitForFunction(
+      () => document.querySelector("[aria-label='Parked'] .count-badge")?.textContent === "2",
+    );
+    await parked.getByRole("button", { name: "Parked" }).click();
+    const inInbox = parked.locator(".approval-card.parked").filter({ hasText: "proposal/open" });
+    await inInbox.waitFor();
+
+    await inInbox.locator(".approval-head").click();
+    await inInbox.getByRole("button", { name: "Unpark" }).click();
+    await needs.locator('.approval-card[aria-label*="H2 standing"]').waitFor();
+    await inChat.waitFor();
+    assert.deepEqual(parks.at(-1), {
+      path: "/api/projects/p1/proposals/proposal%2Fopen/park",
+      parked: false,
+    });
+    assert.deepEqual(errors, []);
+    await page.close();
   });
 });
