@@ -4515,7 +4515,12 @@ export interface ApprovalCardRevision {
 export interface ProposalCardView {
   project_id: string;
   project_name: string;
-  thread_id: string;
+  /** The chat whose turn raised it; null when no member chat did. */
+  thread_id: string | null;
+  /** That chat's title, when the viewer can open it. */
+  chat_title: string | null;
+  /** Parked for later: it stays pending, out of Needs you counts. */
+  parked: boolean;
   /** The first attempt of the raising turn. */
   turn_id: string;
   turn_created_at: string;
@@ -4525,7 +4530,24 @@ export interface ProposalCardView {
   changes: ProposalActionLine[];
 }
 
-export type AskedApprovalCardView = AgentQuestion & { project_name: string };
+export type AskedApprovalCardView = AgentQuestion & {
+  project_name: string;
+  /** The asking chat's title; set on the project list. */
+  chat_title?: string | null;
+};
+
+/** `GET /api/projects/{project_id}/cards`: the Inbox's cards, the union of every chat dock
+ * the member can see plus Proposals no member chat raised, parked ones included, newest first. */
+export interface ProjectCardList {
+  proposal_cards: ProposalCardView[];
+  asked_cards: AskedApprovalCardView[];
+  questions: RelayedQuestion[];
+}
+
+/** `POST /api/projects/{project_id}/proposals/{proposal_id}/park`. */
+export interface ProposalParkRequest {
+  parked: boolean;
+}
 
 export type RelayedQuestion = AgentQuestion & {
   project_id: string;
