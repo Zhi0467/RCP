@@ -395,7 +395,7 @@ tint, an accent edge, a bold title, and New. Opening the chat clears it.
 Retry or Resume remains visible. Working rows show phase and elapsed time.
 Search matches every word against loaded card and turn content.
 The filters are All and Working, plus Archived while any chat is archived.
-Working shows and counts only agents whose turn is running.
+Working shows and counts only agents whose latest turn is queued or running.
 A read mark the backend refuses is not retried for the same reply.
 
 Recovery uses the backend-labelled banner, except plain Retry is one icon action
@@ -779,8 +779,10 @@ opens the Inbox. Any chat, shared, node, Experiment or private, draws a card for
 each pending Proposal its own turns raised, from the same pending list the Inbox
 reads, so the two never diverge. A stale one shows "Out of date" with the
 Inbox's Refresh when the Proposal is refreshable and an Open Inbox link, where
-Reject withdraws it. A card whose Proposal was decided elsewhere shows "Out of
-date" with an Open Inbox link. A failed card
+Reject withdraws it. A tap that finds the Proposal already decided shows "Already
+approved" or "Already declined"; one that finds it stale or no longer pending
+shows "Out of date" with an Open Inbox link. A chat whose turns raised a pending
+Proposal sits in Needs you. A failed card
 fetch hides the relayed cards and leaves the transcript as it is; an amber
 cards icon at the end of the scroll, in every agent view, says so on hover and
 leaves at the next good read. In the Space thread, relayed Proposal, asked and

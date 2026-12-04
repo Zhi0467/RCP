@@ -41,9 +41,11 @@ from rcp.conversation_worktrees import (
     remove_conversation_worktree,
 )
 from rcp.core.transition_models import GraphTargetRef
+from rcp.history import ReplayHalted
 from rcp.limits import CHAT_PAGE_DEFAULT_LIMIT, CHAT_PAGE_MAX_LIMIT
 from rcp.projects import ProjectCatalog
 from rcp.runs.agent_threads import chat_states
+from rcp.runs.approval_cards import chats_with_pending_proposals
 from rcp.runs.browser_lifecycle import close_chat_browser_owners
 from rcp.runs.chat_admission import require_chat_graph_target
 from rcp.runs.shared import turn_first_attempt
@@ -62,6 +64,7 @@ from rcp.service import (
 from rcp.storage import AgentTaskAdmissionConflict, AgentTaskRecord, AppStore
 from rcp.storage.chat_forks import ChatForkRefused
 from rcp.storage.chat_names import ChatNameError
+from rcp.transport.state import StateUnavailable
 
 router = APIRouter(dependencies=[Depends(require_project_membership)])
 agent_router = APIRouter()
@@ -569,6 +572,16 @@ def chats(
             ChatSummary.model_validate(row) for row in store.chat_inventory(project_id)
         ],
     )
+    project = store.project(project_id)
+    try:
+        state = catalog.open_display(project_id).history.state()
+    except (StateUnavailable, ReplayHalted, OSError, KeyError):
+        state = None
+    proposing = (
+        set()
+        if project is None or state is None
+        else chats_with_pending_proposals(store, project, state)
+    )
     states = chat_states(
         store,
         [
@@ -576,6 +589,7 @@ def chats(
             for item in page.items
             if item.conversation_kind != "auto_research"
         ],
+        {(project_id, chat_id) for chat_id in proposing},
     )
     return page.model_copy(
         update={

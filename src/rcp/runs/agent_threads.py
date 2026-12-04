@@ -17,6 +17,7 @@ from rcp.storage.watchers import _OPEN
 if TYPE_CHECKING:
     import sqlite3
     from collections.abc import Awaitable, Callable, Mapping, Sequence
+    from collections.abc import Set as AbstractSet
     from pathlib import Path
 
     from rcp.agents import AgentLauncher
@@ -208,12 +209,15 @@ _WORKING_TURN_STATUSES = frozenset({"queued", "running", "pausing"})
 
 
 def chat_states(
-    store: AppStore, chats: Sequence[tuple[str, str, str]]
+    store: AppStore,
+    chats: Sequence[tuple[str, str, str]],
+    proposing: AbstractSet[tuple[str, str]] = frozenset(),
 ) -> dict[tuple[str, str], ChatState]:
     """Each chat's one state, keyed by (scope, chat id); `chats` names each one's turn kind.
 
-    Needs you: an open question or plan card of the chat or of a run it started, or a
-    latest turn that paused, was interrupted, or failed. A reply alone never counts.
+    Needs you: an open question or plan card of the chat or of a run it started, a pending
+    Proposal its turns raised (`proposing`), or a latest turn that paused, was
+    interrupted, or failed. A reply alone never counts.
     Working: the latest turn is queued or running. Waiting: a live watcher will
     continue the chat, armed by the chat itself or by a run it started. Done: none.
     """
@@ -236,7 +240,11 @@ def chat_states(
             )
         }
         return _chat_states(
-            store, connection, [(scope, chat_id) for scope, chat_id, _kind in chats], latest
+            store,
+            connection,
+            [(scope, chat_id) for scope, chat_id, _kind in chats],
+            latest,
+            proposing,
         )
 
 
@@ -245,6 +253,7 @@ def _chat_states(
     connection: sqlite3.Connection,
     chats: Sequence[tuple[str, str]],
     latest: Mapping[tuple[str, str], sqlite3.Row],
+    proposing: AbstractSet[tuple[str, str]] = frozenset(),
 ) -> dict[tuple[str, str], ChatState]:
     chat_ids = sorted({chat_id for _scope, chat_id in chats})
     scopes = sorted({scope for scope, _chat_id in chats})
@@ -298,7 +307,7 @@ def _chat_states(
     for key in chats:
         row = latest.get(key)
         status = row["status"] if row is not None else None
-        if key in asking or status in _NEEDS_YOU_TURN_STATUSES:
+        if key in asking or key in proposing or status in _NEEDS_YOU_TURN_STATUSES:
             states[key] = "needs_you"
         elif status in _WORKING_TURN_STATUSES:
             states[key] = "working"

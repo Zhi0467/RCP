@@ -94,6 +94,23 @@ def chat_proposal_cards(
     )
 
 
+def chats_with_pending_proposals(
+    store: AppStore, project: ProjectRecord, state: GraphState
+) -> set[str]:
+    """The chats whose own turns raised a Proposal still pending, the same ones that draw a card."""
+    chats = set()
+    for proposal_id in project_graph_attention(state).pending_proposal_ids:
+        operation_id = state.proposals[proposal_id].created_by_operation_id
+        task = store.agent_task(operation_id) if operation_id else None
+        if (
+            task is not None
+            and task.project_id == project.project_id
+            and isinstance(chat_id := task.request.get("chat_id"), str)
+        ):
+            chats.add(chat_id)
+    return chats
+
+
 def _raised_cards(
     store: AppStore,
     project: ProjectRecord,

@@ -2649,8 +2649,8 @@ projects: not closed, not archived, and never ensured by this read. A named
 thread must be the member's own; a named Space thread returns only the cards it
 asked, while open and unarchived.
 `proposal_cards` are `ProposalCardView`s (project, thread, the raising turn's
-first attempt and its creation time, the Proposal, `stale`, and attention's
-change lines), newest turn first. `asked_cards` are the threads' pending card
+first attempt and its creation time, the Proposal, `stale`, `refreshable`, and
+attention's change lines), newest turn first. `asked_cards` are the threads' pending card
 questions the member can answer, including claimed ones, with `project_name`,
 newest first. The member-wide read's `asked_cards` also include the cards the
 member's open default Space thread asked; a Space branch's cards never relay. State comes from each project's local display snapshot, so no
@@ -2673,7 +2673,8 @@ A named thread's `asked_cards`, `questions` and `episodes` come from `chat_dock`
 in [`api/agent_threads.py`](../../src/rcp/api/agent_threads.py), which
 `GET /api/projects/{project_id}/chats/{chat_id}/cards` also calls for a shared or
 node chat, under the chat question route's membership and private-owner checks;
-that route's `proposal_cards` is empty. `episodes` lists the chat's runs, newest
+that route's `proposal_cards` lists the pending Proposals this chat's own turns
+raised, stale ones included, and is empty when the project state cannot be read. `episodes` lists the chat's runs, newest
 first, each the current member of its continuation chain. A `chat` run is one
 whose chain root names a turn of this chat. A `node` run, listed for a node chat
 only, is an Experiment run of that chat's node that no chat and no

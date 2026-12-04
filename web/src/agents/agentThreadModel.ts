@@ -61,9 +61,9 @@ export function threadIsLive(thread: AgentThread): boolean {
   return thread.live_state === "running" || thread.live_state === "queued";
 }
 
-/** The team list's Working filter holds a thread that works or waits on a watcher. */
+/** The team list's Working filter holds a thread whose turn is queued or running. */
 export function threadIsActive(thread: AgentThread): boolean {
-  return thread.chat_state === "working" || thread.chat_state === "waiting";
+  return thread.chat_state === "working";
 }
 
 /** The rail's right edge: "live" while working, else how long ago it last moved. */
