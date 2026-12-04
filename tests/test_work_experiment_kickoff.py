@@ -499,7 +499,9 @@ def test_a_parked_card_is_quiet_and_sorts_last_for_the_agent(plan):
 
     assert _tap(plan, card, "park").json()["outcome"] == "parked"
 
-    assert docked() == []
+    assert [(row["question_id"], row["card"]["state"]) for row in docked()] == [
+        (card["question_id"], "parked")
+    ]
     open_ids = [
         item.question_id
         for item in plan.store.list_questions(project_id=plan.project_id, open_only=True)

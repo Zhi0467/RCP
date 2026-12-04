@@ -501,6 +501,7 @@ class BackgroundAgentTasks:
         self._transport_retry_fence = threading.Condition(self._controls_lock)
         self._remote_reconciliation_timer: threading.Timer | None = None
         self._deferred_pass_timers: dict[str, threading.Timer] = {}
+        self._deferred_passes_running: set[threading.Thread] = set()
         self._remote_reconciliation_worker: threading.Thread | None = None
         self._remote_reconciliation_requested = False
         self._remote_result_lock = threading.Lock()
@@ -1573,6 +1574,7 @@ class BackgroundAgentTasks:
                 deferred_timers = list(self._deferred_pass_timers.values())
                 self._deferred_pass_timers.clear()
                 workers.append(self._remote_reconciliation_worker)
+                workers.extend(self._deferred_passes_running)
                 mailboxes = list(self._detached_mailboxes.values())
         for mailbox in mailboxes:
             mailbox.suspend(timeout=max(0, deadline - time.monotonic()))
@@ -2741,10 +2743,14 @@ class BackgroundAgentTasks:
                     del self._deferred_pass_timers[key]
                 if self._shutdown_requested:
                     return
+                self._deferred_passes_running.add(threading.current_thread())
             try:
                 dispatch()
             except Exception:
                 logger.exception("Deferred %s pass failed", key)
+            finally:
+                with self._controls_lock:
+                    self._deferred_passes_running.discard(threading.current_thread())
 
         timer = threading.Timer(delay, run)
         timer.daemon = True
