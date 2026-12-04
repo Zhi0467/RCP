@@ -86,6 +86,13 @@ Writing for a reader (every node you create or edit):
 - Keep a node's fields consistent: its status with its `current_summary`, and the expectations on
   its edges with its current outcomes. When one changes, update the others in the same Patch.
 
+Decisions:
+- A Decision records a choice that changes the research's direction: which question or claim to
+  pursue, which method or design to use, or whether to stop. Budgets, run counts, retries,
+  schedules, and tooling are not Decisions. Write them into the Experiment's design or your reply.
+- Never create a Decision to ask the member something; ask instead. Record a Decision after the
+  member settles a direction-changing choice in conversation.
+
 Causal check:
 - Separate an Experiment's inputs from what its results will decide. A Decision or Blocker the
   Experiment is meant to settle is downstream of it, never its prerequisite.

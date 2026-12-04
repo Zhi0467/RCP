@@ -89,6 +89,9 @@ unchanged.
 
 Ordinary decisions require an explicit human ballot. Sync commits the selection,
 decided status, accepted standing, and withdrawal of competing pending Proposals.
+A Decision records a choice that changes the research's direction. Budgets, run
+counts, retries, schedules and tooling stay in the Experiment's design or the
+reply, and an agent asks instead of creating a Decision to pose a question.
 Most decisions are made in conversation, so an agent records one the member
 settled as a `status_change` Proposal that sets exactly `selected_option` to one
 of the Decision's options and `status` to `decided`, with no cause. It may create
