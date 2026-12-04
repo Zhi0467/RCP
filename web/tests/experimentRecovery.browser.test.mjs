@@ -344,6 +344,8 @@ for (const scenario of ["retry", "resume", "switch provider"]) {
           };
         else if (path === "/api/agent-threads/cards")
           json = { proposal_cards: [], asked_cards: [] };
+        else if (path === "/api/projects/demo/cards")
+          json = { proposal_cards: [], asked_cards: [], questions: [] };
         else if (path === "/api/space/machines") json = { machines: [] };
         else if (/\/episodes\/[^/]+\/questions$/.test(path)) json = [];
         else if (path.endsWith("/artifact-list")) json = [];
