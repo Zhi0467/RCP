@@ -9,6 +9,7 @@ from typing import Any, Literal, NamedTuple, get_args, get_origin
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel
 
+from rcp.agents.agent_owner import is_chat_turn
 from rcp.agents.command_protocol import AskCommandRequest
 from rcp.approval_actions import (
     ApprovalAction,
@@ -75,11 +76,7 @@ def raising_chat(store: AppStore, project_id: str, task: AgentTaskRecord) -> str
     its member thread when the chat is one. An Experiment a chat started carries its chat id
     but is no turn of it."""
     chat_id = task.request.get("chat_id")
-    if (
-        task.project_id != project_id
-        or task.kind not in {"node_chat", "project_chat"}
-        or not isinstance(chat_id, str)
-    ):
+    if task.project_id != project_id or not is_chat_turn(task) or not isinstance(chat_id, str):
         return None
     thread = store.agent_thread(chat_id)
     return chat_id if thread is None or thread_binds_task(thread, task, store.space_id) else None

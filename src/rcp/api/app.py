@@ -1537,8 +1537,7 @@ def create_app(
                     )
                 return
             reconcile_question_answers(project_id)
-            if kind in {"node_chat", "project_chat"}:
-                refresh_stale_proposals(project_id)
+            refresh_stale_proposals(project_id)
             watcher_delivery.evaluate_graph_conditions_after_task(
                 project_id,
                 kind,

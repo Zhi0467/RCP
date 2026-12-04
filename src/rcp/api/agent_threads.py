@@ -309,13 +309,8 @@ def agent_thread_cards(
                 relay_project=thread.is_default,
             ),
         }
-    space = [
-        thread
-        for thread in store.agent_threads(user_id)
-        if thread.kind == "space" and thread.is_default and thread.closed_at is None
-    ]
     asked.extend(
-        _asked_cards(store, store.space_id, [thread.thread_id for thread in space], user_id)
+        _asked_cards(store, store.space_id, _open_space_thread_ids(store, user_id), user_id)
     )
     asked.sort(key=lambda row: row["created_at"], reverse=True)
     rows = []
@@ -421,11 +416,7 @@ def project_cards(
             and store.chat_turn_refusal(project_id, question.origin.owner_id) is None
         }
     )
-    space = [
-        thread.thread_id
-        for thread in store.agent_threads(user_id)
-        if thread.kind == "space" and thread.is_default and thread.closed_at is None
-    ]
+    space = _open_space_thread_ids(store, user_id)
     with store.connection() as connection:
         titles = {
             **chat_titles(connection, project_id, chats),
@@ -740,6 +731,15 @@ def running_list(
         needs=sum(row.needs_you for row in rows),
         total=len(rows),
     )
+
+
+def _open_space_thread_ids(store: AppStore, user_id: str) -> list[str]:
+    """The member's open default Space thread, whose cards may act on a project."""
+    return [
+        thread.thread_id
+        for thread in store.agent_threads(user_id)
+        if thread.kind == "space" and thread.is_default and thread.closed_at is None
+    ]
 
 
 def _asked_cards(
