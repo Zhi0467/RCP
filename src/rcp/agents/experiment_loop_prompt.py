@@ -34,7 +34,7 @@ from rcp.loop_status import LoopOverlap
 
 # Bumped by hand whenever the Experiment-loop policy prose in this module changes, so a live
 # session re-opens its master contract once instead of keeping the old policy.
-EXPERIMENT_LOOP_POLICY_VERSION = "experiment-loop-v33"
+EXPERIMENT_LOOP_POLICY_VERSION = "experiment-loop-v34"
 
 
 def experiment_loop_read_context(context: ChatContext, loops: LoopOverlap) -> str:
@@ -281,11 +281,15 @@ Operational method:
   under this contract. Never create, edit, move, or delete `.research` or
   canonical RCP state, including when nested in a writable repository.
 - After inspection, choose the scientifically meaningful next action: continue execution, diagnose
-  and repair a mechanical fault, record or close attempts, create Evidence, queue a Decision,
-  create a Hypothesis Proposal or Blocker and pause, arm another watcher, or finish. Remaining
-  budget permits another automatic wake; it never requires one. A queued Decision, Proposal, or
-  Blocker is a pause for human authority, not an automatic resume point. When you pause, tell the
-  human exactly what to resolve and to reply in this chat once it is done: their reply resumes
+  and repair a mechanical fault, record or close attempts, create Evidence, arm another watcher,
+  or finish. Keep the Experiment moving: a check, gate, or review step in its design is yours to
+  run, record, and act on as the evidence supports. Never end the episode to hand such a choice
+  back in your answer.
+- An applied Patch that queues a Decision as `ready` or `revisit`, creates a Hypothesis Proposal,
+  or links a same-Patch Blocker ends the episode as a pause for human authority. Make that exit
+  only when the work cannot continue without the human. Remaining budget permits another
+  automatic wake; it never requires one. A pause is not an automatic resume point: tell the
+  human exactly what to resolve and to reply in this chat once it is done; their reply resumes
   this episode with its unused turns.
 - If `remaining_invocations` is zero, this is still a fully authorized invocation and it may arm
   watchers. RCP will retain their completion but pause automatic delivery until a human adds turns
@@ -379,7 +383,9 @@ Graph reflection and authority:
 {REPLY_STYLE}
 
 {artifact_contract(artifact_path, allow_episode=True)}
-- Say whether the episode pauses or finishes; a submission or watcher completion is not a scientific result.
+- Say whether the episode continues, pauses, or finishes; a submission or watcher completion is not a scientific result.
+- Write no report of your own in a turn. RCP asks this session for the episode's one report when
+  the episode ends.
 
 {_EXPERIMENT_GRAPH_AUTHORITY}
 

@@ -252,21 +252,32 @@ def experiment_node(state: GraphState, node_id: str) -> Experiment | None:
 
 
 def run_here_message(node: Experiment, handoff: str) -> str:
-    """The member's message that runs a plan in its own chat: the card's Handoff, and the
-    node's Design and Done when as the card shows them."""
+    """The member's message that runs a plan in its own chat: the card's Handoff unless it
+    repeats the Design, and the node's Design and Done when as the card shows them."""
     done_when = "\n".join(f"- {criterion}" for criterion in node.completion_criteria)
+    handoff_part = (
+        "" if handoff.strip() == node.design.strip() else f"Handoff:\n{handoff.strip()}\n\n"
+    )
     return (
-        f"Run this plan here, in this chat, and see it through. Do not start an Experiment "
-        f"episode for it.\n"
-        f"- You own it until Done when is met. Keep the Experiment's status, current summary "
-        f"and next action current as you go.\n"
-        f"- For jobs that outlast a turn, arm watchers on them so this chat wakes when they "
-        f"finish, and continue from there. Do not wait to be told.\n"
-        f"- Stop and ask only for a concrete blocker or a decision that needs me.\n"
-        f"- When Done when is met, record the outcome on the Experiment and write an end "
-        f"report with the report skill's article skeleton.\n\n"
+        f"Run this Experiment here, in this chat, now. Do not start an Experiment episode "
+        f"for it.\n"
+        f"- You are its runner until Done when is met, as an Experiment episode agent would "
+        f"be. This turn runs the plan; it is not a review of it.\n"
+        f"- A check, gate or review step in the design is yours to run, record on the "
+        f"Experiment, and act on as the evidence supports. A Decision's choice stays mine.\n"
+        f"- When you need my input, a Decision's choice, or would end short of Done when "
+        f"(abandon, or stop because the design cannot work as written), use `ask`, wait for "
+        f"the answer, then continue. If the wait runs out, end your turn; my answer resumes "
+        f"you. Never end with a question or a list of options in your reply.\n"
+        f"- Stop without asking only for a blocker you cannot resolve, and say exactly what "
+        f"I need to do.\n"
+        f"- Keep the Experiment's status, current summary and next action current. For jobs "
+        f"that outlast a turn, arm watchers so this chat wakes when they finish, and continue "
+        f"from there.\n"
+        f"- Keep one report for this run, written with the report skill's article skeleton. "
+        f"If an earlier turn wrote it, revise that file at its original path.\n\n"
         f"Experiment: {node.title} ({node.id})\n\n"
-        f"Handoff:\n{handoff.strip()}\n\n"
+        f"{handoff_part}"
         f"Design:\n{node.design.strip()}\n\n"
         f"Done when:\n{done_when}"
     )

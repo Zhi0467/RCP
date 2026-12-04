@@ -1245,7 +1245,11 @@ def _experiment_start_contract(
         contract += invoked_provider_skill_section(turn.request.resolved_provider_skills)
     if "ask" in _work_turn_command_handler(turn).allowed_verbs:
         contract += (
-            "\nA durably open question or an undelivered answer is a continuation source: "
+            "\nWhen the work needs the human's input or a pinned Decision's choice, or would end "
+            "short of its completion criteria, such as abandoning it, use `ask` instead of "
+            "pausing, then wait or carry on with other work. An answer directs your work; it "
+            "never decides a Decision, so never write its choice. "
+            "A durably open question or an undelivered answer is a continuation source: "
             "park without inventing a Blocker or Proposal. Every running compute job still "
             "requires its real watcher. A parked answer spends one normally admitted "
             "Experiment invocation, retaining this session, target, scope and Stop fence. "

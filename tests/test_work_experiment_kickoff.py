@@ -622,6 +622,16 @@ def test_run_here_sends_the_plan_as_one_member_turn_and_starts_no_episode(plan, 
     assert _experiment_loops(plan) == []
 
 
+def test_run_here_states_a_handoff_that_repeats_the_design_once(plan):
+    from rcp.runs.experiment_admission import run_here_message
+
+    design = "Sweep warmup at lr 1e-4 against the baseline schedule."
+    node = plan.app.state.service.history.state().nodes[EXPERIMENT_ID]
+    node = node.model_copy(update={"design": design})
+    assert run_here_message(node, f"  {design}\n").count(design) == 1
+    assert run_here_message(node, "Pilot only.").count(design) == 1
+
+
 def test_an_interrupted_run_here_settles_from_its_queued_message(plan):
     card = _plan_card(plan)
     _turn(plan, "turn-busy", chat_id="shared-chat")

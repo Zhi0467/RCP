@@ -1281,6 +1281,23 @@ only that. Merges stay approval cards.
 
 ## Experiment-loop graph authority
 
+### Running an Experiment
+
+An agent running an Experiment, in a loop episode or a chat's Run in this chat,
+keeps it moving until its completion criteria are met. It runs and acts on the
+design's own checks and gates, arms watchers for long jobs and continues when
+they wake it. It never ends a turn handing a choice back in prose. When it needs
+the human's input, a Decision's choice, or would end short of the criteria, such as
+abandoning, it uses `ask`; an open question is the run's continuation, and an
+answer directs the work without deciding the Decision. It stops without asking
+only on a blocker it cannot resolve. In a loop, a Patch that queues a Decision
+`ready` or `revisit`, creates a Hypothesis Proposal, or links a same-Patch Blocker
+ends the episode as an authority pause, so the agent makes that exit only when
+the work cannot continue without the human. A run keeps one report: a loop's
+turns write none and RCP requests the episode's report at its end, and a chat run
+revises its report in place. Why: an agent that stops to report at every gate
+moves the run's attention onto the human.
+
 Each invocation receives focused Experiment authority and a compact control file:
 phase, episode/target, counts, pinned Decisions, drift, completion criteria and
 delivered watchers. Watcher state is separate; no prior transcript is supplied.

@@ -2,7 +2,7 @@
 id: episode-report
 kind: skill
 label: Episode report
-version: 1.6.0
+version: 1.7.0
 description: Write any HTML report as an RCP reader article, and create the required durable visual HTML wrap-up for an RCP episode, explaining its work, evidence, limits, ending, and next human decision without changing project or graph state.
 dependencies:
 ---
@@ -109,8 +109,8 @@ State why the episode ended and distinguish observations from interpretation.
 If it exhausted its operational ceiling, failed, or paused for human authority,
 make the partial boundary conspicuous and never imply unfinished work happened.
 A continuation episode, one a human started by adding turns to an ended episode,
-gets its own report: cover only this episode's turns and name the episode it
-continued when the receipt says so.
+continues its chain's one report: rewrite the staged earlier report to cover the
+whole chain, and name the episodes it continued when the receipt says so.
 Use only the compact immutable episode receipt supplied for this continuation
 and the native session's existing context. Do not seek or rebuild graph,
 research, transcript, or repository context during wrap-up.
