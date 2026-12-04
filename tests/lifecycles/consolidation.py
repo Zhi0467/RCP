@@ -54,7 +54,7 @@ both goals are checked from the seeded state.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
@@ -340,6 +340,7 @@ class Consolidation:
         store = background.store
         store.now = clock.iso
         background._schedule_remote_reconciliation = lambda **kwargs: None
+        background.schedule_deferred_pass = _run_now
         fake_launches(pytest.MonkeyPatch(), app, [])
         poller = ConsolidationPoller(store, background, service_for=app.state.catalog.open)
         return World(
@@ -777,3 +778,8 @@ RULES = (
     Goal(queued_task_launches, _SCHEDULE),
     Goal(due_target_advances, _SCHEDULE),
 )
+
+
+def _run_now(key: str, delay: float, dispatch: Callable[[], object]) -> None:
+    """Explored worlds are never shut down, so a deferred pass runs inside its step."""
+    dispatch()
