@@ -153,3 +153,27 @@ def test_a_stale_proposal_queues_one_refresh_turn_in_its_chat_unless_parked(ques
     assert queued.user_id == store.agent_task(f"turn-{chat_id}").authorized_by.user_id
     assert "prop/shared" in queued.message
     assert store.agent_thread_queue(parked_chat) == []
+
+
+def test_auto_refresh_skips_proposals_already_stale_when_the_upgrade_lands(questions_api):
+    from rcp.runs.proposal_auto_refresh import queue_stale_proposal_refreshes
+    from rcp.storage.proposal_refresh_baselines import migrate_proposal_refresh_baselines
+
+    app, _client, store, project_id = questions_api
+    catalog = app.state.catalog
+    catalog.on_accepted_transition = None
+    service, stale_before = _shared_chat_proposal(questions_api)
+    append_agent_patch(service, _REWORD)
+    with store.connection() as connection:
+        migrate_proposal_refresh_baselines(connection)
+
+    assert queue_stale_proposal_refreshes(store, catalog, project_id) == []
+
+    _service, stale_after = _shared_chat_proposal(questions_api, "prop/shared/after")
+    append_agent_patch(
+        service, [{"op": "update_nodes", "nodes": [{"id": EV, "changes": {"observation": "M."}}]}]
+    )
+
+    assert queue_stale_proposal_refreshes(store, catalog, project_id) == [stale_after]
+    assert queue_stale_proposal_refreshes(store, catalog, project_id) == []
+    assert store.agent_thread_queue(stale_before) == []

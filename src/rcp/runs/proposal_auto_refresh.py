@@ -3,7 +3,8 @@
 The turn is the member's own queued message in the raising chat, so the chat's
 ordinary queue starts it, and its row under the per-filing key records it: a
 second sweep or a restart finds the row and queues nothing. A Proposal that goes
-stale again under the same filing keeps only the card's manual Refresh.
+stale again under the same filing keeps only the card's manual Refresh. A
+Proposal already stale when the project's refresh baseline was taken gets no turn.
 """
 
 from __future__ import annotations
@@ -46,7 +47,12 @@ def queue_stale_proposal_refreshes(
         state = service.history.state()
     except (StateUnavailable, ReplayHalted, OSError, KeyError):
         return []
-    refreshable = set(project_graph_attention(state).refreshable_proposal_ids)
+    attention = project_graph_attention(state)
+    refreshable = set(attention.refreshable_proposal_ids)
+    handled = store.proposal_refresh_baseline(
+        project_id,
+        (proposal_auto_refresh_key(state.proposals[id_]) for id_ in attention.stale_proposal_ids),
+    )
     enabled = set(service.manifest.agent.skill_defaults.skill_ids)
     queued = []
     for item in raised_proposals(store, project, state):
@@ -62,7 +68,8 @@ def queue_stale_proposal_refreshes(
         member = task.authorized_by.user_id
         key = proposal_auto_refresh_key(item.proposal)
         if (
-            store.agent_thread_queue_for_key(chat_id, key) is not None
+            key in handled
+            or store.agent_thread_queue_for_key(chat_id, key) is not None
             or store.agent(chat_id) is None
             or store.chat_turn_refusal(project_id, chat_id) is not None
             or not store.is_project_member(project_id, member)

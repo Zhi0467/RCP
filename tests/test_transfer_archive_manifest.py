@@ -147,6 +147,7 @@ PROJECT_LINKED_TABLES = {
     "bulletin_mention_wakes",
     "share_links",
     "proposal_parks",
+    "proposal_refresh_baselines",
     "evidence_flags",
     "evidence_flag_carries",
     "evidence_flag_command_receipts",

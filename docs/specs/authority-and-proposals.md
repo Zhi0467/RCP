@@ -349,7 +349,9 @@ It skips a chat that cannot take a turn, a member who left the project, and a ch
 whose turn is running; that turn's settlement sweeps again. The queue row's key
 names the Proposal and its `raised_rev`, so one filing gets at most one automatic
 turn across sweeps and restarts. A Proposal that goes stale again under the same
-filing keeps only the card's manual Refresh.
+filing keeps only the card's manual Refresh. The upgrade that adds this gives each
+existing project a baseline: its first sweep records the Proposals already stale
+then and never queues a turn for them, so an upgrade starts no burst of turns.
 
 A member's private thread, project or Space, may attach a strict action to
 `ask`. Work and the Space handler resolve this grant once with their verbs

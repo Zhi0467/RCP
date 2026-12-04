@@ -2225,6 +2225,7 @@ def test_project_record_deletion_is_atomic_complete_and_project_scoped(tmp_path)
         "paper_migrations": 0,
         "share_links": 0,
         "proposal_parks": 0,
+        "proposal_refresh_baselines": 0,
         "paper_change_groups": 0,
         "paper_change_receipts": 0,
         "paper_changes": 0,

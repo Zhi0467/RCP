@@ -3664,6 +3664,7 @@ _PROJECT_ID_TABLES = (
     "comment_mentions",
     "share_links",
     "proposal_parks",
+    "proposal_refresh_baselines",
     "evidence_flags",
     "evidence_flag_carries",
     "evidence_flag_command_receipts",

@@ -45,6 +45,7 @@ from rcp.storage.paper_git_links import PaperGitLinkStoreMixin
 from rcp.storage.project_groups import ProjectGroupStoreMixin
 from rcp.storage.projects import ProjectStoreMixin
 from rcp.storage.proposal_parks import ProposalParkStoreMixin
+from rcp.storage.proposal_refresh_baselines import ProposalRefreshBaselineStoreMixin
 from rcp.storage.provider_logins import ProviderLoginStoreMixin
 from rcp.storage.provider_session_sweeps import ProviderSessionSweepStoreMixin
 from rcp.storage.provisioning import ProjectProvisioningStoreMixin
@@ -71,6 +72,7 @@ class AppStore(
     AgentSchedulesStoreMixin,
     ApprovalCardStoreMixin,
     ProposalParkStoreMixin,
+    ProposalRefreshBaselineStoreMixin,
     PaperGitLinkStoreMixin,
     ProviderSessionSweepStoreMixin,
     ResearchViewStoreMixin,
