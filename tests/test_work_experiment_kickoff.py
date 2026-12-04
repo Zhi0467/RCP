@@ -431,6 +431,44 @@ def test_a_parked_card_can_be_deleted(plan):
     assert plan.store.get_question(card["question_id"]).answer == "declined"
 
 
+def test_unpark_reopens_a_parked_card_with_a_fresh_expiry(plan):
+    from datetime import datetime, timedelta
+
+    from rcp.limits import APPROVAL_CARD_TTL_HOURS
+
+    card = _plan_card(plan)
+    assert _tap(plan, card, "park").json()["outcome"] == "parked"
+    with plan.store.connection() as connection:
+        connection.execute("UPDATE approval_cards SET expires_at=?", (plan.store.now(),))
+    before = resource_watermark_tokens(plan.client, plan.project_id, {"name": "questions"})
+
+    unparked = _tap(plan, _reread(plan, card), "unpark")
+
+    assert unparked.json()["outcome"] == "unparked", unparked.text
+    assert resource_watermark_tokens(plan.client, plan.project_id, {"name": "questions"}) != before
+    plan.store.expire_approval_cards()
+    stored = _reread(plan, card)["card"]
+    assert (stored["state"], stored["shelved_at"]) == ("pending", None)
+    renewed = datetime.fromisoformat(plan.store.approval_card(card["question_id"])["expires_at"])
+    assert renewed > datetime.fromisoformat(plan.store.now()) + timedelta(
+        hours=APPROVAL_CARD_TTL_HOURS - 1
+    )
+    assert [
+        item.question_id
+        for item in plan.store.list_questions(project_id=plan.project_id, open_only=True)
+    ] == [card["question_id"]]
+    with plan.store.connection() as connection:
+        events = [
+            json.loads(row[0])["active"]
+            for row in connection.execute(
+                "SELECT payload_json FROM digest_events WHERE kind='question_attention' "
+                "AND item_id=? ORDER BY seq",
+                (card["question_id"],),
+            )
+        ]
+    assert events == [True, False, True]
+
+
 def test_park_after_a_pin_change_settles_the_card_stale(plan, monkeypatch):
     from rcp.runs import approval_cards
 

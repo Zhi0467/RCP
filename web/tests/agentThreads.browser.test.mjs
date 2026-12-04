@@ -3859,6 +3859,17 @@ test("open cards out of view show a counted pill that scrolls to the next one an
       assert.ok(pillBox.y + pillBox.height <= composer.y);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
       await shootUnify(page, `open-cards-pill-${width}`);
+      const clear = await thread.locator(".agent-chat-view-lines").evaluate((lines) => {
+        lines.scrollTop = lines.scrollHeight;
+        const content = [...lines.children].filter(
+          (child) => !child.matches(".open-cards-pill, .agent-chat-view-jump"),
+        );
+        const last = content.at(-1).getBoundingClientRect();
+        const pill = lines.querySelector(".open-cards-pill button").getBoundingClientRect();
+        return last.bottom <= pill.top;
+      });
+      assert.ok(clear);
+      await shootUnify(page, `open-cards-pill-bottom-${width}`);
       if (width === 390) {
         const paneButton = thread.locator(".agent-pane-button");
         await paneButton.click();

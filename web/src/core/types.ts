@@ -4484,11 +4484,12 @@ export interface AutoResearchStartOverrides {
   reasoning?: string | null;
 }
 
-export type ApprovalCardDecisionKind = "approve" | "decline" | "park" | "save" | "run_here";
+export type ApprovalCardDecisionKind =
+  "approve" | "decline" | "park" | "unpark" | "save" | "run_here";
 
 export interface ApprovalCardDecision {
   /**
-   * `park` and `save` are plan card decisions and write the member's `start` fields into
+   * `park`, `unpark` and `save` are plan card decisions and write the member's `start` fields into
    * the card; `run_here` is an Experiment plan card's and requires `start`.
    */
   decision: ApprovalCardDecisionKind;
@@ -4505,9 +4506,9 @@ export interface ApprovalCardResult {
   rejected?: boolean;
 }
 
-/** A Park or Save reply: the card stays open under the hash the saving tab adopts. */
+/** A Park, Unpark or Save reply: the card stays open under the hash the saving tab adopts. */
 export interface ApprovalCardRevision {
-  outcome: "parked" | "saved";
+  outcome: "parked" | "unparked" | "saved";
   pinned_sha256: string;
 }
 

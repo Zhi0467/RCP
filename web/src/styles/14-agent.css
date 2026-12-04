@@ -938,12 +938,6 @@
 .plan-body {
   gap: 12px;
 }
-.chat-markdown .plan-body h4 {
-  font-size: var(--type-md);
-  font-weight: 650;
-  line-height: 1.35;
-  margin: 0;
-}
 .plan-section {
   border-left: 2px solid var(--line);
   display: grid;

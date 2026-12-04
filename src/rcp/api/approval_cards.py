@@ -73,15 +73,19 @@ class DecideProposalBody(BaseModel):
 
 
 class ResolveApprovalBody(BaseModel):
-    """`park`, `save` and `run_here` are plan card decisions; `run_here` is an Experiment's."""
+    """`park`, `unpark`, `save` and `run_here` are plan card decisions; `run_here` is an
+    Experiment's."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    decision: Literal["approve", "decline", "park", "save", "run_here"]
+    decision: Literal["approve", "decline", "park", "unpark", "save", "run_here"]
     pinned_sha256: str
     start: PlanStartOverrides | None = None
 
 
 _OPEN_STATES = frozenset({"pending", "parked"})
+_REVISIONS = frozenset({"park", "unpark", "save"})
+_SHELVE = {"park": True, "unpark": False}
+_REVISED_OUTCOMES = {"park": "parked", "unpark": "unparked", "save": "saved"}
 
 
 def _sync_proposal(
@@ -596,7 +600,7 @@ def _revise(
     catalog: ProjectCatalog,
     human: AuthorizedHuman,
 ) -> dict[str, Any]:
-    """Save the member's run fields into the plan card, and park it for `park`.
+    """Save the member's run fields into the plan card, and park or unpark it.
 
     One conditional write on the hash the member saw; it never takes the Start claim.
     Live pins that differ settle the card `stale`, as a Start would.
@@ -630,12 +634,12 @@ def _revise(
         revised_by={"kind": "member", "user_id": human.user_id, "name": human.display_name},
         action=revised,
         expected_sha256=body.pinned_sha256,
-        shelve=body.decision == "park",
+        shelve=_SHELVE.get(body.decision),
     )
     if digest is None:
         raise _conflict(store, question_id, body.pinned_sha256)
     return {
-        "outcome": "parked" if body.decision == "park" else "saved",
+        "outcome": _REVISED_OUTCOMES[body.decision],
         "pinned_sha256": digest,
     }
 
@@ -850,13 +854,13 @@ def resolve_approval_card(
 ):
     human = identity_access.require_patch_capable_identity(request)
     question, card = _owned_card(store, question_id, request, human)
-    if body.decision in {"park", "save", "run_here"} and card["kind"] not in (
+    if (body.decision in _REVISIONS or body.decision == "run_here") and card["kind"] not in (
         {"experiment_start"} if body.decision == "run_here" else PLAN_CARD_KINDS
     ):
         raise HTTPException(status_code=422, detail={"code": "decision_not_available"})
     if body.decision == "run_here" and body.start is None:
         raise HTTPException(status_code=422, detail={"code": "experiment_start_required"})
-    if body.decision in {"park", "save"}:
+    if body.decision in _REVISIONS:
         try:
             result = _revise(card, question, body, request, store, catalog, human)
         except _NotNow as exc:

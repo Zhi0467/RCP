@@ -201,6 +201,11 @@ export function approvalCardTitle(card: ApprovalCard): string {
   }
 }
 
+/** A plan card's title wherever it shows: its Experiment's, once the graph is read. */
+export function planCardTitle(card: ApprovalCard, node?: { title: string } | null): string {
+  return node?.title || approvalCardTitle(card);
+}
+
 /** A pinned fact as one detail row; nested values read as compact JSON. */
 export function approvalCardDetails(card: ApprovalCard): Array<[string, string]> {
   return Object.entries(card.pinned).map(([key, value]) => [
