@@ -1386,7 +1386,7 @@ test("a selected inventory row cannot mount the composer on another target", () 
   assert.match(render({ kind: "branch", branch_id: "b" }), /class="chat-composer/);
 });
 
-test("the Working chip counts waiting agents, whose rows show their watchers", () => {
+test("the Working chip counts only running agents; waiting rows show their watchers", () => {
   const turn = (chatId, status) => ({
     operation_id: `${chatId}-turn`,
     project_id: "project",
@@ -1437,7 +1437,7 @@ test("the Working chip counts waiting agents, whose rows show their watchers", (
       chatTranscripts: new Map(),
     }),
   );
-  assert.match(html, /data-filter="working"[^>]*>[^<]*<span>2<\/span>/);
+  assert.match(html, /data-filter="working"[^>]*>[^<]*<span>1<\/span>/);
   assert.match(html, /data-group="waiting"/);
   assert.match(html, /class="agent-row-waiting" title="train\neval"[^>]*>.*?2<\/span>/s);
 });

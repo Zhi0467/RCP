@@ -44,6 +44,7 @@ import {
   enableThreadSchedule,
   setThreadSchedulePaused,
 } from "../agents/agentThreadsApi";
+import "./runChip.css";
 
 const HANDOFF_STATUS: Record<string, string> = {
   succeeded: "Done",

@@ -43,16 +43,7 @@
     position: fixed;
     z-index: 79;
   }
-  .run-chip-label {
-    border-radius: 999px;
-    padding: 0 11px;
-  }
-  .run-chip-label > span,
-  .run-chip > .run-chip-more {
-    display: none;
-  }
-  .agent-status-panel,
-  .run-chip-popover {
+  .agent-status-panel {
     border-radius: 16px 16px 0 0;
     border-width: 1px 0 0;
     bottom: 0;
@@ -128,7 +119,6 @@
   .conversation-list .agent-list-search input,
   .agent-list-filters button,
   .agent-status-chip,
-  .run-chip,
   .overflow-menu-list > button,
   .chat-header-menu-list > .chat-browser-control,
   .chat-header-menu-list > .chat-limit-resume-control,

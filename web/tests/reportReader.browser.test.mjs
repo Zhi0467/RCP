@@ -11,10 +11,12 @@ const serve = (html) =>
       "python",
       "-c",
       `import sys
+from rcp.artifact_comments import selection_frame_addon
+from rcp.artifact_views import combined_addon
 from rcp.artifacts import html_preview_document
-from rcp.report_reader import reader_report_bytes, report_frame_addon
-data = reader_report_bytes(sys.stdin.read().encode())
-print(html_preview_document(data, frame_addon=report_frame_addon())[0])`,
+from rcp.report_reader import report_view
+data, reader = report_view(sys.stdin.read().encode())
+print(html_preview_document(data, frame_addon=combined_addon(selection_frame_addon(), reader))[0])`,
     ],
     {
       cwd: new URL("../..", import.meta.url),

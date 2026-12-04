@@ -20,6 +20,9 @@ for (const [width, height] of [
       await server.close();
     });
     const page = await browser.newPage({ viewport: { width, height } });
+    await page.route("**/api/**", (route) =>
+      route.fulfill({ status: 404, json: { detail: "not in this fixture" } }),
+    );
     const base = `http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/appearance.html`;
     await page.goto(`${base}?cli-update`);
     const gear = page.getByRole("button", { name: "Space settings" });

@@ -3959,7 +3959,7 @@ button.provider-path-state.available:disabled {
   color: color-mix(in srgb, var(--agent-stopped) 70%, var(--ink));
   font-weight: 650;
 }
-@media (max-width: 1240px) {
+@media (max-width: 1180px) {
   .agent-board {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }

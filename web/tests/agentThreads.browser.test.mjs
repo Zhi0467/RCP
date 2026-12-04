@@ -2219,28 +2219,28 @@ test("a decided card leaves at once and a read that still lists it never brings 
   });
 });
 
-test("an out-of-date Proposal stays out of the chat and a failed card read hides only the cards", async () => {
+test("an out-of-date Proposal shows quiet with Refresh and Inbox, and a failed card read hides only the cards", async () => {
   await withFixture(async (browser, base) => {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-    await mockApi(page, []);
-    const served = {
-      proposals: [proposalCard("proposal/a", "H2 standing → supported", { stale: true })],
-      asked: [],
-    };
-    await serveCards(page, served);
-    await page.route("**/api/projects/p1/chats/moss/questions", (route) =>
-      route.fulfill({ json: [] }),
-    );
-    const read = page.waitForResponse((response) =>
-      response.url().includes("/api/agent-threads/cards"),
-    );
-    await page.goto(`${base}#/agent/moss`);
-    const thread = page.getByRole("region", { name: "Moss" });
-    await read;
-    await page.waitForTimeout(300);
-    assert.equal(await thread.locator(".approval-card").count(), 0);
-    assert.equal(await thread.locator(".approval-quiet").count(), 0);
-    await page.close();
+    for (const refreshable of [true, false]) {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      await mockApi(page, []);
+      await serveCards(page, {
+        proposals: [
+          proposalCard("proposal/a", "H2 standing → supported", { stale: true, refreshable }),
+        ],
+        asked: [],
+      });
+      await page.route("**/api/projects/p1/chats/moss/questions", (route) =>
+        route.fulfill({ json: [] }),
+      );
+      await page.goto(`${base}#/agent/moss`);
+      const quiet = page.getByRole("region", { name: "Moss" }).locator(".approval-quiet");
+      await quiet.waitFor();
+      assert.equal(await page.locator(".approval-card").count(), 0);
+      assert.equal(await quiet.getByRole("link").count(), 1);
+      assert.equal(await quiet.locator(".proposal-refresh").count(), refreshable ? 1 : 0);
+      await page.close();
+    }
 
     const elsewhere = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     await mockApi(elsewhere, []);
