@@ -3,6 +3,7 @@ import { after, test } from "node:test";
 import { readFile } from "node:fs/promises";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { prerenderToNodeStream } from "react-dom/static";
 import { createServer } from "vite";
 
 import {
@@ -44,6 +45,15 @@ after(() => runtime.scheduler.stop());
 // Components that read backend data need the shared refresh runtime.
 const renderMarkup = (element) =>
   renderToStaticMarkup(React.createElement(ResourceRuntime, null, element));
+/** Markup once every lazy part has loaded. */
+const renderLoadedMarkup = async (element) => {
+  const { prelude } = await prerenderToNodeStream(
+    React.createElement(ResourceRuntime, null, element),
+  );
+  let html = "";
+  for await (const chunk of prelude) html += chunk;
+  return html;
+};
 const { ProjectSetup, RepositoryEditor } = await server.ssrLoadModule(
   "/src/projects/ProjectSetup.tsx",
 );
@@ -430,11 +440,11 @@ const moveCreation = {
   ),
 };
 
-test("the move route is consumed by the one wizard and locks its intent", () => {
+test("the move route is consumed by the one wizard and locks its intent", async () => {
   const originalWindow = globalThis.window;
   globalThis.window = { __TAURI_INTERNALS__: {} };
   try {
-    const html = renderMarkup(
+    const html = await renderLoadedMarkup(
       React.createElement(ProjectSetup, {
         projectCreation: moveCreation,
         setupRoute: parseProjectSetupRoute(
