@@ -3601,15 +3601,17 @@ test("the Inbox lists a chat's Proposal, plan card and question newest first und
       await parked.getByRole("button", { name: "Parked" }).click();
       const folded = parked.locator(".approval-card.parked.folded");
       await folded.waitFor();
-      assert.equal(await folded.getByRole("button", { name: "Approve" }).count(), 0);
+      assert.match(await folded.locator(".approval-title strong").innerText(), /Merge H3 into H2/);
+      assert.equal(await folded.locator(".entity-chip").count(), 0);
+      assert.equal(await folded.getByRole("button", { name: "Approve", exact: true }).count(), 0);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
       await shootUnify(page, `inbox-${width}`);
 
       await page.goto(`${base}?view=project`);
       const moss = page.getByRole("region", { name: "Moss" });
-      await moss.locator(".approval-card.parked").waitFor();
+      await moss.locator('.approval-card.parked[aria-label*="Merge H3 into H2"]').waitFor();
       const park = moss
-        .locator('.approval-card[aria-label*="H2 standing"]')
+        .locator('.approval-card:not(.parked)[aria-label*="H2 standing"]')
         .getByRole("button", { name: "Park for later" });
       const box = await park.boundingBox();
       assert.ok(box.height < 60);
@@ -3635,13 +3637,17 @@ test("parking a Proposal in its chat moves it to Parked in the chat and the Inbo
     await page.goto(`${base}?view=inbox&chat`);
     const moss = page.getByRole("region", { name: "Moss" });
     const needs = page.getByRole("region", { name: "Needs you" });
-    const inChat = moss.locator('.approval-card[aria-label*="H2 standing"]');
+    const inChat = moss.locator('.approval-card:not(.parked)[aria-label*="H2 standing"]');
     await inChat.waitFor();
     await needs.locator('.approval-card[aria-label*="H2 standing"]').waitFor();
 
     await inChat.getByRole("button", { name: "Park for later" }).click();
-    const parkedInChat = moss.locator(".approval-card.parked").filter({ hasText: "proposal/open" });
+    const parkedInChat = moss.locator('.approval-card.parked[aria-label*="H2 standing"]');
     await parkedInChat.waitFor();
+    assert.match(
+      await parkedInChat.locator(".approval-title strong").innerText(),
+      /H2 standing → supported/,
+    );
     assert.ok(await parkedInChat.evaluate((node) => node.classList.contains("folded")));
     assert.deepEqual(parks, [
       { path: "/api/projects/p1/proposals/proposal%2Fopen/park", parked: true },
@@ -3652,7 +3658,7 @@ test("parking a Proposal in its chat moves it to Parked in the chat and the Inbo
       () => document.querySelector("[aria-label='Parked'] .count-badge")?.textContent === "2",
     );
     await parked.getByRole("button", { name: "Parked" }).click();
-    const inInbox = parked.locator(".approval-card.parked").filter({ hasText: "proposal/open" });
+    const inInbox = parked.locator('.approval-card.parked[aria-label*="H2 standing"]');
     await inInbox.waitFor();
 
     await inInbox.locator(".approval-head").click();

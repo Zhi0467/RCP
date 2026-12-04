@@ -486,17 +486,8 @@ export function ProposalApprovalCard({
   return (
     <ApprovalCardShell
       icon={Lightbulb}
-      title={parked ? "Proposal" : title}
+      title={title}
       className={view.stale ? "stale" : parked ? `parked${folded ? " folded" : ""}` : undefined}
-      chip={
-        parked ? (
-          <span className="entity-chip" title={view.proposal.title}>
-            <Lightbulb size={11} aria-hidden="true" />
-            <span>{view.proposal.id}</span>
-          </span>
-        ) : undefined
-      }
-      sub={parked && !folded ? view.proposal.title : undefined}
       state="pending"
       stateLabel={view.stale ? "Out of date" : parked ? "Parked" : "Needs you"}
       project={showProject ? { id: view.project_id, name: view.project_name } : null}

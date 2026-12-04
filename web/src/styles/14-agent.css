@@ -922,19 +922,15 @@
 }
 .approval-card.plan button.entity-chip {
   cursor: pointer;
-}
-.approval-card.plan button.entity-chip,
-.approval-card.parked:not(.plan) .entity-chip {
   font-family: var(--mono);
   font-size: var(--type-2xs);
   justify-self: start;
   max-width: 100%;
 }
-.approval-card:is(.plan, .parked) .approval-title {
+.approval-card.plan .approval-title {
   grid-template-columns: minmax(0, 1fr);
 }
-.approval-card.plan button.entity-chip span,
-.approval-card.parked:not(.plan) .entity-chip span {
+.approval-card.plan button.entity-chip span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
