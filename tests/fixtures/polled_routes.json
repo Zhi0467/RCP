@@ -28,6 +28,7 @@
   "allowlist": [
     {"method": "GET", "path": "/api/agent-threads/cards", "reason": "Derives Proposal cards from each member project's live main through open_display, which refreshes remote state."},
     {"method": "GET", "path": "/api/projects/{project_id}/chats/{chat_id}", "reason": "Opens the project through open_display, which refreshes remote state."},
+    {"method": "GET", "path": "/api/projects/{project_id}/chats/{chat_id}/cards", "reason": "Derives the chat's Proposal cards from the project's live main through open_display, which refreshes remote state."},
     {"method": "GET", "path": "/api/projects/{project_id}/machines/{machine_id}/browser", "reason": "Opens the project through open_display, then probes the machine's browser like the Space machine route."},
     {"method": "GET", "path": "/api/space/machines/{machine_id}/browser", "reason": "Probes browser readiness on every call: a login shell, launchctl and node here, SSH on a remote machine."},
     {"method": "GET", "path": "/api/update-notice", "reason": "Looks up the latest release over HTTP when the cached check is stale, then runs git rev-parse in a source checkout."},

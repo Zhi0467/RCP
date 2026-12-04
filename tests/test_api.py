@@ -1798,6 +1798,7 @@ def test_failed_chat_task_retains_artifacts_emitted_before_the_error(app, tmp_pa
         "artifacts": [
             {
                 **descriptor.model_dump(mode="json"),
+                "display_name": descriptor.name,
                 "available": False,
                 "view": "html",
                 "can_open": False,

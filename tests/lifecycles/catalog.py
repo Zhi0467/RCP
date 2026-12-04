@@ -131,6 +131,7 @@ from rcp.storage.provider_logins import ProviderLoginStoreMixin, migrate_per_mem
 from rcp.storage.provider_session_sweeps import ProviderSessionSweepStoreMixin
 from rcp.storage.provisioning import ProjectProvisioningStoreMixin
 from rcp.storage.questions import QuestionStoreMixin, migrate_parent_first_questions
+from rcp.storage.report_chains import _fold as fold_chain_report
 from rcp.storage.restore_detachment import RestoreDetachmentStoreMixin
 from rcp.storage.spaces import SpaceStoreMixin
 from rcp.storage.transfer import ProjectTransferStoreMixin
@@ -778,6 +779,7 @@ ARTIFACT = Entry(
         ArtifactStoreMixin.keep_artifact,
         ArtifactStoreMixin._retain_artifact,
         ArtifactStoreMixin.publish_artifact_version,
+        ArtifactStoreMixin.rename_artifact,
         ArtifactStoreMixin._save_artifact_version_metadata,
         ArtifactStoreMixin.record_artifact_sync,
         ArtifactStoreMixin.undo_artifact,
@@ -789,6 +791,7 @@ ARTIFACT = Entry(
         ConsolidationStoreMixin.resolve_consolidation_run,
         ConsolidationStoreMixin.settle_consolidation_run,
         AppStoreBase._migrate_artifact_live_policy,
+        fold_chain_report,
         ProjectTransferStoreMixin._insert_transfer_episodes,
         ProjectStoreMixin.delete_project_records,
         ProjectStoreMixin.migrate_legacy_project_data,
@@ -1047,6 +1050,7 @@ COMMENT_THREAD = Entry(
         mark_threads_sent_in,
         _reopen,
         delete_comments_by_target,
+        fold_chain_report,
     ),
     rules=(
         Rule(
@@ -1156,6 +1160,7 @@ NOT_LIFECYCLE: dict[str, str] = {
     "_legacy_campaigns_archive": "frozen archive of retired campaign rows, only deleted",
     "agent_threads": "thread identity row; closing is one-way",
     "agent_usage": "append-only usage events",
+    "artifact_aliases": "folded report artifact ids mapped to their chain artifact",
     "artifact_operations": "index from an operation to the artifact it published",
     "artifact_revision_candidates": "frozen legacy rows read only for byte import",
     "auto_research_apply_results": "append-only Apply receipts",

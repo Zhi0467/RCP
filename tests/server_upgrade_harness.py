@@ -269,6 +269,10 @@ EXPECTED_BOUNDARIES: dict[str, tuple[str, str]] = {
         "368950cae32968dd12bc02fad040cd40dcd1d280",
         "aef4ad84b74836af050c4fde2d98e68bc71f1ae28089f8ee436f37f9cf4b588f",
     ),
+    "pre-chain-reports-v58-12c87cc": (
+        "12c87cc1647301808e78f37b1c4984957ebb9432",
+        "33c427002be1fc6b7afc280b811985697902a59fa450ec4250559a41d6d9353b",
+    ),
 }
 
 
