@@ -534,8 +534,8 @@ def _insert_watcher(
         )
         connection.execute(
             "INSERT INTO watchers (watcher_id, agent_id, project_id, purpose, origin_turn_id, "
-            "created_at) VALUES (?, ?, ?, 'Job', ?, ?)",
-            (watcher_id, chat_id, project_id, origin, now),
+            "created_at, wake_turn_id) VALUES (?, ?, ?, 'Job', ?, ?, ?)",
+            (watcher_id, chat_id, project_id, origin, now, origin if status == "woken" else None),
         )
         connection.execute(
             "INSERT INTO watcher_checks (check_id, watcher_id, definition, check_command, "
@@ -545,7 +545,7 @@ def _insert_watcher(
                 watcher_id,
                 watcher_id,
                 now,
-                now if status == "completed" else None,
+                now if status in {"completed", "woken"} else None,
                 1 if status == "degraded" else 0,
             ),
         )

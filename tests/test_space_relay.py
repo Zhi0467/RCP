@@ -127,7 +127,7 @@ def test_running_lists_live_episodes_and_the_members_own_active_thread(
         project_id=project_id,
         chat_id="loop-chat",
         episode_id=parent.episode_id,
-        status="completed",
+        status="woken",
     )
     watched = running()
     runs = {entry["episode_id"]: entry for entry in client.get("/api/space/runs").json()}
