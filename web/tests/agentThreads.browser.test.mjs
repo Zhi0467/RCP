@@ -3901,7 +3901,7 @@ test("open cards out of view show a counted pill that scrolls to the next one an
         proposals: [proposalCard("proposal/a", "H2 standing → supported")],
         asked: [],
       });
-      const later = Array.from({ length: 8 }, (_, index) => [
+      const later = Array.from({ length: 24 }, (_, index) => [
         message(`l${index}u`, "user", `Check run ${index} again`, `op-later-${index}`, {
           timestamp: ago(7 - index / 2),
         }),
@@ -3939,6 +3939,21 @@ test("open cards out of view show a counted pill that scrolls to the next one an
       });
       assert.ok(clear);
       await shootUnify(page, `open-cards-pill-bottom-${width}`);
+      await thread.locator(".agent-chat-view-lines").evaluate((lines) => {
+        lines.scrollTop = lines.scrollHeight - lines.clientHeight * 2.5;
+      });
+      await thread.locator(".agent-chat-view-jump[data-shown] button").waitFor();
+      await pill.waitFor();
+      await page.waitForFunction(() => {
+        const pill = document.querySelector(".open-cards-pill button").getBoundingClientRect();
+        const jump = document.querySelector(".agent-chat-view-jump button").getBoundingClientRect();
+        const hit = document.elementFromPoint(
+          pill.left + pill.width / 2,
+          pill.top + pill.height / 2,
+        );
+        return pill.bottom <= jump.top && hit?.closest(".open-cards-pill") !== null;
+      });
+      await shootUnify(page, `open-cards-pill-above-jump-${width}`);
       if (width === 390) {
         const paneButton = thread.locator(".agent-pane-button");
         await paneButton.click();

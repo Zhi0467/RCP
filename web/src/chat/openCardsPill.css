@@ -33,6 +33,10 @@
   pointer-events: auto;
   position: absolute;
   transform: translateX(-50%);
+  transition: bottom 150ms ease;
+}
+.open-cards-pill:has(~ .agent-chat-view-jump[data-shown]) > .button {
+  bottom: calc(12px + var(--pill-size) + 8px);
 }
 @media (max-width: 700px), (pointer: coarse) {
   .open-cards-pill {
@@ -41,8 +45,12 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .open-cards-pill,
+  .open-cards-pill[data-shown],
+  .open-cards-pill > .button {
+    transition: none;
+  }
+  .open-cards-pill,
   .open-cards-pill[data-shown] {
     transform: none;
-    transition: none;
   }
 }
