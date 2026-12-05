@@ -558,40 +558,36 @@ test("a plan card whose turn has no answer keeps the card place, still as a plan
   assert.doesNotMatch(markup, /data-question/);
 });
 
-test("a paused turn offers only the controls its task allows", () => {
-  const paused = (answers) =>
+test("the owner's banner turn leaves no status or error row in the transcript", () => {
+  const render = (task, bannerTaskId) =>
     renderToStaticMarkup(
       React.createElement(AgentWindowTranscript, {
-        transcript: [line("request", "human", "op1", "00"), line("paused", "status", "op1", "10")],
-        tasks: [
-          {
-            operation_id: "op1",
-            kind: "project_chat",
-            request: {},
-            paused: true,
-            status_message: "Paused",
-            ...answers,
-          },
+        transcript: [
+          line("request", "human", "op1", "00"),
+          line("status-row", "status", "op1", "10"),
+          line("error-row", "error", "op1", "11"),
         ],
+        tasks: [{ operation_id: "op1", kind: "project_chat", request: {}, ...task }],
         questions: [],
         endpoints: projectAgentWindowEndpoints("p", "chat"),
         artifacts: { renderArtifacts: () => null, repositoryFileErrors: new Map() },
         comments: {},
         compactionByLine: new Map(),
         continuedTaskIds: new Set(),
+        bannerTaskId,
         latestGraphReceiptLineIds: new Set(),
         readOnly: false,
         onResumeTask() {},
         onRetryTask() {},
       }),
     );
-  const resumeOnly = paused({ can_resume: true, can_retry: false });
-  assert.match(resumeOnly, /chat-task-inline paused/);
-  assert.match(resumeOnly, /data-task-action="resume"/);
-  assert.doesNotMatch(resumeOnly, /data-task-action="retry"/);
-  const both = paused({ can_resume: true, can_retry: true });
-  assert.match(both, /data-task-action="resume"/);
-  assert.match(both, /data-task-action="retry"/);
+  const paused = render({ paused: true, can_resume: true }, null);
+  assert.doesNotMatch(paused, /data-line-id="status-row"|data-line-id="error-row"/);
+  assert.doesNotMatch(paused, /chat-task-inline/);
+  const failed = render({ failed: true, can_retry: true }, "op1");
+  assert.doesNotMatch(failed, /data-line-id="error-row"/);
+  assert.match(failed, /data-line-id="status-row"/);
+  assert.match(render({ failed: true, can_retry: true }, null), /data-line-id="error-row"/);
 });
 
 test("limit failures replace the error with only their permitted recovery controls", () => {

@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import uuid
+from concurrent.futures import Future
 from pathlib import Path
 from typing import Any, cast
 
+from rcp.agents.launcher import AgentProcessControl
 from rcp.background import BackgroundAgentTasks
 from rcp.core.transition_models import GraphTargetRef
 from rcp.machine_cards import BACKEND_MACHINE_ID
+from rcp.providers import ProviderSteeringState, ProviderSteerReceipt
 from rcp.runs.episode_mailbox import wake_bulletin_mentions
 from rcp.runs.experiment_loop import experiment_loop_phase, wake_experiment_for_mail
 from rcp.service import RunRequest
@@ -111,6 +114,72 @@ def test_busy_episode_reads_mail_at_its_next_turn(tmp_path, monkeypatch):
     assert wake_experiment_for_mail(tasks, episode_id, cause="mail") == "next_turn"
     assert launches == []
     assert _used(store, episode_id) == 1
+
+
+def _running_turn(
+    store: AppStore, tasks: BackgroundAgentTasks, episode_id: str, receipt: str
+) -> list[str]:
+    [root] = store.episode_tasks(episode_id)
+    assert store.mark_agent_task_running(root.operation_id)
+    store.checkpoint_agent_task_runtime(
+        root.operation_id, provider="codex", runtime_id="codex.app-server-stdio.v1"
+    )
+    sent: list[str] = []
+
+    class Control(AgentProcessControl):
+        def steering_state(self) -> ProviderSteeringState:
+            return ProviderSteeringState(True, None, "live-turn")
+
+        def steer(self, expected_turn_id, message_id, text) -> Future[ProviderSteerReceipt]:
+            assert expected_turn_id == "live-turn"
+            sent.append(text)
+            future: Future[ProviderSteerReceipt] = Future()
+            future.set_result(ProviderSteerReceipt(receipt, None))
+            return future
+
+    tasks._controls[root.operation_id] = Control()
+    return sent
+
+
+def test_mail_to_a_running_turn_steers_into_it(tmp_path, monkeypatch):
+    from rcp.api.episode_routes import send_episode_message_as
+    from rcp.api.episodes import EpisodeMessageBody
+
+    store, episode_id = _idle_episode(tmp_path, settled=False)
+    launches: list[str] = []
+    tasks = _tasks(monkeypatch, store, launches)
+    sent = _running_turn(store, tasks, episode_id, "delivered")
+    episode = store.episode(episode_id)
+    assert episode is not None
+
+    message = send_episode_message_as(
+        episode,
+        EpisodeMessageBody(body="Use the corrected labels."),
+        authorized_by=_identity(store),
+        catalog=cast(Any, None),
+        background_tasks=tasks,
+    )
+
+    [root] = store.episode_tasks(episode_id)
+    assert message.record.delivery_operation_id == root.operation_id
+    assert not message.woke and launches == [] and _used(store, episode_id) == 1
+    [text] = sent
+    assert "Use the corrected labels." in text and _identity(store).display_name in text
+    assert store.pending_episode_mail("episode", episode_id) == []
+
+
+def test_a_refused_steer_leaves_the_mail_for_the_next_turn(tmp_path, monkeypatch):
+    store, episode_id = _idle_episode(tmp_path, settled=False)
+    launches: list[str] = []
+    tasks = _tasks(monkeypatch, store, launches)
+    sent = _running_turn(store, tasks, episode_id, "refused")
+    message_id = _mail(store, episode_id)
+
+    assert wake_experiment_for_mail(tasks, episode_id, cause="mail") == "next_turn"
+    assert len(sent) == 1 and launches == []
+    assert [item.message_id for item in store.pending_episode_mail("episode", episode_id)] == [
+        message_id
+    ]
 
 
 def test_episode_at_its_ceiling_is_not_woken(tmp_path, monkeypatch):
@@ -241,3 +310,28 @@ def test_mail_refused_by_cooldown_is_retried_later(tmp_path, monkeypatch):
     assert wake_experiment_for_mail(tasks, episode_id, cause="mail") == "next_turn"
     assert retries == [f"experiment-mail:{episode_id}"]
     assert len(launches) == 1
+
+
+def test_a_mention_of_an_ended_experiments_chat_wakes_the_chat(tmp_path, monkeypatch):
+    store, episode_id = _idle_episode(tmp_path)
+    store.fence_episode_ending(episode_id, "completed")
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE episodes SET status = 'completed' WHERE episode_id = ?", (episode_id,)
+        )
+    launches: list[str] = []
+    tasks = _tasks(monkeypatch, store, launches)
+    admitted: list[tuple[str, str, str, list[str]]] = []
+    admit = store.admit_chat_wake
+
+    def recorded(project_id, chat_id, cause, items):
+        admitted.append((project_id, chat_id, cause, list(items)))
+        return admit(project_id, chat_id, cause, items)
+
+    monkeypatch.setattr(store, "admit_chat_wake", recorded)
+    post = _mention(store)
+
+    wake_bulletin_mentions(tasks, "project", post)
+
+    assert admitted == [("project", "episode-chat", "bulletin_mention", [post])]
+    assert _used(store, episode_id) == 1

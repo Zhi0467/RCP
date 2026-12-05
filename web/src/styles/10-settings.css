@@ -1586,27 +1586,6 @@ button.agent-provider-label {
 .conversation-header-orchestrator {
   justify-self: start;
 }
-.conversation-header-banner {
-  align-items: center;
-  background: color-mix(in srgb, var(--agent-failed) 12%, var(--sheet));
-  border-radius: 6px;
-  color: var(--agent-failed);
-  display: flex;
-  font-size: var(--type-xs);
-  gap: 10px;
-  justify-content: space-between;
-  margin-top: 6px;
-  padding: 6px 6px 6px 10px;
-}
-/* The status label can carry a failure path; the Resume button stays in view. */
-.conversation-header-banner > span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.conversation-header[data-state="stopped"] .conversation-header-banner {
-  background: color-mix(in srgb, var(--agent-stopped) 16%, var(--sheet));
-  color: color-mix(in srgb, var(--agent-stopped) 55%, var(--ink));
-}
 .conversation-divider {
   background: var(--line);
   grid-column: 2;

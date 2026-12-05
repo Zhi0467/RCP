@@ -1039,6 +1039,7 @@ async def test_every_mutating_verb_survives_the_real_broker_round_trip(tmp_path)
         ("episode", "--resume", "episode-1", "--key", "k-episode-resume"),
         ("episode", "--resume", "episode-1", "--override-blockers", "--key", "k-episode-override"),
         ("episode", "--pause", "episode-1", "--key", "k-episode-pause"),
+        ("episode", "--retry", "episode-1", "--key", "k-episode-retry"),
         (
             "episode",
             "--add-turns",
@@ -1109,6 +1110,7 @@ async def test_every_mutating_verb_survives_the_real_broker_round_trip(tmp_path)
         "episode",
         "episode",
         "episode",
+        "episode",
         "inbox",
         "inbox",
         "finish",
@@ -1148,6 +1150,7 @@ async def test_every_mutating_verb_survives_the_real_broker_round_trip(tmp_path)
         "override_blockers": True,
     }
     assert controls["pause"] == {"action": "pause", "episode_id": "episode-1"}
+    assert controls["retry"] == {"action": "retry", "episode_id": "episode-1"}
     assert controls["add_turns"] == {
         "action": "add_turns",
         "episode_id": "episode-1",

@@ -210,7 +210,9 @@ def test_added_experiment_turns_keep_lineage_separate_from_shared_chat(tmp_path,
         ),
     )
     monkeypatch.setattr(
-        store, "experiment_episode", lambda _id: SimpleNamespace(native_session_id="session")
+        store,
+        "experiment_resumable_binding",
+        lambda _id: SimpleNamespace(native_session_id="session"),
     )
     turn = SimpleNamespace(
         execution=execution,

@@ -150,7 +150,7 @@ keeping failures visible. Inbox counts share a row.
 
 Every banner uses the shared `ui/Banner` component.
 It has one icon-only Dismiss in its corner and uses one per-device store.
-Its key names one occurrence: a release, a sign-out, a failure, or a turn.
+Its key names one occurrence: a release, a sign-out, or a failure.
 A new occurrence shows again. A banner whose key cannot name its
 occurrence, such as a compute route failure, forgets its dismissal once the
 condition clears. A banner whose occurrence another owner holds, such as a share
@@ -359,6 +359,12 @@ conversations. It cannot send until restored. Conversation selection for node
 Ask and New session skips archived conversations, including archived drafts;
 when no eligible chat remains, it creates a fresh one. Revisits retain
 loaded rows until refresh.
+Switching to a chat paints its cached transcript at once and replaces it in
+place when the fresh read lands. A chat without a cached copy loads on its own
+and never holds back another. The most recently opened transcripts
+(`CHAT_WARM_TRANSCRIPTS`) keep refreshing in the background, and listed chats
+whose summaries show new replies (`CHAT_PREFETCH_TRANSCRIPTS`) are read before
+they are opened. A new backend epoch hides cached transcripts until they are reread.
 Display ownership and admission follow
 [Agents](api-web-and-desktop-projections.md#agents).
 Use the shipped provider logos, with Claude in orange, Antigravity's Gemini mark in
@@ -387,6 +393,9 @@ holds a chat that a live (active or degraded) watcher will continue, armed by
 the chat itself or by a run it started, loop-armed watchers included. Done holds
 the rest, unsent drafts included. A draft and an Auto-research orchestrator,
 which the backend does not state, read their loaded turns by the same rules.
+Runs owns episode state: an orchestrator or Experiment runner whose episode's
+`health` is `needs_action` is in Needs you, and a runner whose episode's
+`run_section` is `running` is in Working when its chat state would be Done.
 Waiting rows show an eye, with the count of this view's live watchers of that
 chat when it has any, in place of the age; hover lists what each waits for.
 Pins lead only the All view, newest first. Filters and counts ignore pins.
@@ -396,11 +405,16 @@ tint, an accent edge, a bold title, and New. Opening the chat clears it.
 Retry or Resume remains visible. Working rows show phase and elapsed time.
 Search matches every word against loaded card and turn content.
 The filters are All and Working, plus Archived while any chat is archived.
-Working shows and counts only agents whose latest turn is queued or running.
+Working shows and counts only the Working group.
 A read mark the backend refuses is not retried for the same reply.
 
-Recovery uses the backend-labelled banner, except plain Retry is one icon action
-on the failed turn's error row. Only the latest eligible turn offers recovery.
+A turn's status shows once: one banner at the end of the agent view's scroll,
+never in the header. A member's Stop reads Stopped., a pause or interruption its
+status message, each with Resume. A failed turn shows its error in the error
+palette with Retry. The transcript drops that turn's status and error rows, so
+nothing repeats. An Experiment runner's banner offers only the turn action its
+run presentation offers, through the same task operation as the Runs card.
+Only the latest eligible turn offers recovery.
 Artifact edits and conversation turns are compared within their own families.
 Agents shows the selected graph plus listed unarchived branch orchestrators on
 main. It opens orchestrators in place. There is no graph filter or tags for branch
@@ -641,16 +655,14 @@ loaded empty, a centered welcome lists what the agent can do under the header
 that names it, rendered from the capability lines the backend gives each verb
 the thread kind's turns are granted, above four starters. A starter fills the
 composer without sending, and the first turn removes the welcome.
-A failed turn shows its error once, in the message column, with Continue. A
-turn that paused by itself shows the same row. A member's Stop reads Stopped
-with no button, on one rounded row shaped like the failed turn's, and Send
-stays on: the next message continues the session. While a turn runs and the
+The turn-status banner sits in the message column, and Send stays on: the next
+message continues the session. While a turn runs and the
 composer holds a sendable message, Stop reads Stop and send: it stops the turn
 and sends that message as the next one. Shared node and project chats offer the same
 control beside the running status, including when a retry or resume shares its
 parent's prompt. They send the draft when that attempt confirms
 a member pause, while ordinary Send still steers the turn. With rows already waiting it stays
-Stop, so a new message never jumps the queue. Continue
+Stop, so a new message never jumps the queue. Resume or Retry
 continues its turn, so the member's message shows once. Where the backend
 queues sends, what waits for the next turn shows as one-line rows above the
 composer, oldest first: a ready handoff with its chip and Space agent, each

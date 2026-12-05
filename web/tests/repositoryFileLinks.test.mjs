@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  isReferenceHrefCandidate,
   isRepositoryFileHrefCandidate,
   repositoryFilePreviewUrl,
   resolveRepositoryFileHref,
@@ -84,4 +85,17 @@ test("a cited tracked file names its turn folder and file", () => {
   });
   assert.equal(turnArtifactLocation(`${directory}/nested/analysis.html`), null);
   assert.equal(turnArtifactLocation("/work/repo/src/analysis.html"), null);
+});
+
+test("a tracked file cited relative to the workspace names the same turn folder and file", () => {
+  assert.deepEqual(turnArtifactLocation("turns/turn-1/artifacts/flow%20chart.html"), {
+    folder: "turn-1",
+    name: "flow chart.html",
+  });
+  assert.equal(turnArtifactLocation("turns/turn-1/artifacts/nested/a.html"), null);
+  assert.equal(turnArtifactLocation("src/turns/turn-1/artifacts/a.html"), null);
+  assert.equal(turnArtifactLocation("turns/../artifacts/a.html"), null);
+  assert.equal(turnArtifactLocation("https://example.com/turns/t/artifacts/a.html"), null);
+  assert.equal(isReferenceHrefCandidate("turns/turn-1/artifacts/a.html"), true);
+  assert.equal(isReferenceHrefCandidate("docs/a.html"), false);
 });

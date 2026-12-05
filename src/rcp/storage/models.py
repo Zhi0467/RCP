@@ -3277,7 +3277,7 @@ GraphCondition = Annotated[
 ]
 
 
-WatcherState = Literal["watching", "check_failing", "finished", "cancelled"]
+WatcherState = Literal["watching", "check_failing", "fired", "finished", "cancelled"]
 WatcherCanceller = Literal["agent", "rcp", "human"]
 
 
@@ -3381,11 +3381,11 @@ class WatcherRecord(BaseModel):
     def state(self) -> WatcherState:
         if self.cancelled_at is not None:
             return "cancelled"
-        live = self.live_checks
-        if self.wake_turn_id is not None or (
-            live and all(check.completed_at is not None for check in live)
-        ):
+        if not self.open:
             return "finished"
+        live = self.live_checks
+        if live and all(check.completed_at is not None for check in live):
+            return "fired"
         if any(check.consecutive_error_count > 0 for check in live):
             return "check_failing"
         return "watching"

@@ -2691,8 +2691,9 @@ function MemberApp({
           new Set(orchestratorEpisodes.map((episode) => episode.graph_target.branch_id ?? "")),
         ),
         orchestratorEpisodes,
+        episodes,
       ),
-    [inventoryConversations, graphTarget, orchestratorEpisodes],
+    [inventoryConversations, graphTarget, orchestratorEpisodes, episodes],
   );
   const unreadChatIds = useMemo(
     () =>
@@ -5883,6 +5884,7 @@ function MemberApp({
                   onStopWatcher={(watcherId) => void stopWatcher(watcherId)}
                   onRemoveDraft={discardDraft}
                   orchestratorEpisodes={orchestratorEpisodes}
+                  episodes={episodes}
                   episodeAction={episodeAction}
                   ownThread={
                     ownThread
@@ -5954,6 +5956,8 @@ function MemberApp({
             (change) => change.node_id === node.id && change.change === "removed",
           ) === true;
         const experimentControl = historical ? null : experimentControlForNode(node);
+        const experimentRun =
+          experimentControl && buildExperimentRun(node, experimentControl, tasks, []);
         return (
           <DetailDrawer
             key={`${slot}:${node.id}`}
@@ -5990,13 +5994,12 @@ function MemberApp({
             behind={draftNodeIsBehind(humanDraft?.nodes[node.id], graph.nodes[node.id])}
             canonicalStanding={graph.nodes[node.id]?.standing ?? node.standing}
             experimentControl={experimentControl}
-            experimentAgent={
-              experimentControl &&
-              experimentRunConfig(
-                buildExperimentRun(node, experimentControl, tasks, []),
-                project.run_on,
-              )
-            }
+            experimentAgent={experimentRun && experimentRunConfig(experimentRun, project.run_on)}
+            experimentTask={experimentRun?.currentTask ?? null}
+            experimentStopBusy={Boolean(
+              experimentControl?.episode_id && experimentStopIds.has(experimentControl.episode_id),
+            )}
+            taskActionId={taskActionId}
             experimentEntries={experimentLoops}
             experimentUnavailableLoops={experimentLoopsUnavailableRows}
             experimentEntriesStatus={
@@ -6067,6 +6070,9 @@ function MemberApp({
                 () => undefined,
               )
             }
+            onOperateExperimentTask={(task, action) => operateTask(task, action, false)}
+            onSwitchExperimentProvider={chooseRetryTask}
+            onStopExperiment={(episodeId) => stopExperimentLoop(node.id, episodeId)}
             inheritedIsolation={
               activeBranchEpisode
                 ? {

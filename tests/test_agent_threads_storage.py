@@ -612,7 +612,7 @@ def test_thread_projection_reports_failure_and_its_own_live_watchers(tmp_path: P
     for watcher_id, episode_id, status in [
         ("own", None, "active"),
         ("degraded", None, "degraded"),
-        ("settled", None, "completed"),
+        ("fired", None, "completed"),
         ("episode", "episode", "active"),
     ]:
         _insert_watcher(
@@ -624,7 +624,7 @@ def test_thread_projection_reports_failure_and_its_own_live_watchers(tmp_path: P
             status=status,
         )
     watched = projected()
-    assert (watched["live_state"], watched["watching"]) == ("idle", 2)
+    assert (watched["live_state"], watched["watching"]) == ("idle", 3)
     assert watched["live_label"]
 
     labels = {}

@@ -214,3 +214,59 @@ test("Agents lists only the viewed branch's chats, without a graph filter or tag
     await server.close();
   }
 });
+
+test("a stopped or failed turn shows one banner in the scroll and leaves the header alone", async () => {
+  const server = await createServer({
+    root: new URL("..", import.meta.url).pathname,
+    logLevel: "error",
+    server: { host: "127.0.0.1", port: 0 },
+  });
+  let browser;
+  try {
+    await server.listen();
+    browser = await chromium.launch({ headless: true });
+    const port = server.httpServer.address().port;
+    for (const width of [1100, 390]) {
+      for (const [chat, text, action] of [
+        ["Stopped chat", "Stopped.", "Resume"],
+        ["Failed chat", "The provider exited before answering.", "Retry"],
+      ]) {
+        const page = await browser.newPage({ viewport: { width, height: 760 } });
+        const errors = [];
+        page.on("pageerror", (error) => errors.push(error.message));
+        await page.route("**/api/**", (route) =>
+          route.fulfill({ status: 404, json: { detail: "not in this fixture" } }),
+        );
+        await page.route("**/api/projects/*/chat-display", (route) =>
+          route.fulfill({ json: { archived: [], titles: {}, pinned: [] } }),
+        );
+        await page.route("**/api/projects/*/chats/*/questions", (route) =>
+          route.fulfill({ json: [] }),
+        );
+        await page.goto(
+          `http://127.0.0.1:${port}/tests/fixtures/agentsList.html?stopped&chat=${encodeURIComponent(chat)}`,
+        );
+        const surface = page.locator(".conversation-surface");
+        const banner = surface.locator(".chat-task-inline");
+        await banner.waitFor();
+        assert.equal(await banner.count(), 1);
+        assert.equal(await banner.getByRole("button").count(), 1);
+        assert.equal(await banner.getByRole("button", { name: action }).count(), 1);
+        assert.equal(await surface.getByText(text, { exact: true }).count(), 1);
+        assert.equal(await surface.getByText("Paused at checkpoint").count(), 0);
+        assert.equal(await surface.locator(".agent-chat-view-line.error").count(), 0);
+        assert.equal(await surface.locator(".banner").count(), 0);
+        assert.ok(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+          ),
+        );
+        assert.deepEqual(errors, []);
+        await page.close();
+      }
+    }
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});

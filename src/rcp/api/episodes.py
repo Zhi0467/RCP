@@ -859,8 +859,7 @@ def _continuable_session(store: AppStore, episode: EpisodeRecord) -> bool:
     """Whether a continuation could resume this episode's native session."""
 
     if episode.mode == "experiment_loop":
-        experiment = store.experiment_episode(episode.episode_id)
-        return experiment is not None and experiment.session_bound
+        return store.experiment_resumable_binding(episode.episode_id) is not None
     if episode.root_operation_id is None:
         return False
     binding = store.auto_research_actor_binding(episode.root_operation_id)

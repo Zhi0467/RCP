@@ -404,7 +404,13 @@ def watcher_wake_message(ready: list[WatcherRecord]) -> str:
                 if check.condition is not None
                 else f"external check log `{check.log_path}`"
             )
-            state = "completed" if check.completed_at is not None else "unobservable"
+            state = (
+                "completed"
+                if check.completed_at is not None
+                else f"unobservable: {check.last_error}"
+                if check.last_error
+                else "unobservable"
+            )
             lines.append(f"  - {detail} ({state})")
     return (
         "RCP watcher update: the following watchers are ready. Inspect their current "
@@ -475,7 +481,7 @@ class WatcherDelivery:
         *,
         retry_generation: WatcherRetryGeneration | None = None,
     ) -> None:
-        """Wake one agent for its ready watchers, through its episode when it has one.
+        """Wake one agent for its ready watchers; an episode owns only the ones its turns armed.
 
         A plain wake carries one member's authority, so a shared chat's watchers
         armed by different members wake in separate turns, oldest member first.
@@ -494,10 +500,24 @@ class WatcherDelivery:
             self._store.cancel_watchers(ids, by="rcp", reason=refusal)
             return
         fence = retry_generation.run_if_current if retry_generation is not None else None
-        episode = self._store.agent_episode(agent_id)
-        if episode is not None:
-            self._episode_owners[episode.mode](agent_id, episode, ready, fence)
-            return
+        armed = self._store.episode_armed_watcher_ids(ids)
+        if armed:
+            owned = [watcher for watcher in ready if watcher.watcher_id in armed]
+            episode = self._store.live_experiment_episode_for_chat(
+                ready[0].project_id, agent_id
+            ) or self._store.auto_research_agent_episode(agent_id)
+            if episode is None:
+                self._store.close_watcher_delivery(
+                    [watcher.watcher_id for watcher in owned],
+                    reason=(
+                        "The episode that armed this watcher has ended, so it cannot wake "
+                        "the agent. Continue the Run or message the agent to follow up."
+                    ),
+                )
+            else:
+                self._episode_owners[episode.mode](agent_id, episode, owned, fence)
+            ready = [watcher for watcher in ready if watcher.watcher_id not in armed]
+            ids = [watcher.watcher_id for watcher in ready]
         for group in self._store.watcher_authorizer_groups(ids):
             authorized_by = self._store.resolve_watcher_authorizer(group)
             if authorized_by is not None:
@@ -999,10 +1019,11 @@ class WatcherPoller:
         return thread is not None and thread.is_alive()
 
     def poll_once(self) -> None:
-        """Check every due external check, then hand off to delivery."""
+        """Check every due external check, end stalled watchers, then hand off to delivery."""
 
         with self._poll_lock:
             self._check(self.store.due_external_checks(as_of=self.clock()))
+            self.store.end_stalled_watchers()
             if self.on_poll_completed is not None:
                 try:
                     self.on_poll_completed()

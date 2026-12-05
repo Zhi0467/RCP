@@ -1236,7 +1236,9 @@ Steering addresses RCP's live process for one exact ordinary chat or
 Space-thread attempt. Space-thread turns steer through
 `POST /api/agent-threads/{thread_id}/tasks/{operation_id}/steer`.
 It cannot select a newer attempt, start work or target an episode worker. Agent
-mail uses its own channel. Input retains the attempt's mode, scope, target and
+mail uses its own channel; mail to a running Experiment invocation
+[steers it](conversations-episodes-and-watchers.md#work-started-episodes) through the
+same live control, without a human chat message. Input retains the attempt's mode, scope, target and
 budget; [chat records](conversations-episodes-and-watchers.md#conversation-scratch-and-human-input)
 own its human message.
 
@@ -2090,8 +2092,10 @@ records which turn added each new mention; the post keeps its original author.
 Each actor wakes at most once per `BULLETIN_WAKE_MIN_SECONDS`; a refused wake
 arms one later pass, after the cooldown that remains. Startup rebuilds those
 passes: it pages through mentions without a wake row and retries each actor
-once. Mentions older than mention wakes count as handled. An idle Experiment loop wakes
-for a mention through its own mail wake; workers see mentions in their next delta.
+once. Mentions older than mention wakes count as handled. A chat whose live
+Experiment episode is idle wakes for a mention through that episode's mail wake;
+once the episode has ended, the chat takes the ordinary chat wake. Workers see
+mentions in their next delta.
 
 Launch deltas and `bulletin --read` include a mentions section first, newest
 first within the render budget, followed by member ids and names, agents/roster,

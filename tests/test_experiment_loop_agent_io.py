@@ -2226,7 +2226,8 @@ def test_watcher_state_lists_the_agents_open_watchers_and_the_ones_that_woke_it(
     }
     staged = _watcher_state(execution, agent, ["delivered"])
     assert {item["watcher_id"] for item in staged} == {"open", "ready", "delivered"}
-    assert {item["watcher_id"]: item["state"] for item in staged}["ready"] == "finished"
+    assert {item["watcher_id"]: item["state"] for item in staged}["ready"] == "fired"
+    assert {item["watcher_id"]: item["state"] for item in staged}["delivered"] == "finished"
 
 
 def test_experiment_graph_result_tells_the_next_wake_each_commit_certainty_apart() -> None:

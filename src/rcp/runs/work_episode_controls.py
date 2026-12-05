@@ -33,6 +33,7 @@ from rcp.agents.staged_command_client import (
     EPISODE_OVERRIDE_BLOCKERS,
     EPISODE_PAUSE,
     EPISODE_RESUME,
+    EPISODE_RETRY,
     EPISODE_STOP,
     KICKOFF_LIMIT,
     QUESTION_OPTION,
@@ -65,7 +66,12 @@ def escalation_rule() -> str:
     )
 
 
-TURN_CONTROL_REFUSALS = {"pause": "episode_not_pausable", "resume": "episode_not_resumable"}
+TURN_CONTROL_REFUSALS = {
+    "pause": "episode_not_pausable",
+    "resume": "episode_not_resumable",
+    "retry": "episode_not_retryable",
+}
+TURN_CONTROL_DISPOSITIONS = {"pause": "paused", "resume": "resumed", "retry": "retried"}
 
 
 class EpisodeRefused(ValueError):
@@ -108,6 +114,8 @@ class WorkEpisodeControls(Protocol):
     def pause(self, act: WorkEpisodeAct) -> AgentTaskRecord: ...
 
     def resume_turn(self, act: WorkEpisodeAct) -> AgentTaskRecord: ...
+
+    def retry_turn(self, act: WorkEpisodeAct) -> AgentTaskRecord: ...
 
     def check_experiment_resume(
         self, act: WorkEpisodeAct, *, override_blockers: bool
@@ -364,7 +372,7 @@ def control_own_turn(
     episode_id: str,
     action: str,
 ) -> CommandResponse:
-    """Pause or resume the episode's current turn, as its Runs card button does.
+    """Pause, resume or retry the episode's current turn, as its Runs card button does.
 
     A replay of the same key answers with the turn it already controlled.
     """
@@ -392,7 +400,11 @@ def control_own_turn(
         )
 
     def control() -> CommandResponse:
-        task = controls.pause(act) if action == "pause" else controls.resume_turn(act)
+        task = {
+            "pause": controls.pause,
+            "resume": controls.resume_turn,
+            "retry": controls.retry_turn,
+        }[action](act)
         store.record_agent_task_receipt(
             execution.operation_id,
             _TURN_CONTROL_RECEIPT,
@@ -409,7 +421,7 @@ def control_own_turn(
         )
         return _ok(
             request,
-            disposition="paused" if action == "pause" else "resumed",
+            disposition=TURN_CONTROL_DISPOSITIONS[action],
             episode_id=episode_id,
             operation_id=task.operation_id,
             status=task.status,
@@ -424,7 +436,7 @@ def handle_work_episode_controls(
     request: EpisodeCommandRequest,
     arguments: WorkEpisodeControlArguments | EpisodeAnswerArguments | EpisodeEscalateArguments,
 ) -> CommandResponse:
-    """Pause, add turns to, or message an episode this chat started."""
+    """Pause, retry, add turns to, or message an episode this chat started."""
 
     if isinstance(arguments, (EpisodeAnswerArguments, EpisodeEscalateArguments)):
         question = execution.store.get_question(arguments.question_id)
@@ -477,8 +489,8 @@ def handle_work_episode_controls(
             return _ok(request, disposition="answered", question_id=arguments.question_id)
 
         return _attempt(request, "episode_answer_refused", answer)
-    if arguments.action == "pause":
-        return control_own_turn(execution, request, arguments.episode_id, "pause")
+    if arguments.action in ("pause", "retry"):
+        return control_own_turn(execution, request, arguments.episode_id, arguments.action)
     owned = own_episode(execution, request, arguments.episode_id)
     if isinstance(owned, CommandResponse):
         return owned
@@ -608,14 +620,18 @@ def work_episode_control_usage(client: str) -> str:
         f"Answer a child question with `{client} {episode_control_usage(EPISODE_ANSWER, required=(EPISODE_ANSWER_FILE,))} [--choice <choice>]`.\n"
         f"Escalate with `{client} {episode_control_usage(EPISODE_ESCALATE, optional=(QUESTION_OPTION, DETAILS_FILE_OPTION))}`; reword only an unclear question. question_with_human means the human now holds it; question_sent_back means you must answer.\n"
         "Episode controls act only on episodes this chat started, as the human's Runs card "
-        "would; tell the human to use Runs for any other. Pick the control from the "
-        "episode's state:\n"
+        "would; tell the human to use Runs for any other. Each direct child episode shows "
+        "its Runs health, recommendation and task_control. Pick the control from those, "
+        "never from status alone: a running episode whose turn failed offers retry.\n"
         f"- Any state: `{client} {message}` mails it direction. {MAIL_SEND_RULE}\n"
-        f"- Running: `{client} {episode_control_usage(EPISODE_PAUSE)}` pauses its running turn. "
-        f"`{client} {episode_control_usage(EPISODE_STOP)}` stops it gracefully: the running "
-        "turn finishes, then it ends.\n"
-        f"- Paused: `{client} {episode_control_usage(EPISODE_RESUME)}` resumes the paused "
-        "turn in its session.\n"
+        f"- Not ended: `{client} {episode_control_usage(EPISODE_STOP)}` stops it gracefully: "
+        "the running turn finishes, then it ends.\n"
+        f"- task_control pause: `{client} {episode_control_usage(EPISODE_PAUSE)}` pauses its "
+        "running turn.\n"
+        f"- task_control resume: `{client} {episode_control_usage(EPISODE_RESUME)}` resumes "
+        "the paused turn in its session.\n"
+        f"- task_control retry: `{client} {episode_control_usage(EPISODE_RETRY)}` retries "
+        "the failed turn.\n"
         "- Ended to wait for its human (ending human_pause): "
         f"`{client} {episode_control_usage(EPISODE_RESUME, optional=(EPISODE_OVERRIDE_BLOCKERS,))}` "
         "continues its session with its unused turns.\n"

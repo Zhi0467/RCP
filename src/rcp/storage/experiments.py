@@ -746,17 +746,24 @@ class ExperimentStoreMixin(StoreMixinBase):
             or None
         )
 
-    def experiment_episode_for_chat(self, project_id: str, chat_id: str) -> str | None:
-        """The Experiment episode whose agent speaks in this conversation, if any."""
+    def live_experiment_episode_for_chat(
+        self, project_id: str, chat_id: str
+    ) -> EpisodeRecord | None:
+        """The live Experiment episode that owns this conversation's wakes, if any.
+
+        Once the chat's newest episode ends, its wakes are ordinary chat wakes.
+        """
         with self.connection() as connection:
             row = connection.execute(
-                "SELECT state.episode_id FROM experiment_episode_state AS state "
+                "SELECT episode.* FROM experiment_episode_state AS state "
                 "JOIN episodes AS episode ON episode.episode_id=state.episode_id "
                 "WHERE episode.project_id=? AND state.chat_id=? "
-                "ORDER BY episode.created_at DESC LIMIT 1",
+                "ORDER BY episode.created_at DESC, episode.episode_id DESC LIMIT 1",
                 (project_id, chat_id),
             ).fetchone()
-        return None if row is None else str(row[0])
+        if row is None or row["status"] not in _LIVE_EPISODE_STATUSES:
+            return None
+        return cast("AppStore", self)._episode_record(row)
 
     def create_experiment_recovery_task(
         self,
@@ -1390,6 +1397,31 @@ class ExperimentStoreMixin(StoreMixinBase):
         with self.connection() as connection:
             row = self._experiment_episode_row(connection, episode_id)
         return self._experiment_episode_record(row) if row is not None else None
+
+    def experiment_resumable_binding(self, episode_id: str) -> ExperimentEpisodeRecord | None:
+        """Return the committed session binding a new turn of this episode resumes.
+
+        An episode's own committed binding wins. Until it commits one, a continuation
+        resumes the binding it was created to resume, so the walk follows
+        ``continues_episode_id`` to the newest committed member of the chain.
+        """
+
+        visited: set[str] = set()
+        with self.connection() as connection:
+            current: str | None = episode_id
+            while current and current not in visited:
+                visited.add(current)
+                row = self._experiment_episode_row(connection, current)
+                if row is None:
+                    return None
+                record = self._experiment_episode_record(row)
+                if record.session_bound and record.last_turn_operation_id is not None:
+                    return record
+                parent = connection.execute(
+                    "SELECT continues_episode_id FROM episodes WHERE episode_id = ?", (current,)
+                ).fetchone()
+                current = parent["continues_episode_id"] if parent is not None else None
+        return None
 
     def experiment_episode_ending_signal(
         self,

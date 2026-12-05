@@ -4,6 +4,10 @@ export const INVITATION_REFRESH_MS = 60_000;
 export const CHAT_USER_MESSAGE_COLLAPSE_THRESHOLD = 320;
 export const CHAT_SCROLL_BOTTOM_TOLERANCE_PX = 48;
 export const CHAT_ARROW_SCROLL_STEP_PX = 40;
+/** Recently opened transcripts keep refreshing, so switching back to one shows it current. */
+export const CHAT_WARM_TRANSCRIPTS = 6;
+/** Listed chats with new replies whose transcripts are read before the member opens them. */
+export const CHAT_PREFETCH_TRANSCRIPTS = 5;
 /** A thread shows a time divider after a quiet gap this long. */
 export const THREAD_TIME_GAP_MINUTES = 30;
 export const NODE_DETAIL_RESIZE_MIN_WIDTH = 360;

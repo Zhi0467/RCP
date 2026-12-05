@@ -754,6 +754,28 @@ test("dormant return reuses matching cache and preserves another owner's admissi
   assert.equal(reads.length, 1);
 });
 
+test("a cached-first entry shows each id's cache at once and the fresh read replaces it", async () => {
+  const { store, reads, id } = await retainedPresentation();
+  const other = manualProfile("chat-two");
+  const otherId = store.register("cache", other.profile);
+  store.beginPresentation("panel", "switch", [id, otherId], "switch", true);
+  const shown = () => store.presentationView("panel", "switch").views.map((view) => view.value);
+  assert.deepEqual(shown(), ["retained", undefined]);
+  store.observe("p", [
+    { name: "chats", version: "2" },
+    { name: "chat-two", version: "1" },
+  ]);
+  other.reads[0].resolve("second");
+  await settle();
+  assert.deepEqual(shown(), ["retained", "second"]);
+  reads[1].resolve("fresh");
+  await settle();
+  assert.deepEqual(shown(), ["fresh", "second"]);
+  assert.equal(store.presentationView("panel", "switch").status, "ready");
+  store.observeEpoch("e2");
+  assert.deepEqual(shown(), [undefined, undefined]);
+});
+
 test("without a scheduler an accepted pre-entry read cannot validate a new presentation", async () => {
   const store = new ResourceStore();
   const { reads, profile } = manualProfile("chats");

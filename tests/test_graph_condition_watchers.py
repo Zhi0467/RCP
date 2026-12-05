@@ -246,7 +246,7 @@ def _arm(
             project_id=project_id,
             purpose="Wait for the result",
             origin_turn_id=origin,
-            created_at=_CREATED_AT,
+            created_at=store.now(),
             checks=list(checks) or [_graph_check(watcher_id)],
         )
     )

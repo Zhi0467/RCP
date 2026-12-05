@@ -661,16 +661,41 @@ export function chainEpisode(
   return episodes.find((episode) => episode.graph_target.branch_id === conversation.chatId) ?? null;
 }
 
-/** An orchestrator whose chain needs action needs the human even with settled, read turns. */
+/** The newest episode whose turns ran in an Experiment runner conversation. */
+export function runnerEpisode(
+  conversation: ChatConversation,
+  episodes: readonly Episode[],
+): Episode | null {
+  if (conversation.conversationKind !== "episode") return null;
+  let newest: Episode | null = null;
+  for (const episode of episodes)
+    if (
+      episode.tasks.some((task) => task.request.chat_id === conversation.chatId) &&
+      (newest === null || episode.created_at > newest.created_at)
+    )
+      newest = episode;
+  return newest;
+}
+
+/**
+ * An orchestrator whose chain needs action, or a runner whose episode does, needs
+ * the human even with settled, read turns; a runner whose episode still runs is
+ * never Done.
+ */
 export function withEpisodeAttention(
   conversations: ChatConversation[],
-  episodes: readonly Episode[],
+  orchestratorEpisodes: readonly Episode[],
+  episodes: readonly Episode[] = [],
 ): ChatConversation[] {
-  return conversations.map((conversation) =>
-    chainEpisode(conversation, episodes)?.health === "needs_action"
-      ? { ...conversation, needsHuman: true }
-      : conversation,
-  );
+  return conversations.map((conversation) => {
+    if (chainEpisode(conversation, orchestratorEpisodes)?.health === "needs_action")
+      return { ...conversation, needsHuman: true };
+    const run = runnerEpisode(conversation, episodes);
+    if (run?.health === "needs_action") return { ...conversation, needsHuman: true };
+    if (run?.run_section === "running" && (conversation.chatState ?? "done") === "done")
+      return { ...conversation, chatState: "working" };
+    return conversation;
+  });
 }
 
 export function chatTaskNeedsAttention(task: AgentTask): boolean {

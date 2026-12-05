@@ -824,6 +824,7 @@ class Episode:
         ProjectStoreMixin.migrate_legacy_project_data,
         WatcherStoreMixin._cancel_where,
         WatcherStoreMixin.claim_watcher_wake,
+        WatcherStoreMixin.end_stalled_watchers,
         WatcherStoreMixin.record_watcher_check,
         ensure_turn_agent,
         *_MIGRATIONS,
@@ -839,6 +840,7 @@ class Episode:
             "report errors after the exit take seven actions"
         ),
         "legacy_unavailable": "only migrated legacy wrap-ups carry it",
+        "fired": "a check completes only while the loop is idle, so the same poll claims it",
     }
     unreached_writers = {
         ExperimentStoreMixin.record_experiment_episode_diagnostic: (
@@ -993,7 +995,7 @@ class Episode:
         if idle and status == "running" and not stop_requested:
             if pollable:
                 found.extend(Action("check", (state,)) for state in _CHECKS)
-            elif watcher == "finished" and not notified:
+            elif watcher == "fired":
                 found.append(Action("poll"))
         if stop_requested and not stop_settled:
             if live and not view.outage:

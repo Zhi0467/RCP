@@ -423,14 +423,14 @@ class EpisodeControlArguments(_EpisodeTargetArguments):
 
 
 class WorkEpisodeControlArguments(_EpisodeTargetArguments):
-    """A member's Work chat pausing, extending, or messaging an episode it started.
+    """A member's Work chat pausing, retrying, extending, or messaging an episode it started.
 
     ``add_turns`` names its turns and may carry a note file the continued agent
     reads first. ``message`` names its body file; an old ended-orchestrator form
     also names the turns its reply may spend.
     """
 
-    action: Literal["pause", "add_turns", "message"]
+    action: Literal["pause", "retry", "add_turns", "message"]
     invocation_limit: int | None = Field(default=None, gt=0, exclude_if=lambda value: value is None)
     body_file: str | None = Field(
         default=None,
@@ -446,12 +446,12 @@ class WorkEpisodeControlArguments(_EpisodeTargetArguments):
     def action_options(self) -> WorkEpisodeControlArguments:
         if self.action == "add_turns" and self.invocation_limit is None:
             raise ValueError("add_turns requires an invocation limit")
-        if self.action == "pause" and self.invocation_limit is not None:
-            raise ValueError("pause takes no invocation limit")
+        if self.action in ("pause", "retry") and self.invocation_limit is not None:
+            raise ValueError(f"{self.action} takes no invocation limit")
         if self.action == "message" and self.body_file is None:
             raise ValueError("message takes a body file")
-        if self.action == "pause" and self.body_file is not None:
-            raise ValueError("pause takes no body file")
+        if self.action in ("pause", "retry") and self.body_file is not None:
+            raise ValueError(f"{self.action} takes no body file")
         if self.no_wake and self.action != "message":
             raise ValueError("only message takes no_wake")
         if self.override_blockers and self.action != "add_turns":

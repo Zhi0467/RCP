@@ -41,6 +41,7 @@ export function useResourcePresentation(
   owner: string,
   activationKey: string,
   ids: readonly string[],
+  showCached = false,
 ): ResourcePresentation {
   const { store } = useRefreshRuntime();
   // Two mounted hooks may share resource interest but never presentation admission.
@@ -48,11 +49,17 @@ export function useResourcePresentation(
   const presentationOwner = `${owner}:${instance}`;
   const identity = JSON.stringify([activationKey, ids]);
   useLayoutEffect(() => {
-    const ticket = store.beginPresentation(presentationOwner, identity, ids, activationKey);
+    const ticket = store.beginPresentation(
+      presentationOwner,
+      identity,
+      ids,
+      activationKey,
+      showCached,
+    );
     return () => store.endPresentation(ticket);
     // Resource IDs, rather than array identity, define an entry.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [store, presentationOwner, identity]);
+  }, [store, presentationOwner, identity, showCached]);
   const snapshot = useMemo(
     () => () => store.presentationView(presentationOwner, identity),
     [store, presentationOwner, identity],

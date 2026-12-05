@@ -88,7 +88,6 @@ import { profileRunConfig } from "../core/AgentConfigControls";
 import { sameGraphTarget, MAIN_GRAPH, projectViewHash } from "../core/graphTarget";
 import { useNarrowViewport } from "../ui/useNarrowViewport";
 import { useResource } from "../core/useResource";
-import { Banner } from "../ui/Banner";
 import { watchersProfile } from "../experiments/episodeResources";
 import {
   externalWatcherLabel,
@@ -134,6 +133,8 @@ interface Props {
   /** The newest Auto-research episode owning the viewed branch, for its orchestrator card. */
   /** Each branch's current Auto-research episode, so every listed orchestrator keeps its attention. */
   orchestratorEpisodes?: readonly Episode[];
+  /** Every episode, so a runner whose episode needs action or still runs is never Done. */
+  episodes?: readonly Episode[];
   episodeAction?: string | null;
   onSendOrchestratorMessage?: SendOrchestratorMessage;
   /** The member's own private thread for this project, which leads the list. */
@@ -195,10 +196,6 @@ const GROUP_LABELS: Record<AgentListSection, string> = {
   waiting: "Waiting",
   done: "Done",
 };
-
-function needsHuman(status: ConversationAgentStatus): boolean {
-  return status.state === "failed" || status.state === "stopped";
-}
 
 function AgentGroupIcon({ group }: { group: AgentListSection }) {
   const Icon = {
@@ -423,6 +420,7 @@ export function ChatsWorkspace({
   onNewSession,
   onRemoveDraft,
   orchestratorEpisodes = NO_EPISODES,
+  episodes = NO_EPISODES,
   episodeAction = null,
   onSendOrchestratorMessage,
   ownThread = null,
@@ -479,8 +477,9 @@ export function ChatsWorkspace({
               : conversation,
           ),
         orchestratorEpisodes,
+        episodes,
       ),
-    [storedConversations, renamed, orchestratorEpisodes, ownThreadKey],
+    [storedConversations, renamed, orchestratorEpisodes, episodes, ownThreadKey],
   );
   const filteredConversations = listedAgentConversations(
     conversations,
@@ -819,15 +818,6 @@ export function ChatsWorkspace({
         : null,
     [selected, selectedHistory],
   );
-  const selectedLatest = selectedStatus?.latest ?? null;
-  // An orchestrator's open question shows as its question card, not as a turn banner.
-  const turnBanner =
-    !selected?.humanTurnRefusal &&
-    selectedStatus !== null &&
-    needsHuman(selectedStatus) &&
-    Boolean(selectedLatest?.failed || selectedLatest?.paused || selectedLatest?.awaiting_human) &&
-    // A plain Retry lives on the failed turn's error row in the transcript.
-    !(selectedLatest?.can_retry && !selectedLatest.can_resume);
   // An Auto-research child lives on its orchestrator's branch; its links stay there.
   const orchestratorHref = projectViewHash(
     project.id,
@@ -877,32 +867,6 @@ export function ChatsWorkspace({
           <a className="button compact conversation-header-orchestrator" href={orchestratorHref}>
             Orchestrator
           </a>
-        )}
-        {turnBanner && selectedLatest && (
-          <Banner
-            dismissKey={`turn:${selectedLatest.operation_id}:${selectedLatest.status_label}`}
-            className="conversation-header-banner"
-            role="status"
-          >
-            <span>{selectedLatest.status_label}</span>
-            {selectedLatest.can_resume && (
-              <button
-                className="button compact"
-                type="button"
-                onClick={() => onResumeTask(selectedLatest)}
-              >
-                Resume
-              </button>
-            )}
-            {!selectedLatest.can_resume &&
-              !selectedLatest.can_retry &&
-              selected.conversationKind === "auto_research_child" && (
-                // Only the orchestrator recovers its own turn: message it or add turns.
-                <a className="button compact" href={orchestratorHref}>
-                  Message orchestrator
-                </a>
-              )}
-          </Banner>
         )}
       </>
     ) : null;

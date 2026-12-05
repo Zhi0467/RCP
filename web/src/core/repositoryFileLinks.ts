@@ -25,7 +25,11 @@ export function isRepositoryFileHrefCandidate(href: string | undefined): boolean
 
 /** An original a reply references in place: a repository file path or a saved artifact id. */
 export function isReferenceHrefCandidate(href: string | undefined): boolean {
-  return isRepositoryFileHrefCandidate(href) || artifactReferenceId(href) !== null;
+  return (
+    isRepositoryFileHrefCandidate(href) ||
+    artifactReferenceId(href) !== null ||
+    turnArtifactLocation(href ?? "") !== null
+  );
 }
 
 /** A repository file link's absolute path and line, before any repository claims it. */
@@ -74,9 +78,10 @@ export function resolveRepositoryFileHref(
   };
 }
 
-/** The turn folder and file name of a cited `.../turns/<folder>/artifacts/<name>`. */
+/** The turn folder and file name of a cited `.../turns/<folder>/artifacts/<name>`,
+ * absolute or relative to the run workspace. */
 export function turnArtifactLocation(href: string): { folder: string; name: string } | null {
-  const parsed = parseAbsoluteFileHref(href);
+  const parsed = parseAbsoluteFileHref(href.startsWith("turns/") ? `/${href}` : href);
   if (!parsed || parsed.line !== null) return null;
   const parts = parsed.path.split("/");
   const name = parts.at(-1);
