@@ -2205,6 +2205,8 @@ export interface AgentTaskRequest {
   artifact_context?: ArtifactContextRequest | null;
   /** Shared comment threads the turn carries; the server renders their text. */
   comment_thread_ids?: string[];
+  /** What the member wrote with those threads, set by the server for the bubble. */
+  sent_comments?: ChatSentComments | null;
   trigger?: TaskTrigger;
   patch_kind?: GraphPatchKind;
   control_node_id?: string | null;
@@ -3176,10 +3178,16 @@ export interface SteerRequest {
 
 /** What one numbered artifact comment was drawn on, in the order the message numbers them. */
 export interface ChatArtifactQuote {
-  kind: "text" | "box";
+  kind: "whole" | "text" | "box" | "element" | "pdf";
   /** The selected text or the boxed elements' names; empty for an area of an image. */
   quote: string;
   comment: string;
+}
+
+/** A comment send as the member wrote it: their message and each thread's quote and words. */
+export interface ChatSentComments {
+  message: string;
+  quotes: ChatArtifactQuote[];
 }
 
 export interface ChatArtifactComments {
@@ -3199,6 +3207,8 @@ export interface ChatMessage {
   agent_status?: AgentStatus | null;
   /** The artifact comments a human turn carries, joined by the chat route; display only. */
   artifact_comments?: ChatArtifactComments | null;
+  /** What the member wrote with a comment send; the text holds what the agent got. */
+  sent_comments?: ChatSentComments | null;
   message_id: string;
   steering?: SteerReceipt | null;
   operation_id?: string | null;

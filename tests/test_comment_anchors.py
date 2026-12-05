@@ -127,3 +127,23 @@ def test_a_quote_inside_its_context_is_not_repeated() -> None:
         {"kind": "text", "text": "absent", "surrounding_text": "other words", "comment": "ok"}
     )
     assert "other words" in unmatched
+
+
+def test_old_mashed_context_renders_near_the_quote_on_flat_lines() -> None:
+    from rcp.comments.render import render_anchor
+    from rcp.limits import COMMENT_CONTEXT_RENDER_CHARS
+
+    far = "Far cell " * 100
+    rendered = render_anchor(
+        {
+            "kind": "text",
+            "text": "Both LIBERO",
+            "surrounding_text": f"{far}ExperimentsVerified\n\nBoth LIBERO\n  runs\n{far}",
+            "comment": "",
+        }
+    )
+
+    context = rendered.splitlines()[1:]
+    assert len(context) == 2
+    assert all(len(line) < COMMENT_CONTEXT_RENDER_CHARS + 16 for line in context)
+    assert "ExperimentsVerified" in context[0] and "runs Far" in context[1]

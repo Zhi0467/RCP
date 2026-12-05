@@ -10,9 +10,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from pydantic import TypeAdapter
+
+from rcp.comments.models import CommentAnchor
+from rcp.comments.render import anchor_quote, post_text
 from rcp.limits import ARTIFACT_CONTEXT_MAX_SELECTIONS, STEERING_MESSAGE_MAX_CHARS
 from rcp.runs.artifact_edit_admission import artifact_comment_message
-from rcp.service import ArtifactContextRequest
+from rcp.service import ArtifactContextRequest, ChatArtifactQuote, ChatSentComments
 from rcp.storage.comments import CommentError, CommentTargetRoute, comment_target_not_found
 
 if TYPE_CHECKING:
@@ -27,6 +31,7 @@ class CommentSend:
     text: str
     context: ArtifactContextRequest | None
     rendered_through: dict[str, str]
+    shown: ChatSentComments | None = None
 
     def require_replay_of(self, record: AgentTaskRecord) -> None:
         """Refuse a repeated key whose turn carried a different send."""
@@ -61,7 +66,9 @@ def thread_send_text(
     routed = _sendable(store, project_id, user_id, thread_ids, key)
     for thread, route in routed:
         _require_chat(thread, route, user_id, chat_id, paper=paper)
-    return CommentSend(_text(message, routed, routed), None, _through(routed))
+    return CommentSend(
+        _text(message, routed, routed), None, _through(routed), _shown(message, routed)
+    )
 
 
 def chat_turn_send(
@@ -85,7 +92,7 @@ def chat_turn_send(
     replies = [item for item in routed if item[0]["target_kind"] != "artifact"]
     text = _text(message, replies, routed)
     context = _artifact_context(store, artifact_threads) if artifact_threads else None
-    return CommentSend(text, context, _through(routed))
+    return CommentSend(text, context, _through(routed), _shown(message, replies))
 
 
 def artifact_thread_context(
@@ -177,6 +184,24 @@ def _text(message: str, shown: _Routed, routed: _Routed) -> str:
             f"The send is over {STEERING_MESSAGE_MAX_CHARS:,} characters. Send fewer threads.",
         )
     return "\n\n".join(part for part in [message, *(t["rendered"] for t, _ in shown)] if part)
+
+
+def _shown(message: str, shown: _Routed) -> ChatSentComments | None:
+    """The member's words and, per text-sent thread, its quote and newest sent post."""
+    if not shown:
+        return None
+    quotes = []
+    for thread, _ in shown:
+        anchor = TypeAdapter(CommentAnchor).validate_python(thread["anchor"])
+        sent = [
+            post for post in thread["posts"] if post["created_at"] <= thread["rendered_through"]
+        ]
+        quotes.append(
+            ChatArtifactQuote(
+                kind=anchor.kind, quote=anchor_quote(anchor), comment=post_text(sent[-1])
+            )
+        )
+    return ChatSentComments(message=message, quotes=quotes)
 
 
 def _through(routed: _Routed) -> dict[str, str]:

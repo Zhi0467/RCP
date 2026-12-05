@@ -17,12 +17,12 @@ def send_app(manifest, tmp_path, monkeypatch):
     return app, signed_in_client(app), store, task
 
 
-def _thread(store, task, *, kind="reply", target=None, text="Please revise"):
+def _thread(store, task, *, kind="reply", target=None, text="Please revise", anchor=None):
     return store.create_comment_thread(
         task.project_id,
         target_kind=kind,
         target_id=target or task.operation_id,
-        anchor={"kind": "whole"},
+        anchor=anchor or {"kind": "whole"},
         drawn_version=None,
         text=text,
         user_id=store.local_owner.user_id,
@@ -54,6 +54,29 @@ def test_reply_send_and_replay_mark_threads_without_storing_ids(send_app):
     replay = _send(client, task, [thread["thread_id"]], key=key)
     assert replay.status_code == 202, replay.text
     assert replay.json()["operation_id"] == operation
+
+
+def test_a_reply_quote_reaches_the_agent_alone_and_the_bubble_keeps_the_members_words(send_app):
+    _, client, store, task = send_app
+    quote = "The full matrix is not yet ready"
+    thread = _thread(
+        store,
+        task,
+        text="Which runs are missing?",
+        anchor={"kind": "text", "text": quote, "surrounding_text": quote},
+    )
+    forged = {"message": "forged", "quotes": []}
+    response = _send(client, task, [thread["thread_id"]], message="Look here", sent_comments=forged)
+    assert response.status_code == 202, response.text
+    request = store.agent_task(response.json()["operation_id"]).request
+    sent = request["message"].removeprefix("Look here").strip()
+    anchor_lines = [line for line in sent.splitlines() if "Which runs are missing?" not in line]
+    assert len(anchor_lines) == 1
+    assert quote in anchor_lines[0]
+    assert request["sent_comments"] == {
+        "message": "Look here",
+        "quotes": [{"kind": "text", "quote": quote, "comment": "Which runs are missing?"}],
+    }
 
 
 @pytest.mark.parametrize(

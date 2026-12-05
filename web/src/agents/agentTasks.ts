@@ -7,6 +7,7 @@ import type {
   ArtifactOmissions,
   AgentTask,
   ChatArtifactComments,
+  ChatSentComments,
   AgentTaskKind,
   ChatMessage,
   BrowserTurnStatus,
@@ -36,6 +37,7 @@ export interface TaskTranscriptLine {
   artifactEditOutcomes?: ArtifactEditOutcome[];
   attachments?: ChatAttachmentDescriptor[];
   artifactComments?: ChatArtifactComments | null;
+  sentComments?: ChatSentComments | null;
   mode?: ConversationMode | null;
   trigger?: ChatTrigger;
   graphUpdate?: GraphUpdateResult | null;
@@ -310,6 +312,7 @@ export function chatMessageTranscriptLine(message: ChatMessage): TaskTranscriptL
     turnOutcome: message.turn_outcome,
     attachments: message.attachments,
     artifactComments: message.artifact_comments,
+    sentComments: message.sent_comments,
     steering: message.steering,
     browserStatus: message.steering ? null : message.browser_status,
   };
@@ -422,6 +425,7 @@ export function reconstructTaskTranscript(tasks: AgentTask[]): TaskTranscriptLin
         trigger,
         ...(attachments.length ? { attachments } : {}),
         artifactComments: task.artifact_comments,
+        sentComments: task.request.sent_comments,
       });
     }
     const messages = Array.isArray(task.result?.messages)

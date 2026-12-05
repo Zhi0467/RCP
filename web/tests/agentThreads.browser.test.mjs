@@ -759,6 +759,107 @@ test("thread windows share artifact rendering, comments, uploads, and in-place c
   }
 });
 
+test("a sentence comment beside a table anchors in its own paragraph and the sent bubble shows only the member's words", async () => {
+  const server = await createServer({
+    root: new URL("..", import.meta.url).pathname,
+    logLevel: "error",
+    server: { host: "127.0.0.1", port: 0 },
+  });
+  let browser;
+  try {
+    await server.listen();
+    browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const writes = [];
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await mockApi(page, writes);
+    const sentence = "not yet ready";
+    const reply = [
+      "Yes. This is CI for experiments, not a release process.",
+      "| Experiments | Verified | Still outstanding |\n| --- | --- | --- |\n| M01–M02 | PEAR/base | Both LIBERO not yet ready |",
+      `The full matrix is ${sentence}, so two rows wait on the cluster.`,
+    ].join("\n\n");
+    const sentComments = {
+      message: "Please check",
+      quotes: [{ kind: "text", quote: sentence, comment: "Which rows?" }],
+    };
+    let sent = false;
+    await page.route("**/api/agent-threads/moss/transcript", (route) =>
+      route.fulfill({
+        json: transcript("moss", [
+          message("request", "user", "Is this CI?", "op-moss", { timestamp: ago(10) }),
+          message("answer", "assistant", reply, "op-moss", { timestamp: ago(9) }),
+          ...(sent
+            ? [
+                message(
+                  "sent",
+                  "user",
+                  `Please check\n\nQuote: ${sentence}\nBefore: The full matrix is\nAlex: Which rows?`,
+                  "op-new",
+                  { timestamp: ago(0), sent_comments: sentComments },
+                ),
+              ]
+            : []),
+        ]),
+      }),
+    );
+    await page.route("**/api/agent-threads/moss/turns", (route) => {
+      sent = true;
+      return route.fulfill({ status: 202, json: { operation_id: "op-new" } });
+    });
+    await page.route("**/api/agent-threads/moss/tasks/op-new", (route) =>
+      route.fulfill({ json: settled("op-new") }),
+    );
+    await page.goto(
+      `http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/agentThreads.html#/agent/moss`,
+    );
+    const moss = page.getByRole("region", { name: "Moss" });
+    await moss.locator(".chat-annotatable-answer table").waitFor();
+    await moss.evaluate((element, quote) => {
+      const answer = element.querySelector(".chat-annotatable-answer");
+      const walker = document.createTreeWalker(answer, NodeFilter.SHOW_TEXT);
+      let last = null;
+      for (let node = walker.nextNode(); node; node = walker.nextNode())
+        if (node.data.includes(quote)) last = node;
+      const at = last.data.indexOf(quote);
+      const range = document.createRange();
+      range.setStart(last, at);
+      range.setEnd(last, at + quote.length);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+    }, sentence);
+    await page.locator(".chat-selection-comment").click();
+    await page.getByRole("textbox", { name: "Comment", exact: true }).fill("Which rows?");
+    await page
+      .getByRole("dialog", { name: "Comment" })
+      .getByRole("button", { name: "Comment", exact: true })
+      .click();
+    const created = writes.find(
+      (write) =>
+        write.method === "POST" && write.path === "/api/agent-threads/moss/comment-threads",
+    );
+    assert.equal(created.body.anchor.text, sentence);
+    assert.ok(created.body.anchor.surrounding_text.includes("The full matrix is not yet ready"));
+    for (const elsewhere of ["CI for experiments", "Verified", "PEAR/base", "Both LIBERO"])
+      assert.ok(!created.body.anchor.surrounding_text.includes(elsewhere), elsewhere);
+
+    await moss.getByRole("textbox", { name: "Message" }).fill("Please check");
+    await moss.getByRole("button", { name: "Send", exact: true }).click();
+    const bubble = moss.locator(".chat-human-message").filter({ hasText: "Please check" });
+    await bubble.locator("blockquote").waitFor();
+    const shown = await bubble.innerText();
+    for (const label of ["Quote:", "Before:", "After:", "Alex:"])
+      assert.ok(!shown.includes(label), label);
+    assert.equal(await bubble.locator("blockquote").innerText(), sentence);
+    assert.ok(shown.includes("Which rows?"));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test("Pip refreshes an inline artifact version and docks a comment drawn on its displayed version", async () => {
   await withFixture(async (browser, base) => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });

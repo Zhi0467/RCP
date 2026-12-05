@@ -6,7 +6,7 @@ from typing import Any
 from pydantic import TypeAdapter
 
 from rcp.comments.models import CommentAnchor
-from rcp.limits import COMMENT_NAME_MAX_CHARS
+from rcp.limits import COMMENT_CONTEXT_RENDER_CHARS, COMMENT_NAME_MAX_CHARS
 
 
 def render_anchor(anchor: CommentAnchor | dict[str, Any]) -> str:
@@ -58,19 +58,38 @@ def render_anchor(anchor: CommentAnchor | dict[str, Any]) -> str:
 
 
 def _surrounding_lines(quote: str, surrounding: str | None) -> list[str]:
-    """The text around a quote, without repeating the quote it already holds."""
+    """The text near a quote, without repeating the quote it already holds."""
     if not surrounding:
         return []
     words = quote.split()
     matches = list(re.finditer(r"\s+".join(map(re.escape, words)), surrounding)) if words else []
     if len(matches) == 1:
-        before = surrounding[: matches[0].start()].strip()
-        after = surrounding[matches[0].end() :].strip()
+        before = _flat(surrounding[: matches[0].start()])[-COMMENT_CONTEXT_RENDER_CHARS:].strip()
+        after = _flat(surrounding[matches[0].end() :])[:COMMENT_CONTEXT_RENDER_CHARS].strip()
         return [
             *([f"Before: {before}"] if before else []),
             *([f"After: {after}"] if after else []),
         ]
-    return [f"Context: {surrounding}"]
+    return [f"Context: {_flat(surrounding)}"]
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+def anchor_quote(anchor: CommentAnchor) -> str:
+    """What a comment was drawn on, in one line: its text, element names, or nothing."""
+    if anchor.kind == "whole":
+        quote = ""
+    elif anchor.kind == "text" or anchor.kind == "pdf":
+        quote = anchor.text
+    elif anchor.kind == "element":
+        quote = anchor.label or anchor.text
+    elif anchor.elements is None:
+        quote = anchor.labels
+    else:
+        quote = ", ".join(element.label or element.text for element in anchor.elements)
+    return _flat(quote)
 
 
 def render_thread(thread: dict[str, Any], *, until: str | None = None) -> str:
@@ -86,18 +105,22 @@ def render_posts(thread: dict[str, Any], *, until: str | None = None) -> str:
     for post in thread["posts"]:
         if until is not None and post["created_at"] > until:
             continue
-        mentions = {
-            item["id"]: item["display_name"][:COMMENT_NAME_MAX_CHARS]
-            for item in post.get("mentions", [])
-        }
-        text = re.sub(
-            r"<@member:([^<>\s]+)>",
-            lambda match, names=mentions: f"@{names[match[1]]}" if match[1] in names else match[0],
-            post["text"],
-        )
         author = post["author"]["display_name"][:COMMENT_NAME_MAX_CHARS]
-        lines.append(f"{author}: {text}")
+        lines.append(f"{author}: {post_text(post)}")
     return "\n".join(lines)
+
+
+def post_text(post: dict[str, Any]) -> str:
+    """A post's words, with each member mention as that member's name."""
+    mentions = {
+        item["id"]: item["display_name"][:COMMENT_NAME_MAX_CHARS]
+        for item in post.get("mentions", [])
+    }
+    return re.sub(
+        r"<@member:([^<>\s]+)>",
+        lambda match: f"@{mentions[match[1]]}" if match[1] in mentions else match[0],
+        post["text"],
+    )
 
 
 def thread_budget_chars(thread: dict[str, Any]) -> int:

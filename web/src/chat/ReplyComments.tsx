@@ -63,6 +63,15 @@ function threadRange(root: HTMLElement, thread: CommentThread): Range | null {
   return null;
 }
 
+/** A reply quote's anchor; a quote the reply holds once needs no context to be found. */
+function replyAnchor(answer: HTMLElement, range: Range) {
+  const anchor = textAnchor(answer, range);
+  const text = answer.textContent ?? "";
+  return anchor && text.indexOf(anchor.text) === text.lastIndexOf(anchor.text)
+    ? { ...anchor, surrounding_text: anchor.text }
+    : anchor;
+}
+
 /** Shared comments on a project chat's replies: Comment on selected reply text, a
  *  pin at each open thread's quote that opens it, and the header count that lists
  *  the chat's threads. Threads go to the chat through its composer's sender. */
@@ -118,7 +127,7 @@ export function useReplyComments({
     const operationId = answer?.closest<HTMLElement>(".agent-chat-view-line[data-task-id]")?.dataset
       .taskId;
     if (!range || !answer || !operationId || !replyIds.includes(operationId)) return null;
-    const anchor = textAnchor(answer, range);
+    const anchor = replyAnchor(answer, range);
     if (!anchor) return null;
     const rect = range.getBoundingClientRect();
     return {

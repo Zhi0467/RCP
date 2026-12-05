@@ -42,7 +42,11 @@ import { MarkdownAnswer } from "../core/chatMarkdown";
 import { TaskActionButton } from "../agents/taskActions";
 import { LimitTaskRow } from "../agents/LimitTaskRow";
 import { BrowserTurnNotice } from "../core/BrowserControls";
-import { ArtifactCommentQuotes, artifactCommentLead } from "../chat/ArtifactCommentQuotes";
+import {
+  ArtifactCommentQuotes,
+  SentCommentQuotes,
+  artifactCommentLead,
+} from "../chat/ArtifactCommentQuotes";
 import { SentAttachments } from "../chat/SentAttachments";
 import { CompactionDivider } from "../chat/AgentStatusStrip";
 import { compactionAnchors } from "../chat/agentStatusModel";
@@ -266,8 +270,10 @@ export function AgentWindowTranscript({
             : null;
         const pendingLine = line.role === "human" && pendingTurn?.clientId === line.taskId;
         const failedTurn = pendingLine && pendingTurn?.error ? pendingTurn : null;
+        const sentComments = line.sentComments;
         const collapsible =
-          line.role === "human" && line.text.length > CHAT_USER_MESSAGE_COLLAPSE_THRESHOLD;
+          line.role === "human" &&
+          (sentComments?.message ?? line.text).length > CHAT_USER_MESSAGE_COLLAPSE_THRESHOLD;
         const expanded = expandedHumanMessageIds.has(messageId);
         const artifactComments = line.artifactComments;
         const commentLead = artifactComments
@@ -371,7 +377,20 @@ export function AgentWindowTranscript({
                       className={`chat-human-message${collapsible && !expanded ? " collapsed" : ""}`}
                     >
                       {humanLead?.(line)}
-                      {artifactComments && commentLead !== null ? (
+                      {sentComments ? (
+                        <>
+                          <SentCommentQuotes comments={sentComments} />
+                          {artifactComments && (
+                            <ArtifactCommentQuotes
+                              lead=""
+                              comments={artifactComments}
+                              onOpen={() =>
+                                endpoints.openArtifactPanel?.(artifactComments.artifact_id)
+                              }
+                            />
+                          )}
+                        </>
+                      ) : artifactComments && commentLead !== null ? (
                         <ArtifactCommentQuotes
                           lead={commentLead}
                           comments={artifactComments}
