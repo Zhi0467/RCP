@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections import Counter
 
 import pytest
@@ -21,6 +22,11 @@ def _file(purpose, *commands):
             ],
         }
     )
+
+
+def _named(store, name):
+    (watcher,) = [item for item in store.agent_watchers("chat") if item.name == name]
+    return watcher
 
 
 def test_folder_changes_commit_together_and_keep_observation_history(tmp_path):
@@ -44,25 +50,25 @@ def test_folder_changes_commit_together_and_keep_observation_history(tmp_path):
     reconcile_watcher_files(store, run, before, initial, check_runner=observe)
     staged = watcher_files(store, run)
     assert set(staged) == set(initial)
-    first = store.watcher("training")
-    assert first is not None
+    first = _named(store, "training")
     first_ids = [check.check_id for check in first.live_checks]
     _chat_turn(store, "second-turn")
     run = run.model_copy(update={"origin_turn_id": "second-turn"})
     edited = {"training.json": _file("Remaining jobs", "job 2", "job 4")}
     changed = reconcile_watcher_files(store, run, staged, edited, check_runner=observe)
-    assert [(item.watcher_id, item.purpose) for item in changed] == [("training", "Remaining jobs")]
+    assert [(item.watcher_id, item.name, item.purpose) for item in changed] == [
+        (first.watcher_id, "training", "Remaining jobs")
+    ]
     assert reconcile_watcher_files(store, run, staged, edited, check_runner=observe) == changed
-    record = store.watcher("training")
-    assert record is not None and record.purpose == "Remaining jobs"
+    record = _named(store, "training")
+    assert record.purpose == "Remaining jobs"
     assert record.origin_turn_id == "turn"
     checks = {check.check_command: check for check in record.checks}
     assert checks["job 1"].removed_at
     assert checks["job 2"].check_id in first_ids
     assert checks["job 4"].removed_at is None
     assert Counter(calls) == Counter(["job 1", "job 2", "job 3", "job 4"])
-    cancelled = store.watcher("scratch")
-    assert cancelled and cancelled.cancelled_by == "agent"
+    assert _named(store, "scratch").cancelled_by == "agent"
 
 
 def test_stale_folder_edit_applies_no_other_change(tmp_path):
@@ -78,7 +84,7 @@ def test_stale_folder_edit_applies_no_other_change(tmp_path):
     initial = {"old.json": _file("One", "job 1")}
     reconcile_watcher_files(store, run, {}, initial, check_runner=observe)
     before = watcher_files(store, run)
-    store.cancel_watchers(["old"], by="rcp", reason="Episode stopped.")
+    store.cancel_watchers([_named(store, "old").watcher_id], by="rcp", reason="Episode stopped.")
     with pytest.raises(ValueError, match="live"):
         reconcile_watcher_files(
             store,
@@ -87,7 +93,68 @@ def test_stale_folder_edit_applies_no_other_change(tmp_path):
             {"new.json": _file("New", "job 3"), "old.json": _file("Retitled", "job 1")},
             check_runner=observe,
         )
-    assert store.watcher("new") is None
+    assert [item.name for item in store.agent_watchers("chat")] == ["old"]
+
+
+def test_a_new_file_may_reuse_the_name_of_a_watcher_that_ended(tmp_path):
+    store = AppStore(tmp_path / "state.db")
+    _chat_turn(store, "turn")
+    run = WatcherBinding(
+        project_id="project", agent_id="chat", origin_turn_id="turn", machine_id="backend"
+    )
+
+    def observe(spec, host, timeout):
+        return WatcherCheckResult(state="active", checked_at=store.now())
+
+    (ended,) = reconcile_watcher_files(
+        store, run, {}, {"gen.json": _file("Old", "job 1")}, check_runner=observe
+    )
+    store.cancel_watchers([ended.watcher_id], by="rcp", reason="Episode stopped.")
+    _chat_turn(store, "turn2")
+    run = run.model_copy(update={"origin_turn_id": "turn2"})
+    staged = watcher_files(store, run)
+    assert staged == {}
+    files = {"gen.json": _file("New", "job 2")}
+    (added,) = reconcile_watcher_files(store, run, staged, files, check_runner=observe)
+    assert reconcile_watcher_files(store, run, staged, files, check_runner=observe) == [added]
+    assert added.watcher_id != ended.watcher_id
+    assert added.name == "gen"
+    assert [check.check_command for check in added.live_checks] == ["job 2"]
+    _chat_turn(store, "turn3")
+    assert set(watcher_files(store, run.model_copy(update={"origin_turn_id": "turn3"}))) == {
+        "gen.json"
+    }
+
+
+def test_existing_watchers_keep_their_ids_as_names_after_the_upgrade(tmp_path):
+    path = tmp_path / "state.db"
+    store = AppStore(path)
+    _chat_turn(store, "turn")
+    run = WatcherBinding(
+        project_id="project", agent_id="chat", origin_turn_id="turn", machine_id="backend"
+    )
+
+    def observe(spec, host, timeout):
+        return WatcherCheckResult(state="active", checked_at=store.now())
+
+    files = {"a.json": _file("A", "job 1"), "b.json": _file("B", "job 2")}
+    armed = reconcile_watcher_files(store, run, {}, files, check_runner=observe)
+    connection = sqlite3.connect(path)
+    with connection:
+        connection.execute("ALTER TABLE watchers DROP COLUMN name")
+        connection.execute("DELETE FROM storage_schema_migrations WHERE migration_version = 108")
+    connection.close()
+
+    upgraded = AppStore(path)
+    assert sorted(
+        (item.watcher_id, item.name) for item in upgraded.agent_watchers("chat")
+    ) == sorted((item.watcher_id, item.watcher_id) for item in armed)
+    staged = watcher_files(upgraded, run)
+    assert set(staged) == {f"{item.watcher_id}.json" for item in armed}
+    (first,) = [item for item in armed if item.purpose == "A"]
+    edited = {**staged, f"{first.watcher_id}.json": _file("Renamed", "job 1")}
+    (kept,) = reconcile_watcher_files(upgraded, run, staged, edited, check_runner=observe)
+    assert (kept.watcher_id, kept.purpose) == (first.watcher_id, "Renamed")
 
 
 @pytest.mark.parametrize("remote_host", [False, True], ids=["local", "shipped-python"])

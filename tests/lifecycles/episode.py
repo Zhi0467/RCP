@@ -113,7 +113,11 @@ from rcp.storage.models import (
 from rcp.storage.projects import ProjectStoreMixin
 from rcp.storage.report_chains import _fold as fold_chain_report
 from rcp.storage.transfer import ProjectTransferStoreMixin
-from rcp.storage.watchers import WatcherStoreMixin, migrate_watcher_checks
+from rcp.storage.watchers import (
+    WatcherStoreMixin,
+    migrate_watcher_checks,
+    migrate_watcher_names,
+)
 from tests.episode_report_helpers import stored_report
 from tests.helpers import append_fixture_patch, authorized_human, seed_patch, signed_in_client
 from tests.lifecycles.engine import RESTART, Action, Clock, Goal, Memory, Safety, Step
@@ -635,6 +639,7 @@ _MIGRATIONS = (
     backfill_agents,
     migrate_machine_identity,
     migrate_watcher_checks,
+    migrate_watcher_names,
 )
 _AUTO_RESEARCH = (
     AutoResearchStoreMixin._insert_paid_auto_research_task,

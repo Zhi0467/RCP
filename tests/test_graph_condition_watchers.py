@@ -406,12 +406,12 @@ def test_watch_validation_is_all_or_none_across_external_and_graph(store) -> Non
     armed = reconcile_watcher_files(
         store, _binding(), {}, files, state=_state(revision=4), check_runner=_active_check
     )
-    by_id = {watcher.watcher_id: watcher for watcher in armed}
-    assert {key: value.checks[0].definition for key, value in by_id.items()} == {
+    by_name = {watcher.name: watcher for watcher in armed}
+    assert {key: value.checks[0].definition for key, value in by_name.items()} == {
         "a_graph": "graph",
         "b_external": "external",
     }
-    assert by_id["a_graph"].checks[0].armed_head == 4
+    assert by_name["a_graph"].checks[0].armed_head == 4
 
     def unexpected_check(*_args):
         raise AssertionError("an already-persisted handoff must not run its check again")

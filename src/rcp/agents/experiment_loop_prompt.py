@@ -402,8 +402,8 @@ def experiment_loop_wake_message(
     invocation: int,
     invocation_ceiling: int,
     previous_graph_result: str,
-    previous_watcher_ids: list[str],
-    delivered_watcher_ids: list[str],
+    previous_watcher_names: list[str],
+    delivered_watcher_names: list[str],
 ) -> list[str]:
     """Wake one bounded episode's native session with its trigger.
 
@@ -416,21 +416,21 @@ def experiment_loop_wake_message(
     required = {
         "focused Experiment id": focused_experiment_id,
         "previous graph result": previous_graph_result,
-        "delivered watcher ids": delivered_watcher_ids,
+        "delivered watchers": delivered_watcher_names,
     }
     missing = [label for label, value in required.items() if not value]
     if missing:
         raise ValueError(f"Experiment-loop wake message is missing {', '.join(missing)}.")
 
-    previous_watcher_ids_or_none = ", ".join(previous_watcher_ids) or "none"
-    delivered = ", ".join(delivered_watcher_ids)
+    previous_watchers_or_none = ", ".join(previous_watcher_names) or "none"
+    delivered = ", ".join(delivered_watcher_names)
     return [
         f"""The watched work for Experiment `{focused_experiment_id}` is ready for another look: this is
 turn {invocation} of {invocation_ceiling} of the same bounded loop. Read the new loop control and watcher state first.
 
 RCP accepted the previous turn's handoff:
 - graph update: {previous_graph_result}
-- watchers armed: {previous_watcher_ids_or_none}
+- watchers armed: {previous_watchers_or_none}
 This turn was triggered by: {delivered}"""
     ]
 

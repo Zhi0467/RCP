@@ -213,7 +213,7 @@ from rcp.runs.tasks.work_turn_runtime import (
     stream_turn_agent_events as _stream_turn_agent_events,
 )
 from rcp.service import GraphUpdateResult, ProjectService, RunRequest
-from rcp.storage import ExperimentEpisodeRecord
+from rcp.storage import AppStore, ExperimentEpisodeRecord
 from rcp.transport import RemoteRunStage, RunLockCancelled, StateUnavailable
 from rcp.watcher_folder import (
     WatcherFile,
@@ -1063,6 +1063,14 @@ def _compose_recovery_prompt(
     )
 
 
+def _watcher_names(store: AppStore, watcher_ids: list[str]) -> list[str]:
+    return [
+        watcher.name
+        for watcher_id in watcher_ids
+        if (watcher := store.watcher(watcher_id)) is not None
+    ]
+
+
 def _compose_wake_prompt(
     turn: WorkTurn,
     staged: _StagedWorkInputs,
@@ -1070,7 +1078,8 @@ def _compose_wake_prompt(
     browser_grant: BrowserGrant | None = None,
 ) -> _ComposedExperimentPrompt:
     if (
-        prepared.wake_episode is None
+        turn.execution is None
+        or prepared.wake_episode is None
         or not turn.request.control_node_id
         or turn.request.control_invocation is None
         or turn.request.control_invocation_ceiling is None
@@ -1107,8 +1116,10 @@ def _compose_wake_prompt(
         invocation=turn.request.control_invocation,
         invocation_ceiling=turn.request.control_invocation_ceiling,
         previous_graph_result=prepared.wake_episode.last_graph_result or "",
-        previous_watcher_ids=prepared.wake_episode.last_watcher_ids,
-        delivered_watcher_ids=turn.request.watcher_ids,
+        previous_watcher_names=_watcher_names(
+            turn.execution.store, prepared.wake_episode.last_watcher_ids
+        ),
+        delivered_watcher_names=_watcher_names(turn.execution.store, turn.request.watcher_ids),
     )
     return _compose_continuation(
         turn,

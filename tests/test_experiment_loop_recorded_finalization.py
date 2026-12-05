@@ -423,12 +423,11 @@ async def test_a_stage_that_changed_after_the_host_finished_admits_the_recorded_
 async def test_a_resettled_watcher_handoff_keeps_its_own_limit(
     manifest, tmp_path: Path, monkeypatch
 ) -> None:
-    """Two deliverables, two policies, and the Patch's is the looser one.
+    """Two deliverables, two policies.
 
     A loop Patch correction can edit the watcher folder, which resettles the watcher
     handoff. That resettlement is still watcher work and keeps the watcher
-    limit; handing it the Patch limit would buy a second full provider call the
-    watcher policy does not allow.
+    limit, not the Patch limit.
 
     The handoff looks rewritten after it first settled, the only way post-Patch resettlement runs;
     both settlements count as watcher work.

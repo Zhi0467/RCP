@@ -150,8 +150,10 @@ MESSAGE_AUTHORITY_RULE = (
 
 
 EPISODE_MAILBOX_RULES = (
-    "Runs you started write to you here: their questions, pauses, and endings, so they "
-    "need no watcher from you. Call each by what it is, an Experiment episode or an "
+    "Runs you started write to you here: their questions, pauses, endings, and failures, so "
+    "they need no watcher from you. A `failure` item is a run's turn that failed for good: "
+    "the run is still open, so tell the member its error and to Retry it from Runs, or stop "
+    "it. Call each by what it is, an Experiment episode or an "
     "Auto-research episode, as the human's Runs list does. A run "
     "asks you with its own `ask`; when a goal you write needs an answer from you, tell "
     "the run to ask, and never forbid it to ask the human. "
@@ -641,7 +643,7 @@ def compute_connection_section(connections: list[dict[str, str]] | None) -> str:
 
 
 WATCHER_FOLDER_CONTRACT = """Each JSON file in `watchers/` is one of your watchers. It wakes you once when
-all of its checks finish. To arm one, create `watchers/<watcher_id>.json` with a
+all of its checks finish. To arm one, create `watchers/<name>.json` with a
 short `purpose` and a nonempty `checks` list. Each check has a `check_command`,
 `log_path`, and `cwd`. Use absolute paths. The command only observes. It exits
 1 while the work continues and 0 once the work has ended, whatever its outcome.
@@ -976,7 +978,7 @@ _INLINE_CONTINUATION_RULES = {
 # Bumped by hand when the stable policy prose of `discuss_task_contract` changes.
 DISCUSS_POLICY_VERSION = "discuss-v23"
 # Bumped by hand when the stable policy prose of `work_task_contract` changes.
-WORK_POLICY_VERSION = "work-v54"
+WORK_POLICY_VERSION = "work-v56"
 
 
 class PromptFactory:

@@ -433,13 +433,12 @@ def test_initial_error_arms_none_then_corrected_folder_persists_atomically(store
 
     records = reconcile_watcher_files(store, _binding(), {}, files, check_runner=corrected)
 
-    assert {record.watcher_id: record.state for record in records} == {
+    assert {record.name: record.state for record in records} == {
         "one": "watching",
         "two": "finished",
     }
     assert {record.watcher_id for record in AppStore(store.path).agent_watchers("chat")} == {
-        "one",
-        "two",
+        record.watcher_id for record in records
     }
 
 

@@ -23,8 +23,7 @@ from rcp.regular_tree_reader import read_regular_tree
 from rcp.storage import AppStore, GraphCondition, WatcherCheckRecord, WatcherRecord
 from rcp.storage.watchers import _watcher_records
 from rcp.transport.run_stage import RemoteRunStage
-from rcp.transport.watcher_workspace import direct_json_stem as _watcher_id
-from rcp.transport.watcher_workspace import replace_agent_folder
+from rcp.transport.watcher_workspace import direct_json_stem, replace_agent_folder
 from rcp.watchers import (
     WatcherBinding,
     WatcherCheckRunner,
@@ -82,14 +81,21 @@ def _file(record: WatcherRecord) -> WatcherFile:
     )
 
 
+def _staged_watchers(store: AppStore, binding: WatcherBinding) -> dict[str, WatcherRecord]:
+    return {
+        f"{watcher.name}.json": watcher
+        for watcher in store.agent_watchers(binding.agent_id, open_only=True)
+        if watcher.project_id == binding.project_id
+        and watcher.state in {"watching", "check_failing"}
+    }
+
+
 def watcher_files(store: AppStore, binding: WatcherBinding) -> dict[str, str]:
     """The live, editable definitions to stage for the next turn."""
 
     return {
-        f"{watcher.watcher_id}.json": _file(watcher).model_dump_json(exclude_none=True, indent=2)
-        for watcher in store.agent_watchers(binding.agent_id, open_only=True)
-        if watcher.project_id == binding.project_id
-        and watcher.state in {"watching", "check_failing"}
+        name: _file(watcher).model_dump_json(exclude_none=True, indent=2)
+        for name, watcher in _staged_watchers(store, binding).items()
     }
 
 
@@ -193,7 +199,7 @@ def _applied_folder(
 class WatcherFolderChange:
     binding: WatcherBinding
     digest: str
-    original: dict[str, WatcherFile]
+    original: dict[str, tuple[str, WatcherFile]]
     additions: list[WatcherRecord]
     edits: list[tuple[str, str, list[str], list[WatcherCheckRecord]]]
     cancellations: list[str]
@@ -212,8 +218,7 @@ class WatcherFolderChange:
             return previous[0]
         if not (self.edits or self.additions or self.cancellations):
             return []
-        for name, definition in self.original.items():
-            watcher_id = _watcher_id(name)
+        for name, (watcher_id, definition) in self.original.items():
             matching = _watcher_records(
                 connection,
                 "w.watcher_id = ? AND w.agent_id = ? AND w.project_id = ?",
@@ -225,7 +230,7 @@ class WatcherFolderChange:
                 or matching[0].state == "finished"
                 or _file(matching[0]) != definition
             ):
-                raise ValueError(f"watcher {watcher_id} is no longer live or has changed")
+                raise ValueError(f"watcher {name} is no longer live or has changed")
         if self.cancellations:
             store.cancel_watchers(self.cancellations, by="agent", connection=connection)
         for watcher_id, purpose, removed_ids, new_checks in self.edits:
@@ -277,16 +282,12 @@ def prepare_watcher_files(
         previous = _applied_folder(connection, binding.origin_turn_id, digest)
         if previous is not None:
             return WatcherFolderChange(binding, digest, {}, [], [], previous[1], previous[0])
-    existing = {
-        record.watcher_id: record
-        for record in store.agent_watchers(binding.agent_id)
-        if record.project_id == binding.project_id
-    }
+    staged = _staged_watchers(store, binding)
     wanted = {name: WatcherFile.model_validate_json(raw) for name, raw in files.items()}
     original = {name: WatcherFile.model_validate_json(raw) for name, raw in baseline.items()}
     seen: set[tuple[object, ...]] = set()
     for name, definition in wanted.items():
-        _watcher_id(name)
+        direct_json_stem(name)
         keys: list[tuple[object, ...]] = [
             item.identity(binding.machine_id) for item in definition.checks
         ]
@@ -303,13 +304,19 @@ def prepare_watcher_files(
     additions: list[WatcherRecord] = []
     edits: list[tuple[str, str, list[str], list[WatcherCheckRecord]]] = []
     cancellations: list[str] = []
+    baseline_ids: dict[str, str] = {}
     for name in changed:
-        watcher_id = _watcher_id(name)
-        if name not in original and store.watcher(watcher_id) is not None:
-            raise ValueError(f"watcher id {watcher_id} is already in use")
-        prior = existing.get(watcher_id) if name in original else None
-        if name in original and (prior is None or not prior.open or prior.state == "finished"):
-            raise ValueError(f"watcher {watcher_id} is no longer live")
+        label = direct_json_stem(name)
+        prior = staged.get(name) if name in original else None
+        if name in original and prior is None:
+            raise ValueError(f"watcher {label} is no longer live")
+        watcher_id = (
+            prior.watcher_id
+            if prior is not None
+            else str(uuid5(NAMESPACE_URL, f"{binding.origin_turn_id}:{label}"))
+        )
+        if prior is not None:
+            baseline_ids[name] = watcher_id
         if name not in wanted:
             cancellations.append(watcher_id)
             continue
@@ -358,6 +365,7 @@ def prepare_watcher_files(
             additions.append(
                 WatcherRecord(
                     watcher_id=watcher_id,
+                    name=label,
                     agent_id=binding.agent_id,
                     project_id=binding.project_id,
                     purpose=definition.purpose,
@@ -378,7 +386,7 @@ def prepare_watcher_files(
     return WatcherFolderChange(
         binding,
         digest,
-        {name: original[name] for name in changed if name in original},
+        {name: (watcher_id, original[name]) for name, watcher_id in baseline_ids.items()},
         additions,
         edits,
         cancellations,

@@ -11,6 +11,7 @@ import pytest
 
 import rcp.repository_preview as preview_module
 import rcp.repository_window as window_module
+from rcp.artifact_views import ARTIFACT_MARKDOWN_CSP
 from rcp.repository_preview import (
     RepositorySource,
     load_repository_source,
@@ -131,7 +132,7 @@ def test_repository_source_document_escapes_content_and_highlights_requested_lin
         text='first\n<script>alert("source")</script>',
     )
 
-    document = repository_source_document(source, line=2).decode("utf-8")
+    document = repository_source_document(source, line=2)[0].decode("utf-8")
 
     assert "<script>" not in document
     assert "&lt;script&gt;alert(&quot;source&quot;)&lt;/script&gt;" in document
@@ -226,7 +227,7 @@ def test_window_document_numbers_real_lines_and_names_the_whole_file() -> None:
         total_bytes=581_681_685,
     )
 
-    document = repository_source_document(source, line=151).decode("utf-8")
+    document = repository_source_document(source, line=151)[0].decode("utf-8")
 
     assert 'id="L150" class="line"' in document
     assert 'id="L151" class="line selected"' in document
@@ -498,6 +499,24 @@ def test_repository_preview_route_reloads_the_registered_manifest(manifest, tmp_
     assert response.status_code == 200
     assert ">live</span>" in response.text
     assert ">stale</span>" not in response.text
+
+
+def test_repository_preview_route_serves_markdown_to_the_artifact_renderer(
+    manifest, tmp_path
+) -> None:
+    source_path = Path(manifest.repository_map["repo-b"].path) / "notes.md"
+    source_path.write_text("# Notes\n\n</script><script>alert(1)</script>\n", encoding="utf-8")
+    app = create_app(str(manifest.path), data_dir=tmp_path / "data")
+    client = signed_in_client(app)
+    url = f"/api/projects/{app.state.default_project_id}/repositories/files/preview"
+
+    response = client.get(url, params={"path": str(source_path), "line": 3})
+
+    assert response.status_code == 200
+    assert response.headers["content-security-policy"] == ARTIFACT_MARKDOWN_CSP
+    assert "<script>alert(1)" not in response.text
+    assert "</script><script>alert" not in response.text
+    assert 'class="line' not in response.text
 
 
 def test_repository_preview_route_shows_an_image_file_as_an_image(manifest, tmp_path) -> None:

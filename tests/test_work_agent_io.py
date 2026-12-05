@@ -28,6 +28,7 @@ from rcp.machine_cards import BACKEND_MACHINE_ID
 from rcp.runs.patch_validator import stage_patch_validation_mailbox
 from rcp.runs.tasks.work import _WorkValidatorMailboxLifecycle, stream_work_run
 from rcp.service import RunRequest
+from rcp.storage import WatcherCheckRecord, WatcherRecord
 
 from .helpers import (
     agent_patch_json,
@@ -412,8 +413,10 @@ async def test_work_watcher_folder_arms_a_watcher_for_the_originating_agent(mani
         )
     ]
     assert not any('"event":"error"' in frame for frame in frames), frames
-    watcher = execution.store.watcher("training")
-    assert watcher and watcher.agent_id == request.chat_id
+    (watcher,) = [
+        item for item in execution.store.agent_watchers(request.chat_id) if item.name == "training"
+    ]
+    assert watcher.agent_id == request.chat_id
     assert watcher.origin_turn_id == execution.operation_id
     assert watcher.state == "watching"
 
@@ -547,6 +550,30 @@ async def test_operational_continuation_renders_current_launch_client(
         execution.continuation = continuation
         execution.retry_feedback = ("The previous invocation was interrupted.",)
         if owner is loop_module:
+            now = execution.store.now()
+            execution.store.arm_watcher(
+                WatcherRecord(
+                    watcher_id="observer-1",
+                    name="observer",
+                    agent_id=request.chat_id,
+                    project_id="project",
+                    purpose="Observe the job",
+                    origin_turn_id=execution.operation_id,
+                    created_at=now,
+                    checks=[
+                        WatcherCheckRecord(
+                            check_id="observer-1",
+                            watcher_id="observer-1",
+                            definition="external",
+                            check_command="false",
+                            log_path="/tmp/observer.log",
+                            cwd="/tmp",
+                            created_at=now,
+                            completed_at=now,
+                        )
+                    ],
+                )
+            )
             turn.request = request.model_copy(update={"watcher_ids": ["observer-1"]})
         else:
             execution.store.checkpoint_agent_task(

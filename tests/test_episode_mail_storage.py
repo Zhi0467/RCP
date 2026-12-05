@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import gzip
 import sqlite3
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -240,3 +241,42 @@ def test_experiment_mail_reaches_the_continuation_and_stops_at_its_fence(tmp_pat
     [claimed] = store.claim_episode_mail("episode", "second", ["invocation"])
     assert (claimed.message_id, claimed.delivery_operation_id) == ("late", "invocation")
     assert third.episode_id == "third"
+
+
+def test_a_continuations_final_failure_reaches_the_chat_that_started_the_chain_once(tmp_path):
+    import json
+
+    from tests.test_experiment_episode_storage import _task
+
+    first, second = str(uuid.uuid4()), str(uuid.uuid4())
+    store = AppStore(tmp_path / "store.sqlite3")
+    _answered(store)
+    root = _task(store, "loop-root", first)
+    store.create_experiment_episode_with_invocation(
+        root.model_copy(update={"request": {**root.request, "started_from_operation_id": "origin"}})
+    )
+    store.mark_agent_task_running("loop-root")
+    store.fail_agent_task("loop-root", "lost")
+    store.end_episode_without_report(first, ending="exhausted")
+    assert not store.append_episode_failure_mail("loop-root")
+
+    store.create_experiment_episode_with_invocation(
+        _task(store, "continued-root", second),
+        continues_episode_id=first,
+        continuation_request_id="more",
+    )
+    store.mark_agent_task_running("continued-root")
+    store.fail_agent_task("continued-root", "watcher handoff failed")
+    assert store.append_episode_failure_mail("continued-root")
+    assert not store.append_episode_failure_mail("continued-root")
+    [failure] = [
+        item for item in store.pending_episode_mail("chat", "chat") if item.item_kind == "failure"
+    ]
+    assert (failure.episode_id, failure.source_ref, failure.sender_task_id) == (
+        second,
+        "continued-root",
+        "continued-root",
+    )
+    body = json.loads(failure.body)
+    assert (body["operation_id"], body["status"]) == ("continued-root", "running")
+    assert body["error"] == store.agent_task("continued-root").error

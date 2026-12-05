@@ -374,6 +374,37 @@ class EpisodeStoreMixin(StoreMixinBase):
             )
         }
 
+    def append_episode_failure_mail(self, operation_id: str) -> bool:
+        """Tell the chat that started a still-open episode that this turn failed, once."""
+
+        with self.connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT run.episode_id,run.error,episode.status,episode.root_operation_id "
+                "FROM graph_runs AS run JOIN episodes AS episode "
+                "ON episode.episode_id=run.episode_id "
+                "WHERE run.operation_id=? AND run.status='failed' "
+                "AND episode.ending IS NULL AND episode.stop_requested_at IS NULL",
+                (operation_id,),
+            ).fetchone()
+            if row is None:
+                return False
+            return append_episode_parent_mail(
+                connection,
+                row["episode_id"],
+                "failure",
+                operation_id,
+                json.dumps(
+                    {
+                        "status": row["status"],
+                        "operation_id": operation_id,
+                        "error": row["error"],
+                    }
+                ),
+                self.now(),
+                row["root_operation_id"],
+            )
+
     def create_episode(self, record: EpisodeRecord) -> EpisodeRecord:
         self._validate_new_episode(record)
         try:

@@ -397,7 +397,7 @@ def watcher_wake_message(ready: list[WatcherRecord]) -> str:
 
     lines = []
     for watcher in ready:
-        lines.append(f"- watcher `{watcher.watcher_id}`: {watcher.purpose}")
+        lines.append(f"- watcher `{watcher.name}`: {watcher.purpose}")
         for check in watcher.live_checks:
             detail = (
                 f"graph condition `{check.condition.model_dump_json()}`"
@@ -944,6 +944,7 @@ def _new_watcher(
 ) -> WatcherRecord:
     return WatcherRecord(
         watcher_id=watcher_id,
+        name=watcher_id,
         agent_id=binding.agent_id,
         project_id=binding.project_id,
         purpose=purpose,

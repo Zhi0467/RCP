@@ -1150,6 +1150,10 @@ to the chat that started the chain. Continuations retain the first episode's
 starting chat. Auto-research children report only to their orchestrator; the
 orchestrator's own questions and ending reach its starting chat. Question and
 ending records insert their mail in the same transaction as the source event.
+A turn of a still-open child that fails for good, by the same rule a handoff
+settles on, sends one `failure` item keyed by that turn: the episode status,
+the turn id and its error. The run stays open for the parent to have it retried
+or stopped; a later successful Retry or Resume sends nothing more.
 The mailbox reuses the Auto-research mail table, addressed to an orchestrator
 actor, a chat or an Experiment chain, so it keeps one id space and claim rule.
 Project transfer refuses while any mail is undelivered and imports it delivered.
@@ -1419,7 +1423,7 @@ Don't resume; stopped offers Resume and Retry, and its reason on hover.
 ## Watcher resources
 
 Project Work, Space thread and Experiment invocations receive their current
-definitions in `watchers/<watcher_id>.json`. Space files may hold only external
+definitions in `watchers/<name>.json`. Space files may hold only external
 checks.
 Each file has a short `purpose` and either a list of external `checks` or one
 `graph` condition. At turn end RCP applies file additions, edits, and removals
@@ -1525,7 +1529,7 @@ remains active and every remaining check is either complete or persistently
 unobservable at the capped tier. The latter is diagnostic readiness, not
 scientific success. Editing a file keeps the checks that still match, retires the
 rest, and adds new ones. An agent retires any staged watcher, external checks or
-graph condition alike, by deleting its `watchers/<id>.json` file. Retiring a
+graph condition alike, by deleting its `watchers/<name>.json` file. Retiring a
 condition discards only a future graph delivery, so the agent that armed one
 withdraws it the same way it withdraws an observer; a watcher it has stopped
 needing otherwise holds the loop open and spends an invocation when it fires. A
@@ -1536,7 +1540,10 @@ atomically. One invalid file arms none. A check may not repeat another check or
 graph condition across the agent's staged watcher files; a check's identity is
 its machine, check command, log path, directory, and cancel command. Only live
 (watching or failing) watchers are staged, so a finished watcher is never
-compared. Retiring one check does not strand its siblings, because a group's
+compared. A file's name is the watcher's label among its agent's live
+watchers. It keeps that name across turns and may reuse the name of a watcher
+that ended or that another agent holds. Watcher ids are internal; agent-facing
+wake text names the watcher. Retiring one check does not strand its siblings, because a group's
 readiness ignores retired checks. Generic Work and child Work arming is
 unchanged. Observing one
 job through genuinely different commands cannot be told apart mechanically, so
