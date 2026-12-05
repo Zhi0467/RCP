@@ -1174,6 +1174,8 @@ function MemberApp({
     [view, projectId],
   );
   const panelKey = JSON.stringify([backendKey, projectId, graphTarget, view, panelReadAttempt]);
+  const panelKeyRef = useRef(panelKey);
+  panelKeyRef.current = panelKey;
   // Pins are fetched only where their tabs are shown.
   const pinsProfile =
     backendSessionReady && projectId && (view === "artifacts" || view === "paper")
@@ -1830,6 +1832,8 @@ function MemberApp({
       setRequestedPin(pinRequest(route.projectId, nextTarget, route.pinId));
       // A route that names a chat opens it; any other entry shows the board.
       setAgentsBoard(!route.chatId);
+      if (activeId && route.projectId !== activeId)
+        store.retainPresentation(activeId, panelKeyRef.current);
       if (
         route.projectId !== activeId ||
         !sameGraphTarget(nextTarget, activeGraphTargetRef.current)
@@ -1849,7 +1853,7 @@ function MemberApp({
     };
     window.addEventListener("hashchange", handleHashChange);
     return () => window.removeEventListener("hashchange", handleHashChange);
-  }, [applyHashRoute, applyRouteSelection, getActiveProjectId, rememberProjectState]);
+  }, [applyHashRoute, applyRouteSelection, getActiveProjectId, rememberProjectState, store]);
 
   const retainedProfiles = useMemo(() => {
     if (!backendSessionReady || !projectId) return [];
@@ -1924,10 +1928,11 @@ function MemberApp({
     panelAdmission.status === "ready" && (visiblePanelKey === panelKey || graphAtAdmittedHead);
   useLayoutEffect(() => {
     if (panelAdmission.status !== "ready" || !graphAtAdmittedHead) return;
+    if (projectId) store.showPresentation(projectId, panelKey);
     setVisiblePanelKey(panelKey);
     setProjectReconciliation("authoritative");
     setLoading(false);
-  }, [panelAdmission.status, graphAtAdmittedHead, panelKey]);
+  }, [panelAdmission.status, graphAtAdmittedHead, panelKey, projectId, store]);
 
   useLayoutEffect(() => {
     if (!backendSessionReady || setupOpen) return;

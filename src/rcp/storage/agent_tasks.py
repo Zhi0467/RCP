@@ -6178,6 +6178,17 @@ class AgentTaskStoreMixin(StoreMixinBase):
             ).fetchone()
         return row is not None
 
+    def agent_task_continuation(self, operation_id: str) -> AgentTaskRecord | None:
+        """The first attempt that took this task over, as `agent_task_has_continuation` reads it."""
+
+        with self.connection() as connection:
+            row = connection.execute(
+                "SELECT * FROM graph_runs WHERE parent_operation_id = ? "
+                "ORDER BY created_at ASC, rowid ASC LIMIT 1",
+                (operation_id,),
+            ).fetchone()
+        return None if row is None else self._agent_task_record(row)
+
     def agent_task_provider_exit(self, operation_id: str) -> ProviderExit | None:
         """How this task's last provider process ended, if it reported.
 

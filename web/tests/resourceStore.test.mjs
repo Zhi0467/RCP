@@ -674,6 +674,24 @@ test("a returning presentation waits for a post-entry watermark and reuses uncha
   assert.equal(reads.length, 1);
 });
 
+test("a project tab's retained entry shows its cache at once until another entry shows", async () => {
+  const { store, id } = await retainedPresentation();
+  store.retainPresentation("p", "left");
+  store.invalidate(id);
+  store.beginPresentation("panel", "returned", [id], "left");
+  assert.equal(store.presentationView("panel", "returned").views[0].value, "retained");
+  store.showPresentation("p", "left");
+  store.beginPresentation("panel", "again", [id], "left");
+  assert.equal(store.presentationView("panel", "again").status, "ready");
+  store.showPresentation("p", "other");
+  store.beginPresentation("panel", "after", [id], "left");
+  assert.equal(store.presentationView("panel", "after").status, "loading");
+  store.retainPresentation("p", "left");
+  store.observeEpoch("e2");
+  store.beginPresentation("panel", "epoch", [id], "left");
+  assert.equal(store.presentationView("panel", "epoch").status, "loading");
+});
+
 test("changed entry data waits for its matching accepted read while active owners stay visible", async () => {
   const { store, reads, id } = await retainedPresentation();
   const active = store.beginPresentation("active", "first", [id]);

@@ -55,6 +55,7 @@ export interface ResourcePresentation {
 interface PresentationEntry {
   ticket: PresentationTicket;
   activationKey: string;
+  tabKey: string;
   ids: string[];
   minimumObservation: number;
   minimumRead: number;
@@ -172,6 +173,7 @@ export class ResourceStore {
   private readonly states = new Map<string, ResourceState>();
   private readonly listeners = new Set<() => void>();
   private readonly presentations = new Map<string, PresentationEntry>();
+  private readonly retainedPresentations = new Map<string, string>();
   private presentationSerial = 0;
   private observationSerial = 0;
   private activeProject: string | null = null;
@@ -300,6 +302,7 @@ export class ResourceStore {
 
   /** Every resource of a project the member can no longer read. */
   dropProject(project: string): void {
+    this.retainedPresentations.delete(project);
     let removed = false;
     for (const [id, state] of this.states) {
       if (state.profile.key.project !== project) continue;
@@ -319,6 +322,7 @@ export class ResourceStore {
     }
     this.states.clear();
     this.presentations.clear();
+    this.retainedPresentations.clear();
     this.epoch = null;
     this.notify();
   }
@@ -369,11 +373,13 @@ export class ResourceStore {
     owner: string,
     activationKey: string,
     ids: readonly string[],
+    tabKey = activationKey,
   ): PresentationTicket {
     const ticket = { owner, serial: ++this.presentationSerial };
     this.presentations.set(owner, {
       ticket,
       activationKey,
+      tabKey,
       ids: [...ids],
       minimumObservation: this.observationSerial + 1,
       minimumRead: this.reads + 1,
@@ -392,6 +398,27 @@ export class ResourceStore {
     return ticket;
   }
 
+  /**
+   * The entry a project tab showed when the member left it. Returning to it
+   * shows its retained values at once while the usual reads revalidate them.
+   */
+  retainPresentation(project: string, activationKey: string): void {
+    this.retainedPresentations.set(project, activationKey);
+  }
+
+  /** Showing any other entry of the project ends its retained one. */
+  showPresentation(project: string, activationKey: string): void {
+    if (this.retainedPresentations.get(project) !== activationKey)
+      this.retainedPresentations.delete(project);
+  }
+
+  private retainedEntry(entry: PresentationEntry, states: (ResourceState | undefined)[]): boolean {
+    return (
+      [...this.retainedPresentations.values()].includes(entry.tabKey) &&
+      states.every((state) => state?.hasValue && state.valueEpoch === this.epoch)
+    );
+  }
+
   endPresentation(ticket: PresentationTicket): void {
     if (this.presentations.get(ticket.owner)?.ticket !== ticket) return;
     this.presentations.delete(ticket.owner);
@@ -404,12 +431,14 @@ export class ResourceStore {
     if (!entry || entry.activationKey !== activationKey) return EMPTY_PRESENTATION;
     const states = entry.ids.map((id) => this.states.get(id));
     if (!entry.admitted) {
-      entry.admitted = states.every((state, index) => {
-        if (!state?.hasValue || state.owed || state.valueEpoch !== this.epoch) return false;
-        if (!this.requestWatermark) return state.acceptedReadStart >= entry.minimumRead;
-        const proof = entry.proofs.get(entry.ids[index]);
-        return proof?.epoch === state.valueEpoch && proof?.version === state.committed;
-      });
+      entry.admitted =
+        this.retainedEntry(entry, states) ||
+        states.every((state, index) => {
+          if (!state?.hasValue || state.owed || state.valueEpoch !== this.epoch) return false;
+          if (!this.requestWatermark) return state.acceptedReadStart >= entry.minimumRead;
+          const proof = entry.proofs.get(entry.ids[index]);
+          return proof?.epoch === state.valueEpoch && proof?.version === state.committed;
+        });
     }
     const error = entry.admitted
       ? undefined

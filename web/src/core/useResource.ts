@@ -48,7 +48,7 @@ export function useResourcePresentation(
   const presentationOwner = `${owner}:${instance}`;
   const identity = JSON.stringify([activationKey, ids]);
   useLayoutEffect(() => {
-    const ticket = store.beginPresentation(presentationOwner, identity, ids);
+    const ticket = store.beginPresentation(presentationOwner, identity, ids, activationKey);
     return () => store.endPresentation(ticket);
     // Resource IDs, rather than array identity, define an entry.
     // eslint-disable-next-line react-hooks/exhaustive-deps
