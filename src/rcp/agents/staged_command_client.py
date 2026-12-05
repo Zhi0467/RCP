@@ -91,6 +91,7 @@ HANDOFF_MESSAGE = ("message_file", "<message-file>")
 EPISODE_STOP = ("stop", "--stop", "<episode-id>")
 EPISODE_RESUME = ("resume", "--resume", "<episode-id>")
 EPISODE_PAUSE = ("pause", "--pause", "<episode-id>")
+EPISODE_RETRY = ("retry", "--retry", "<episode-id>")
 EPISODE_ADD_TURNS = ("add_turns", "--add-turns", "<episode-id>")
 EPISODE_MESSAGE = ("message", "--message", "<episode-id>")
 EPISODE_ANSWER = ("answer", "--answer", "<question-id>")
@@ -107,6 +108,7 @@ EPISODE_CONTROLS = (
     EPISODE_STOP,
     EPISODE_RESUME,
     EPISODE_PAUSE,
+    EPISODE_RETRY,
     EPISODE_ADD_TURNS,
     EPISODE_MESSAGE,
     EPISODE_ANSWER,

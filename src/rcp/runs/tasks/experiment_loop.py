@@ -441,7 +441,7 @@ def _prepare_experiment_observation(
         ):
             raise ValueError("Experiment observation lineage lost its graph target.")
         if owner_episode_id != turn.request.control_episode_id:
-            binding = turn.execution.store.experiment_episode(owner_episode_id)
+            binding = turn.execution.store.experiment_resumable_binding(owner_episode_id)
             if binding is None or binding.native_session_id != turn.request.session_id:
                 raise ValueError("Experiment observation lineage lost its native session.")
         if owner_episode.continues_episode_id is None:

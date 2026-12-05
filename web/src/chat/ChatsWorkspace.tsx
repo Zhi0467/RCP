@@ -134,6 +134,8 @@ interface Props {
   /** The newest Auto-research episode owning the viewed branch, for its orchestrator card. */
   /** Each branch's current Auto-research episode, so every listed orchestrator keeps its attention. */
   orchestratorEpisodes?: readonly Episode[];
+  /** Every episode, so a runner whose episode needs action or still runs is never Done. */
+  episodes?: readonly Episode[];
   episodeAction?: string | null;
   onSendOrchestratorMessage?: SendOrchestratorMessage;
   /** The member's own private thread for this project, which leads the list. */
@@ -423,6 +425,7 @@ export function ChatsWorkspace({
   onNewSession,
   onRemoveDraft,
   orchestratorEpisodes = NO_EPISODES,
+  episodes = NO_EPISODES,
   episodeAction = null,
   onSendOrchestratorMessage,
   ownThread = null,
@@ -479,8 +482,9 @@ export function ChatsWorkspace({
               : conversation,
           ),
         orchestratorEpisodes,
+        episodes,
       ),
-    [storedConversations, renamed, orchestratorEpisodes, ownThreadKey],
+    [storedConversations, renamed, orchestratorEpisodes, episodes, ownThreadKey],
   );
   const filteredConversations = listedAgentConversations(
     conversations,

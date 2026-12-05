@@ -163,6 +163,16 @@ class _Member:
 
         self.background.stream = stream
 
+    def failing_orchestrator(self) -> None:
+        stage = str(self.stage)
+
+        async def stream(_project_id, _kind, _request, execution):
+            execution.checkpoint_stage(BACKEND_MACHINE_ID, stage)
+            yield _sse(AgentEvent(event="session", session_id="orchestrator-session"))
+            yield _sse(AgentEvent(event="error", text="Watcher handoff failed."))
+
+        self.background.stream = stream
+
     def settling_orchestrator(self) -> None:
         stage = str(self.stage)
 
@@ -308,6 +318,43 @@ def test_a_refused_start_retries_with_edited_arguments(
     wait_for_task(store, root_id, expect="succeeded")
     paused = kickoff("pause", {"action": "pause", "episode_id": episode_id})
     assert (paused.status, paused.result["code"]) == ("invalid", "episode_not_pausable")
+    retried = kickoff("retry", {"action": "retry", "episode_id": episode_id})
+    assert (retried.status, retried.result["code"]) == ("invalid", "episode_not_retryable")
+
+
+def test_a_work_chat_retries_the_failed_turn_runs_offers(
+    manifest, tmp_path: Path, monkeypatch
+) -> None:
+    from rcp.runs.operational_context import chat_child_episode_status
+
+    member = _Member(manifest, tmp_path, monkeypatch)
+    store = member.store
+    member.provider_ready()
+    member.failing_orchestrator()
+    act = member.turn("kickoff-turn")
+    assert member.propose("kickoff-turn") is None
+    started = member.start(member.land("kickoff-turn"))
+    assert started.status_code == 200, started.text
+    episode_id = started.json()["result"]["episode_id"]
+    root_id = store.episode(episode_id).root_operation_id  # type: ignore[union-attr]
+    wait_for_task(store, root_id, expect="failed")
+    [child] = chat_child_episode_status(member.executions["kickoff-turn"])
+    assert (child["status"], child["task_control"]) == ("running", "retry")
+
+    paused = act("pause", {"action": "pause", "episode_id": episode_id})
+    assert (paused.status, paused.result["code"]) == ("invalid", "episode_not_pausable")
+    member.settling_orchestrator()
+    monkeypatch.setattr(
+        "rcp.runs.auto_research_admission._require_auto_research_retry_target_ready",
+        lambda *_args, **_kwargs: None,
+    )
+    retried = act("retry", {"action": "retry", "episode_id": episode_id})
+    assert retried.status == "ok", retried.message
+    retry_id = str(retried.result["operation_id"])
+    assert retry_id != root_id
+    replayed = act("retry", {"action": "retry", "episode_id": episode_id})
+    assert (replayed.status, replayed.result["operation_id"]) == ("ok", retry_id)
+    wait_for_task(store, retry_id, expect="succeeded")
 
 
 def test_an_auto_research_plan_file_waits_for_turn_success_and_a_human_start(

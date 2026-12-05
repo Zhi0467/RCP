@@ -1391,6 +1391,31 @@ class ExperimentStoreMixin(StoreMixinBase):
             row = self._experiment_episode_row(connection, episode_id)
         return self._experiment_episode_record(row) if row is not None else None
 
+    def experiment_resumable_binding(self, episode_id: str) -> ExperimentEpisodeRecord | None:
+        """Return the committed session binding a new turn of this episode resumes.
+
+        An episode's own committed binding wins. Until it commits one, a continuation
+        resumes the binding it was created to resume, so the walk follows
+        ``continues_episode_id`` to the newest committed member of the chain.
+        """
+
+        visited: set[str] = set()
+        with self.connection() as connection:
+            current: str | None = episode_id
+            while current and current not in visited:
+                visited.add(current)
+                row = self._experiment_episode_row(connection, current)
+                if row is None:
+                    return None
+                record = self._experiment_episode_record(row)
+                if record.session_bound and record.last_turn_operation_id is not None:
+                    return record
+                parent = connection.execute(
+                    "SELECT continues_episode_id FROM episodes WHERE episode_id = ?", (current,)
+                ).fetchone()
+                current = parent["continues_episode_id"] if parent is not None else None
+        return None
+
     def experiment_episode_ending_signal(
         self,
         episode_id: str,

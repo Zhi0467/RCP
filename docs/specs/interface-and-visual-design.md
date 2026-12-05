@@ -387,6 +387,9 @@ holds a chat that a live (active or degraded) watcher will continue, armed by
 the chat itself or by a run it started, loop-armed watchers included. Done holds
 the rest, unsent drafts included. A draft and an Auto-research orchestrator,
 which the backend does not state, read their loaded turns by the same rules.
+Runs owns episode state: an orchestrator or Experiment runner whose episode's
+`health` is `needs_action` is in Needs you, and a runner whose episode's
+`run_section` is `running` is in Working when its chat state would be Done.
 Waiting rows show an eye, with the count of this view's live watchers of that
 chat when it has any, in place of the age; hover lists what each waits for.
 Pins lead only the All view, newest first. Filters and counts ignore pins.
@@ -396,7 +399,7 @@ tint, an accent edge, a bold title, and New. Opening the chat clears it.
 Retry or Resume remains visible. Working rows show phase and elapsed time.
 Search matches every word against loaded card and turn content.
 The filters are All and Working, plus Archived while any chat is archived.
-Working shows and counts only agents whose latest turn is queued or running.
+Working shows and counts only the Working group.
 A read mark the backend refuses is not retried for the same reply.
 
 Recovery uses the backend-labelled banner, except plain Retry is one icon action

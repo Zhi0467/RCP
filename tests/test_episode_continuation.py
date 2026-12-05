@@ -21,7 +21,7 @@ from rcp.transport import StateUnavailable
 from tests.helpers import signed_in_client
 
 from .helpers import append_fixture_patch, create_named_app, wait_for_task
-from .lifecycles.episode import BLOCKER_ID, open_gate_patch
+from .lifecycles.episode import BLOCKER_ID, NODE_PATH, open_gate_patch
 from .test_episode_api import _sse, create_terminal_auto_episode
 from .test_experiment_stop import EXPERIMENT_ID, _Loop
 
@@ -565,6 +565,61 @@ def test_continue_resumes_an_ended_experiment_episode_in_its_session(
     assert stored is not None
     assert stored.continuation_request_id == request_id
     assert stored.authorized_by is not None
+
+
+def test_a_continuation_that_never_committed_resumes_its_source_session(
+    manifest, tmp_path: Path
+) -> None:
+    """A continuation whose first turn failed before its handoff still resumes the chain."""
+
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    loop = _Loop(app)
+    loop.start_episode()
+    stage = tmp_path / "loop-stage"
+    loop.bind_session(stage, native_session_id="native-session-abc")
+    loop.settle_exhausted_ending()
+    tasks = app.state.background_tasks
+    store = tasks.store
+
+    async def fail_before_handoff(*_args) -> AsyncIterator[str]:
+        yield _sse(AgentEvent(event="session", session_id="native-session-abc"))
+        yield _sse(AgentEvent(event="error", text="The turn failed before its handoff."))
+
+    tasks.stream = fail_before_handoff
+    projects = f"/api/projects/{loop.project_id}"
+    with signed_in_client(app) as client:
+        first = client.post(
+            f"{projects}/episodes/{loop.episode_id}/continue",
+            json={"invocation_ceiling": 3, "request_id": str(uuid.uuid4())},
+        )
+        assert first.status_code == 202, first.text
+        uncommitted_id = first.json()["episode_id"]
+        wait_for_task(store, first.json()["root_operation_id"], expect="failed")
+        stopped = client.post(f"{projects}/experiments/{NODE_PATH}/stop", json={})
+        assert stopped.status_code == 200, stopped.text
+        uncommitted = store.experiment_episode(uncommitted_id)
+        assert uncommitted is not None and not uncommitted.session_bound
+        resumable = store.experiment_resumable_binding(uncommitted_id)
+        assert resumable is not None and resumable.episode_id == loop.episode_id
+        assert store.episode(uncommitted_id).status == "stopped"
+
+        seen: list[tuple[str | None, str | None]] = []
+        tasks.stream = _session_resuming_stream(
+            kind="node_chat", session_id="native-session-abc", stage_root=str(stage), seen=seen
+        )
+        listed = client.get(f"{projects}/episodes?mode=experiment_loop").json()
+        assert {item["episode_id"]: item for item in listed}[uncommitted_id]["can_continue"]
+        second = client.post(
+            f"{projects}/episodes/{uncommitted_id}/continue",
+            json={"invocation_ceiling": 3, "request_id": str(uuid.uuid4())},
+        )
+        assert second.status_code == 202, second.text
+        root = wait_for_task(store, second.json()["root_operation_id"], expect="succeeded")
+
+    assert seen == [("native-session-abc", str(stage))]
+    request = RunRequest.model_validate(root.request)
+    assert request.session_id == "native-session-abc"
+    assert request.chat_id == loop.chat_id
 
 
 def _continue_offer(control: dict) -> list[tuple[str, str]]:

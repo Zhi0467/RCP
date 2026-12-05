@@ -26,7 +26,7 @@ from rcp.api.episodes import (
     serialize_episode,
 )
 from rcp.api.experiments import check_work_experiment_resume, with_blocker_override
-from rcp.api.tasks import pause_task_as, resume_task_as
+from rcp.api.tasks import pause_task_as, resume_task_as, retry_task_as
 from rcp.background import BackgroundAgentTasks
 from rcp.core.models import AuthorizedHuman
 from rcp.keyed_locks import ExperimentAdmission, KeyedLocks
@@ -238,6 +238,21 @@ class MemberEpisodeControls:
                 )
             except HTTPException as exc:
                 raise _refused(exc, TURN_CONTROL_REFUSALS["resume"]) from exc
+
+    def retry_turn(self, act: WorkEpisodeAct) -> AgentTaskRecord:
+        episode, authorizer = self._episode(act)
+        with self._admitted(episode.project_id, authorizer):
+            try:
+                return retry_task_as(
+                    self._control_task(episode, "retry"),
+                    authorizer,
+                    {},
+                    catalog=self.catalog,
+                    background_tasks=self.tasks(),
+                    experiment_admission=self.experiment_admission,
+                )
+            except HTTPException as exc:
+                raise _refused(exc, TURN_CONTROL_REFUSALS["retry"]) from exc
 
     def check_experiment_resume(self, act: WorkEpisodeAct, *, override_blockers: bool) -> list[str]:
         try:

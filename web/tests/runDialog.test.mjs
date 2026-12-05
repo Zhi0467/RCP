@@ -361,6 +361,90 @@ test("an invocation-limited episode offers a new episode for its pending watcher
   assert.doesNotMatch(html, /class="button primary" disabled=""/);
 });
 
+test("the node card shows a failed turn's Runs state and controls", () => {
+  const node = {
+    id: "experiment/failed",
+    type: "experiment",
+    title: "Failed turn",
+    standing: "asserted",
+    created_rev: 1,
+    updated_rev: 1,
+    source_refs: [],
+    extension_fields: {},
+    objective: "Test the mechanism",
+    invocation_ceiling: 3,
+  };
+  const task = { operation_id: "turn-1", project_id: "project", episode_id: "episode-1" };
+  const action = (kind, fields = {}) => ({
+    kind,
+    episode_id: "episode-1",
+    operation_id: null,
+    report_episode_id: null,
+    node_id: null,
+    ...fields,
+  });
+  const presentation = {
+    phase: "needs_action",
+    title: "Failed turn",
+    label: "Needs action",
+    state_line: "Needs action · 1 / 3 turns",
+    tone: "actionable",
+    section: "needs_you",
+    needs_you: true,
+    recommendation: "retry",
+    actions: [action("retry", { operation_id: "turn-1" }), action("stop")],
+  };
+  const previousWindow = globalThis.window;
+  globalThis.window = { innerWidth: 1440, innerHeight: 900 };
+  let html;
+  try {
+    html = renderMarkup(
+      React.createElement(DetailDrawer, {
+        node,
+        edges: [],
+        allNodes: { [node.id]: node },
+        glossary: {},
+        beliefTransitions: [],
+        validationMessages: [],
+        ontology: { types: [], fields: [], relations: [] },
+        experimentControl: {
+          ready: false,
+          reasons: [],
+          invocations_used: 1,
+          invocation_ceiling: 3,
+          invocations_remaining: 2,
+          episode_id: "episode-1",
+          episode: { episode_id: "episode-1", project_id: "project", tasks: [task] },
+          presentation,
+          active: true,
+          paused: false,
+          can_switch_provider: true,
+          governing_decisions: [],
+          decision_drift: [],
+        },
+        experimentTask: task,
+        onClose() {},
+        onBeginEdit() {},
+        onStanding() {},
+        onStage() {},
+        onRunExperiment() {},
+        onOperateExperimentTask: async () => {},
+        onSwitchExperimentProvider() {},
+        onStopExperiment: async () => {},
+        onOpenChat() {},
+        onSelectNode() {},
+      }),
+    );
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+
+  assert.match(html, /class="status-pill task-state actionable"/);
+  assert.match(html, /experiment-recovery-button/);
+  assert.match(html, /experiment-stop-loop/);
+});
+
 test("node standing presents Contest and Agree as independent three-state toggles", () => {
   const baseNode = {
     id: "hyp/demo",

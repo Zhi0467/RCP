@@ -966,22 +966,6 @@ button.relation-map-node:hover {
   color: var(--muted);
   font-size: var(--type-3xs);
 }
-.experiment-loop-marker {
-  background: var(--amber-soft);
-  border: 1px solid color-mix(in srgb, var(--mustard) 50%, var(--rule));
-  border-radius: 999px;
-  color: var(--walnut);
-  font-size: var(--type-4xs);
-  font-weight: 750;
-  letter-spacing: 0.06em;
-  padding: 4px 7px;
-  text-transform: uppercase;
-}
-.experiment-loop-marker.paused {
-  background: var(--rose-paper);
-  border-color: color-mix(in srgb, var(--coral) 45%, var(--rule));
-  color: var(--oxblood-dark);
-}
 .experiment-loop-resume {
   color: var(--ink-soft);
   font-size: var(--type-2xs);

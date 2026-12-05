@@ -900,6 +900,24 @@ test("an orchestrator whose chain needs action lights the Agents indicator", () 
   );
 });
 
+test("a runner whose episode needs action is not Done", () => {
+  const runner = {
+    chatId: "runner",
+    conversationKind: "episode",
+    chatState: "done",
+    tasks: [task({ status: "failed", request: { chat_id: "runner" } })],
+  };
+  const episode = {
+    created_at: "2026-12-01T00:00:00Z",
+    health: "needs_action",
+    run_section: "actionable",
+    tasks: [{ request: { chat_id: "runner" } }],
+  };
+  const groups = groupConversationAgents(withEpisodeAttention([runner], [], [episode]), new Set());
+  assert.equal(groups.done.length, 0);
+  assert.equal(groups.needs_you.length, 1);
+});
+
 test("node Ask and New session skip archived conversations and drafts", () => {
   const rows = groupChatConversations([], [], {}, "Project", [
     { chatId: "archived", kind: "node_chat", nodeId: "node/a", title: "Node" },

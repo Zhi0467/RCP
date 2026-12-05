@@ -978,11 +978,19 @@ The control says **Start episode**, then **Start new episode** once history exis
 Run defaults to the node's `invocation_ceiling`; a human override pins only the
 episode without changing graph state. A terminal episode with no live turn may
 **Add N turns**, creating a continuation on the same node, target and session via
-`continues_episode_id`. The inspector starts against the node's limit; history
-keeps pinned usage while **Next episode limit** shows the current node value.
+`continues_episode_id`. The session it resumes is the source's own committed
+binding or, while the source never committed one, the binding the source was
+created to resume, following `continues_episode_id` back
+(`experiment_resumable_binding`). A continuation whose first turn failed before
+its handoff ran in that session, so it stays continuable. A chain with no committed
+member is refused instead of starting a fresh session. The inspector starts
+against the node's limit; history keeps pinned usage while **Next episode limit** shows the current node value.
 An episode that paused for its human (`human_pause`) instead offers
 **Resume · N turns**, on its Runs card on any graph target and in the node's
 drawer: the same continuation, with the turns it left unused.
+The node's drawer reads the same run presentation as Runs: it badges the run's
+state label and offers every control that presentation offers, such as Retry,
+Switch provider, Resume, Add N turns and Stop, through the same handlers.
 
 An open Blocker refuses a continuation like any other start, with the code
 `continuation_blocked` and the open Blocker ids. A member may override it
@@ -1088,7 +1096,7 @@ continues. Any other episode, whether another chat's, a human start's or an
 Auto-research child's, is refused with `episode_not_started_here`; the member
 uses Runs for those. Each control reaches the function behind the member's
 button, under the same admission, and keeps that route's refusal codes. Stop,
-pause, resume, message and add turns act on the chain's current episode, because
+pause, resume, retry, message and add turns act on the chain's current episode, because
 the agent usually knows only the id it started; a replayed add turns returns the
 continuation its request id already made. Resuming an Experiment that ended to
 wait for its human is also open to the chat the Experiment runs in, as before.
@@ -1097,9 +1105,12 @@ wait for its human is also open to the chat the Experiment runs in, as before.
   `agent:<operation-id>`. It acts at once rather than after the turn: it changes
   no graph, and a fence that waited for the turn's Patch would let the episode
   spend more turns meanwhile.
-- `episode --pause <id>` and `episode --resume <id>` pause or resume the
-  episode's current turn, only when its Runs card offers that control. A resumed
-  turn continues in its saved session.
+- `episode --pause <id>`, `episode --resume <id>` and `episode --retry <id>`
+  pause, resume or retry the episode's current turn, only when its Runs card
+  offers that control (`task_control`); otherwise they are refused with
+  `episode_not_pausable`, `episode_not_resumable` or `episode_not_retryable`. A
+  resumed turn continues in its saved session; a retried turn reruns its stored
+  request, as the member's **Retry** does.
 - `episode --resume <id>` on an Experiment that ended to wait for its human
   continues it with its unused turns, when the member says what it waited for is
   done or asks to resume it. The command checks the continuation's admission at
@@ -1136,8 +1147,12 @@ wait for its human is also open to the chat the Experiment runs in, as before.
   waits, for Work, the orchestrator, and the queue strip alike. An older form that continued an ended
   orchestrator with `--invocation-limit` is still accepted but no longer offered.
 
-The chat picks the control from the episode's state: message, pause or stop a
-running one, resume a paused one, add turns to an ended one. A correction names
+Each direct child episode in the chat's read context carries the Runs
+projection's `health`, `recommendation` and `task_control`, from the same
+`serialize_episode` Runs shows. The chat picks the control from that projection,
+not from `status`: a `running` episode whose turn failed offers retry, not pause.
+It messages any episode, stops one that has not ended, pauses, resumes or retries
+the turn `task_control` offers, and adds turns to an ended one. A correction names
 what changed and which node to re-read. A correction that cannot wait for the
 next turn stops the episode and adds turns with a note. The Bulletin is broadcast,
 not a steering channel. The receiving agent treats mail from the member or from
@@ -1272,7 +1287,7 @@ because they show on their cards.
   agent has no owner, so its thread feed refreshes with its turns only. The strip reloads with the transcript.
 
 Add-turns and message requests derive their request ids from the turn and key,
-so a replay returns the same continuation or message. Pause and resume record a
+so a replay returns the same continuation or message. Pause, resume and retry record a
 receipt, so a replay answers with the turn they already controlled. To change
 an Experiment's design, the agent fixes it in its Patch, then in a later turn
 messages the running episode or adds turns with a note to the ended one. A new
