@@ -2561,26 +2561,69 @@ class AutoResearchStoreMixin(StoreMixinBase):
             claimed_params = (recipient_kind, *params, *lineage, AUTO_RESEARCH_MAIL_MAX_MESSAGES)
             rows = connection.execute(claimed_sql, claimed_params).fetchall()
             if not rows and claimable:
-                now = self.now()
-                rows = self.episode_mail_claim_prefix(
-                    connection.execute(
-                        f"SELECT * FROM auto_research_messages WHERE recipient_kind=? "
-                        f"AND {scope} AND delivered_at IS NULL "
-                        "ORDER BY created_at,message_id LIMIT ?",
-                        (recipient_kind, *params, AUTO_RESEARCH_MAIL_MAX_MESSAGES),
-                    ).fetchall(),
-                    recipient_kind,
-                    recipient_id,
-                    lineage[0],
-                    now,
-                )
-                connection.executemany(
-                    "UPDATE auto_research_messages SET delivered_at=?,delivery_operation_id=?,"
-                    "delivery_diagnostic=NULL WHERE message_id=? AND delivered_at IS NULL",
-                    [(now, lineage[0], row["message_id"]) for row in rows],
+                self._claim_next_episode_mail(
+                    connection, recipient_kind, recipient_id, scope, params, lineage[0]
                 )
                 rows = connection.execute(claimed_sql, claimed_params).fetchall()
         return [self._auto_research_message_record(row) for row in rows]
+
+    def claim_steered_episode_mail(
+        self, episode_id: str, operation_id: str
+    ) -> list[AutoResearchMessageRecord]:
+        """Claim the episode's next mail batch for a steer into its running invocation."""
+        with self.connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            scope, params, claimable = self._episode_mail_scope(connection, "episode", episode_id)
+            if not claimable:
+                return []
+            message_ids = self._claim_next_episode_mail(
+                connection, "episode", episode_id, scope, params, operation_id
+            )
+            rows = connection.execute(
+                f"SELECT * FROM auto_research_messages WHERE message_id IN "
+                f"({','.join('?' for _ in message_ids)}) ORDER BY created_at,message_id",
+                message_ids,
+            ).fetchall()
+        return [self._auto_research_message_record(row) for row in rows]
+
+    def release_steered_episode_mail(self, message_ids: Sequence[str], operation_id: str) -> None:
+        """Return mail a refused steer claimed to the episode's next invocation."""
+        with self.connection() as connection:
+            connection.executemany(
+                "UPDATE auto_research_messages SET delivered_at=NULL,delivery_operation_id=NULL "
+                "WHERE message_id=? AND delivery_operation_id=?",
+                [(message_id, operation_id) for message_id in message_ids],
+            )
+
+    def _claim_next_episode_mail(
+        self,
+        connection: sqlite3.Connection,
+        recipient_kind: str,
+        recipient_id: str,
+        scope: str,
+        params: tuple[str, ...],
+        operation_id: str,
+    ) -> list[str]:
+        now = self.now()
+        rows = self.episode_mail_claim_prefix(
+            connection.execute(
+                f"SELECT * FROM auto_research_messages WHERE recipient_kind=? "
+                f"AND {scope} AND delivered_at IS NULL "
+                "ORDER BY created_at,message_id LIMIT ?",
+                (recipient_kind, *params, AUTO_RESEARCH_MAIL_MAX_MESSAGES),
+            ).fetchall(),
+            recipient_kind,
+            recipient_id,
+            operation_id,
+            now,
+        )
+        message_ids = [str(row["message_id"]) for row in rows]
+        connection.executemany(
+            "UPDATE auto_research_messages SET delivered_at=?,delivery_operation_id=?,"
+            "delivery_diagnostic=NULL WHERE message_id=? AND delivered_at IS NULL",
+            [(now, operation_id, message_id) for message_id in message_ids],
+        )
+        return message_ids
 
     def release_failed_wake_mail(self, operation_id: str | None = None) -> int:
         """Return mail failed or interrupted chat wakes claimed, one wake or all, to the next turn."""

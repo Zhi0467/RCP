@@ -1263,8 +1263,14 @@ the same paid invocation path as a watcher wake, with phase `mail_wake` or
 `mention_wake`, unless the sender passed `--no-wake`. Mail written by a turn that
 a mail or mention woke never wakes it, and wakes share the chat wake cooldown;
 mention wakes also keep the Bulletin cooldown. The invocation claims the mail in
-the episode's saved session and stage under the Stop fence. Mail never steers an
-active provider invocation. An ended or stopping Experiment refuses with `episode_not_running`
+the episode's saved session and stage under the Stop fence. Mail that would wake
+an episode whose invocation is running steers into that invocation instead, the
+way a member steers a running chat turn: RCP claims the next mail batch for the
+running attempt, so the chat shows it on that turn, then sends it as live input
+naming each sender, and reports `read_at` `delivered`. A refused or unsupported
+steer returns the batch to the next invocation. An unknown outcome keeps the
+claim, because a steer is never resent. `--no-wake` mail neither wakes nor
+steers, and Stop-fenced episodes take no steer. An ended or stopping Experiment refuses with `episode_not_running`
 and points to adding turns with a note. An Experiment paused for its human
 (`ending="human_pause"`, not yet continued) accepts human mail; its resumed turn
 claims it.

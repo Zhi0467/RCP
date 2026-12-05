@@ -129,7 +129,10 @@ _WAKE_BY_STATE = (
     "reads it once it is resumed or given turns. An ended agent reads nothing until it is "
     "continued."
 )
-MAIL_WAKE_RULE = f"Mail {_WAKE_BY_STATE}"
+MAIL_WAKE_RULE = (
+    f"Mail {_WAKE_BY_STATE} A mid-turn Experiment receives mail in that turn when its "
+    "provider takes live input."
+)
 MENTION_WAKE_RULE = (
     f"A mention {_WAKE_BY_STATE} Some agents read mentions only at their next turn, so "
     "never rely on a mention for timing."
@@ -978,7 +981,7 @@ _INLINE_CONTINUATION_RULES = {
 # Bumped by hand when the stable policy prose of `discuss_task_contract` changes.
 DISCUSS_POLICY_VERSION = "discuss-v23"
 # Bumped by hand when the stable policy prose of `work_task_contract` changes.
-WORK_POLICY_VERSION = "work-v57"
+WORK_POLICY_VERSION = "work-v58"
 
 
 class PromptFactory:

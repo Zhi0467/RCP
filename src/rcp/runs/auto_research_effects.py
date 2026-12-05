@@ -634,14 +634,16 @@ def auto_research_command_effects(
                 message=f"{exc} Only your own child Experiments take episode mail.",
                 result={"code": "episode_not_owned_child", "episode_id": arguments.episode_id},
             )
-        woken = (
-            saved.delivered_at is None
-            and not arguments.no_wake
-            and wake_experiment_for_mail(
+        read_at = (
+            wake_experiment_for_mail(
                 experiment_coordinator.background, saved.episode_id, cause="mail"
             )
-            == "now"
+            if saved.delivered_at is None and not arguments.no_wake
+            else "next_turn"
         )
+        if read_at == "steered":
+            saved = store.auto_research_message(saved.message_id) or saved
+        woken = read_at == "now"
         child = store.episode(saved.episode_id)
         wait = (
             None
@@ -652,6 +654,8 @@ def auto_research_command_effects(
             message=(
                 "The child Experiment wakes now to read this message."
                 if woken
+                else "The child Experiment's running turn received this message."
+                if read_at == "steered"
                 else "The child Experiment paused for a human, so it reads this message only "
                 "after a human resumes it."
                 if wait == "after_resume"

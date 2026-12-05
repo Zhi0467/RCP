@@ -1236,7 +1236,9 @@ Steering addresses RCP's live process for one exact ordinary chat or
 Space-thread attempt. Space-thread turns steer through
 `POST /api/agent-threads/{thread_id}/tasks/{operation_id}/steer`.
 It cannot select a newer attempt, start work or target an episode worker. Agent
-mail uses its own channel. Input retains the attempt's mode, scope, target and
+mail uses its own channel; mail to a running Experiment invocation
+[steers it](conversations-episodes-and-watchers.md#work-started-episodes) through the
+same live control, without a human chat message. Input retains the attempt's mode, scope, target and
 budget; [chat records](conversations-episodes-and-watchers.md#conversation-scratch-and-human-input)
 own its human message.
 
