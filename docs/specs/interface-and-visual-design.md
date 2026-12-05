@@ -431,12 +431,13 @@ resizable-list preferences independently of viewport changes. Only code, tables,
 and display math scroll sideways. Paths and URLs wrap.
 Code Copy is icon-only and copies the exact text. It has 44px phone targets.
 New chats open at the bottom and follow new content.
-Each chat's place lasts for the page session only, as its bottom or an exact
-position above it, decided by distance from the bottom alone. A chat left at
-its bottom reopens at its bottom, below anything that arrived meanwhile. A
-scrolled-up chat reopens at its exact position once its transcript fills the
-view, or at its bottom when that position lies past it, and is never moved back
-there later. A turn link wins over either. Away from the bottom, the line at the
+This browser keeps each chat's place across reloads, for the last 200 chats.
+The place is its bottom, decided by distance from the bottom alone, or else the
+transcript line at the top of the view and its offset. A chat left at its bottom
+reopens at its bottom, below anything that arrived meanwhile. A scrolled-up chat
+reopens with that line at its offset once the line renders. When the line is
+missing, it falls back to the saved scroll position, or the bottom when that lies
+past it. It is never moved back there later. A turn link wins over either. Away from the bottom, the line at the
 top of the view stays put while content above it loads or resizes and while the
 view narrows or widens, such as when the side pane opens. The place is saved on
 every scroll, as the view follows, and when the chat closes.
@@ -447,9 +448,9 @@ reader is more than one viewport above the bottom. It fades in and out, is a
 smoothly to the bottom, instantly under reduced motion, and the chat follows new
 content again from the click, even while the scroll is still moving.
 While an open card that needs the member (not parked, not settled) sits outside
-the visible transcript, a pill at the transcript's bottom right, above the
-composer, shows an inbox icon and the count of open cards. Every card labelled
-Needs you counts, and no other. It hides while the agent pane covers the
+the visible transcript, a pill centered above the composer shows an inbox icon and the count of open cards. Every card labelled
+Needs you counts, and no other. It rises above Jump to latest while that arrow
+shows. It hides while the agent pane covers the
 transcript. It fades in and out
 and names itself only on hover. Clicking it scrolls to the nearest open card
 above the view, else the nearest below, smoothly or instantly under reduced

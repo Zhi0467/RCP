@@ -757,7 +757,8 @@ and, after Keep, in Artifacts. It never appears in unrelated chats. Stored
 result-view rows migrate, and old URLs redirect. All viewable content uses the
 shared panel. Its chrome is the sole action bar. The same-origin shell owns
 notices, selection, comments, and Send while HTML stays opaque. Repository
-previews are script-free. PDF and download handling follow the file type.
+source and image previews are script-free. A Markdown repository preview runs only
+RCP's packaged renderer under the artifact Markdown policy. PDF and download handling follow the file type.
 
 Visible panels poll even static artifacts for others' edits and Undo. Disposal
 aborts polling. Editing stays until the server clears it. Permanent HTTP failures
@@ -1060,12 +1061,15 @@ location string that the browser computes.
 
 The browser places a pin for each open thread when the target opens and when
 its version or text changes. Nothing re-finds on the server. A text anchor finds
-its quote inside its surrounding text, then alone. The surrounding text comes
-from the block that holds the quote's start: its paragraph, list item, table
-cell, heading, block quote, or code block. A reply quote that occurs once in its
+its quote inside its surrounding text, then alone. For a chat reply or the Paper
+preview, the surrounding text comes from the block that holds the quote's start:
+its paragraph, list item, table cell, heading, block quote, or code block. The
+artifact viewer takes the text of the selection's common ancestor. The Paper source
+editor takes 160 characters on each side from the whole document. A reply quote that occurs once in its
 reply keeps no other context, so its prompt shows the quote alone. The prompt
 flattens context to one line and keeps at most `COMMENT_CONTEXT_RENDER_CHARS` on
-each side of the quote. A pdf anchor keeps its page
+each side of the quote. When the quote is not found exactly once in its context,
+the prompt shows the whole flattened context instead. A pdf anchor keeps its page
 and place on the drawn version and re-finds its quote on that page in a newer
 one. An element anchor looks up its CSS path. An HTML box sits on its first
 element plus its region, so scrolling and resizing do not move it. An image box
@@ -1175,8 +1179,10 @@ roots. Exactly one match opens escaped, numbered, script-free text that only RCP
 can frame. An SVG, PNG, JPEG, GIF or WebP file cited without a line, up to the
 preview size limit, shows as an image instead: a data URL in an `<img>`, so an
 SVG's scripts never run. A Markdown file renders through the Markdown artifact
-renderer, under the same policy and with the same inert links and images. A cited
-line marks and scrolls to the block that holds it. Reads go through the repository's machine card: SSH to the card's
+renderer, under the artifact Markdown policy (`ARTIFACT_MARKDOWN_CSP`) and with
+the same inert links and images. A cited line marks and scrolls to the innermost
+block that holds it, or, when none holds it, the last top-level block that starts
+before it. Reads go through the repository's machine card: SSH to the card's
 host without local retention, or a local read on the backend card. A repository
 with no machine is refused. Missing, ambiguous, or nested-root matches produce a
 nonnavigating error. So do unavailable hosts and files that are nonregular or
