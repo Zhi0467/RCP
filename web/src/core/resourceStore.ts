@@ -60,6 +60,8 @@ interface PresentationEntry {
   minimumObservation: number;
   minimumRead: number;
   proofs: Map<string, { epoch: string | null; version: string }>;
+  /** Each id shows its current-epoch cache before admission, so a switch never blanks. */
+  showCached: boolean;
   admitted: boolean;
   error: unknown;
   view: ResourcePresentation | null;
@@ -374,6 +376,7 @@ export class ResourceStore {
     activationKey: string,
     ids: readonly string[],
     tabKey = activationKey,
+    showCached = false,
   ): PresentationTicket {
     const ticket = { owner, serial: ++this.presentationSerial };
     this.presentations.set(owner, {
@@ -384,6 +387,7 @@ export class ResourceStore {
       minimumObservation: this.observationSerial + 1,
       minimumRead: this.reads + 1,
       proofs: new Map(),
+      showCached,
       admitted: false,
       error: undefined,
       view: null,
@@ -444,7 +448,15 @@ export class ResourceStore {
       ? undefined
       : (entry.error ?? states.find((state) => state?.error !== undefined)?.error);
     const status = entry.admitted ? "ready" : error !== undefined ? "error" : "loading";
-    const views = entry.admitted ? entry.ids.map((id) => this.view(id)) : [];
+    const views = entry.admitted
+      ? entry.ids.map((id) => this.view(id))
+      : entry.showCached
+        ? entry.ids.map((id, index) =>
+            states[index]?.hasValue && states[index].valueEpoch === this.epoch
+              ? this.view(id)
+              : EMPTY_VIEW,
+          )
+        : [];
     const previous = entry.view;
     if (
       previous?.status === status &&

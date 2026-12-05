@@ -251,8 +251,8 @@
   height: 28px;
   width: 28px;
 }
-/* A pause, or a stop with no error row, sits in the message column shaped like
-   the failed-turn row: one rounded line with its actions at the end. */
+/* The one turn-status banner sits in the message column: one rounded line with
+   its action at the end. */
 .agent-chat-view-lines > .chat-task-inline.paused {
   border: 0;
   border-radius: 8px;
@@ -267,6 +267,13 @@
 .agent-chat-view-lines > .chat-task-inline.paused > span {
   flex: 1 1 auto;
   min-width: 0;
+}
+.agent-chat-view-lines > .chat-task-inline.failed {
+  background: var(--red-soft);
+  color: var(--red);
+}
+.agent-chat-view-lines > .chat-task-inline.failed > span {
+  overflow-wrap: anywhere;
 }
 .agent-chat-view-line.limit > .chat-limit-row {
   border: 0;

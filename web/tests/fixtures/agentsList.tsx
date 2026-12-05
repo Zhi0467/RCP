@@ -78,6 +78,35 @@ if (new URLSearchParams(location.search).has("inventory")) {
     orchestratorEpisodeId: "parent-one",
   });
 }
+if (new URLSearchParams(location.search).has("stopped")) {
+  const settled = (chatId: string, state: Record<string, unknown>) => ({
+    chatId,
+    title: chatId,
+    kind: "project_chat" as const,
+    nodeId: null,
+    tasks: [{ ...turn(chatId, "codex", "Codex"), ...state } as unknown as AgentTask],
+    updatedAt: new Date().toISOString(),
+    conversationKind: "chat" as const,
+  });
+  conversations.push(
+    settled("Stopped chat", {
+      status: "paused",
+      settled: false,
+      paused: true,
+      can_resume: true,
+      status_label: "Paused at checkpoint",
+      status_message: "Provider process paused.",
+    }),
+    settled("Failed chat", {
+      status: "failed",
+      failed: true,
+      can_retry: true,
+      status_label: "Failed",
+      error: "The provider exited before answering.",
+      status_message: "The provider exited before answering.",
+    }),
+  );
+}
 const chatTranscripts = new Map<string, ChatTranscript>(
   conversations.map((conversation) => [
     conversation.chatId,
@@ -89,13 +118,23 @@ const chatTranscripts = new Map<string, ChatTranscript>(
       updated_at: conversation.updatedAt,
       message_count: 0,
       last_message_preview: "",
-      messages: [],
+      messages: conversation.tasks
+        .filter((task) => task.failed)
+        .map((task) => ({
+          message_id: `${task.operation_id}:human`,
+          operation_id: task.operation_id,
+          role: "user",
+          text: "Say hi",
+          turn_outcome: null,
+        })) as unknown as ChatTranscript["messages"],
     },
   ]),
 );
 
 function Fixture() {
-  const [selected, setSelected] = useState(conversations[0].chatId);
+  const [selected, setSelected] = useState(
+    new URLSearchParams(location.search).get("chat") ?? conversations[0].chatId,
+  );
   const [board, setBoard] = useState(new URLSearchParams(location.search).has("board"));
   return (
     <main style={{ height: "100vh" }}>

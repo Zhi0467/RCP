@@ -25,6 +25,7 @@ import { ChatComposer, ComposerField } from "./ChatComposer";
 import { AgentPane, useAgentPaneLayout, useChatArtifacts } from "./AgentPane";
 import { ChatHeaderMenu, type ChatHeaderAction } from "./ChatHeaderMenu";
 import { LimitTaskRow } from "../agents/LimitTaskRow";
+import { TaskActionButton } from "../agents/taskActions";
 import { LimitResumeToggle } from "./LimitResumeToggle";
 import { AgentHeader, AgentPickRow } from "./AgentHeader";
 import type { ChatAgentSetup, ChatOrigin, Episode } from "../core/types";
@@ -63,7 +64,6 @@ import {
   Mic,
   MicOff,
   PanelRight,
-  Play,
   RadioTower,
   RotateCcw,
   Send,
@@ -97,7 +97,6 @@ import {
   resolvedChatSessionId,
   relatedChatTasks,
   resumablePausedChatTask,
-  stoppedByMember,
 } from "../agents/agentTasks";
 import { agentThreadHash, handoffReport, localClock } from "../agents/agentThreadModel";
 import { useAgentThread } from "../agents/useAgentThread";
@@ -1814,17 +1813,42 @@ export function AgentChatView({
         (task) =>
           isActiveTask(task) && !(pendingTurn?.error && pendingTurn.clientId === task.operation_id),
       ) ?? null;
-  const pausedTask =
-    latest && !latest.active && latest.can_resume && !latest.limit_reset ? latest : null;
-  const failedTask =
-    latest && !latest.active && (latest.limit_reset || (latest.can_retry && !latest.can_resume))
+  const limitTask =
+    latest &&
+    !latest.active &&
+    latest.limit_reset &&
+    !transcript.some((line) => line.role === "error" && line.taskId === latest.operation_id)
       ? latest
       : null;
-  const stoppedTask =
-    failedTask &&
-    !transcript.some((line) => line.role === "error" && line.taskId === failedTask.operation_id)
-      ? failedTask
+  const bannerTask =
+    latest &&
+    !latest.active &&
+    !latest.limit_reset &&
+    (latest.can_resume || latest.can_retry || latest.paused || latest.failed)
+      ? latest
       : null;
+  const bannerFailed = Boolean(bannerTask && !bannerTask.can_resume && !bannerTask.paused);
+  const runTurnActions =
+    bannerTask && ownRun?.tasks.some((task) => task.operation_id === bannerTask.operation_id)
+      ? ownRun.presentation.actions
+          .filter((action) => action.operation_id === bannerTask.operation_id)
+          .map((action) => action.kind)
+      : null;
+  const bannerAction = !bannerTask
+    ? null
+    : (runTurnActions ? runTurnActions.includes("resume") : bannerTask.can_resume)
+      ? "resume"
+      : (runTurnActions ? runTurnActions.includes("retry") : bannerTask.can_retry)
+        ? "retry"
+        : null;
+  const bannerText = !bannerTask
+    ? ""
+    : bannerFailed
+      ? ([...transcript]
+          .reverse()
+          .find((line) => line.role === "error" && line.taskId === bannerTask.operation_id)?.text ??
+        (bannerTask.status_message || bannerTask.status_label))
+      : pausedTaskText(bannerTask) || bannerTask.status_label;
   const dockedCount = shownDock.items.length;
   const steerable = steeringTask && !(composer.staged && queue) ? steeringTask : null;
   const action: "Steer" | "Queue" | "Send" = steerable ? "Steer" : queueable ? "Queue" : "Send";
@@ -2135,6 +2159,7 @@ export function AgentChatView({
           }
           compactionByLine={compactionByLine}
           continuedTaskIds={continuedTaskIds}
+          bannerTaskId={bannerTask?.operation_id ?? null}
           latestGraphReceiptLineIds={latestGraphReceiptLineIds}
           renderQuestion={(question) =>
             question.card ? (
@@ -2265,29 +2290,30 @@ export function AgentChatView({
             />
           </div>
         )}
-        {stoppedTask?.limit_reset ? (
+        {limitTask?.limit_reset ? (
           <LimitTaskRow
-            task={stoppedTask}
-            limit={stoppedTask.limit_reset}
+            task={limitTask}
+            limit={limitTask.limit_reset}
             disabled={readOnly}
-            onResume={() => onResumeTask?.(stoppedTask)}
-            onRetry={() => retryTask(stoppedTask)}
-            onDecline={() => declineLimitResume(stoppedTask)}
+            onResume={() => onResumeTask?.(limitTask)}
+            onRetry={() => retryTask(limitTask)}
+            onDecline={() => declineLimitResume(limitTask)}
           />
         ) : (
-          (pausedTask || stoppedTask) && (
-            <div className="chat-task-inline paused" role="status">
-              <span>{pausedTask ? pausedTaskText(pausedTask) : stoppedTask!.status_message}</span>
-              {!readOnly && !(pausedTask && stoppedByMember(pausedTask)) && (
-                <button
-                  type="button"
+          bannerTask && (
+            <div
+              className={`chat-task-inline paused${bannerFailed ? " failed" : ""}`}
+              role="status"
+            >
+              <span>{bannerText}</span>
+              {!readOnly && bannerAction && (
+                <TaskActionButton
+                  action={bannerAction}
                   className="button compact primary"
                   onClick={() =>
-                    pausedTask ? onResumeTask?.(pausedTask) : onRetryTask?.(stoppedTask!)
+                    bannerAction === "resume" ? onResumeTask?.(bannerTask) : retryTask(bannerTask)
                   }
-                >
-                  <Play size={12} /> Continue
-                </button>
+                />
               )}
             </div>
           )

@@ -1183,10 +1183,10 @@ test("a failed turn shows its error once, in the transcript column, with Retry",
       );
       await page.goto(`${base}#/agent/moss`);
       const thread = page.getByRole("region", { name: "Moss" });
-      const failure = thread.locator(".agent-chat-view-line.error");
+      const failure = thread.locator(".chat-task-inline.failed");
       await failure.waitFor();
       assert.equal(await thread.getByText("The provider exited before answering.").count(), 1);
-      assert.equal(await thread.locator(".chat-task-inline.paused").count(), 0);
+      assert.equal(await thread.locator(".agent-chat-view-line.error").count(), 0);
       const retry = failure.getByRole("button", { name: "Retry" });
       assert.equal(await thread.getByRole("button", { name: "Retry" }).count(), 1);
       const column = async () => {
@@ -1261,7 +1261,7 @@ test("a retried turn shows its message once, and a stopped one sits in the colum
       const banner = thread.locator(".agent-chat-view-lines > .chat-task-inline.paused");
       await banner.waitFor();
       assert.equal(await banner.getByRole("button").count(), 1);
-      assert.equal(await banner.getByRole("button", { name: "Continue" }).count(), 1);
+      assert.equal(await banner.getByRole("button", { name: "Resume" }).count(), 1);
       // The retry's own copy of the message goes once its lineage reaches the first attempt.
       await page.waitForFunction(
         () => document.querySelectorAll(".chat-dock .agent-chat-view-line.human").length === 1,

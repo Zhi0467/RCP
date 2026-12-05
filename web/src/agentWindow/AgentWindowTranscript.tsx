@@ -19,7 +19,6 @@ import {
   isActiveTask,
   isNewestOfTurnClass,
   orderTranscriptLines,
-  pausedTaskText,
   taskKindLabel,
   turnEndLineIds,
   type TaskTranscriptLine,
@@ -39,7 +38,6 @@ import type { GlossaryIndex } from "../graph/glossary";
 import { ReplyLinkButton } from "../core/ReplyLinkButton";
 import { CHAT_USER_MESSAGE_COLLAPSE_THRESHOLD, THREAD_TIME_GAP_MINUTES } from "../core/uiConstants";
 import { MarkdownAnswer } from "../core/chatMarkdown";
-import { TaskActionButton } from "../agents/taskActions";
 import { LimitTaskRow } from "../agents/LimitTaskRow";
 import { BrowserTurnNotice } from "../core/BrowserControls";
 import {
@@ -68,6 +66,8 @@ interface Props {
   artifacts: ReturnType<typeof useAgentWindowArtifacts>;
   compactionByLine: ReturnType<typeof compactionAnchors>;
   continuedTaskIds: Set<string>;
+  /** The turn the owner's one status banner speaks for; its error row is not repeated. */
+  bannerTaskId?: string | null;
   latestGraphReceiptLineIds: Set<string>;
   renderQuestion?: (question: AgentQuestion) => ReactNode;
   /** The owner's cards that are not this transcript's questions, such as relayed ones. */
@@ -127,6 +127,7 @@ export function AgentWindowTranscript({
   artifacts,
   compactionByLine,
   continuedTaskIds,
+  bannerTaskId = null,
   latestGraphReceiptLineIds,
   renderQuestion,
   cards = NO_CARDS,
@@ -204,9 +205,15 @@ export function AgentWindowTranscript({
           text: "",
           running: true,
         }));
+  const statusLines = transcript.filter((line) => {
+    if (line.steering || line.role === "human" || line.role === "agent") return true;
+    if (line.role === "error" && line.taskId === bannerTaskId) return false;
+    const task = taskById.get(line.taskId);
+    return !(task?.paused && task.can_resume && !continuedTaskIds.has(task.operation_id));
+  });
   const shownLines = liveRows.length
-    ? orderTranscriptLines([...transcript, ...liveRows])
-    : transcript;
+    ? orderTranscriptLines([...statusLines, ...liveRows])
+    : statusLines;
   const turnEnds = turnEndLineIds(shownLines);
   const entries = agentWindowEntries(
     shownLines,
@@ -246,13 +253,6 @@ export function AgentWindowTranscript({
         const messageId = line.lineId;
         const task = taskById.get(line.taskId);
         const activeLineTask = task && !line.steering && isActiveTask(task) ? task : null;
-        const pausedLineTask =
-          !line.steering &&
-          task?.paused &&
-          task.can_resume &&
-          !continuedTaskIds.has(task.operation_id)
-            ? task
-            : null;
         // Only the newest turn's error row carries Retry; the header shows no second one.
         const retryLineTask =
           line.role === "error" &&
@@ -421,16 +421,7 @@ export function AgentWindowTranscript({
                       projectId={endpoints.projectId!}
                       now={expiryClock}
                     />
-                    {agentProgress ? (
-                      agentProgress(line, task)
-                    ) : pausedLineTask ? (
-                      <InlinePausedTask
-                        task={pausedLineTask}
-                        disabled={readOnly}
-                        onResume={() => onResumeTask?.(pausedLineTask)}
-                        onRetry={() => onRetryTask?.(pausedLineTask)}
-                      />
-                    ) : null}
+                    {agentProgress?.(line, task)}
                   </>
                 ))
               ) : limitLineTask?.limit_reset ? (
@@ -442,7 +433,7 @@ export function AgentWindowTranscript({
                   onRetry={() => onRetryTask?.(limitLineTask)}
                   onDecline={() => onDeclineLimitResume?.(limitLineTask) ?? Promise.resolve()}
                 />
-              ) : pausedLineTask ? null : (
+              ) : (
                 <span className="agent-chat-view-text">{line.text}</span>
               )}
               {retryLineTask && !limitLineTask && onRetryTask && (
@@ -799,33 +790,6 @@ export function TurnProgress({ task, live = false }: { task: AgentTask; live?: b
       </summary>
       {list}
     </details>
-  );
-}
-
-function InlinePausedTask({
-  task,
-  disabled,
-  onResume,
-  onRetry,
-}: {
-  task: AgentTask;
-  disabled: boolean;
-  onResume: () => void;
-  onRetry: () => void;
-}) {
-  return (
-    <div className="chat-task-inline paused" role="status" aria-label="Agent turn paused">
-      <span>{pausedTaskText(task)}</span>
-      {task.can_resume && (
-        <TaskActionButton
-          action="resume"
-          className="button compact primary"
-          disabled={disabled}
-          onClick={onResume}
-        />
-      )}
-      {task.can_retry && <TaskActionButton action="retry" disabled={disabled} onClick={onRetry} />}
-    </div>
   );
 }
 
