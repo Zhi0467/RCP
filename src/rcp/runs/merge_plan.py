@@ -361,6 +361,19 @@ def _effect_digest(
     )
 
 
+def uncarried_source_proposal_ids(source: GraphState, destination: GraphState) -> tuple[str, ...]:
+    """Pending source Proposals a merge leaves on the source because they are stale."""
+    return tuple(
+        sorted(
+            identity
+            for identity, proposal in source.proposals.items()
+            if proposal.status == "pending"
+            and identity not in destination.proposals
+            and proposal_is_stale(source, proposal)
+        )
+    )
+
+
 def _source_for_comparison(context: MergePlanningContext, baseline: GraphState) -> GraphState:
     # Source resolutions never resolve a destination Proposal. Current live
     # source filings retain identity; core alone decides whether they are stale.

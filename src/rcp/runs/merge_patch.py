@@ -50,7 +50,6 @@ from rcp.core.validation.proposals import (
     ProposalEffectRejected,
     connected_proposal_operation_groups,
     proposal_dependencies_and_effects,
-    proposal_is_stale,
 )
 from rcp.history import PatchRejected, RevisionConflict
 from rcp.runs.merge_contract import (
@@ -456,9 +455,7 @@ def _retirement_operation(identity: str, edge: dict[str, Any]) -> dict[str, Any]
 def construct_effects(
     plan: MergePlan,
     selected: dict[Coordinate, MergeValue],
-    flags: list[ValidationMessage] | None = None,
 ) -> list[_Effect]:
-    flags = flags if flags is not None else []
     documents = _documents(plan, selected)
     creates: list[_Effect] = []
     edges: list[_Effect] = []
@@ -628,15 +625,7 @@ def construct_effects(
             # Source resolution is source history, never authority on the destination.
             source = plan.source_graph.proposals.get(identity)
             if source is not None and source.status == "pending" and current is None:
-                if proposal_is_stale(plan.source_graph, source):
-                    flags.append(
-                        ValidationMessage(
-                            level="flag",
-                            code="stale-source-proposal",
-                            message=f"Stale source Proposal {identity} was not carried",
-                            related_node_ids=[identity],
-                        )
-                    )
+                if identity in plan.provenance.uncarried_proposal_ids:
                     continue
                 operations = [
                     {
@@ -806,7 +795,15 @@ def build_merge_patch(plan: MergePlan, answers: MergeAnswers) -> Patch:
     """Resolve typed answers, encode effects, and route every effect through core."""
     _check_plan(plan)
     selected = _resolved_changes(plan, answers)
-    flags: list[ValidationMessage] = []
+    flags = [
+        ValidationMessage(
+            level="flag",
+            code="stale-source-proposal",
+            message=f"Stale source Proposal {identity} was not carried",
+            related_node_ids=[identity],
+        )
+        for identity in plan.provenance.uncarried_proposal_ids
+    ]
     absorbed = {identity for group in plan.review_groups for identity in group.carried_proposal_ids}
     try:
         effects = construct_effects(
@@ -816,7 +813,6 @@ def build_merge_patch(plan: MergePlan, answers: MergeAnswers) -> Patch:
                 for coordinate, value in selected.items()
                 if not (coordinate[0] == "proposals" and coordinate[1] in absorbed)
             },
-            flags,
         )
     except MergeRefused as exc:
         _reject_answer_effect(plan, exc.diagnostics)

@@ -1333,15 +1333,27 @@ def test_stale_source_proposal_omission_remains_an_advisory(review_branch):
     )
     _edit(harness, "rq/review", {"question": "Revised?"})
     _edit(harness, "blk/merge-ready", {"description": "Ordinary source work."})
+    fresh = {
+        "op": "update_nodes",
+        "intent": "content_change",
+        "nodes": [{"id": "hyp/review", "changes": {"statement": "Fresh claim."}}],
+    }
+    _agent_patch(
+        harness,
+        {"op": "create_proposals", "proposals": [_proposal(fresh, identity="prop/fresh")]},
+    )
     plan = _plan(
         harness,
         direct=[
             ("proposals", "prop/stale-source", None),
+            ("proposals", "prop/fresh", None),
             ("nodes", "blk/merge-ready", "description"),
         ],
     )
+    assert plan.provenance.uncarried_proposal_ids == ("prop/stale-source",)
     patch = build_merge_patch(plan, _answers(plan))
-    assert not _filed(patch)
+    assert patch.branch_merge == plan.provenance
+    assert [proposal.id for proposal in _filed(patch)] == ["prop/fresh"]
     assert [
         (item.level, item.code, item.related_node_ids) for item in patch.admission_messages
     ] == [("flag", "stale-source-proposal", ["prop/stale-source"])]
@@ -1358,6 +1370,41 @@ def test_stale_source_proposal_omission_remains_an_advisory(review_branch):
     ] == [("flag", "stale-source-proposal", ["prop/stale-source"])]
     main = _apply(plan, patch)
     assert main.nodes["blk/merge-ready"].description == "Ordinary source work."
+    assert set(main.proposals) == {"prop/fresh"}
+
+
+def test_branch_whose_only_change_is_a_stale_proposal_merges_without_change(
+    review_branch, monkeypatch
+):
+    harness = review_branch
+    _agent_patch(
+        harness,
+        {
+            "op": "create_proposals",
+            "proposals": [_proposal(_content(), identity="prop/stale-only")],
+        },
+    )
+    _edit(harness, "rq/review", {"question": "Revised?"})
+    _edit(harness, "rq/review", {"question": "Original?"})
+
+    async def forbidden_launch(*args, **kwargs):
+        raise AssertionError("a no-change merge must not launch a provider")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(harness.app.state.launcher, "stream", forbidden_launch)
+    main_before = harness.service.history.head_ref()
+    response = harness.client.post(
+        f"/api/projects/{harness.project_id}/episodes/{harness.episode.episode_id}/merge", json={}
+    )
+    assert response.status_code == 202, response.text
+    operation_id = response.json()["graph_branch"]["latest_successful_merge"]["provenance"][
+        "merge_task_id"
+    ]
+    merge_api.wait_for_task(harness.store, operation_id, expect="succeeded")
+    [receipt] = harness.branch.merge_receipts()
+    assert receipt.outcome == "no_change"
+    assert receipt.provenance.uncarried_proposal_ids == ("prop/stale-only",)
+    assert harness.service.history.head_ref() == main_before
 
 
 def test_merge_carries_a_proposal_on_a_belief_the_branch_created(review_branch):

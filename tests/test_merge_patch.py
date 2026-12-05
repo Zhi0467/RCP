@@ -39,6 +39,7 @@ from rcp.runs.merge_contract import (
     ReviewCard,
     merge_contract_digest,
 )
+from rcp.runs.merge_plan import uncarried_source_proposal_ids
 
 MISSING = object()
 FIXED_TIME = datetime(2026, 1, 1, tzinfo=UTC)
@@ -102,6 +103,9 @@ def plan_from_context(
         branch_head=metadata.head,
         rebased_main_head=context.main_head,
         merge_task_id=context.merge_task_id,
+        uncarried_proposal_ids=uncarried_source_proposal_ids(
+            context.branch_graph, context.main_graph
+        ),
     )
     scope = tuple(sorted(context.run_truth_scope))
     if authority is None:
