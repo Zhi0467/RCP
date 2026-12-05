@@ -11,6 +11,17 @@
   margin: 0;
   max-width: none;
 }
+.inbox-card-from {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-self: start;
+  max-width: 100%;
+  min-width: 0;
+}
+.inbox-card-from .branch-tag {
+  min-width: 0;
+}
 .inbox-card-source {
   align-items: center;
   color: var(--muted);

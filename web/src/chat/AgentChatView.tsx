@@ -640,7 +640,7 @@ export function AgentChatView({
   const relayed = feed?.cardsRelayed ?? false;
   const readsOwnQuestions = !feed || Boolean(feed.thread.project_id);
   const chatCards = [
-    ...cards.proposals.map((view) => proposalChatCard(view, relayed)),
+    ...cards.proposals.map((view) => proposalChatCard(view, relayed, graphTarget)),
     ...cards.asked
       .filter((question) => !readsOwnQuestions || question.owner_id !== chatId)
       .map((question) => askedChatCard(question, relayed ? question.project_name : null)),

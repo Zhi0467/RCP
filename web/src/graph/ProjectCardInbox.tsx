@@ -14,7 +14,8 @@ import { isParkedPlan } from "../agents/planCards";
 import { TaskCard } from "../agents/TaskCard";
 import { QuestionCard } from "../chat/QuestionCard";
 import { MAIN_GRAPH, projectViewHash } from "../core/graphTarget";
-import type { AgentQuestion, ProposalCardView } from "../core/types";
+import { BranchTag } from "../core/BranchTag";
+import type { AgentQuestion, GraphTargetRef, ProposalCardView } from "../core/types";
 import type { GlossaryIndex } from "./glossary";
 import { SmoothHeight } from "../ui/SmoothHeight";
 import "./projectCardInbox.css";
@@ -25,6 +26,8 @@ interface InboxItem {
   card: ChatCard;
   parked: boolean;
   chat: { id: string; title: string } | null;
+  /** A branch card's graph; main cards and other kinds leave it out. */
+  branch: { target: GraphTargetRef; name: string | null } | null;
 }
 
 function chatOf(question: AgentQuestion & { chat_title?: string | null }) {
@@ -41,14 +44,19 @@ function proposalChat(view: ProposalCardView) {
 function inboxItems(cards: InboxCards): InboxItem[] {
   const items: InboxItem[] = [
     ...cards.proposals.map((view) => ({
-      card: proposalChatCard(view, false),
+      card: proposalChatCard(view, false, null),
       parked: view.parked,
       chat: proposalChat(view),
+      branch:
+        view.graph_target.kind === "branch"
+          ? { target: view.graph_target, name: view.branch_name }
+          : null,
     })),
     ...cards.asked.map((question) => ({
       card: askedChatCard(question, null),
       parked: false,
       chat: chatOf(question),
+      branch: null,
     })),
     ...relayedChatCards(cards.plans, [], cards.questions).map((card) => ({
       card,
@@ -59,6 +67,7 @@ function inboxItems(cards: InboxCards): InboxItem[] {
           : card.kind === "plan"
             ? chatOf(card.question)
             : null,
+      branch: null,
     })),
   ];
   const time = (item: InboxItem) => Date.parse(item.card.at) || 0;
@@ -68,17 +77,20 @@ function inboxItems(cards: InboxCards): InboxItem[] {
 function ChatSource({
   projectId,
   chat,
+  target,
   onOpenChat,
 }: {
   projectId: string;
   chat: { id: string; title: string };
+  target: GraphTargetRef;
   onOpenChat: (chatId: string) => void;
 }) {
   return (
     <a
       className="inbox-card-source"
-      href={projectViewHash(projectId, MAIN_GRAPH, "chats", { chatId: chat.id })}
+      href={projectViewHash(projectId, target, "chats", { chatId: chat.id })}
       onClick={(event: MouseEvent) => {
+        if (target.kind !== "main") return;
         event.preventDefault();
         onOpenChat(chat.id);
       }}
@@ -122,7 +134,25 @@ export function ProjectCardInbox({
   );
   const render = (item: InboxItem): ReactNode => (
     <div className="inbox-card" key={item.card.key}>
-      {item.chat && <ChatSource projectId={projectId} chat={item.chat} onOpenChat={onOpenChat} />}
+      {(item.chat || item.branch) && (
+        <div className="inbox-card-from">
+          {item.chat && (
+            <ChatSource
+              projectId={projectId}
+              chat={item.chat}
+              target={item.branch?.target ?? MAIN_GRAPH}
+              onOpenChat={onOpenChat}
+            />
+          )}
+          {item.branch && (
+            <BranchTag
+              refs={null}
+              target={item.branch.target}
+              name={item.branch.name ?? undefined}
+            />
+          )}
+        </div>
+      )}
       {item.card.kind === "question" ? (
         <QuestionCard
           question={item.card.question}

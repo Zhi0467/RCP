@@ -27,6 +27,7 @@ import {
 } from "../src/agents/agentThreadModel.ts";
 import {
   decideProposalCard,
+  parkProposal,
   readAgentCards,
   readChatCards,
   loadThreadQueue,
@@ -602,6 +603,7 @@ test("a Proposal decision posts to its encoded route and sorts refusals", async 
     await decideProposalCard(
       "p 1",
       "pr/1",
+      { kind: "main" },
       "approved",
       answer(() => ({ proposal_id: "pr/1", status: "approved" })),
     ),
@@ -609,14 +611,22 @@ test("a Proposal decision posts to its encoded route and sorts refusals", async 
   );
   assert.deepEqual(calls[0], {
     path: "/api/approval-cards/proposals/p%201/pr%2F1",
-    body: { decision: "approved" },
+    body: { decision: "approved", branch_id: null },
     method: "POST",
   });
+  await decideProposalCard(
+    "p",
+    "pr",
+    { kind: "branch", branch_id: "b1" },
+    "rejected",
+    answer(() => ({ proposal_id: "pr", status: "rejected" })),
+  );
+  assert.deepEqual(calls[1].body, { decision: "rejected", branch_id: "b1" });
   const refuse = (status, detail) => () => {
     throw new ApiError(detail?.message ?? "refused", status, detail);
   };
   const outcome = (status, detail) =>
-    decideProposalCard("p", "pr", "rejected", answer(refuse(status, detail)));
+    decideProposalCard("p", "pr", { kind: "main" }, "rejected", answer(refuse(status, detail)));
   for (const status of ["approved", "rejected"])
     assert.deepEqual(await outcome(409, { code: "proposal_decided", status }), {
       outcome: "already",
@@ -631,6 +641,20 @@ test("a Proposal decision posts to its encoded route and sorts refusals", async 
     assert.equal(refused.outcome, "refused");
     assert.equal(refused.reason, `why ${status}`);
   }
+});
+
+test("a Proposal park posts the card's branch, null on main", async () => {
+  const calls = [];
+  const request = async (path, init) => {
+    calls.push({ path, body: JSON.parse(init.body) });
+    return JSON.parse(init.body);
+  };
+  await parkProposal("p", "pr/1", { kind: "main" }, true, request);
+  await parkProposal("p", "pr/1", { kind: "branch", branch_id: "b1" }, false, request);
+  assert.deepEqual(calls, [
+    { path: "/api/projects/p/proposals/pr%2F1/park", body: { parked: true, branch_id: null } },
+    { path: "/api/projects/p/proposals/pr%2F1/park", body: { parked: false, branch_id: "b1" } },
+  ]);
 });
 
 test("the open thread never shows as unread", () => {

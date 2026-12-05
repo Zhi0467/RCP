@@ -3615,9 +3615,9 @@ test("the Inbox lists a chat's Proposal, plan card and question newest first und
       );
       assert.equal(order.length, 4);
       assert.equal(order[0], "q-ask");
-      assert.equal(order[1], "proposal:p1:proposal/open");
+      assert.equal(order[1], "proposal:p1:main:proposal/open");
       assert.equal(order[2], "q-plan");
-      assert.equal(order[3], "proposal:p1:proposal/stale");
+      assert.equal(order[3], "proposal:p1:main:proposal/stale");
       const sources = await needs
         .locator(".inbox-card")
         .evaluateAll((items) =>

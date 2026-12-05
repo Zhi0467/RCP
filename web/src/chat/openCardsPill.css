@@ -29,16 +29,14 @@
   gap: 6px;
   min-height: var(--pill-size);
   padding: 0 12px;
+  left: 50%;
   pointer-events: auto;
   position: absolute;
-  right: 16px;
+  transform: translateX(-50%);
 }
 @media (max-width: 700px), (pointer: coarse) {
   .open-cards-pill {
     --pill-size: 44px;
-  }
-  .open-cards-pill > .button {
-    right: 12px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

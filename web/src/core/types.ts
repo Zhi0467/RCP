@@ -4516,6 +4516,10 @@ export interface ApprovalCardRevision {
 export interface ProposalCardView {
   project_id: string;
   project_name: string;
+  /** The graph whose pending Proposal this is; one Proposal id can draw a card on several. */
+  graph_target: GraphTargetRef;
+  /** The branch's display name; null on main. */
+  branch_name: string | null;
   /** The chat whose turn raised it; null when no member chat did. */
   thread_id: string | null;
   /** That chat's title, when the viewer can open it. */
@@ -4548,6 +4552,8 @@ export interface ProjectCardList {
 /** `POST /api/projects/{project_id}/proposals/{proposal_id}/park`. */
 export interface ProposalParkRequest {
   parked: boolean;
+  /** The card's branch; null on main. */
+  branch_id: string | null;
 }
 
 export type RelayedQuestion = AgentQuestion & {

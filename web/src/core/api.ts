@@ -70,6 +70,7 @@ import type {
   VoiceSettings,
   GraphTargetRef,
 } from "./types";
+import { graphTargetUrl, MAIN_GRAPH } from "./graphTarget.ts";
 import { pageStays } from "./pageExit.ts";
 
 type MutationFailureHandler = (path: string) => Promise<void>;
@@ -1323,8 +1324,9 @@ export function dismissEvidenceFlag(
 export function refreshProposal(
   apiBase: string,
   proposalId: string,
+  target: GraphTargetRef,
 ): Promise<{ chat_id: string; operation_id: string }> {
-  return startRefresh(apiBase, "proposals", proposalId);
+  return startRefresh(apiBase, "proposals", proposalId, {}, target);
 }
 
 /** Keyed per edge and the Evidence revision shown, so a repeat reuses the first chat. */
@@ -1341,10 +1343,14 @@ function startRefresh(
   collection: "proposals" | "edges",
   id: string,
   body: Record<string, number> = {},
+  target: GraphTargetRef = MAIN_GRAPH,
 ): Promise<{ chat_id: string; operation_id: string }> {
   // Ids keep their slashes; the route takes the rest of the path.
   return api(
-    `${apiBase}/${collection}/${id.split("/").map(encodeURIComponent).join("/")}/refresh`,
+    graphTargetUrl(
+      `${apiBase}/${collection}/${id.split("/").map(encodeURIComponent).join("/")}/refresh`,
+      target,
+    ),
     {
       method: "POST",
       body: JSON.stringify(body),

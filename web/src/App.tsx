@@ -2928,16 +2928,15 @@ function MemberApp({
     [attentionGraph.proposals, presentedAttention.pending_proposal_ids],
   );
   const inboxCards = useAgentCards(
-    projectId && graphTarget.kind === "main" ? { inboxProjectId: projectId } : null,
+    projectId ? { inboxProjectId: projectId } : null,
     String(graph.revision),
   );
   const listedProposalIds = new Set(
-    inboxCards.proposals.flatMap((view) => (view.parked ? [] : [view.proposal.id])),
+    inboxCards.proposals.flatMap((view) =>
+      view.parked || !sameGraphTarget(view.graph_target, graphTarget) ? [] : [view.proposal.id],
+    ),
   );
-  const neededProposals =
-    graphTarget.kind === "main"
-      ? pendingProposals.filter((proposal) => listedProposalIds.has(proposal.id))
-      : pendingProposals;
+  const neededProposals = pendingProposals.filter((proposal) => listedProposalIds.has(proposal.id));
   const attentionDecisions = useMemo(
     () =>
       decisionsAwaitingChoice(
@@ -4809,8 +4808,7 @@ function MemberApp({
   );
   const consolidationCount =
     consolidationAttentionCount(openConsolidation, needsConsolidationRenewal) + flagRows.length;
-  const cardCount =
-    graphTarget.kind === "main" ? needsYouCardCount(inboxCards) : neededProposals.length;
+  const cardCount = needsYouCardCount(inboxCards);
   const attentionCount =
     cardCount + attentionDecisions.length + openBlockers.length + consolidationCount;
   const showTrustFilter = view === "scientific" || view === "dag";

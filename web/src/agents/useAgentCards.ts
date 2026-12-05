@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { graphTargetKey } from "../core/graphTarget";
 import { retryBackoffMs } from "../core/resourceStore";
 import type { AgentCardList, AgentQuestion, ProposalCardView } from "../core/types";
 import { readAgentCards, readChatCards, readProjectCards } from "./agentThreadsApi";
@@ -6,7 +7,7 @@ import { isParkedPlan, isPlanCardQuestion } from "./planCards";
 import { useAgentCardsVersion } from "./useAgentThreads";
 
 export function proposalCardKey(view: ProposalCardView): string {
-  return `proposal:${view.project_id}:${view.proposal.id}`;
+  return `proposal:${view.project_id}:${graphTargetKey(view.graph_target)}:${view.proposal.id}`;
 }
 
 export function askedCardKey(question: AgentQuestion): string {
