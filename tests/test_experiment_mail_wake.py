@@ -241,3 +241,28 @@ def test_mail_refused_by_cooldown_is_retried_later(tmp_path, monkeypatch):
     assert wake_experiment_for_mail(tasks, episode_id, cause="mail") == "next_turn"
     assert retries == [f"experiment-mail:{episode_id}"]
     assert len(launches) == 1
+
+
+def test_a_mention_of_an_ended_experiments_chat_wakes_the_chat(tmp_path, monkeypatch):
+    store, episode_id = _idle_episode(tmp_path)
+    store.fence_episode_ending(episode_id, "completed")
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE episodes SET status = 'completed' WHERE episode_id = ?", (episode_id,)
+        )
+    launches: list[str] = []
+    tasks = _tasks(monkeypatch, store, launches)
+    admitted: list[tuple[str, str, str, list[str]]] = []
+    admit = store.admit_chat_wake
+
+    def recorded(project_id, chat_id, cause, items):
+        admitted.append((project_id, chat_id, cause, list(items)))
+        return admit(project_id, chat_id, cause, items)
+
+    monkeypatch.setattr(store, "admit_chat_wake", recorded)
+    post = _mention(store)
+
+    wake_bulletin_mentions(tasks, "project", post)
+
+    assert admitted == [("project", "episode-chat", "bulletin_mention", [post])]
+    assert _used(store, episode_id) == 1

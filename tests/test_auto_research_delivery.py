@@ -221,7 +221,7 @@ def _deliver(tasks: BackgroundAgentTasks, watcher: WatcherRecord) -> str | None:
     """Run the Auto-research wake owner and return the turn that claimed the watcher."""
 
     store = tasks.store
-    episode = store.agent_episode(watcher.agent_id)
+    episode = store.auto_research_agent_episode(watcher.agent_id)
     assert episode is not None
     deliver_auto_research_watchers(tasks, watcher.agent_id, episode, [watcher], None)
     claimed = store.watcher(watcher.watcher_id)

@@ -291,7 +291,7 @@ def test_export_refuses_completed_watcher_with_pending_delivery(manifest, tmp_pa
         store.export_project_transfer_records(project_id, attributions=attributions)
 
     with store.connection() as connection:
-        store.close_watcher_delivery(connection, [watcher_id], reason="Closed.")
+        store.close_watcher_delivery([watcher_id], reason="Closed.", connection=connection)
     bundle = store.export_project_transfer_records(project_id, attributions=attributions)
     assert [item.watcher_id for item in bundle.watchers] == ["first", "second"]
     assert {item.status for item in bundle.watchers} == {"completed"}

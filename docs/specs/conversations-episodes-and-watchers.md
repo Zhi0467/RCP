@@ -1452,11 +1452,16 @@ A watcher belongs to its arming agent and contains one or more checks.
 RCP retains observations for each check, including checks that were later
 removed. Readiness and the displayed state derive from these observations.
 
-Ready watchers are delivered together to their agent. An ordinary wake uses
-the current conversation settings and the arming turn's human authority. An
-Experiment or Auto-research episode owns its admission, budget and Stop
-fence. Its watcher claim and wake task commit together. A child Work wake
-returns to the child route that armed it.
+Ready watchers are delivered together to their agent. Delivery routes by the
+arming turn: a watcher a member's ordinary turn armed takes an ordinary wake
+even in a chat that has run an Experiment, using the current conversation
+settings and the arming turn's human authority. A watcher an episode's turn
+armed belongs to the agent's live Experiment episode or its Auto-research
+episode, which owns its admission, budget and Stop fence. Its watcher claim and
+wake task commit together. A child Work wake returns to the child route that
+armed it. An Experiment chat whose newest episode has ended has no owner, so
+its episode-armed watchers close delivery with a visible reason instead of
+waiting. Bulletin mention wakes follow the same live-episode rule.
 
 A new Experiment Run gets a new agent. Continuing an existing Run with
 additional turns keeps its agent and watchers. Cancelling a watcher ends
@@ -1506,8 +1511,17 @@ an observer still unobservable after as many consecutive errors as a group membe
 needs wakes its agent once with the error, alone or in its group, and then stops
 checking. A lone check that loses sight of its job, as `squeue` does once Slurm
 forgets a finished job, therefore cannot hold its episode shut.
-A watcher that has woken its agent or closed delivery shows each check finished;
-an unobservable check's last error stays as a note, not a failure.
+No watcher waits forever. One still open `WATCHER_MAX_WAIT_SECONDS` after it
+was armed expires, and one whose check has failed continuously for about
+`WATCHER_ERROR_STREAK_WAKE_SECONDS` stops waiting for its healthy siblings.
+The poll marks each pending check unobservable with the reason as its error,
+so the watcher wakes its agent like any fired watcher. The wake names each
+check's error, and the agent can re-arm.
+A watcher that has woken its agent or closed delivery is finished and shows each
+check finished; an unobservable check's last error stays as a note, not a
+failure. An open watcher whose checks are all complete has fired: it still
+waits to wake its agent, so it keeps the chat Watching and blocks archive like
+any other open watcher.
 
 Shell completion reports operational liveness, not scientific success. The
 Experiment watcher-state file and generic Work wake message, including child

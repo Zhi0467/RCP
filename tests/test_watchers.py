@@ -16,10 +16,14 @@ from pydantic import ValidationError
 
 from rcp.background import BackgroundAgentTasks
 from rcp.core.models import AuthorizedHuman
-from rcp.limits import WATCHER_GROUP_DIAGNOSTIC_ERROR_COUNT
+from rcp.limits import (
+    WATCHER_ERROR_STREAK_WAKE_SECONDS,
+    WATCHER_GROUP_DIAGNOSTIC_ERROR_COUNT,
+    WATCHER_MAX_WAIT_SECONDS,
+)
 from rcp.runs.watcher_admission import start_plain_watcher_wake
 from rcp.storage import AgentTaskRecord, AppStore, WatcherRecord, watcher_next_check_at
-from rcp.storage.models import WatcherCheckRecord
+from rcp.storage.models import AgentTaskAdmissionConflict, WatcherCheckRecord
 from rcp.watcher_folder import WatcherFile, reconcile_watcher_files
 from rcp.watchers import (
     AgentWatchSpec,
@@ -384,7 +388,7 @@ def test_poll_records_each_check_then_hands_off_to_delivery_once(store) -> None:
     bad = store.watcher("bad")
     assert bad.state == "check_failing"
     assert bad.checks[0].last_error == "ssh unavailable"
-    assert store.watcher("done").state == "finished"
+    assert store.watcher("done").state == "fired"
 
     poller.check_runner = lambda *_: _result("active", 1)
     poller.poll_once()
@@ -435,7 +439,7 @@ def test_initial_error_arms_none_then_corrected_folder_persists_atomically(store
 
     assert {record.name: record.state for record in records} == {
         "one": "watching",
-        "two": "finished",
+        "two": "fired",
     }
     assert {record.watcher_id for record in AppStore(store.path).agent_watchers("chat")} == {
         record.watcher_id for record in records
@@ -556,10 +560,23 @@ def test_plain_wake_waits_without_claiming(store, blocker) -> None:
     assert [item.watcher_id for item in store.ready_watchers()] == ["done"]
 
 
-def test_episode_agents_wake_through_their_episode_owner(store, monkeypatch) -> None:
-    armed(store, "done", completed=True)
+def _episode_and_member_watchers(store: AppStore) -> AuthorizedHuman:
+    human = fabricated_authorizer("Researcher")
+    _chat_turn(store, "episode-turn", authorized_by=human)
+    _chat_turn(store, "member-turn", authorized_by=human)
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE graph_runs SET episode_id = 'episode' WHERE operation_id = 'episode-turn'"
+        )
+    armed(store, "episode-armed", origin_turn_id="episode-turn", completed=True)
+    armed(store, "member-armed", origin_turn_id="member-turn", completed=True)
+    return human
+
+
+def test_only_an_episode_turns_watchers_wake_through_its_live_owner(store, monkeypatch) -> None:
+    human = _episode_and_member_watchers(store)
     episode = SimpleNamespace(mode="experiment_loop")
-    monkeypatch.setattr(store, "agent_episode", lambda agent_id: episode)
+    monkeypatch.setattr(store, "live_experiment_episode_for_chat", lambda *_: episode)
     owned, plain = [], []
 
     _delivery(
@@ -568,10 +585,119 @@ def test_episode_agents_wake_through_their_episode_owner(store, monkeypatch) -> 
         owners={"experiment_loop": lambda *args: owned.append(args)},
     ).deliver_ready_watchers(source="test")
 
-    assert plain == []
     assert [(agent, found, [w.watcher_id for w in ready]) for agent, found, ready, _ in owned] == [
-        ("chat", episode, ["done"])
+        ("chat", episode, ["episode-armed"])
     ]
+    assert [(agent, [w.watcher_id for w in ready], by) for agent, ready, by, _ in plain] == [
+        ("chat", ["member-armed"], human)
+    ]
+
+
+def test_an_ended_episodes_watchers_close_visibly_and_member_watchers_wake_plainly(
+    store,
+) -> None:
+    human = _episode_and_member_watchers(store)
+    plain = []
+
+    _delivery(store, lambda *args: plain.append(args)).deliver_ready_watchers(source="test")
+
+    assert [(agent, [w.watcher_id for w in ready], by) for agent, ready, by, _ in plain] == [
+        ("chat", ["member-armed"], human)
+    ]
+    closed = store.watcher("episode-armed")
+    assert closed.state == "finished" and closed.wake_turn_id is None
+    assert closed.delivery_closed_at and closed.cancel_reason
+    assert [item.watcher_id for item in store.ready_watchers()] == ["member-armed"]
+
+
+def _wake_into(store: AppStore, wakes: list[str]) -> WatcherDelivery:
+    tasks = _plain_tasks(store)
+
+    def plain(agent_id, ready, authorized_by, fence) -> None:
+        wake = start_plain_watcher_wake(tasks, agent_id, ready, authorized_by, fence)
+        if wake is not None:
+            wakes.append(wake.operation_id)
+
+    return _delivery(store, plain)
+
+
+def _later(store: AppStore, monkeypatch, seconds: int) -> None:
+    later = (datetime.fromisoformat(store.now()) + timedelta(seconds=seconds)).isoformat()
+    monkeypatch.setattr(store, "now", lambda: later)
+
+
+def test_an_expired_watcher_wakes_its_agent_with_the_reason_then_stops_blocking_archive(
+    store, monkeypatch
+) -> None:
+    _chat_turn(store, "origin", authorized_by=fabricated_authorizer("Researcher"))
+    armed(store, "slow")
+    with pytest.raises(AgentTaskAdmissionConflict):
+        store.set_chat_archived("project", "chat", "member", archived=True)
+    wakes: list[str] = []
+    delivery = _wake_into(store, wakes)
+    poller = WatcherPoller(
+        store,
+        check_runner=lambda *_: _result("active", 1),
+        on_poll_completed=lambda: delivery.deliver_ready_watchers(source="test"),
+    )
+
+    _later(store, monkeypatch, WATCHER_MAX_WAIT_SECONDS - 60)
+    poller.poll_once()
+    assert wakes == []
+
+    _later(store, monkeypatch, 120)
+    poller.poll_once()
+
+    (wake,) = wakes
+    (check,) = store.watcher("slow").checks
+    assert check.last_error and check.last_error in store.agent_task(wake).request["message"]
+    assert store.watcher("slow").state == "finished"
+    store.mark_agent_task_running(wake)
+    store.complete_agent_task(wake, applied_revision=None, result={})
+    store.set_chat_archived("project", "chat", "member", archived=True)
+
+
+def test_a_check_failing_for_the_error_streak_wakes_its_group_with_the_error(store) -> None:
+    _chat_turn(store, "origin", authorized_by=fabricated_authorizer("Researcher"))
+    watcher = armed(store, "pair")
+    healthy = watcher.checks[0].model_copy(update={"check_id": "healthy", "log_path": "/tmp/b"})
+    with store.connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        store.revise_watcher(
+            connection,
+            "pair",
+            purpose=watcher.purpose,
+            removed_check_ids=[],
+            new_checks=[healthy],
+            at=store.now(),
+        )
+    started = datetime.fromisoformat(store.now())
+    checked_at = started
+
+    def fail_for(hours: int) -> None:
+        nonlocal checked_at
+        while checked_at - started < timedelta(hours=hours):
+            at = checked_at.isoformat()
+            store.record_watcher_check(
+                "pair", status="degraded", exit_code=255, error="disk quota", checked_at=at
+            )
+            store.record_watcher_check(
+                "healthy", status="active", exit_code=1, error=None, checked_at=at
+            )
+            (failing,) = [c for c in store.watcher("pair").checks if c.check_id == "pair"]
+            checked_at = datetime.fromisoformat(failing.next_check_at)
+        store.end_stalled_watchers()
+
+    fail_for(12)
+    assert store.ready_watchers() == []
+    fail_for(WATCHER_ERROR_STREAK_WAKE_SECONDS // 3600 + 4)
+    wakes: list[str] = []
+
+    _wake_into(store, wakes).deliver_ready_watchers(source="test")
+
+    (wake,) = wakes
+    assert "disk quota" in store.agent_task(wake).request["message"]
+    assert store.watcher("pair").state == "finished"
 
 
 def test_removing_every_check_cancels_the_watcher_instead_of_leaving_it_empty(store) -> None:

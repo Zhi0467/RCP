@@ -189,7 +189,7 @@ def test_episode_wake_after_login_switch(
             )
         else:
             deliver_auto_research_watchers(
-                tasks, agent_id, store.agent_episode(agent_id), [watcher], None
+                tasks, agent_id, store.auto_research_agent_episode(agent_id), [watcher], None
             )
         operation_id = store.watcher(watcher.watcher_id).wake_turn_id
     assert operation_id is not None

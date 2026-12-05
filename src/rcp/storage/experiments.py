@@ -746,17 +746,25 @@ class ExperimentStoreMixin(StoreMixinBase):
             or None
         )
 
-    def experiment_episode_for_chat(self, project_id: str, chat_id: str) -> str | None:
-        """The Experiment episode whose agent speaks in this conversation, if any."""
+    def live_experiment_episode_for_chat(
+        self, project_id: str, chat_id: str
+    ) -> EpisodeRecord | None:
+        """The live Experiment episode that owns this conversation's wakes, if any.
+
+        Once the chat's newest episode ends, its wakes are ordinary chat wakes.
+        """
         with self.connection() as connection:
             row = connection.execute(
-                "SELECT state.episode_id FROM experiment_episode_state AS state "
+                "SELECT episode.* FROM experiment_episode_state AS state "
                 "JOIN episodes AS episode ON episode.episode_id=state.episode_id "
                 "WHERE episode.project_id=? AND state.chat_id=? "
-                "ORDER BY episode.created_at DESC LIMIT 1",
+                "AND episode.mode='experiment_loop' "
+                "ORDER BY episode.created_at DESC, episode.episode_id DESC LIMIT 1",
                 (project_id, chat_id),
             ).fetchone()
-        return None if row is None else str(row[0])
+        if row is None or row["status"] not in _LIVE_EPISODE_STATUSES:
+            return None
+        return cast("AppStore", self)._episode_record(row)
 
     def create_experiment_recovery_task(
         self,
