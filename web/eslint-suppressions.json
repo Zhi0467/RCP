@@ -561,7 +561,7 @@
   },
   "src/paper/previewComments.ts": {
     "rcp/no-comments": {
-      "count": 5
+      "count": 4
     }
   },
   "src/paper/typst.worker.ts": {

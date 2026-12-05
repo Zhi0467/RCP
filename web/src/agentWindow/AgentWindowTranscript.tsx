@@ -759,7 +759,7 @@ export function TurnProgress({ task, live = false }: { task: AgentTask; live?: b
     <ol>
       {steps.map((step) =>
         step.kind === "message" ? (
-          <li key={step.id} className="turn-message">
+          <li key={step.id} className="turn-message chat-markdown">
             <MarkdownAnswer text={step.text} />
           </li>
         ) : (

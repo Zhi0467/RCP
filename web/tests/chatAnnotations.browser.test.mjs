@@ -218,7 +218,8 @@ test("a reply thread pins at its quote, opens from the pin and the header count,
     await pin.click();
     const popover = page.getByRole("dialog", { name: "Comment" });
     await popover.getByText("Which baseline?").waitFor();
-    await page.keyboard.press("Escape");
+    await popover.getByRole("textbox", { name: "Reply" }).click();
+    await page.mouse.click(5, 300);
     await popover.waitFor({ state: "detached" });
     await page.getByRole("button", { name: "1 open comment" }).click();
     const list = page.getByRole("dialog", { name: "Comments" });

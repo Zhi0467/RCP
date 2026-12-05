@@ -138,7 +138,9 @@ test("a reader who leaves a chat comes back to the same line", async () => {
       calls += 1;
       await new Promise((resolve) => setTimeout(resolve, 400));
       const shown = history.map((line, index) =>
-        index === 3 && calls > 2 ? { ...line, text: `${line.text}\n\n${answer(3).repeat(calls)}` } : line,
+        index === 3 && calls > 2
+          ? { ...line, text: `${line.text}\n\n${answer(3).repeat(calls)}` }
+          : line,
       );
       await route.fulfill({ json: transcript("moss", shown) });
     });

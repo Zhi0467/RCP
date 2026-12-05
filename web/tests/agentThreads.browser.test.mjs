@@ -1226,6 +1226,75 @@ test("a waking watcher turn shows only its live row until it has text", async ()
   });
 });
 
+test("a streaming turn's text stays inside the composer's column", async () => {
+  await withFixture(async (browser, base) => {
+    const prose = [
+      "The sweep finished and the loss curve flattened after warmup. ".repeat(40),
+      "```\n" + "step=1200 loss=2.18 lr=3e-4 ".repeat(30) + "\n```",
+    ].join("\n\n");
+    const longCommand = `python train.py ${"--flag=value ".repeat(60)}`;
+    const at = (second) => new Date(now - 60_000 + second * 1000).toISOString();
+    for (const viewport of [
+      { width: 2000, height: 1100 },
+      { width: 390, height: 844 },
+    ]) {
+      const page = await browser.newPage({ viewport });
+      await mockApi(page, []);
+      await page.route("**/api/agent-threads/moss/tasks/op-moss", (route) =>
+        route.fulfill({
+          json: {
+            ...settled("op-moss"),
+            active: true,
+            settled: false,
+            finished: false,
+            status_message: "Working",
+            agent_status: {
+              context_tokens: null,
+              context_window: null,
+              autocompact_tokens: null,
+              compacting: false,
+              compactions: [],
+              subagents: [],
+              messages: [{ text: prose, at: at(1) }],
+            },
+            events: [
+              {
+                event_id: 1,
+                operation_id: "op-moss",
+                created_at: at(2),
+                level: "info",
+                message: longCommand,
+                event_kind: "command",
+                command_id: "a",
+                command_phase: "start",
+              },
+            ],
+          },
+        }),
+      );
+      await page.goto(`${base}?view=project`);
+      const thread = page.getByRole("region", { name: "Moss" });
+      const message = thread.locator(".chat-progress.live li.turn-message");
+      await message.waitFor();
+      const composer = await thread.locator(".chat-composer").boundingBox();
+      for (const item of [message, thread.locator(".chat-progress.live li:not(.turn-message)")]) {
+        const box = await item.boundingBox();
+        assert.ok(
+          box.x + box.width <= composer.x + composer.width + 1,
+          `${viewport.width}px: right edge ${box.x + box.width} > composer ${composer.x + composer.width}`,
+        );
+      }
+      const lines = thread.locator(".agent-chat-view-lines");
+      assert.equal(
+        ...(await lines.evaluate((scroller) => [scroller.scrollWidth, scroller.clientWidth])),
+      );
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width);
+      if (shots) await page.screenshot({ path: `${shots}/streaming-${viewport.width}.png` });
+      await page.close();
+    }
+  });
+});
+
 test("thread switches keep the last view, a failed load retries, and notices clear", async () => {
   await withFixture(async (browser, base) => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 844 } });

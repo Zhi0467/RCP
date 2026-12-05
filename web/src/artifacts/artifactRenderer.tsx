@@ -5,6 +5,7 @@ import rehypeKatex from "rehype-katex";
 import renderMathInElement from "katex/contrib/auto-render";
 import splitAtDelimiters from "katex/contrib/auto-render/splitAtDelimiters.ts";
 import { ANSWER_SYNTAX_PLUGINS, KATEX_OPTIONS } from "../core/markdownSyntax";
+import { rehypeSourceLines } from "../core/markdownSourceLines";
 
 function InertLink({ href = "", children }: { href?: string; children?: ReactNode }) {
   return (
@@ -28,11 +29,11 @@ function InertImage({ src = "", alt = "" }: { src?: string | Blob; alt?: string 
   );
 }
 
-export function renderMarkdown(source: string): string {
+export function renderMarkdown(source: string, { sourceLines = false } = {}): string {
   return renderToStaticMarkup(
     <ReactMarkdown
       remarkPlugins={[...ANSWER_SYNTAX_PLUGINS]}
-      rehypePlugins={[[rehypeKatex, KATEX_OPTIONS]]}
+      rehypePlugins={[...(sourceLines ? [rehypeSourceLines] : []), [rehypeKatex, KATEX_OPTIONS]]}
       components={{ a: InertLink, img: InertImage }}
       urlTransform={(url) => url}
     >

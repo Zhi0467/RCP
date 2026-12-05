@@ -539,6 +539,17 @@ export function AgentChatView({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const canSendThreads = !readOnly || allowArtifactComments;
   const commentDock = useCommentDock(chatDockScope(project?.id ?? "space", chatId));
+  const [sendingCommentIds, setSendingCommentIds] = useState<ReadonlySet<string>>(() => new Set());
+  const shownDock = useMemo(
+    () =>
+      sendingCommentIds.size
+        ? {
+            ...commentDock,
+            items: commentDock.items.filter((item) => !sendingCommentIds.has(item.thread_id)),
+          }
+        : commentDock,
+    [commentDock, sendingCommentIds],
+  );
   const dockKeys = useRef(sendKeys());
   const [supersedes, setSupersedes] = useState<{ chatId: string; operationId: string } | null>(
     null,
@@ -1532,14 +1543,27 @@ export function AgentChatView({
   };
 
   const sendMessage = async (queueing = action === "Queue", deliver = send): Promise<boolean> => {
-    const ids = dictating ? [] : commentDock.items.map((item) => item.thread_id);
+    const ids = dictating ? [] : shownDock.items.map((item) => item.thread_id);
     if (!ids.length) return deliver(null, queueing);
-    const sent = await deliver({ ids, key: dockKeys.current.key(ids) }, queueing);
-    if (sent) {
-      dockKeys.current.done();
-      commentDock.clear(ids);
+    const sending = (hide: boolean) =>
+      setSendingCommentIds((current) => {
+        const next = new Set(current);
+        for (const id of ids)
+          if (hide) next.add(id);
+          else next.delete(id);
+        return next;
+      });
+    sending(true);
+    try {
+      const sent = await deliver({ ids, key: dockKeys.current.key(ids) }, queueing);
+      if (sent) {
+        dockKeys.current.done();
+        commentDock.clear(ids);
+      }
+      return sent;
+    } finally {
+      sending(false);
     }
-    return sent;
   };
   const replyIds = useMemo(
     () => [
@@ -1801,7 +1825,7 @@ export function AgentChatView({
     !transcript.some((line) => line.role === "error" && line.taskId === failedTask.operation_id)
       ? failedTask
       : null;
-  const dockedCount = commentDock.items.length;
+  const dockedCount = shownDock.items.length;
   const steerable = steeringTask && !(composer.staged && queue) ? steeringTask : null;
   const action: "Steer" | "Queue" | "Send" = steerable ? "Steer" : queueable ? "Queue" : "Send";
   const sendBlocked =
@@ -2313,7 +2337,7 @@ export function AgentChatView({
             )
           }
           composer={composer}
-          docked={commentDock}
+          docked={shownDock}
           skills={skills.props}
           addDisabled={attachDisabled}
           addOptionCount={optionCount}
