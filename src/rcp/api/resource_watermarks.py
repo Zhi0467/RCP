@@ -260,10 +260,23 @@ def _proposal_parks(connection: sqlite3.Connection, user_id: str) -> list[list[s
     return [
         list(row)
         for row in connection.execute(
-            "SELECT park.project_id, park.proposal_id FROM proposal_parks AS park "
+            "SELECT park.project_id, park.target, park.proposal_id FROM proposal_parks AS park "
             "JOIN project_members AS member ON member.project_id = park.project_id "
-            "WHERE member.user_id = ? ORDER BY park.project_id, park.proposal_id",
+            "WHERE member.user_id = ? ORDER BY park.project_id, park.target, park.proposal_id",
             (user_id,),
+        )
+    ]
+
+
+def _open_branches(connection: sqlite3.Connection, project_ids: list[str]) -> list[list[str]]:
+    """Each project's open graph branches, whose Proposals draw cards too."""
+    return [
+        list(row)
+        for row in connection.execute(
+            "SELECT project_id, branch_id FROM graph_branches "
+            "WHERE archived = 0 AND project_id IN (SELECT value FROM json_each(?)) "
+            "ORDER BY project_id, branch_id",
+            (json.dumps(sorted(set(project_ids))),),
         )
     ]
 
@@ -273,13 +286,19 @@ def _agent_cards_version(
     epoch: str,
     user_id: str,
     project_ids: list[str],
+    branches: list[list[str]],
     counters: list[object],
 ) -> AgentCardsVersion:
     """Moves with the member's dock and Running counters, and when a shown thread's project
-    main graph commits; the graph part reads only in-memory tokens."""
+    main graph or one of its open branches commits; the graph part reads only in-memory
+    tokens."""
     generations = [
         [project_id, catalog.content_generations(project_id, {"graph:main"})["graph:main"]]
         for project_id in project_ids
+    ] + [
+        [project_id, branch_id, catalog.content_generations(project_id, {family})[family]]
+        for project_id, branch_id in branches
+        for family in [f"graph:branch:{branch_id}"]
     ]
     return AgentCardsVersion(
         version=hashlib.sha256(
@@ -351,6 +370,9 @@ def resource_watermarks(
         card_projects = _card_projects(connection, member.user_id) if body.agent_cards else None
         card_counters = (
             _agent_cards_counters(connection, member.user_id) if body.agent_cards else []
+        )
+        card_branches = (
+            _open_branches(connection, card_projects) if card_projects is not None else []
         )
         due = list(dict.fromkeys(body.due))
         keys = [
@@ -431,7 +453,9 @@ def resource_watermarks(
             else set()
         )
     agent_cards = (
-        _agent_cards_version(catalog, epoch, member.user_id, card_projects, card_counters)
+        _agent_cards_version(
+            catalog, epoch, member.user_id, card_projects, card_branches, card_counters
+        )
         if card_projects is not None
         else None
     )

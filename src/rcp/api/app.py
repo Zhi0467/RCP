@@ -1835,8 +1835,12 @@ def create_app(
         digest_projector.signal(project_id, revision)
         refresh_stale_proposals(project_id)
 
+    def signal_branch_observers(project_id: str, target: str, revision: int) -> None:
+        digest_projector.signal_branch(project_id, target, revision)
+        refresh_stale_proposals(project_id)
+
     catalog.on_accepted_transition = signal_graph_observers
-    catalog.on_accepted_branch_transition = digest_projector.signal_branch
+    catalog.on_accepted_branch_transition = signal_branch_observers
     phone_listener = (
         PhoneListener(store, notification_sender.resolve) if space_kind == "personal" else None
     )

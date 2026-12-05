@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import threading
 import uuid
 
 import pytest
@@ -224,3 +226,26 @@ def test_a_stale_form_work_cannot_file_is_not_refreshable(filed):
     attention = project_graph_attention(moved)
     assert attention.stale_proposal_ids == sorted([PROPOSAL, *others])
     assert attention.refreshable_proposal_ids == [PROPOSAL]
+
+
+def test_a_refresh_chat_opens_before_its_turn_writes_anything(filed):
+    service = filed.state.service
+    store = filed.state.background_tasks.store
+    release = threading.Event()
+
+    async def stream(project_id, kind, request, execution):
+        await asyncio.to_thread(release.wait, 30)
+        yield _event_frame(AgentEvent(event="done"))
+
+    filed.state.background_tasks.stream = stream
+    client = signed_in_client(filed)
+    project_id = filed.state.default_project_id
+    _reword_evidence(service)
+    result = client.post(f"/api/projects/{project_id}/proposals/{PROPOSAL}/refresh", json={})
+    try:
+        opened = client.get(f"/api/projects/{project_id}/chats/{result.json()['chat_id']}")
+        assert opened.status_code == 200
+        assert opened.json()["messages"] == []
+    finally:
+        release.set()
+    wait_for_task(store, result.json()["operation_id"], expect="succeeded")

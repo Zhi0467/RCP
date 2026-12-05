@@ -13,15 +13,17 @@ from rcp.core.validation.proposals import (
 )
 
 
-def proposal_refresh_key(proposal_id: str) -> uuid.UUID:
-    """One refresh chat per Proposal, whoever clicks and however often.
+def proposal_refresh_key(proposal_id: str, branch_id: str | None = None) -> uuid.UUID:
+    """One refresh chat per Proposal and graph target, whoever clicks and however often.
 
-    Proposal ids are never reused, and request keys are already per project.
-    The key is a version-5 UUID, and every client Idempotency-Key header is
+    Proposal ids are never reused on one target, and request keys are already per
+    project. Main's key is unchanged from before branches, so stored requests still
+    match. The key is a version-5 UUID, and every client Idempotency-Key header is
     UUID4, so no other request can claim it first.
     """
 
-    return uuid.uuid5(uuid.NAMESPACE_URL, f"rcp:proposal-refresh:{proposal_id}")
+    target = "" if branch_id is None else f"@{branch_id}"
+    return uuid.uuid5(uuid.NAMESPACE_URL, f"rcp:proposal-refresh{target}:{proposal_id}")
 
 
 def proposal_refresh_skill_ids(proposal: Proposal) -> list[str]:

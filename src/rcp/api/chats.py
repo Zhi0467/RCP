@@ -45,7 +45,7 @@ from rcp.history import ReplayHalted
 from rcp.limits import CHAT_PAGE_DEFAULT_LIMIT, CHAT_PAGE_MAX_LIMIT
 from rcp.projects import ProjectCatalog
 from rcp.runs.agent_threads import chat_states
-from rcp.runs.approval_cards import chats_with_pending_proposals
+from rcp.runs.approval_cards import card_targets, chats_with_pending_proposals
 from rcp.runs.browser_lifecycle import close_chat_browser_owners
 from rcp.runs.chat_admission import require_chat_graph_target
 from rcp.runs.shared import turn_first_attempt
@@ -602,11 +602,12 @@ def proposing_chats(
         if project is None:
             continue
         try:
-            state = catalog.open_display(project_id).history.state()
+            targets = card_targets(store, catalog.open_display(project_id).history, project_id)
         except (StateUnavailable, ReplayHalted, OSError, KeyError):
             continue
         pairs |= {
-            (project_id, chat_id) for chat_id in chats_with_pending_proposals(store, project, state)
+            (project_id, chat_id)
+            for chat_id in chats_with_pending_proposals(store, project, targets)
         }
     return pairs
 
@@ -705,7 +706,6 @@ def chat(
     if (
         transcript is None
         and summary is not None
-        and summary.get("origin") is not None
         and summary["graph_target"] == service.history.graph_target.model_dump()
     ):
         transcript = ChatTranscript.model_validate({**summary, "messages": []})

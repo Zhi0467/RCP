@@ -54,11 +54,15 @@ def _versions(client, project_id):
 
 
 def test_a_parked_proposal_stays_pending_and_shown_but_leaves_needs_you(questions_api):
-    from rcp.runs.approval_cards import chats_with_pending_proposals
+    from rcp.runs.approval_cards import chats_with_pending_proposals, main_card_target
 
     app, client, store, project_id = questions_api
     service, chat_id = _shared_chat_proposal(questions_api)
     project = store.project(project_id)
+
+    def raising_chats():
+        return chats_with_pending_proposals(store, project, [main_card_target(service.history)])
+
     dock = f"/api/projects/{project_id}/chats/{chat_id}/cards"
     before = _versions(client, project_id)
 
@@ -67,13 +71,13 @@ def test_a_parked_proposal_stays_pending_and_shown_but_leaves_needs_you(question
     assert service.history.state().proposals["prop/shared"].status == "pending"
     [card] = client.get(dock).json()["proposal_cards"]
     assert (card["proposal"]["id"], card["parked"]) == ("prop/shared", True)
-    assert chats_with_pending_proposals(store, project, service.history.state()) == set()
+    assert raising_chats() == set()
     after = _versions(client, project_id)
     assert after[0] != before[0] and after[1] != before[1]
 
     assert _park(client, project_id, "prop/shared", False).json() == {"parked": False}
     assert client.get(dock).json()["proposal_cards"][0]["parked"] is False
-    assert chats_with_pending_proposals(store, project, service.history.state()) == {chat_id}
+    assert raising_chats() == {chat_id}
     assert _decide(client, project_id, "prop/shared", "rejected").status_code == 200
     assert _park(client, project_id, "prop/shared", True).status_code == 409
 
@@ -177,7 +181,6 @@ def test_a_stale_proposal_queues_one_refresh_turn_in_its_chat_unless_parked(ques
 
 def test_auto_refresh_skips_proposals_already_stale_when_the_upgrade_lands(questions_api):
     from rcp.runs.proposal_auto_refresh import queue_stale_proposal_refreshes
-    from rcp.storage.proposal_refresh_baselines import migrate_proposal_refresh_baselines
 
     app, _client, store, project_id = questions_api
     catalog = app.state.catalog
@@ -185,7 +188,10 @@ def test_auto_refresh_skips_proposals_already_stale_when_the_upgrade_lands(quest
     service, stale_before = _shared_chat_proposal(questions_api)
     append_agent_patch(service, _REWORD)
     with store.connection() as connection:
-        migrate_proposal_refresh_baselines(connection)
+        connection.execute(
+            "INSERT OR REPLACE INTO proposal_refresh_baselines VALUES (?, 'main', NULL)",
+            (project_id,),
+        )
 
     assert queue_stale_proposal_refreshes(store, catalog, project_id) == []
 
@@ -243,7 +249,7 @@ def test_deciding_a_parked_proposal_drops_its_park_mark(questions_api):
 
     queue_stale_proposal_refreshes(store, app.state.catalog, project_id)
 
-    assert store.parked_proposal_ids(project_id) == {"prop/shared/kept"}
+    assert store.parked_proposals(project_id) == {("main", "prop/shared/kept")}
 
 
 def test_a_queued_auto_refresh_whose_proposal_was_parked_or_declined_never_starts(
