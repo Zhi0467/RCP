@@ -5606,8 +5606,8 @@ def test_removed_experiment_fails_closed_for_every_continuation_admission(
     app.state.services.watcher_delivery.deliver_ready(request.chat_id, [watcher])
     retired = store.watcher(watcher.watcher_id)
     assert retired is not None
-    assert retired.state == "cancelled"
-    assert retired.cancelled_by == "rcp"
+    assert retired.state == "finished"
+    assert retired.delivery_closed_at is not None
 
 
 @pytest.mark.asyncio

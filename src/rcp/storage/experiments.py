@@ -758,7 +758,6 @@ class ExperimentStoreMixin(StoreMixinBase):
                 "SELECT episode.* FROM experiment_episode_state AS state "
                 "JOIN episodes AS episode ON episode.episode_id=state.episode_id "
                 "WHERE episode.project_id=? AND state.chat_id=? "
-                "AND episode.mode='experiment_loop' "
                 "ORDER BY episode.created_at DESC, episode.episode_id DESC LIMIT 1",
                 (project_id, chat_id),
             ).fetchone()
