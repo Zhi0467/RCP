@@ -1,5 +1,5 @@
-"""Refresh a stale pending Proposal or outcome edge through a light agent on main, and park
-a pending Proposal for later.
+"""Refresh a stale pending Proposal on main or a branch, or an outcome edge on main,
+through a light agent on the same graph, and park a pending Proposal for later.
 
 Parking writes only the local park mark, never the graph, so the Proposal stays pending.
 
@@ -34,6 +34,7 @@ from rcp.api.tasks import (
     start_agent_task,
 )
 from rcp.core.models import GraphState
+from rcp.core.transition_models import GraphTargetRef
 from rcp.core.validation.outcome_edges import edge_is_stale
 from rcp.core.validation.proposals import proposal_refresh_refusal, proposal_subject_node
 from rcp.keyed_locks import KeyedLocks
@@ -56,7 +57,7 @@ router = APIRouter(dependencies=[Depends(require_project_membership)])
 _LOCKS = KeyedLocks()
 
 _REFUSALS = {
-    "proposal_not_pending": "The Proposal is not pending on main.",
+    "proposal_not_pending": "The Proposal is not pending on {target}.",
     "proposal_not_stale": "The Proposal's dependencies have not moved.",
     "proposal_not_refileable": "Ordinary Work cannot file this Proposal's form.",
     "proposal_target_unavailable": "Every node the Proposal names is gone.",
@@ -68,8 +69,12 @@ _REFUSALS = {
 LightChat = tuple[str | None, str, list[str]]
 
 
-def _refused(code: str) -> HTTPException:
-    return HTTPException(status_code=409, detail={"code": code, "message": _REFUSALS[code]})
+def _refused(code: str, branch_id: str | None = None) -> HTTPException:
+    target = "main" if branch_id is None else f"branch {branch_id}"
+    return HTTPException(
+        status_code=409,
+        detail={"code": code, "message": _REFUSALS[code].format(target=target)},
+    )
 
 
 # ``{proposal_id:path}`` because Proposal ids contain slashes.
@@ -81,6 +86,7 @@ def refresh_proposal(
     project_id: str,
     proposal_id: str,
     request: Request,
+    branch_id: str | None = None,
     *,
     store: StoreDependency,
     catalog: CatalogDependency,
@@ -88,13 +94,14 @@ def refresh_proposal(
     attachment_store: AttachmentStoreDependency,
     background_tasks: BackgroundTasksDependency,
 ) -> dict[str, str]:
-    """Return the Proposal's refresh chat, starting it only when the card offers Refresh."""
+    """Return the Proposal's refresh chat on main or `branch_id`, starting it only when the
+    card offers Refresh."""
 
     def chat(state: GraphState) -> LightChat:
         proposal = state.proposals.get(proposal_id)
         refusal = proposal_refresh_refusal(state, proposal)
         if refusal is not None:
-            raise _refused(refusal)
+            raise _refused(refusal, branch_id)
         assert proposal is not None
         return (
             proposal_subject_node(state, proposal),
@@ -105,8 +112,9 @@ def refresh_proposal(
     return _light_refresh(
         project_id,
         request,
-        proposal_refresh_key(proposal_id),
+        proposal_refresh_key(proposal_id, branch_id),
         chat,
+        branch_id=branch_id,
         store=store,
         catalog=catalog,
         identity_access=identity_access,
@@ -119,6 +127,7 @@ class ProposalParkRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     parked: bool
+    branch_id: str | None = None
 
 
 @router.post(
@@ -135,15 +144,24 @@ def park_proposal(
     catalog: CatalogDependency,
     identity_access: IdentityDependency,
 ) -> dict[str, bool]:
-    """Park a pending main Proposal for the whole project, or unpark it."""
+    """Park a pending Proposal of main or `branch_id` for the whole project, or unpark it."""
     user = identity_access.require_patch_capable_identity(request)
     project_id = catalog.resolve_project_id(project_id)
     if payload.parked:
-        service = get_graph_service(catalog, project_id, initialize=False, write=True)
+        service = get_graph_service(
+            catalog, project_id, payload.branch_id, initialize=False, write=True
+        )
         proposal = service.history.state().proposals.get(proposal_id)
         if proposal is None or proposal.status != "pending":
-            raise _refused("proposal_not_pending")
-    store.set_proposal_parked(project_id, proposal_id, parked=payload.parked, user_id=user.user_id)
+            raise _refused("proposal_not_pending", payload.branch_id)
+    target = (
+        GraphTargetRef()
+        if payload.branch_id is None
+        else GraphTargetRef(kind="branch", branch_id=payload.branch_id)
+    )
+    store.set_proposal_parked(
+        project_id, target, proposal_id, parked=payload.parked, user_id=user.user_id
+    )
     return {"parked": payload.parked}
 
 
@@ -203,6 +221,7 @@ def _light_refresh(
     key: uuid.UUID,
     chat: Callable[[GraphState], LightChat],
     *,
+    branch_id: str | None = None,
     store: StoreDependency,
     catalog: CatalogDependency,
     identity_access: IdentityDependency,
@@ -211,7 +230,7 @@ def _light_refresh(
 ) -> dict[str, str]:
     identity_access.require_patch_capable_identity(request)
     project_id = catalog.resolve_project_id(project_id)
-    service = get_graph_service(catalog, project_id, initialize=False, write=True)
+    service = get_graph_service(catalog, project_id, branch_id, initialize=False, write=True)
     with _LOCKS(f"{store.path.resolve()}:{project_id}:{key}"):
         existing = store.client_request(project_id, str(key))
         if existing is not None:
@@ -241,6 +260,7 @@ def _light_refresh(
                 attachment_store=attachment_store,
                 background_tasks=background_tasks,
                 idempotency_key=key,
+                branch_id=branch_id,
             )
             operation_id = str(response["operation_id"])
     record = store.agent_task(operation_id)

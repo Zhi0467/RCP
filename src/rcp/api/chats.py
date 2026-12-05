@@ -34,6 +34,7 @@ from rcp.api.dependencies import (
 )
 from rcp.api.identity import IdentityAccess
 from rcp.attachments import ChatAttachmentStore, ChatAttachmentUpload
+from rcp.comments.render import anchor_quote
 from rcp.conversation_worktrees import (
     ConversationWorktreeResponse,
     conversation_worktree_locks,
@@ -45,7 +46,7 @@ from rcp.history import ReplayHalted
 from rcp.limits import CHAT_PAGE_DEFAULT_LIMIT, CHAT_PAGE_MAX_LIMIT
 from rcp.projects import ProjectCatalog
 from rcp.runs.agent_threads import chat_states
-from rcp.runs.approval_cards import chats_with_pending_proposals
+from rcp.runs.approval_cards import card_targets, chats_with_pending_proposals
 from rcp.runs.browser_lifecycle import close_chat_browser_owners
 from rcp.runs.chat_admission import require_chat_graph_target
 from rcp.runs.shared import turn_first_attempt
@@ -56,6 +57,7 @@ from rcp.service import (
     ChatArtifactQuote,
     ChatMessage,
     ChatOriginView,
+    ChatSentComments,
     ChatSummary,
     ChatSummaryPage,
     ChatTranscript,
@@ -602,11 +604,12 @@ def proposing_chats(
         if project is None:
             continue
         try:
-            state = catalog.open_display(project_id).history.state()
+            targets = card_targets(store, catalog.open_display(project_id).history, project_id)
         except (StateUnavailable, ReplayHalted, OSError, KeyError):
             continue
         pairs |= {
-            (project_id, chat_id) for chat_id in chats_with_pending_proposals(store, project, state)
+            (project_id, chat_id)
+            for chat_id in chats_with_pending_proposals(store, project, targets)
         }
     return pairs
 
@@ -705,7 +708,6 @@ def chat(
     if (
         transcript is None
         and summary is not None
-        and summary.get("origin") is not None
         and summary["graph_target"] == service.history.graph_target.model_dump()
     ):
         transcript = ChatTranscript.model_validate({**summary, "messages": []})
@@ -766,6 +768,7 @@ def chat(
                 )
             elif task is not None and message.steering is None:
                 message.artifact_comments = _artifact_comments(store, task.request)
+                message.sent_comments = _sent_comments(task.request)
     stamp_shown_at(store, transcript.messages, tasks)
     return transcript
 
@@ -808,6 +811,11 @@ def _missing_parents(
     }
 
 
+def _sent_comments(request: dict[str, object]) -> ChatSentComments | None:
+    raw = request.get("sent_comments")
+    return ChatSentComments.model_validate(raw) if raw is not None else None
+
+
 def _artifact_comments(store: AppStore, request: dict[str, object]) -> ChatArtifactComments | None:
     """What the turn's numbered artifact comments were drawn on, so the bubble can quote it."""
     raw = request.get("artifact_context")
@@ -817,23 +825,12 @@ def _artifact_comments(store: AppStore, request: dict[str, object]) -> ChatArtif
     if not context.selections:
         return None
     artifact = store.artifact(context.artifact_id)
-    quotes = []
-    for selection in context.selections:
-        if selection.kind == "whole":
-            quote = ""
-        elif selection.kind == "text" or selection.kind == "pdf":
-            quote = selection.text
-        elif selection.kind == "element":
-            quote = selection.label or selection.text
-        elif selection.elements is None:
-            quote = selection.labels  # A box from the viewer before elements were named.
-        else:
-            quote = ", ".join(element.label or element.text for element in selection.elements)
-        quotes.append(
-            ChatArtifactQuote(
-                kind=selection.kind, quote=" ".join(quote.split()), comment=selection.comment
-            )
+    quotes = [
+        ChatArtifactQuote(
+            kind=selection.kind, quote=anchor_quote(selection), comment=selection.comment
         )
+        for selection in context.selections
+    ]
     return ChatArtifactComments(
         artifact_id=context.artifact_id,
         name=artifact.source_name if artifact is not None else None,

@@ -32,16 +32,27 @@ function textOffset(root: Node, node: Node, offset: number): number {
   return before.toString().length;
 }
 
+/** The blocks whose own text frames a quote, so its context never runs into a neighbour. */
+const CONTEXT_BLOCKS = "p, li, td, th, h1, h2, h3, h4, h5, h6, blockquote, pre";
+
+/** The closest block under `root` that holds the range's start, else `root`. */
+function contextBlock(root: Node, range: Range): Node {
+  const start = range.startContainer;
+  const block = (start instanceof Element ? start : start.parentElement)?.closest(CONTEXT_BLOCKS);
+  return block && root.contains(block) ? block : root;
+}
+
 export function textAnchor(
   root: Node,
   range: Range,
 ): Extract<CommentAnchor, { kind: "text" }> | null {
   const quote = range.toString().trim().slice(0, MAX_QUOTE_CHARS);
   if (!quote) return null;
-  const text = root.textContent ?? "";
+  const block = contextBlock(root, range);
+  const text = block.textContent ?? "";
   const at = text.indexOf(
     quote,
-    Math.max(0, textOffset(root, range.startContainer, range.startOffset) - 1),
+    Math.max(0, textOffset(block, range.startContainer, range.startOffset) - 1),
   );
   return {
     kind: "text",

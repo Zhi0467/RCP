@@ -121,7 +121,9 @@ def _legacy_store(path: Path) -> None:
                 f"INSERT INTO watchers ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
                 tuple(row.values()),
             )
-        connection.execute("DELETE FROM storage_schema_migrations WHERE migration_version = 93")
+        connection.execute(
+            "DELETE FROM storage_schema_migrations WHERE migration_version IN (93, 108)"
+        )
     connection.close()
 
 

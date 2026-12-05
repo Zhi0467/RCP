@@ -205,6 +205,8 @@ export const card = {
 export const proposalCard = (id, title, extra = {}) => ({
   project_id: "p1",
   project_name: "Sparse attention",
+  graph_target: { kind: "main" },
+  branch_name: null,
   thread_id: "moss",
   chat_title: "Moss",
   parked: false,

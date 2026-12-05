@@ -46,7 +46,7 @@ pub struct TeamTunnelState {
 
 struct TunnelRuntime {
     active: HashMap<String, ActiveTunnel>,
-    retry_after: HashMap<String, Instant>,
+    retry_after: HashMap<String, (Instant, String)>,
     retired: HashSet<String>,
     accepting: bool,
 }
@@ -226,9 +226,9 @@ impl TeamTunnelState {
             runtime.active.remove(&connection.connection_id);
             time::sleep(RECONNECT_BACKOFF).await;
         }
-        if let Some(retry_after) = runtime.retry_after.get(&connection.connection_id) {
+        if let Some((retry_after, failure)) = runtime.retry_after.get(&connection.connection_id) {
             if *retry_after > Instant::now() {
-                return Err("the team tunnel is waiting briefly before reconnecting".into());
+                return Err(failure.clone());
             }
         }
         runtime.retry_after.remove(&connection.connection_id);
@@ -264,9 +264,10 @@ impl TeamTunnelState {
                         .active
                         .insert(connection.connection_id.clone(), active);
                 }
-                runtime
-                    .retry_after
-                    .insert(connection.connection_id, Instant::now() + RECONNECT_BACKOFF);
+                runtime.retry_after.insert(
+                    connection.connection_id,
+                    (Instant::now() + RECONNECT_BACKOFF, message.clone()),
+                );
                 Err(message)
             }
         }
@@ -930,6 +931,30 @@ mod tests {
                 retained.child.stop_failure.as_deref(),
                 Some("SSH tunnel process group 1: synthetic unconfirmed cleanup")
             );
+        });
+    }
+
+    #[test]
+    fn a_retry_during_backoff_reports_the_failure_that_started_it() {
+        tauri::async_runtime::block_on(async {
+            let identity = LocalHttpsIdentity::generated_for_test();
+            let tunnels =
+                TeamTunnelState::with_ssh_program(&identity, PathBuf::from("/usr/bin/false"))
+                    .unwrap();
+            let directory = tempfile::tempdir().unwrap();
+            let connections = TeamConnectionState::new(directory.path().join("connections.json"));
+            connections.save_metadata(connection()).unwrap();
+            let lifecycle = BackendState::default();
+
+            let first = tunnels
+                .connect_saved(&connections, &lifecycle, CONNECTION_ID)
+                .await
+                .unwrap_err();
+            let retry = tunnels
+                .connect_saved(&connections, &lifecycle, CONNECTION_ID)
+                .await
+                .unwrap_err();
+            assert_eq!(retry, first);
         });
     }
 

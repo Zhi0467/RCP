@@ -34,6 +34,11 @@ export function experimentStartTarget(
     : current;
 }
 
+/** `main` or `branch:<id>`, the server's `GraphTargetRef.key`. */
+export function graphTargetKey(target: GraphTargetRef): string {
+  return target.kind === "main" ? "main" : `branch:${target.branch_id}`;
+}
+
 export function sameGraphTarget(
   left: GraphTargetRef = MAIN_GRAPH,
   right: GraphTargetRef = MAIN_GRAPH,

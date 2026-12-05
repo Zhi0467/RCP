@@ -20,7 +20,7 @@ export function CommentThreadPopover({
   onClose: () => void;
 }) {
   return (
-    <CommentPopover point={point} label="Comment" onClose={onClose}>
+    <CommentPopover point={point} label="Comment" closeOutside onClose={onClose}>
       <CommentThreadCard
         thread={thread}
         comments={comments}

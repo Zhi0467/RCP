@@ -1,4 +1,3 @@
-import type { Element as HastElement, ElementContent, Root } from "hast";
 import { decodeNamedCharacterReference } from "decode-named-character-reference";
 import { synctexSource, type SyncTexMap } from "./synctex";
 
@@ -11,41 +10,6 @@ const synctexMaps = new WeakMap<Element, SyncTexMap>();
 export function registerPdfSynctex(viewer: Element, map: SyncTexMap | undefined) {
   if (map && Object.keys(map).length) synctexMaps.set(viewer, map);
   else synctexMaps.delete(viewer);
-}
-
-/** Copies each element's source lines to `data-line-start`/`data-line-end`; runs before `rehype-katex`. */
-export function rehypeSourceLines() {
-  return (tree: Root) => {
-    const visit = (parent: { children: ElementContent[] }) => {
-      parent.children = parent.children.map((child) => {
-        if (child.type !== "element") return child;
-        visit(child);
-        if (!child.position) return child;
-        const lines = {
-          dataLineStart: child.position.start.line,
-          dataLineEnd: child.position.end.line,
-        };
-        // KaTeX replaces display math with its own markup; a block around it keeps the lines.
-        if (isDisplayMath(child))
-          return { type: "element", tagName: "div", properties: lines, children: [child] };
-        child.properties = { ...child.properties, ...lines };
-        return child;
-      });
-    };
-    visit(tree as unknown as { children: ElementContent[] });
-  };
-}
-
-function isDisplayMath(element: HastElement) {
-  return (
-    element.tagName === "pre" &&
-    element.children.some(
-      (child) =>
-        child.type === "element" &&
-        child.tagName === "code" &&
-        String(child.properties.className ?? "").includes("math"),
-    )
-  );
 }
 
 /** The source line near a point on a PDF page slot, from its compile's SyncTeX map:

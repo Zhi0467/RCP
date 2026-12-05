@@ -893,7 +893,7 @@ class TransferAutoResearchMessage(_StrictTransferRecord):
     recipient_task_id: str | None = Field(default=None, min_length=1)
     recipient_kind: Literal["actor", "chat", "episode"] = "actor"
     recipient_chat_id: str | None = None
-    item_kind: Literal["message", "question", "answer", "pause", "ending"] = "message"
+    item_kind: Literal["message", "question", "answer", "pause", "ending", "failure"] = "message"
     source_ref: str | None = None
     control_node_id: str | None = None
     body: str = Field(min_length=1, max_length=16_000)

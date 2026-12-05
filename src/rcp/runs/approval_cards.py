@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from typing import Any, Literal, NamedTuple, get_args, get_origin
 
 from fastapi.encoders import jsonable_encoder
@@ -27,6 +29,7 @@ from rcp.core.models import AuthorizedHuman, GraphState, Proposal
 from rcp.core.transition_models import GraphTargetRef, ProposalActionLine
 from rcp.core.validation.proposals import proposal_is_stale
 from rcp.history import HistoryManager, ReplayHalted
+from rcp.history.branches import BranchHistoryManager, BranchReadSnapshot
 from rcp.limits import ASK_MAX_ATTEMPTS, ASK_QUESTION_MAX_LENGTH, COMMAND_CLIENT_WAIT_SECONDS
 from rcp.runs.experiment_admission import experiment_node
 from rcp.runs.shared import turn_first_attempt
@@ -35,9 +38,11 @@ from rcp.service import ProjectService
 from rcp.storage import AgentTaskRecord, AppStore
 from rcp.storage.agent_threads import AgentThreadRecord, bound_thread, thread_binds_task
 from rcp.storage.chat_names import chat_titles
-from rcp.storage.models import ProjectRecord
+from rcp.storage.models import GraphBranchRecord, ProjectRecord
 from rcp.storage.question_models import QuestionOrigin, QuestionRecord
 from rcp.transport.state import StateUnavailable
+
+logger = logging.getLogger(__name__)
 
 PROPOSAL_CARD_SHOWN = "proposal_card_shown"
 AUTO_RESEARCH_USES_PLAN_FILE = "auto_research_uses_plan_file"
@@ -51,6 +56,8 @@ class ProposalCardView(BaseModel):
 
     project_id: str
     project_name: str
+    graph_target: GraphTargetRef
+    branch_name: str | None
     thread_id: str | None
     chat_title: str | None = None
     parked: bool
@@ -62,10 +69,113 @@ class ProposalCardView(BaseModel):
     changes: list[ProposalActionLine]
 
 
+@dataclass(frozen=True)
+class CardTarget:
+    """One graph whose pending Proposals draw cards: main, or an open branch with the
+    revision it handed off through and the stale Proposals its merges left behind."""
+
+    graph_target: GraphTargetRef
+    state: GraphState
+    history: HistoryManager | BranchHistoryManager
+    branch_name: str | None = None
+    handoff_revision: int = -1
+    uncarried_proposal_ids: frozenset[str] = frozenset()
+
+    def draws(self, proposal: Proposal) -> bool:
+        """Main draws every pending Proposal; a branch only those past its fork point and
+        merged-through revision, or one a merge left behind."""
+        return (
+            proposal.raised_rev > self.handoff_revision
+            or proposal.id in self.uncarried_proposal_ids
+        )
+
+
+def main_card_target(history: HistoryManager) -> CardTarget:
+    return CardTarget(GraphTargetRef(), history.state(), history)
+
+
+def _branch_card_target(
+    history: HistoryManager, record: GraphBranchRecord, snapshot: BranchReadSnapshot
+) -> CardTarget:
+    merged_through = max(
+        (receipt.provenance.branch_head.revision for receipt in snapshot.receipts), default=-1
+    )
+    return CardTarget(
+        graph_target=GraphTargetRef(kind="branch", branch_id=record.branch_id),
+        state=snapshot.state,
+        history=BranchHistoryManager(history, snapshot.metadata),
+        branch_name=record.name,
+        handoff_revision=max(snapshot.metadata.effective_parent_head.revision, merged_through),
+        uncarried_proposal_ids=frozenset(
+            proposal_id
+            for receipt in snapshot.receipts
+            for proposal_id in receipt.provenance.uncarried_proposal_ids
+        ),
+    )
+
+
+_BRANCH_READ_ERRORS = (StateUnavailable, ReplayHalted, ValueError, OSError)
+
+
+def _identity(record: GraphBranchRecord) -> tuple[str, str | None, str]:
+    return (record.branch_id, record.owner_episode_id, record.project_id)
+
+
+def branch_card_targets(
+    store: AppStore, history: HistoryManager, project_id: str
+) -> list[CardTarget]:
+    """Every open branch, read in one pinned batch; when the batch fails each branch is
+    read alone, and a branch that still fails or has no snapshot is skipped and logged."""
+    records = [record for record in store.graph_branches(project_id) if not record.archived]
+    if not records:
+        return []
+    try:
+        snapshots = history.branch_read_snapshots([_identity(record) for record in records])
+    except _BRANCH_READ_ERRORS as exc:
+        logger.warning("Proposal cards read branches of %s one by one: %s", project_id, exc)
+        snapshots = {}
+        for record in records:
+            try:
+                snapshots |= history.branch_read_snapshots([_identity(record)])
+            except _BRANCH_READ_ERRORS as error:
+                logger.warning(
+                    "Proposal cards skipped branch %s/%s: %s", project_id, record.branch_id, error
+                )
+    targets = []
+    for record in records:
+        snapshot = snapshots.get(record.branch_id)
+        if snapshot is None:
+            logger.warning(
+                "Proposal cards skipped branch %s/%s: no snapshot", project_id, record.branch_id
+            )
+            continue
+        targets.append(_branch_card_target(history, record, snapshot))
+    return targets
+
+
+def branch_card_target(
+    store: AppStore, history: HistoryManager, project_id: str, branch_id: str
+) -> CardTarget | None:
+    """One open branch read alone, or None when it is archived, unknown or has no
+    snapshot; a failing read raises."""
+    record = store.graph_branch(project_id, branch_id)
+    if record is None or record.archived:
+        return None
+    snapshot = history.branch_read_snapshots([_identity(record)]).get(branch_id)
+    return _branch_card_target(history, record, snapshot) if snapshot is not None else None
+
+
+def card_targets(store: AppStore, history: HistoryManager, project_id: str) -> list[CardTarget]:
+    """Main and every readable open branch. An unreadable main raises."""
+    return [main_card_target(history), *branch_card_targets(store, history, project_id)]
+
+
 class RaisedProposal(NamedTuple):
-    """A pending main Proposal, the task that filed it, and the chat that task is a turn of."""
+    """A drawn pending Proposal, its target, the task that filed it, and the chat that task
+    is a turn of."""
 
     proposal: Proposal
+    target: CardTarget
     task: AgentTaskRecord | None
     chat_id: str | None
     parked: bool
@@ -93,24 +203,29 @@ def raising_turn(
 
 
 def raised_proposals(
-    store: AppStore, project: ProjectRecord, state: GraphState
+    store: AppStore, project: ProjectRecord, targets: Iterable[CardTarget]
 ) -> list[RaisedProposal]:
-    """Every pending Proposal on main, with its raising chat, if any, and its park mark.
+    """Every pending Proposal each target draws, with its raising chat, if any, and its
+    park mark on that target.
 
-    Reads state's pending set directly and the filing tasks in one batch, so a polled
+    Reads each state's pending set directly and the filing tasks in one batch, so a polled
     chat list pays for neither attention nor a read per Proposal.
     """
-    parked = store.parked_proposal_ids(project.project_id)
-    pending = sorted(
-        (proposal for proposal in state.proposals.values() if proposal.status == "pending"),
-        key=lambda proposal: proposal.id,
-    )
+    parked = store.parked_proposals(project.project_id)
+    pending = [
+        (target, proposal)
+        for target in targets
+        for proposal in sorted(target.state.proposals.values(), key=lambda item: item.id)
+        if proposal.status == "pending" and target.draws(proposal)
+    ]
     tasks = {
         operation_id: task
         for operation_id, task in store.agent_tasks_by_ids(
-            proposal.created_by_operation_id
-            for proposal in pending
-            if proposal.created_by_operation_id
+            {
+                proposal.created_by_operation_id
+                for _target, proposal in pending
+                if proposal.created_by_operation_id
+            }
         ).items()
         if task.project_id == project.project_id
     }
@@ -121,42 +236,46 @@ def raised_proposals(
     return [
         RaisedProposal(
             proposal,
+            target,
             tasks.get(proposal.created_by_operation_id or ""),
             chats.get(proposal.created_by_operation_id or ""),
-            proposal.id in parked,
+            (target.graph_target.key, proposal.id) in parked,
         )
-        for proposal in pending
+        for target, proposal in pending
     ]
 
 
 def proposal_cards(
-    store: AppStore, project: ProjectRecord, state: GraphState, threads: list[AgentThreadRecord]
+    store: AppStore,
+    project: ProjectRecord,
+    targets: list[CardTarget],
+    threads: list[AgentThreadRecord],
 ) -> list[ProposalCardView]:
     """Cards for the pending Proposals that turns of `threads` raised; writes nothing."""
     wanted = {thread.thread_id for thread in threads}
-    return _cards(store, project, state, lambda chat_id: chat_id in wanted)
+    return _cards(store, project, targets, lambda chat_id: chat_id in wanted)
 
 
 def chat_proposal_cards(
-    store: AppStore, project: ProjectRecord, state: GraphState, chat_id: str
+    store: AppStore, project: ProjectRecord, targets: list[CardTarget], chat_id: str
 ) -> list[ProposalCardView]:
     """Cards for the pending Proposals that this chat's own turns raised, stale and parked
     ones too, exactly as the Inbox lists them; writes nothing."""
-    return _cards(store, project, state, lambda raiser: raiser == chat_id)
+    return _cards(store, project, targets, lambda raiser: raiser == chat_id)
 
 
 def project_proposal_cards(
     store: AppStore,
     project: ProjectRecord,
-    history: HistoryManager,
-    state: GraphState,
+    targets: list[CardTarget],
     viewer_id: str,
 ) -> list[ProposalCardView]:
-    """Every pending Proposal on main, raised by any chat or none, each naming its chat's
-    title when the viewer can open that chat; writes nothing. A Proposal no task filed
-    takes its filing revision's time."""
-    cards = _cards(store, project, state, lambda _chat_id: True)
+    """Every pending Proposal each target draws, raised by any chat or none, each naming
+    its chat's title when the viewer can open that chat; writes nothing. A Proposal no
+    task filed takes its filing revision's time on its target."""
+    cards = _cards(store, project, targets, lambda _chat_id: True)
     raisers = [card.thread_id for card in cards if card.thread_id is not None]
+    histories = {target.graph_target.key: target.history for target in targets}
     with store.connection() as connection:
         titles = chat_titles(connection, project.project_id, raisers)
     return [
@@ -167,26 +286,26 @@ def project_proposal_cards(
                 and store.private_chat_owner(card.thread_id) in {None, viewer_id}
                 else None,
                 "turn_created_at": card.turn_created_at
-                or _filed_at(history, int(card.proposal["raised_rev"])),
+                or _filed_at(histories[card.graph_target.key], int(card.proposal["raised_rev"])),
             }
         )
         for card in cards
     ]
 
 
-def _filed_at(history: HistoryManager, revision: int) -> str:
+def _filed_at(history: HistoryManager | BranchHistoryManager, revision: int) -> str:
     filed = history.slice(revision, revision)
     return str(filed[0]["created_at"]) if filed else ""
 
 
 def chats_with_pending_proposals(
-    store: AppStore, project: ProjectRecord, state: GraphState
+    store: AppStore, project: ProjectRecord, targets: list[CardTarget]
 ) -> set[str]:
     """The chats whose own turns raised an unparked Proposal still pending, the ones whose
     card counts in Needs you."""
     return {
         item.chat_id
-        for item in raised_proposals(store, project, state)
+        for item in raised_proposals(store, project, targets)
         if item.chat_id is not None and not item.parked
     }
 
@@ -194,28 +313,34 @@ def chats_with_pending_proposals(
 def _cards(
     store: AppStore,
     project: ProjectRecord,
-    state: GraphState,
+    targets: list[CardTarget],
     shown: Callable[[str | None], bool],
 ) -> list[ProposalCardView]:
-    attention = project_graph_attention(state)
+    attention = {}
     cards = []
-    for item in raised_proposals(store, project, state):
+    for item in raised_proposals(store, project, targets):
         if not shown(item.chat_id):
             continue
+        key = item.target.graph_target.key
+        if key not in attention:
+            attention[key] = project_graph_attention(item.target.state)
+        seen = attention[key]
         proposal_id = item.proposal.id
         turn = turn_first_attempt(store, item.task) if item.task is not None else None
         cards.append(
             ProposalCardView(
                 project_id=project.project_id,
                 project_name=project.name,
+                graph_target=item.target.graph_target,
+                branch_name=item.target.branch_name,
                 thread_id=item.chat_id,
                 parked=item.parked,
                 turn_id=turn.operation_id if turn is not None else "",
                 turn_created_at=turn.created_at if turn is not None else "",
                 proposal=item.proposal.model_dump(mode="json"),
-                stale=proposal_id in attention.stale_proposal_ids,
-                refreshable=proposal_id in attention.refreshable_proposal_ids,
-                changes=attention.proposal_actions.get(proposal_id, []),
+                stale=proposal_id in seen.stale_proposal_ids,
+                refreshable=proposal_id in seen.refreshable_proposal_ids,
+                changes=seen.proposal_actions.get(proposal_id, []),
             )
         )
     return cards
@@ -361,16 +486,34 @@ def approval_card_for_ask(
     thread = _asking_thread(store, origin, member, action, replay=existing is not None)
     if service is None or member is None or thread is None:
         raise ValueError("approval_requires_own_thread")
-    if existing is None and action.kind == "proposal" and action.branch_id is None:
-        proposal = service.history.state().proposals.get(action.proposal_id)
-        raised = raising_turn(store, proposal) if proposal is not None else None
-        if raised is not None and _proposal_card_drawn(store, thread, raised[1]):
-            raise ValueError(PROPOSAL_CARD_SHOWN)
+    if existing is None and action.kind == "proposal":
+        _refuse_drawn_proposal(store, service, action, thread)
     try:
         pinned = existing["pinned"] if existing else approval_pins(service, store, action, member)
     except KeyError as exc:
         raise ValueError("approval_target_not_found") from exc
     return {"action": action.model_dump(mode="json"), "pinned": pinned}
+
+
+def _refuse_drawn_proposal(
+    store: AppStore, service: ProjectService, action: ProposalAction, thread: AgentThreadRecord
+) -> None:
+    """Refuse asking for a Proposal whose card the asking thread's dock already draws on
+    the graph the action names."""
+    main = service.for_graph_target(GraphTargetRef(), initialize=False).history
+    if action.branch_id is None:
+        target = main_card_target(main)
+    else:
+        try:
+            target = branch_card_target(store, main, action.project_id, action.branch_id)
+        except _BRANCH_READ_ERRORS:
+            return
+    proposal = target.state.proposals.get(action.proposal_id) if target else None
+    if target is None or proposal is None or proposal.status != "pending":
+        return
+    raised = raising_turn(store, proposal) if target.draws(proposal) else None
+    if raised is not None and _proposal_card_drawn(store, thread, raised[1]):
+        raise ValueError(PROPOSAL_CARD_SHOWN)
 
 
 def settle_interrupted_approval_cards(
@@ -567,8 +710,8 @@ def approval_card_usage(client: str) -> str:
         "--question <reason> --action '<JSON>'. "
         + _card_contract("project")
         + " Every action includes this thread's project_id. The member already gets a card "
-        "for every Proposal this thread's turns raise once it is pending on main, so never "
-        "ask for one; that ask is refused with "
+        "for every Proposal this thread's turns raise once it is pending on this chat's graph, "
+        "so never ask for one; that ask is refused with "
         f"{PROPOSAL_CARD_SHOWN}. Ask a proposal card only when the member names a pending "
         "Proposal this thread did not raise. Experiment and Auto-research plan cards come "
         "only from plans/ files; asking for one is refused with "
@@ -587,7 +730,7 @@ def space_card_usage() -> str:
         "and never send them into the project. Every action names the project_id of one of "
         "the member's projects. "
         + _card_contract("space")
-        + f" A main Proposal one of the member's project threads raised already has its card "
+        + f" A pending Proposal one of the member's project threads raised already has its card "
         f"in this dock; that ask is refused with {PROPOSAL_CARD_SHOWN}, so point the member to "
         "it. A decision no action kind covers is handed off to the project thread, or say "
         "plainly that it cannot be done here. Never say a card exists unless ask returned its "

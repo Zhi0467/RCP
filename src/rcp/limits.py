@@ -325,10 +325,9 @@ PATCH_SELF_CHECK_MAX_REQUEST_BYTES = 16 * 1024 * 1024
 # here raises it everywhere, which is the point.
 PATCH_CORRECTION_MAX_ROUNDS = 2
 
-# The Experiment loop corrects a watcher handoff once. Its deliverable is a joint
-# Patch/watch admission, so a second round costs a full loop turn to re-decide
-# what the first round already had every fact to fix.
-EXPERIMENT_LOOP_WATCH_CORRECTION_MAX_ROUNDS = 1
+# The Experiment loop hands a rejected watcher folder back this many times. A
+# correction round is cheap beside the long turn a final handoff failure throws away.
+EXPERIMENT_LOOP_WATCH_CORRECTION_MAX_ROUNDS = 3
 
 # Durable external-work watchers.
 WATCHER_CHECK_TIMEOUT_SECONDS = 15
@@ -902,6 +901,7 @@ PAPER_GIT_DIFF_LINES = 400
 COMMENT_POST_MAX_CHARS = 2048
 COMMENT_THREAD_MAX_CHARS = 6000
 COMMENT_NAME_MAX_CHARS = 64
+COMMENT_CONTEXT_RENDER_CHARS = 160
 
 EPISODE_TEXT_MAX_LENGTH = 16_000
 PLAN_CARD_RECOVERY_BATCH_LIMIT = 1000

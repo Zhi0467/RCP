@@ -5801,9 +5801,11 @@ async def test_experiment_loop_accepts_empty_watch_only_with_explicit_exit(
 
 
 @pytest.mark.asyncio
-async def test_experiment_loop_missing_handoff_fails_without_done_after_one_correction(
+async def test_experiment_loop_missing_handoff_fails_without_done_after_its_corrections(
     manifest, tmp_path
 ) -> None:
+    from rcp.limits import EXPERIMENT_LOOP_WATCH_CORRECTION_MAX_ROUNDS
+
     app, service = _experiment_project(manifest, tmp_path)
     request = _experiment_request("Run the bounded loop.")
     execution = _chat_task_execution(app, request, "experiment-missing-watch")
@@ -5820,7 +5822,7 @@ async def test_experiment_loop_missing_handoff_fails_without_done_after_one_corr
         )
     ]
 
-    assert launcher.calls == 2
+    assert launcher.calls == 1 + EXPERIMENT_LOOP_WATCH_CORRECTION_MAX_ROUNDS == 4
     assert any("watcher handoff failed" in text for text in _error_texts(frames))
     assert all(event.event != "done" for event in _events(frames))
     assert service.history.state().revision == 3

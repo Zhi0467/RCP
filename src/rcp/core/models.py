@@ -1678,6 +1678,7 @@ class BranchMergeProvenance(BaseModel):
     branch_head: GraphHeadRef
     rebased_main_head: GraphHeadRef
     merge_task_id: str = Field(min_length=1)
+    uncarried_proposal_ids: tuple[str, ...] = Field(default=(), exclude_if=lambda value: not value)
 
     _validate_uuid4 = field_validator("branch_id")(_canonical_uuid4)
 

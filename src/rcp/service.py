@@ -332,6 +332,16 @@ class ChatArtifactComments(BaseModel):
     quotes: list[ChatArtifactQuote]
 
 
+class ChatSentComments(BaseModel):
+    """What a member wrote with a comment send. The bubble shows it; the agent gets the
+    rendered threads in the message."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    message: str
+    quotes: list[ChatArtifactQuote]
+
+
 class ChatMessage(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -348,6 +358,9 @@ class ChatMessage(BaseModel):
     agent_status: AgentStatus | None = None
     #: The artifact comments a human turn carries, joined by the chat route; display only.
     artifact_comments: ChatArtifactComments | None = None
+    sent_comments: ChatSentComments | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     role: Literal["user", "assistant"]
     text: str
     timestamp: str
@@ -485,6 +498,9 @@ class _StoredChatRecord(BaseModel):
     turn_outcome: TurnOutcome | None = Field(default=None, alias="turnOutcome")
     trigger: ChatTrigger = "human"
     steering: SteeringReceipt | None = None
+    sent_comments: ChatSentComments | None = Field(
+        default=None, alias="sentComments", exclude_if=lambda value: value is None
+    )
     attachments: list[ChatAttachmentDescriptor] = Field(default_factory=list)
     handoff_report: HandoffReport | None = Field(
         default=None, alias="handoffReport", exclude_if=lambda value: value is None
@@ -514,6 +530,7 @@ def _chat_message_from_record(record: _StoredChatRecord) -> ChatMessage:
         ),
         trigger=record.trigger,
         steering=record.steering,
+        sent_comments=record.sent_comments,
         attachments=record.attachments,
         handoff_report=record.handoff_report,
     )
@@ -1105,6 +1122,9 @@ class RunRequest(BaseModel):
         exclude_if=lambda value: value is None,
     )
     artifact_edit: ArtifactEditAdmission | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    sent_comments: ChatSentComments | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
     trigger: TaskTrigger = "human"

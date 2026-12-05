@@ -19,7 +19,14 @@ const { EpisodePlanCardView: ExperimentPlanCardView } = await server.ssrLoadModu
 const { approvalCardTitle } = await server.ssrLoadModule("/src/agents/agentThreadModel.ts");
 const { ApiError } = await server.ssrLoadModule("/src/core/api.ts");
 const taskCards = await server.ssrLoadModule("/src/agents/taskCardModel.ts");
-const { needsYouCardCount } = await server.ssrLoadModule("/src/agents/useAgentCards.ts");
+const { needsYouCardCount, proposalCardKey } = await server.ssrLoadModule(
+  "/src/agents/useAgentCards.ts",
+);
+const { ProjectCardInbox } = await server.ssrLoadModule("/src/graph/ProjectCardInbox.tsx");
+const { ResourceRuntime, runtime } = await server.ssrLoadModule(
+  "/tests/fixtures/resourceRuntime.ts",
+);
+after(() => runtime.scheduler.stop());
 const { hasStagedHumanDraft, persistProjectHumanDraft } = await server.ssrLoadModule(
   "/src/graph/projectSession.ts",
 );
@@ -252,6 +259,77 @@ test("the Needs you count takes every open card kind and leaves parked ones out"
     questions: [{ question_id: "relayed", state: "parked" }],
   });
   assert.equal(count, 5);
+});
+
+const branchView = (id, extra) =>
+  proposalView(id, {
+    project_id: "p",
+    graph_target: { kind: "branch", branch_id: "b1" },
+    branch_name: "warmup",
+    ...extra,
+  });
+
+test("one Proposal id on two graphs keeps two cards, and the count takes both", () => {
+  const onMain = proposalView("shared", { project_id: "p", graph_target: { kind: "main" } });
+  const onBranch = branchView("shared");
+  assert.notEqual(proposalCardKey(onMain), proposalCardKey(onBranch));
+  assert.equal(
+    needsYouCardCount({ proposals: [onMain, onBranch], asked: [], plans: [], questions: [] }),
+    2,
+  );
+});
+
+test("the Inbox tags a branch card's source and leaves a main card's as it was", () => {
+  const view = (id, extra) => ({
+    project_name: "P",
+    thread_id: "moss",
+    chat_title: "Moss",
+    parked: false,
+    turn_id: "op",
+    turn_created_at: "2026-11-21T10:00:00Z",
+    refreshable: false,
+    changes: [],
+    ...extra,
+    proposal: { id, title: id, status: "pending", card: null },
+  });
+  const render = (proposals) =>
+    renderToStaticMarkup(
+      React.createElement(
+        ResourceRuntime,
+        null,
+        React.createElement(ProjectCardInbox, {
+          projectId: "p",
+          cards: {
+            proposals,
+            asked: [],
+            plans: [],
+            questions: [],
+            unavailable: false,
+            settle: () => {},
+            refetch: async () => {},
+          },
+          actorId: "alex",
+          glossaryIndex: { entriesByInitial: new Map() },
+          onOpenChat: () => {},
+        }),
+      ),
+    );
+  const main = render([
+    view("m", { project_id: "p", graph_target: { kind: "main" }, branch_name: null }),
+  ]);
+  assert.doesNotMatch(main, /branch-tag/);
+  assert.match(main, /inbox-card-source/);
+  const branch = render(
+    [branchView("b"), branchView("solo", { thread_id: null })].map((item) =>
+      view(item.proposal.id, item),
+    ),
+  );
+  assert.equal(branch.match(/class="status-pill branch-tag"/g)?.length, 2);
+  assert.equal(branch.match(/class="inbox-card-source"/g)?.length, 1);
+  assert.match(
+    branch,
+    /href="[^"]*branch_id=b1[^"]*chat=moss|href="[^"]*chat=moss[^"]*branch_id=b1/,
+  );
 });
 
 test("a node edit Syncs from the draft's revision and a moved node is a conflict", async () => {

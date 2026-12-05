@@ -175,9 +175,7 @@ export function WorktreeControls({
             Retry worktree check
           </button>
         </>
-      ) : !state ? (
-        <span role="status">Checking worktree…</span>
-      ) : binding ? (
+      ) : state && binding ? (
         <>
           <strong title={binding.worktree_path}>
             Worktree: {binding.branch} ({String(binding.status)})

@@ -34,6 +34,7 @@ from .helpers import (
     seed_patch,
     signed_in_client,
     wait_for_task,
+    wait_until,
 )
 from .helpers import create_named_app as create_app
 
@@ -1490,3 +1491,74 @@ def test_a_plan_card_from_a_fast_turn_carries_no_fast(plan):
     _land(plan, execution)
     (card,) = _cards(plan, "shared-chat")
     assert "fast" not in card["card"]["action"]
+
+
+def _failure_mail(plan, chat_id):
+    with plan.store.connection() as connection:
+        return [
+            dict(row)
+            for row in connection.execute(
+                "SELECT mail.message_id,mail.source_ref,"
+                "json_extract(wake.request_json,'$.chat_wake.kind') AS wake "
+                "FROM auto_research_messages AS mail LEFT JOIN graph_runs AS wake "
+                "ON wake.operation_id=mail.delivery_operation_id "
+                "WHERE mail.item_kind='failure' AND mail.recipient_chat_id=?",
+                (chat_id,),
+            )
+        ]
+
+
+def _failing_loop(plan, *, lost_link=False):
+    async def stream(_project_id, _kind, request, execution):
+        if request.chat_wake is not None:
+            yield _sse(AgentEvent(event="done"))
+            return
+        yield _sse(AgentEvent(event="session", session_id=f"loop-{execution.operation_id}"))
+        if lost_link:
+            gpu = plan.store.create_space_machine(name="GPU", host="gpu.example.edu", os_account="")
+            execution.stage_machine_id = gpu.machine_id
+            plan.store.record_agent_task_receipt(
+                execution.operation_id,
+                "provider_exit",
+                {"return_code": 255, "event_counts": {"raw": 11}},
+                tier="diagnostic",
+            )
+            yield _sse(
+                AgentEvent(event="error", text="The connection to gpu.example.edu was lost.")
+            )
+            return
+        yield _sse(AgentEvent(event="error", text="Experiment-loop watcher handoff failed."))
+
+    plan.app.state.background_tasks.stream = stream
+
+
+def test_a_final_child_turn_failure_wakes_the_chat_that_started_it_once(plan):
+    card = _plan_card(plan)
+    _failing_loop(plan)
+    assert _start(plan, card).json()["outcome"] == "approved"
+    episode = plan.store.episode(started_episode(plan, card))
+    root = wait_for_task(plan.store, episode.root_operation_id or "", expect="failed")
+
+    wait_until(
+        lambda: [row["wake"] for row in _failure_mail(plan, "shared-chat")] == ["episode_mail"]
+    )
+    [failure] = _failure_mail(plan, "shared-chat")
+    assert failure["source_ref"] == root.operation_id
+    assert plan.store.episode(episode.episode_id).ending is None
+    plan.app.state.background_tasks._report_final_episode_failure(root)
+    assert len(_failure_mail(plan, "shared-chat")) == 1
+
+
+def test_a_child_turn_failure_rcp_still_retries_writes_no_mail(plan):
+    card = _plan_card(plan)
+    _failing_loop(plan, lost_link=True)
+    background = plan.app.state.background_tasks
+    assert _start(plan, card).json()["outcome"] == "approved"
+    root = wait_for_task(
+        plan.store,
+        plan.store.episode(started_episode(plan, card)).root_operation_id or "",
+        expect="failed",
+    )
+    wait_until(lambda: not background.retry_undecided(root.operation_id))
+    assert background.transport_retry_owed(plan.store.agent_task(root.operation_id))
+    assert _failure_mail(plan, "shared-chat") == []

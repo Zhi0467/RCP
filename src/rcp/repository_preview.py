@@ -12,6 +12,9 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 from rcp import repository_window
+from rcp.artifact_renderer import renderer_assets
+from rcp.artifact_views import ARTIFACT_MARKDOWN_CSP
+from rcp.artifacts import ARTIFACT_MEDIA_TYPES
 from rcp.config import Manifest
 from rcp.escaped_lines import escaped_lines
 from rcp.limits import (
@@ -158,11 +161,17 @@ def repository_for_path(manifest: Manifest, absolute_path: str) -> tuple[str, Pu
     return matches[0]
 
 
-def repository_source_document(source: RepositorySource, *, line: int | None = None) -> bytes:
-    """Render escaped source, or an image as a data URL, as a script-free HTML document."""
+def repository_source_document(
+    source: RepositorySource, *, line: int | None = None
+) -> tuple[bytes, str]:
+    """Render a file as an HTML document and the policy it must be served under.
+
+    Source and images are script-free. Markdown runs only the artifact renderer,
+    under the artifact Markdown policy.
+    """
 
     if source.image_type:
-        return _image_document(source)
+        return _image_document(source), REPOSITORY_PREVIEW_CSP
     lines = source.text.split("\n")
     last_line = source.start_line + len(lines) - 1
     if line is not None and (line < source.start_line or line > last_line):
@@ -179,6 +188,10 @@ def repository_source_document(source: RepositorySource, *, line: int | None = N
             f"of a {source.total_bytes:,}-byte file</span>"
         )
     )
+    suffix = PurePosixPath(source.relative_path).suffix.lower()
+    if ARTIFACT_MEDIA_TYPES.get(suffix) == "text/markdown":
+        cited = None if line is None else line - source.start_line + 1
+        return _markdown_document(source.text, title, window_note, cited), ARTIFACT_MARKDOWN_CSP
     source_html = escaped_lines(source.text, source.start_line, line)
     document = f"""<!doctype html>
 <html lang="en">
@@ -203,7 +216,52 @@ pre {{ margin: 0; padding: 16px 0; overflow: auto; }}
 </body>
 </html>
 """
-    return document.encode("utf-8")
+    return document.encode("utf-8"), REPOSITORY_PREVIEW_CSP
+
+
+def _markdown_document(text: str, title: str, window_note: str, cited: int | None) -> bytes:
+    script, style = renderer_assets()
+    markdown = json.dumps(text).replace("<", "\\u003c")
+    bootstrap = (
+        "(()=>{" + script + "const main=document.getElementById('markdown');"
+        f"main.innerHTML=RcpArtifactRenderer.renderMarkdown({markdown},{{sourceLines:true}});"
+        f"const cited={json.dumps(cited)};if(cited===null)return;"
+        "const blocks=[...main.querySelectorAll('[data-line-start]')]"
+        ".filter((block)=>Number(block.dataset.lineStart)<=cited);"
+        "const block=blocks.filter((block)=>Number(block.dataset.lineEnd)>=cited).at(-1)"
+        "??[...main.children].filter((block)=>blocks.includes(block)).at(-1);"
+        "if(!block)return;block.classList.add('selected');"
+        "block.scrollIntoView({block:'start'});})();"
+    )
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<style>
+{style}
+:root {{ color-scheme: light dark; }}
+body {{ margin: 0; font: 15px/1.6 system-ui, sans-serif; overflow-wrap: anywhere; }}
+header {{ position: sticky; top: 0; z-index: 1; padding: 10px 16px; background: Canvas; border-bottom: 1px solid GrayText; font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }}
+.window {{ display: block; color: GrayText; }}
+main {{ max-width: 860px; padding: 8px 16px 24px; }}
+main [data-line-start] {{ scroll-margin-top: 64px; }}
+pre {{ padding: 12px; overflow: auto; border: 1px solid GrayText; border-radius: 6px; }}
+code {{ font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }}
+table {{ border-collapse: collapse; display: block; overflow-x: auto; }}
+th, td {{ border: 1px solid GrayText; padding: 4px 8px; text-align: left; vertical-align: top; }}
+.katex-display {{ max-width: 100%; overflow: auto; }}
+.selected {{ background: color-mix(in srgb, Mark 35%, transparent); box-shadow: -8px 0 0 color-mix(in srgb, Mark 35%, transparent); }}
+</style>
+</head>
+<body>
+<header>{title}{window_note}</header>
+<main id="markdown"></main>
+<script>{bootstrap}</script>
+</body>
+</html>
+""".encode()
 
 
 @dataclass(frozen=True)

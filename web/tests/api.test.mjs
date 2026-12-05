@@ -28,6 +28,7 @@ import {
   TEAM_SHELL_PROTOCOL_VERSION,
   uploadChatAttachment,
   uploadComposerAttachment,
+  refreshProposal,
 } from "../src/core/api.ts";
 
 const teamShellProtocolOne = JSON.parse(
@@ -70,6 +71,28 @@ test("clearProjectCaches issues one DELETE and returns replacement metrics", asy
     assert.deepEqual(await clearProjectCaches("/api/projects/demo"), metrics);
     assert.equal(request.path, "/api/projects/demo/caches");
     assert.equal(request.init.method, "DELETE");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("a Proposal refresh names the card's branch and nothing on main", async () => {
+  const originalFetch = globalThis.fetch;
+  const paths = [];
+  globalThis.fetch = async (path) => {
+    paths.push(path);
+    return new Response(JSON.stringify({ chat_id: "c", operation_id: "o" }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  try {
+    await refreshProposal("/api/projects/p", "pr/1", { kind: "main" });
+    await refreshProposal("/api/projects/p", "pr/1", { kind: "branch", branch_id: "b 1" });
+    assert.deepEqual(paths, [
+      "/api/projects/p/proposals/pr/1/refresh",
+      "/api/projects/p/proposals/pr/1/refresh?branch_id=b%201",
+    ]);
   } finally {
     globalThis.fetch = originalFetch;
   }

@@ -19,6 +19,7 @@ import type {
   ApprovalCardResult,
   ChatMessage,
   ChatTranscript,
+  GraphTargetRef,
   ProjectCardList,
   ProposalCardDecisionResult,
   ProposalParkRequest,
@@ -434,10 +435,14 @@ export function readProjectCards(
 export function parkProposal(
   projectId: string,
   proposalId: string,
+  target: GraphTargetRef,
   parked: boolean,
   request: Request = api,
 ): Promise<ProposalParkRequest> {
-  const body: ProposalParkRequest = { parked };
+  const body: ProposalParkRequest = {
+    parked,
+    branch_id: target.kind === "branch" ? target.branch_id : null,
+  };
   return request(
     `/api/projects/${encodeURIComponent(projectId)}/proposals/${encodeURIComponent(proposalId)}/park`,
     { method: "POST", body: JSON.stringify(body) },
@@ -465,13 +470,20 @@ export type ProposalCardOutcome =
 export async function decideProposalCard(
   projectId: string,
   proposalId: string,
+  target: GraphTargetRef,
   decision: "approved" | "rejected",
   request: Request = api,
 ): Promise<ProposalCardOutcome> {
   try {
     const result = await request<ProposalCardDecisionResult>(
       `/api/approval-cards/proposals/${encodeURIComponent(projectId)}/${encodeURIComponent(proposalId)}`,
-      { method: "POST", body: JSON.stringify({ decision }) },
+      {
+        method: "POST",
+        body: JSON.stringify({
+          decision,
+          branch_id: target.kind === "branch" ? target.branch_id : null,
+        }),
+      },
     );
     return { outcome: "decided", status: result.status };
   } catch (failure) {

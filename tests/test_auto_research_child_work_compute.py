@@ -247,7 +247,7 @@ def test_child_compute_mailbox_and_work_watcher_settlement(
         assert launcher.calls[-1]["session_id"] == "child-compute-session"
         assert launcher.calls[-1]["cwd"] == launcher.calls[0]["cwd"]
         assert launcher.watcher["log_path"] in launcher.wake_contract
-        assert watchers[0].watcher_id in launcher.wake_contract
+        assert watchers[0].name in launcher.wake_contract
         assert wake.native_session_id == child.native_session_id
         assert store.episode(episode.episode_id).invocations_used == 1
 

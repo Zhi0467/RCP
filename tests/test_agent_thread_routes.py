@@ -891,6 +891,10 @@ def test_space_comments_belong_to_their_thread_and_its_owner(manifest, tmp_path,
         stored = store.agent_task(response.json()["operation_id"])
         assert stored is not None and "The tuned one." in stored.request["message"]
         assert stored.request.get("artifact_context") is None
+        assert stored.request["sent_comments"] == {
+            "message": "Answer it.",
+            "quotes": [{"kind": "whole", "quote": "", "comment": "The tuned one."}],
+        }
         resolved = client.get(f"{url}/{reply['thread_id']}").json()["thread"]
         assert resolved["state"] == "resolved"
         assert resolved["sent_operation_id"] == stored.operation_id

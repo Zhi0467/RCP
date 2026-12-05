@@ -447,7 +447,7 @@ def test_verify_wakes_each_agent_once_for_its_ready_watchers(manifest, tmp_path,
     monkeypatch.setattr(
         client.app.state.services.watcher_delivery,
         "deliver_ready",
-        lambda agent_id, batch: delivered.append((agent_id, [item.watcher_id for item in batch])),
+        lambda agent_id, batch: delivered.append((agent_id, [item.name for item in batch])),
     )
     response = client.post(
         "/api/providers/codex/logins/verify", json={"machine_id": BACKEND_MACHINE_ID}

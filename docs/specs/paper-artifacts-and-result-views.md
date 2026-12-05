@@ -1060,7 +1060,12 @@ location string that the browser computes.
 
 The browser places a pin for each open thread when the target opens and when
 its version or text changes. Nothing re-finds on the server. A text anchor finds
-its quote inside its surrounding text, then alone. A pdf anchor keeps its page
+its quote inside its surrounding text, then alone. The surrounding text comes
+from the block that holds the quote's start: its paragraph, list item, table
+cell, heading, block quote, or code block. A reply quote that occurs once in its
+reply keeps no other context, so its prompt shows the quote alone. The prompt
+flattens context to one line and keeps at most `COMMENT_CONTEXT_RENDER_CHARS` on
+each side of the quote. A pdf anchor keeps its page
 and place on the drawn version and re-finds its quote on that page in a newer
 one. An element anchor looks up its CSS path. An HTML box sits on its first
 element plus its region, so scrolling and resizing do not move it. An image box
@@ -1090,6 +1095,12 @@ place. They ride the send path their target already uses:
 | Any, while a turn runs | the composer's Queue | as on a new turn, when it starts |
 | One artifact of this chat | the composer's new turn | artifact context selections |
 | Artifact in the viewer | the viewer's Send, queued while the chat is busy | artifact context selections |
+
+The agent gets each text-sent thread rendered after the typed text. The
+member's bubble shows the typed text, then each thread's quote on one line with
+its newest sent post under it. The server keeps that view as `sent_comments` on
+the turn's request or the steer's transcript record. Turns sent before it show
+their full message.
 
 Each thread must be open and belong to the sending chat: its replies, its
 artifacts, or Paper for a Paper chat. Otherwise the send answers 409. A composer send carries threads of
@@ -1163,7 +1174,9 @@ Absolute host paths with an optional line resolve against configured repository
 roots. Exactly one match opens escaped, numbered, script-free text that only RCP
 can frame. An SVG, PNG, JPEG, GIF or WebP file cited without a line, up to the
 preview size limit, shows as an image instead: a data URL in an `<img>`, so an
-SVG's scripts never run. Reads go through the repository's machine card: SSH to the card's
+SVG's scripts never run. A Markdown file renders through the Markdown artifact
+renderer, under the same policy and with the same inert links and images. A cited
+line marks and scrolls to the block that holds it. Reads go through the repository's machine card: SSH to the card's
 host without local retention, or a local read on the backend card. A repository
 with no machine is refused. Missing, ambiguous, or nested-root matches produce a
 nonnavigating error. So do unavailable hosts and files that are nonregular or

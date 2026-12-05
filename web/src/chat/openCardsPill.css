@@ -29,22 +29,28 @@
   gap: 6px;
   min-height: var(--pill-size);
   padding: 0 12px;
+  left: 50%;
   pointer-events: auto;
   position: absolute;
-  right: 16px;
+  transform: translateX(-50%);
+  transition: bottom 150ms ease;
+}
+.open-cards-pill:has(~ .agent-chat-view-jump[data-shown]) > .button {
+  bottom: calc(12px + var(--pill-size) + 8px);
 }
 @media (max-width: 700px), (pointer: coarse) {
   .open-cards-pill {
     --pill-size: 44px;
   }
-  .open-cards-pill > .button {
-    right: 12px;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .open-cards-pill,
+  .open-cards-pill[data-shown],
+  .open-cards-pill > .button {
+    transition: none;
+  }
+  .open-cards-pill,
   .open-cards-pill[data-shown] {
     transform: none;
-    transition: none;
   }
 }

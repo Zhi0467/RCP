@@ -1,5 +1,5 @@
 import { File, SquareDashed } from "lucide-react";
-import type { ChatArtifactComments } from "../core/types";
+import type { ChatArtifactComments, ChatSentComments } from "../core/types";
 
 /** The free text before the numbered comments, or null when the message is not their composition. */
 export function artifactCommentLead(text: string, comments: ChatArtifactComments): string | null {
@@ -46,6 +46,23 @@ export function ArtifactCommentQuotes({
           ))}
         </ol>
       </details>
+    </>
+  );
+}
+
+/** A human turn's text-sent comments: each quote on one line, the member's words under it. */
+export function SentCommentQuotes({ comments }: { comments: ChatSentComments }) {
+  return (
+    <>
+      {comments.message && <span className="agent-chat-view-text">{comments.message}</span>}
+      <ol className="chat-sent-comments">
+        {comments.quotes.map((quote, index) => (
+          <li key={index}>
+            {quote.quote && <blockquote title={quote.quote}>{quote.quote}</blockquote>}
+            <span className="agent-chat-view-text">{quote.comment.trim()}</span>
+          </li>
+        ))}
+      </ol>
     </>
   );
 }

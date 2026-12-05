@@ -421,6 +421,7 @@ test("the existing Vite watch lifecycle rebuilds the packaged renderer and share
     "build/artifactRenderer.mjs",
     "src/artifacts/artifactRenderer.tsx",
     "src/core/markdownSyntax.ts",
+    "src/core/markdownSourceLines.ts",
   ]) {
     await copyFile(fileURLToPath(new URL("../" + path, import.meta.url)), join(root, path));
   }

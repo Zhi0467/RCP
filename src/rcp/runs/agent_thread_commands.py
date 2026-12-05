@@ -33,7 +33,7 @@ from rcp.machine_cards import BACKEND_MACHINE_ID
 from rcp.projects import ProjectCatalog
 from rcp.regular_file_reader import RegularFileTooLargeError, read_local_regular_file
 from rcp.runs.agent_names import DEFAULT_AGENT_NAMES
-from rcp.runs.provider_login import AdmissionRefused, auth_retry_candidates
+from rcp.runs.provider_login import AdmissionRefused
 from rcp.storage import AgentTaskAdmissionConflict, AgentTaskRecord, AppStore
 from rcp.storage.agent_threads import (
     AgentHandoffRecord,
@@ -305,13 +305,8 @@ def _handoff_turn_settled(store: AppStore, background: BackgroundAgentTasks, row
         return False
     if row["status"] != "failed":
         return True
-    if background.retry_undecided(row["operation_id"]):
-        return False
-    if row["failure_kind"] == "provider_auth":
-        # A sign-in release retries it, until its chat moves past it.
-        return not auth_retry_candidates(store, operation_id=row["operation_id"])
     record = store.agent_task(row["operation_id"])
-    return record is None or not background.transport_retry_owed(record)
+    return record is None or not background.failure_still_retried(record)
 
 
 _HANDOFF_SETTLED = frozenset({"succeeded", "failed", "interrupted", "paused"})

@@ -1445,8 +1445,10 @@ the caller's comment mentions whose thread is open and readable; each row opens
 the thread's comment link. On main, Needs you lists the project card list
 (`GET /api/projects/{project_id}/cards`) newest first: Proposals, plan cards and
 questions, drawn by the same card components a chat draws and decided through the
-same card routes, so the chat and the Inbox never diverge. Each card names the chat
-it came from, which opens that chat. A collapsed Parked fold below holds parked
+same card routes, so the chat and the Inbox never diverge. Main's and every open
+branch's cards share the list; a branch card shows a branch tag. Each card names
+the chat it came from, which opens that chat on its target. Inside a chat the tag
+shows only when the card's target differs from the chat's. A collapsed Parked fold below holds parked
 Proposals, stale ones included, and plan cards in their one-line form. Every
 Inbox count, the Needs you badge, the Inbox heading and the nav badge, takes its
 cards from the length of that Needs you list, parked cards left out; a failed card
@@ -2032,6 +2034,10 @@ did not handle that would leave the app document opens a new tab instead, and a
 page navigation to a path the server does not serve redirects to the app. In the
 desktop app a link that names a new window opens the same way, because the shell
 plugin's own handler for such links fails without opening anything.
+
+A packaged launch has one 60-second deadline, from spawn to the backend's first
+healthy answer. That answer waits for app startup, which runs migrations after an
+update, so a separate shorter health wait would stop a healthy backend.
 
 A source-mode frontend rebuild preserves content-hashed assets from the prior
 build so an already-open window can keep lazy-loading its coherent bundle until

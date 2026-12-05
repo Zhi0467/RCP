@@ -2151,11 +2151,13 @@ class ProjectTransferStoreMixin(StoreMixinBase):
             connection.execute(
                 """
                 INSERT INTO watchers (
-                    watcher_id, agent_id, project_id, purpose, origin_turn_id, created_at,
-                    cancelled_at, cancelled_by, cancel_reason, wake_turn_id, delivery_closed_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+                    watcher_id, name, agent_id, project_id, purpose, origin_turn_id,
+                    created_at, cancelled_at, cancelled_by, cancel_reason, wake_turn_id,
+                    delivery_closed_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
                 """,
                 (
+                    watcher_id,
                     watcher_id,
                     first.chat_id,
                     records.project_id,

@@ -27,6 +27,7 @@ from rcp.runs.space_chat import (
 from rcp.runs.task_policy import load_stored_request
 from rcp.service import (
     ChatMessage,
+    ChatSentComments,
     ProjectService,
     RunRequest,
     SteeringReceipt,
@@ -179,6 +180,7 @@ def _record_steer(
     text: str,
     receipt: SteeringReceipt,
     question_id: str | None = None,
+    sent_comments: ChatSentComments | None = None,
 ) -> _StoredChatRecord:
     """Append one steer to the transcript inside the caller's transaction, once.
 
@@ -222,6 +224,7 @@ def _record_steer(
             "text": text,
             "steering": receipt.model_dump(),
             "questionId": question_id,
+            "sentComments": sent_comments,
         }
     )
     # The normal exchange arrives only on completion. Reserve its prompt first
@@ -304,6 +307,7 @@ def begin_chat_steer(
     attempt: int,
     expected_turn_id: str,
     text: str,
+    sent_comments: ChatSentComments | None = None,
 ) -> tuple[_StoredChatRecord, Future[ProviderSteerReceipt] | None]:
     """Record once in the chat transcript, address one live attempt, never re-send."""
     if not chat_steering_visible(background.store, record):
@@ -326,6 +330,7 @@ def begin_chat_steer(
             message_id=message_id,
             text=text,
             receipt=receipt,
+            sent_comments=sent_comments,
         )
     # Recorded before delivery, so other members see a queued steer too.
     background.bump_steer_revision(record.operation_id)

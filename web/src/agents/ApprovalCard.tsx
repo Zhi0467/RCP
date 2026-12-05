@@ -15,7 +15,8 @@ import { chatsResourceKey } from "../chat/chatResources";
 import { AskedTime } from "../chat/QuestionCard";
 import { ApiError, refreshProposal } from "../core/api";
 import { errorMessage } from "../core/errors";
-import { MAIN_GRAPH, projectViewHash } from "../core/graphTarget";
+import { BranchTag } from "../core/BranchTag";
+import { projectViewHash } from "../core/graphTarget";
 import { resourceKeyId } from "../core/resourceStore";
 import { useRefreshRuntime } from "../core/useResource";
 import type {
@@ -73,6 +74,7 @@ export function ApprovalCardShell({
   needsYou,
   stateLabel,
   project,
+  branch,
   chip,
   askedAt,
   details,
@@ -104,6 +106,8 @@ export function ApprovalCardShell({
   needsYou?: boolean;
   stateLabel: string;
   project: { id: string; name: string } | null;
+  /** Shown after the project chip while open. */
+  branch?: ReactNode;
   /** Shown under the title whether open or settled, in place of the project chip. */
   chip?: ReactNode;
   details?: ReactNode;
@@ -166,6 +170,7 @@ export function ApprovalCardShell({
               {project.name}
             </a>
           )}
+          {pending && branch}
         </div>
         {busy === undefined || !pending ? (
           <span className="question-state">{capitalized(stateLabel)}</span>
@@ -351,8 +356,9 @@ function RefreshStaleProposal({ view }: { view: ProposalCardView }) {
       const { chat_id } = await refreshProposal(
         `/api/projects/${encodeURIComponent(view.project_id)}`,
         view.proposal.id,
+        view.graph_target,
       );
-      window.location.hash = projectViewHash(view.project_id, MAIN_GRAPH, "chats", {
+      window.location.hash = projectViewHash(view.project_id, view.graph_target, "chats", {
         chatId: chat_id,
       });
     } catch (error) {
@@ -433,11 +439,14 @@ export function ProposalPaneRow({ view, onShow }: { view: ProposalCardView; onSh
 export function ProposalApprovalCard({
   view,
   showProject,
+  showBranch,
   onDecided,
   onChanged,
 }: {
   view: ProposalCardView;
   showProject: boolean;
+  /** The card's graph differs from the chat's. */
+  showBranch: boolean;
   onDecided: () => void;
   onChanged: () => void;
 }) {
@@ -464,7 +473,7 @@ export function ProposalApprovalCard({
           {QUIET_OUTCOMES[quiet]}: {view.proposal.title}
         </span>
         {quiet === "stale" && (
-          <a href={projectViewHash(view.project_id, MAIN_GRAPH, "attention")}>Open Inbox</a>
+          <a href={projectViewHash(view.project_id, view.graph_target, "attention")}>Open Inbox</a>
         )}
       </div>
     );
@@ -478,6 +487,7 @@ export function ProposalApprovalCard({
     const result = await decideProposalCard(
       view.project_id,
       view.proposal.id,
+      view.graph_target,
       decision === "approve" ? "approved" : "rejected",
     );
     setBusy(null);
@@ -495,7 +505,12 @@ export function ProposalApprovalCard({
     setParking(true);
     setError(null);
     try {
-      const result = await parkProposal(view.project_id, view.proposal.id, !parked);
+      const result = await parkProposal(
+        view.project_id,
+        view.proposal.id,
+        view.graph_target,
+        !parked,
+      );
       setParkedHere({ source: view, to: result.parked });
       setExpanded(false);
     } catch (failure) {
@@ -527,6 +542,11 @@ export function ProposalApprovalCard({
       needsYou={!parked}
       stateLabel={parked ? "Parked" : view.stale ? "Out of date" : "Needs you"}
       project={showProject ? { id: view.project_id, name: view.project_name } : null}
+      branch={
+        showBranch && (
+          <BranchTag refs={null} target={view.graph_target} name={view.branch_name ?? undefined} />
+        )
+      }
       askedAt={view.turn_created_at}
       onOpen={parked ? () => setExpanded(!expanded) : undefined}
       details={folded ? undefined : <ProposalDetails view={view} />}

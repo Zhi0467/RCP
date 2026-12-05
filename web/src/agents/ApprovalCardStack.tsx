@@ -5,10 +5,12 @@ import type {
   DockEpisode,
   Episode,
   AgentTask,
+  GraphTargetRef,
   ProposalCardView,
   RelayedQuestion,
 } from "../core/types";
 import { AskedTime, QuestionCard } from "../chat/QuestionCard";
+import { sameGraphTarget } from "../core/graphTarget";
 import { episodeReportPreviewUrl } from "../experiments/campaigns";
 import { EpisodeControls } from "../experiments/EpisodeControls";
 import { EpisodeReportLink } from "../experiments/EpisodeReportLink";
@@ -35,7 +37,7 @@ export function AgentCardsUnavailable() {
  * when it became the member's to act on; the transcript places it by them.
  */
 export type ChatCard = { key: string; turnId: string | null; at: string } & (
-  | { kind: "proposal"; view: ProposalCardView; showProject: boolean }
+  | { kind: "proposal"; view: ProposalCardView; showProject: boolean; showBranch: boolean }
   | { kind: "asked"; question: AgentQuestion; projectName: string | null }
   | { kind: "question"; question: RelayedQuestion }
   | { kind: "plan"; question: AgentQuestion }
@@ -47,7 +49,12 @@ function heldAt(question: { created_at: string; held_at?: string | null }): stri
   return question.held_at ?? question.created_at;
 }
 
-export function proposalChatCard(view: ProposalCardView, showProject: boolean): ChatCard {
+/** `chatTarget` is the chat's graph; null where the card's own target is shown elsewhere. */
+export function proposalChatCard(
+  view: ProposalCardView,
+  showProject: boolean,
+  chatTarget: GraphTargetRef | null,
+): ChatCard {
   return {
     kind: "proposal",
     key: proposalCardKey(view),
@@ -55,6 +62,7 @@ export function proposalChatCard(view: ProposalCardView, showProject: boolean): 
     at: view.turn_created_at,
     view,
     showProject,
+    showBranch: chatTarget !== null && !sameGraphTarget(view.graph_target, chatTarget),
   };
 }
 
@@ -152,6 +160,7 @@ export function ChatCardView({
       <ProposalApprovalCard
         view={card.view}
         showProject={card.showProject}
+        showBranch={card.showBranch}
         onDecided={() => onSettled(card)}
         onChanged={onChanged}
       />

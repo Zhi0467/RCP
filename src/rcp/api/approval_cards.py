@@ -70,6 +70,7 @@ _DECISION_REASONS = {
 class DecideProposalBody(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     decision: Literal["approved", "rejected"]
+    branch_id: str | None = None
 
 
 class ResolveApprovalBody(BaseModel):
@@ -793,7 +794,7 @@ def _decidable_revision(service: ProjectService, action: ProposalAction) -> int:
 def decide_proposal_card(
     project_id: str, proposal_id: str, body: DecideProposalBody, request: Request
 ) -> dict[str, Any]:
-    return decide_proposal(request, project_id, proposal_id, body.decision)
+    return decide_proposal(request, project_id, proposal_id, body.decision, body.branch_id)
 
 
 def _declined_rejection(request: Request, card: dict[str, Any]) -> dict[str, Any]:

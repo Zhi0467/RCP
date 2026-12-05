@@ -698,6 +698,48 @@ def test_merge_receipts_are_append_only_exact_and_support_no_change(manifest) ->
         )
 
 
+@pytest.mark.parametrize("uncarried", [(), ("prop/stale",)])
+def test_receipt_provenance_round_trips_with_and_without_uncarried_proposals(
+    manifest, uncarried
+) -> None:
+    history = HistoryManager(manifest, write_authority=unchecked_write_authority())
+    history.append(seed_patch())
+    metadata = _branch_metadata(history)
+    assert metadata.episode_id is not None
+    branch = history.create_branch(metadata)
+    branch.append(_branch_patch("ev/uncarried-source"))
+    branch_head = branch.head_ref()
+    main_head = history.head_ref()
+    provenance = BranchMergeProvenance(
+        merge_id=branch_merge_id(metadata.model_copy(update={"head": branch_head})),
+        branch_id=metadata.branch_id,
+        episode_id=metadata.episode_id,
+        branch_base_head=metadata.base_head,
+        branch_head=branch_head,
+        rebased_main_head=main_head,
+        merge_task_id="merge-task",
+        uncarried_proposal_ids=uncarried,
+    )
+    receipt = BranchMergeReceipt(
+        outcome="no_change",
+        provenance=provenance,
+        result_main_head=main_head,
+        authorized_by=metadata.authorized_by,
+    )
+    stored = receipt.model_dump(mode="json")
+    assert ("uncarried_proposal_ids" in stored["provenance"]) is bool(uncarried)
+    assert BranchMergeReceipt.model_validate_json(receipt.model_dump_json()) == receipt
+
+    branch.write_merge_receipt(receipt)
+    reread = HistoryManager(manifest, write_authority=unchecked_write_authority())
+    snapshot = reread.branch_read_snapshots(
+        [(metadata.branch_id, metadata.episode_id, metadata.project_id)]
+    )[metadata.branch_id]
+    assert snapshot is not None
+    assert snapshot.receipts == (receipt,)
+    assert snapshot.receipts[0].model_dump(mode="json") == stored
+
+
 def test_independent_no_change_writers_return_the_first_canonical_receipt(manifest) -> None:
     first_history = HistoryManager(manifest, write_authority=unchecked_write_authority())
     first_history.append(seed_patch())

@@ -1248,7 +1248,7 @@ def test_a_shared_chat_draws_the_proposals_its_turns_raised_as_the_inbox_lists_t
 ):
     from rcp.core.attention import project_graph_attention
     from rcp.runs.agent_threads import chat_states
-    from rcp.runs.approval_cards import chats_with_pending_proposals
+    from rcp.runs.approval_cards import chats_with_pending_proposals, main_card_target
     from tests.helpers import authorized_human
     from tests.lifecycles.proposals import EV, proposal_filing
 
@@ -1266,7 +1266,7 @@ def test_a_shared_chat_draws_the_proposals_its_turns_raised_as_the_inbox_lists_t
 
     assert drawn() == {"prop/shared": (chat_id, False)}
     project = store.project(project_id)
-    raised = chats_with_pending_proposals(store, project, service.history.state())
+    raised = chats_with_pending_proposals(store, project, [main_card_target(service.history)])
     assert raised == {chat_id}
     assert chat_states(
         store,

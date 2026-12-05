@@ -313,7 +313,9 @@ def _start_queued_turn(
                 row.idempotency_key,
                 row.message,
             )
-            request = request.model_copy(update={"message": text, "artifact_context": context})
+            request = request.model_copy(
+                update={"message": text, "artifact_context": context, "sent_comments": sent.shown}
+            )
         if service is None and thread.project_id:
             service = get_graph_service(
                 catalog, project_id, previous.graph_target.branch_id if previous else None

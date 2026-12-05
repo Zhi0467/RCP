@@ -84,6 +84,7 @@ from rcp.runs.provider_login import (
     MachineDependenciesMissing,
     ProviderLoginsLimited,
     ProviderSignedOut,
+    auth_retry_candidates,
     run_on_machine,
 )
 from rcp.runs.provider_process import require_remote_provider_quiescence
@@ -3363,8 +3364,46 @@ class BackgroundAgentTasks:
                         tier="diagnostic",
                     )
 
+        try:
+            self._report_final_episode_failure(record)
+        except Exception as exc:
+            with suppress(Exception):
+                self.store.record_agent_task_receipt(
+                    execution.operation_id,
+                    "episode_failure_mail_failed",
+                    {"exception_type": type(exc).__name__},
+                    tier="diagnostic",
+                )
+
         settle_provider_login(self, record)
         self._after_settle(record)
+
+    def _report_final_episode_failure(self, record: AgentTaskRecord) -> None:
+        """Tell the chat that started an episode that its turn failed for good."""
+
+        settled = self.store.agent_task(record.operation_id)
+        if (
+            settled is None
+            or settled.episode_id is None
+            or settled.status != "failed"
+            or self.failure_still_retried(settled)
+            or self.store.agent_task_has_continuation(settled.operation_id)
+        ):
+            return
+        self.store.append_episode_failure_mail(settled.operation_id)
+
+    def failure_still_retried(self, record: AgentTaskRecord) -> bool:
+        """Whether RCP itself may still retry this failed turn, so its failure is not final.
+
+        A worker that has not recorded its transport or Codex retry decision, a lost
+        link with reattempts owed, or a sign-in failure a sign-in release would retry.
+        """
+
+        if self.retry_undecided(record.operation_id):
+            return True
+        if record.failure_kind == "provider_auth":
+            return bool(auth_retry_candidates(self.store, operation_id=record.operation_id))
+        return self.transport_retry_owed(record)
 
     def _release_paper(self, record: AgentTaskRecord) -> None:
         """End a Paper turn whose provider has exited, before its task settles."""

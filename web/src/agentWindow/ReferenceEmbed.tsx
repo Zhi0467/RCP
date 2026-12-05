@@ -165,7 +165,12 @@ function RepositoryFileEmbed({
   return (
     <span className="chat-inline-artifact text" data-reference="file">
       <span className="chat-inline-artifact-box" style={{ height: INLINE_ARTIFACT_HEIGHT }}>
-        <iframe className="chat-inline-artifact-frame" src={url} title={name} sandbox="" />
+        <iframe
+          className="chat-inline-artifact-frame"
+          src={url}
+          title={name}
+          sandbox="allow-scripts"
+        />
       </span>
       <span className="chat-inline-artifact-bar">
         <span className="chat-inline-artifact-name" title={target.path}>

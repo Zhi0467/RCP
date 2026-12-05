@@ -658,6 +658,7 @@ def start_agent_task(
     if kind in {"seed", "refresh"}:
         raise HTTPException(status_code=405, detail="Seed and Refresh runs are retired.")
     body = dict(body)
+    body.pop("sent_comments", None)
     try:
         thread_ids = TypeAdapter(list[str]).validate_python(
             body.pop("comment_thread_ids", []), strict=True
@@ -702,6 +703,8 @@ def start_agent_task(
             paper=body.get("focus") == "paper",
         )
         body["message"] = sent.text
+        if sent.shown is not None:
+            body["sent_comments"] = sent.shown.model_dump(mode="json")
         if sent.context is not None:
             body["artifact_context"] = sent.context.model_dump(mode="json")
     try:
@@ -926,6 +929,7 @@ def steer_agent_task(
                 attempt=body.attempt,
                 expected_turn_id=body.expected_turn_id,
                 text=sent.text if sent is not None else body.message,
+                sent_comments=sent.shown if sent is not None else None,
             )
         message = finish_chat_steer(service, background_tasks, record, delivery)
         if (

@@ -759,6 +759,107 @@ test("thread windows share artifact rendering, comments, uploads, and in-place c
   }
 });
 
+test("a sentence comment beside a table anchors in its own paragraph and the sent bubble shows only the member's words", async () => {
+  const server = await createServer({
+    root: new URL("..", import.meta.url).pathname,
+    logLevel: "error",
+    server: { host: "127.0.0.1", port: 0 },
+  });
+  let browser;
+  try {
+    await server.listen();
+    browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const writes = [];
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await mockApi(page, writes);
+    const sentence = "not yet ready";
+    const reply = [
+      "Yes. This is CI for experiments, not a release process.",
+      "| Experiments | Verified | Still outstanding |\n| --- | --- | --- |\n| M01–M02 | PEAR/base | Both LIBERO not yet ready |",
+      `The full matrix is ${sentence}, so two rows wait on the cluster.`,
+    ].join("\n\n");
+    const sentComments = {
+      message: "Please check",
+      quotes: [{ kind: "text", quote: sentence, comment: "Which rows?" }],
+    };
+    let sent = false;
+    await page.route("**/api/agent-threads/moss/transcript", (route) =>
+      route.fulfill({
+        json: transcript("moss", [
+          message("request", "user", "Is this CI?", "op-moss", { timestamp: ago(10) }),
+          message("answer", "assistant", reply, "op-moss", { timestamp: ago(9) }),
+          ...(sent
+            ? [
+                message(
+                  "sent",
+                  "user",
+                  `Please check\n\nQuote: ${sentence}\nBefore: The full matrix is\nAlex: Which rows?`,
+                  "op-new",
+                  { timestamp: ago(0), sent_comments: sentComments },
+                ),
+              ]
+            : []),
+        ]),
+      }),
+    );
+    await page.route("**/api/agent-threads/moss/turns", (route) => {
+      sent = true;
+      return route.fulfill({ status: 202, json: { operation_id: "op-new" } });
+    });
+    await page.route("**/api/agent-threads/moss/tasks/op-new", (route) =>
+      route.fulfill({ json: settled("op-new") }),
+    );
+    await page.goto(
+      `http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/agentThreads.html#/agent/moss`,
+    );
+    const moss = page.getByRole("region", { name: "Moss" });
+    await moss.locator(".chat-annotatable-answer table").waitFor();
+    await moss.evaluate((element, quote) => {
+      const answer = element.querySelector(".chat-annotatable-answer");
+      const walker = document.createTreeWalker(answer, NodeFilter.SHOW_TEXT);
+      let last = null;
+      for (let node = walker.nextNode(); node; node = walker.nextNode())
+        if (node.data.includes(quote)) last = node;
+      const at = last.data.indexOf(quote);
+      const range = document.createRange();
+      range.setStart(last, at);
+      range.setEnd(last, at + quote.length);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+    }, sentence);
+    await page.locator(".chat-selection-comment").click();
+    await page.getByRole("textbox", { name: "Comment", exact: true }).fill("Which rows?");
+    await page
+      .getByRole("dialog", { name: "Comment" })
+      .getByRole("button", { name: "Comment", exact: true })
+      .click();
+    const created = writes.find(
+      (write) =>
+        write.method === "POST" && write.path === "/api/agent-threads/moss/comment-threads",
+    );
+    assert.equal(created.body.anchor.text, sentence);
+    assert.ok(created.body.anchor.surrounding_text.includes("The full matrix is not yet ready"));
+    for (const elsewhere of ["CI for experiments", "Verified", "PEAR/base", "Both LIBERO"])
+      assert.ok(!created.body.anchor.surrounding_text.includes(elsewhere), elsewhere);
+
+    await moss.getByRole("textbox", { name: "Message" }).fill("Please check");
+    await moss.getByRole("button", { name: "Send", exact: true }).click();
+    const bubble = moss.locator(".chat-human-message").filter({ hasText: "Please check" });
+    await bubble.locator("blockquote").waitFor();
+    const shown = await bubble.innerText();
+    for (const label of ["Quote:", "Before:", "After:", "Alex:"])
+      assert.ok(!shown.includes(label), label);
+    assert.equal(await bubble.locator("blockquote").innerText(), sentence);
+    assert.ok(shown.includes("Which rows?"));
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test("Pip refreshes an inline artifact version and docks a comment drawn on its displayed version", async () => {
   await withFixture(async (browser, base) => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -1223,6 +1324,75 @@ test("a waking watcher turn shows only its live row until it has text", async ()
     assert.equal(await thread.locator(".chat-turn-trigger.watcher").count(), 0);
     assert.equal(await thread.locator(".agent-chat-view-line.agent").count(), 1);
     await page.close();
+  });
+});
+
+test("a streaming turn's text stays inside the composer's column", async () => {
+  await withFixture(async (browser, base) => {
+    const prose = [
+      "The sweep finished and the loss curve flattened after warmup. ".repeat(40),
+      "```\n" + "step=1200 loss=2.18 lr=3e-4 ".repeat(30) + "\n```",
+    ].join("\n\n");
+    const longCommand = `python train.py ${"--flag=value ".repeat(60)}`;
+    const at = (second) => new Date(now - 60_000 + second * 1000).toISOString();
+    for (const viewport of [
+      { width: 2000, height: 1100 },
+      { width: 390, height: 844 },
+    ]) {
+      const page = await browser.newPage({ viewport });
+      await mockApi(page, []);
+      await page.route("**/api/agent-threads/moss/tasks/op-moss", (route) =>
+        route.fulfill({
+          json: {
+            ...settled("op-moss"),
+            active: true,
+            settled: false,
+            finished: false,
+            status_message: "Working",
+            agent_status: {
+              context_tokens: null,
+              context_window: null,
+              autocompact_tokens: null,
+              compacting: false,
+              compactions: [],
+              subagents: [],
+              messages: [{ text: prose, at: at(1) }],
+            },
+            events: [
+              {
+                event_id: 1,
+                operation_id: "op-moss",
+                created_at: at(2),
+                level: "info",
+                message: longCommand,
+                event_kind: "command",
+                command_id: "a",
+                command_phase: "start",
+              },
+            ],
+          },
+        }),
+      );
+      await page.goto(`${base}?view=project`);
+      const thread = page.getByRole("region", { name: "Moss" });
+      const message = thread.locator(".chat-progress.live li.turn-message");
+      await message.waitFor();
+      const composer = await thread.locator(".chat-composer").boundingBox();
+      for (const item of [message, thread.locator(".chat-progress.live li:not(.turn-message)")]) {
+        const box = await item.boundingBox();
+        assert.ok(
+          box.x + box.width <= composer.x + composer.width + 1,
+          `${viewport.width}px: right edge ${box.x + box.width} > composer ${composer.x + composer.width}`,
+        );
+      }
+      const lines = thread.locator(".agent-chat-view-lines");
+      assert.equal(
+        ...(await lines.evaluate((scroller) => [scroller.scrollWidth, scroller.clientWidth])),
+      );
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width);
+      if (shots) await page.screenshot({ path: `${shots}/streaming-${viewport.width}.png` });
+      await page.close();
+    }
   });
 });
 
@@ -3615,9 +3785,9 @@ test("the Inbox lists a chat's Proposal, plan card and question newest first und
       );
       assert.equal(order.length, 4);
       assert.equal(order[0], "q-ask");
-      assert.equal(order[1], "proposal:p1:proposal/open");
+      assert.equal(order[1], "proposal:p1:main:proposal/open");
       assert.equal(order[2], "q-plan");
-      assert.equal(order[3], "proposal:p1:proposal/stale");
+      assert.equal(order[3], "proposal:p1:main:proposal/stale");
       const sources = await needs
         .locator(".inbox-card")
         .evaluateAll((items) =>
@@ -3832,7 +4002,7 @@ test("open cards out of view show a counted pill that scrolls to the next one an
         proposals: [proposalCard("proposal/a", "H2 standing → supported")],
         asked: [],
       });
-      const later = Array.from({ length: 8 }, (_, index) => [
+      const later = Array.from({ length: 24 }, (_, index) => [
         message(`l${index}u`, "user", `Check run ${index} again`, `op-later-${index}`, {
           timestamp: ago(7 - index / 2),
         }),
@@ -3870,6 +4040,21 @@ test("open cards out of view show a counted pill that scrolls to the next one an
       });
       assert.ok(clear);
       await shootUnify(page, `open-cards-pill-bottom-${width}`);
+      await thread.locator(".agent-chat-view-lines").evaluate((lines) => {
+        lines.scrollTop = lines.scrollHeight - lines.clientHeight * 2.5;
+      });
+      await thread.locator(".agent-chat-view-jump[data-shown] button").waitFor();
+      await pill.waitFor();
+      await page.waitForFunction(() => {
+        const pill = document.querySelector(".open-cards-pill button").getBoundingClientRect();
+        const jump = document.querySelector(".agent-chat-view-jump button").getBoundingClientRect();
+        const hit = document.elementFromPoint(
+          pill.left + pill.width / 2,
+          pill.top + pill.height / 2,
+        );
+        return pill.bottom <= jump.top && hit?.closest(".open-cards-pill") !== null;
+      });
+      await shootUnify(page, `open-cards-pill-above-jump-${width}`);
       if (width === 390) {
         const paneButton = thread.locator(".agent-pane-button");
         await paneButton.click();

@@ -36,7 +36,6 @@ from rcp.history.branches import BranchHistoryManager
 from rcp.machine_cards import card
 from rcp.projects import ProjectCatalog, ProjectDisplayCache
 from rcp.repository_preview import (
-    REPOSITORY_PREVIEW_CSP,
     load_repository_source_for_path,
     repository_source_document,
 )
@@ -365,7 +364,7 @@ def preview_repository_file(
     # GET would render. A cheaper probe would report a preview that then fails.
     try:
         source = load_repository_source_for_path(manifest, path, store=store, line=line)
-        document = repository_source_document(source, line=line)
+        document, policy = repository_source_document(source, line=line)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
@@ -375,7 +374,7 @@ def preview_repository_file(
         media_type="text/html",
         headers={
             "Cache-Control": "no-store",
-            "Content-Security-Policy": REPOSITORY_PREVIEW_CSP,
+            "Content-Security-Policy": policy,
             "X-Content-Type-Options": "nosniff",
         },
     )

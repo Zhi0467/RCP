@@ -1,4 +1,5 @@
 import type { GraphTargetRef } from "../core/types";
+import { graphTargetKey } from "../core/graphTarget.ts";
 
 export interface BulletinMention {
   kind: "member" | "agent";
@@ -142,9 +143,7 @@ export function bulletinChannelTarget(channel: Pick<BulletinChannel, "branch_id"
   return channel.branch_id ? { kind: "branch", branch_id: channel.branch_id } : { kind: "main" };
 }
 
-export function bulletinTargetKey(target: GraphTargetRef): string {
-  return target.kind === "main" ? "main" : `branch:${target.branch_id}`;
-}
+export const bulletinTargetKey = graphTargetKey;
 
 export function bulletinKeyTarget(targetKey: string): GraphTargetRef {
   return targetKey.startsWith("branch:")

@@ -2797,7 +2797,7 @@ class AutoResearchMessageRecord(BaseModel):
     recipient_kind: Literal["actor", "chat", "episode"] = "actor"
     recipient_task_id: str | None = None
     recipient_chat_id: str | None = None
-    item_kind: Literal["message", "question", "answer", "pause", "ending"] = "message"
+    item_kind: Literal["message", "question", "answer", "pause", "ending", "failure"] = "message"
     source_ref: str | None = None
     control_node_id: str | None = None
     body: str = Field(min_length=1, max_length=AUTO_RESEARCH_MAIL_BODY_MAX_LENGTH)
@@ -3341,6 +3341,7 @@ class WatcherRecord(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     watcher_id: str
+    name: str
     agent_id: str
     project_id: str
     purpose: str
@@ -3352,6 +3353,15 @@ class WatcherRecord(BaseModel):
     wake_turn_id: str | None = None
     delivery_closed_at: str | None = None
     checks: list[WatcherCheckRecord] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def name_defaults_to_id(cls, data: object) -> object:
+        """A watcher armed outside the watcher folder is labelled by its id."""
+
+        if isinstance(data, dict) and "name" not in data and "watcher_id" in data:
+            return {**data, "name": data["watcher_id"]}
+        return data
 
     @property
     def live_checks(self) -> list[WatcherCheckRecord]:

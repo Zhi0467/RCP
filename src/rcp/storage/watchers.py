@@ -253,6 +253,15 @@ def migrate_watcher_checks(connection: sqlite3.Connection) -> None:
     install_watcher_versions(connection)
 
 
+def migrate_watcher_names(connection: sqlite3.Connection) -> None:
+    """Label each watcher apart from its id; an existing watcher keeps its id as its name."""
+
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(watchers)")}
+    if "name" not in columns:
+        connection.execute("ALTER TABLE watchers ADD COLUMN name TEXT NOT NULL DEFAULT ''")
+    connection.execute("UPDATE watchers SET name = watcher_id WHERE name = ''")
+
+
 def _check_record(row: sqlite3.Row) -> WatcherCheckRecord:
     data = dict(row)
     condition = data.pop("graph_condition_json")
@@ -535,11 +544,12 @@ class WatcherStoreMixin(StoreMixinBase):
         connection.execute(
             """
             INSERT INTO watchers (
-                watcher_id, agent_id, project_id, purpose, origin_turn_id, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?)
+                watcher_id, name, agent_id, project_id, purpose, origin_turn_id, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 watcher.watcher_id,
+                watcher.name,
                 watcher.agent_id,
                 watcher.project_id,
                 watcher.purpose,
@@ -1115,6 +1125,7 @@ class WatcherStoreMixin(StoreMixinBase):
 
 def _identity(watcher: WatcherRecord) -> tuple[object, ...]:
     return (
+        watcher.name,
         watcher.agent_id,
         watcher.project_id,
         watcher.origin_turn_id,

@@ -758,7 +758,7 @@
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
-.approval-title .entity-chip {
+.approval-title :is(.entity-chip, .branch-tag) {
   justify-self: start;
 }
 .approval-card .question-state {

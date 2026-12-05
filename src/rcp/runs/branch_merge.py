@@ -496,6 +496,9 @@ def branch_merge_provenance(context: BranchMergeContext) -> BranchMergeProvenanc
         branch_head=context.metadata.head,
         rebased_main_head=context.main_head,
         merge_task_id=context.merge_task_id,
+        uncarried_proposal_ids=merge_plan.uncarried_source_proposal_ids(
+            context.branch_graph, context.main_graph
+        ),
     )
 
 
