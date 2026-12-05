@@ -811,8 +811,11 @@ the entry waits for the matching payload. An older in-flight observation cannot
 admit it. Independent shared owners keep separate entries. Failure shows loading
 or an error with retry, never a previous saved view. Ordinary active polling keeps
 the admitted view, drafts, and focus; a backend epoch change requires admission
-again. The project barrier uses these same rules for the whole panel, and direct
-chat transcript reads also participate.
+again. The one exception is a project tab's return: the entry the member left the
+tab on shows its cached values at once, like a browser tab, while the usual reads
+revalidate it in place. Showing any other entry of that project ends the
+exception. The project barrier uses these same rules for the whole panel, and
+direct chat transcript reads also participate.
 
 Every read captures its immutable key, lifecycle generation, and start sequence;
 only a matching read commits. Observed and committed tokens are separate: failed

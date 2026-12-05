@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isActiveTask, projectActivityTask } from "./agentTasks";
 import { resourceKeyId } from "../core/resourceStore";
 import { useRefreshRuntime, useResource } from "../core/useResource";
+import { useProjectResource } from "../projects/projectResources";
 import {
   selectTasks,
   taskProgressProfile,
@@ -44,8 +45,7 @@ export function useAgentTasks({ projectId, presentationKey }: UseAgentTasksOptio
     projectId ? taskStatusProfile(projectId) : null,
     presentationKey,
   );
-  const progress = useResource(
-    owner,
+  const progress = useProjectResource(
     projectId ? taskProgressProfile(projectId) : null,
     presentationKey,
   );

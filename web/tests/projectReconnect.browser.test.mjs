@@ -1782,6 +1782,59 @@ const sampleEntryFrames = (page) =>
     return window.__staleEntryFrames;
   });
 
+for (const viewport of [undefined, { width: 390, height: 844 }]) {
+  test(`a project tab returns to its agent chat at once at the same line${viewport ? " at 390px" : ""}`, async (t) => {
+    const lines = Array.from({ length: 60 }, (_, index) => transcriptMessage(`Line ${index}`));
+    const { page, errors, state } = await openedShell(t, {
+      viewport,
+      chats: [{ ...chat, message_count: lines.length }],
+      transcripts: { "held-chat": lines },
+    });
+    await page.evaluate(() => (location.hash = "#/projects/demo?view=chats&chat=held-chat"));
+    await page.getByText("Line 59", { exact: true }).waitFor();
+    const transcript = page.locator(".agent-chat-view-lines");
+    const scrolledTo = await transcript.evaluate((root) => {
+      root.scrollTop = Math.floor((root.scrollHeight - root.clientHeight) / 2);
+      return root.scrollTop;
+    });
+    await page.evaluate(() => (location.hash = "#/projects/second"));
+    await transcript.waitFor({ state: "detached" });
+    await page.locator('.project-panel[aria-busy="false"]').waitFor();
+    state.watermarkGate = Promise.withResolvers();
+    const payload = Promise.withResolvers();
+    state.payloadGates.set("/api/agent-threads/held-chat/transcript", payload);
+    state.resourceVersions.chat = "updated-chat";
+    state.transcripts["held-chat"] = [...lines, transcriptMessage("Line 60")];
+    await page.evaluate(() => {
+      window.__returnFrames = [];
+      new MutationObserver(() => {
+        const panel = document.querySelector(".project-panel");
+        if (panel?.querySelector(".project-view-loading")) window.__returnFrames.push("loading");
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    if (viewport) await page.locator(".phone-bar-name").click();
+    await page.locator(".project-dock-select").filter({ hasText: "(demo)" }).click();
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    assert.equal(await page.getByText("Line 30", { exact: true }).count(), 1);
+    assert.equal(await transcript.evaluate((root) => root.scrollTop), scrolledTo);
+    state.watermarkGate.resolve();
+    state.watermarkGate = null;
+    payload.resolve();
+    state.payloadGates.clear();
+    await page.getByText("Line 60", { exact: true }).waitFor({ state: "attached" });
+    assert.equal(await transcript.evaluate((root) => root.scrollTop), scrolledTo);
+    assert.deepEqual(await page.evaluate(() => window.__returnFrames), []);
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      true,
+    );
+    assert.deepEqual(
+      errors.filter((message) => !message.includes("Failed to load resource")),
+      [],
+    );
+  });
+}
+
 test("returning Agents admits the current transcript before its first frame at 390px", async (t) => {
   const summary = { ...chat, message_count: 1 };
   const { page, errors, state } = await openedShell(t, {
