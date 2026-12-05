@@ -1835,7 +1835,7 @@ for (const viewport of [undefined, { width: 390, height: 844 }]) {
   });
 }
 
-test("returning Agents shows the retained transcript at once and replaces it in place at 390px", async (t) => {
+test("returning Agents admits the current transcript before its first frame at 390px", async (t) => {
   const summary = { ...chat, message_count: 1 };
   const { page, errors, state } = await openedShell(t, {
     viewport: { width: 390, height: 844 },
@@ -1860,20 +1860,21 @@ test("returning Agents shows the retained transcript at once and replaces it in 
   state.transcripts["held-chat"] = [transcriptMessage("Current transcript")];
   const payload = Promise.withResolvers();
   state.payloadGates.set("/api/agent-threads/held-chat/transcript", payload);
+  await recordReturningContent(page, ".agent-chat-view-lines", "Retained transcript");
   await page.locator(".phone-tab-bar").getByRole("button", { name: /^More/ }).click();
   await page.getByRole("button", { name: "Agents", exact: true }).click();
-  await page.getByText("Retained transcript", { exact: true }).waitFor();
+  assert.deepEqual(await sampleEntryFrames(page), []);
   const transcriptRequested = page.waitForRequest(
     (request) => new URL(request.url()).pathname === "/api/agent-threads/held-chat/transcript",
   );
   gate.resolve();
   state.watermarkGate = null;
   await transcriptRequested;
-  assert.equal(await page.getByText("Retained transcript", { exact: true }).isVisible(), true);
+  assert.deepEqual(await sampleEntryFrames(page), []);
   payload.resolve();
   state.payloadGates.clear();
   await page.getByText("Current transcript", { exact: true }).waitFor();
-  assert.equal(await page.getByText("Retained transcript", { exact: true }).count(), 0);
+  assert.deepEqual(await sampleEntryFrames(page), []);
   const editor = page.getByRole("textbox", { name: "Message", exact: true });
   await editor.fill("Unsent draft");
   await editor.focus();

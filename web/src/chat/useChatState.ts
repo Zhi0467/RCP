@@ -263,11 +263,16 @@ export function useChatState({
   });
   const warmToken = JSON.stringify(warmProfiles.map((profile) => resourceKeyId(profile.key)));
   const retainedTranscripts = useProjectTabResources(store);
+  const enteredPanel = useRef<string | null>(null);
+  const switchingWithinPanel = enteredPanel.current === presentationKey;
+  useEffect(() => {
+    enteredPanel.current = presentationKey;
+  }, [presentationKey]);
   const transcripts = useResourcePresentation(
     "chat-transcripts",
     presentationKey,
     profileIds,
-    true,
+    switchingWithinPanel,
   );
   useLayoutEffect(() => {
     if (projectId) retainedTranscripts.select(projectId, [...profiles, ...warmProfiles]);

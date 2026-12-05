@@ -59,7 +59,7 @@ export function useResourcePresentation(
     return () => store.endPresentation(ticket);
     // Resource IDs, rather than array identity, define an entry.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [store, presentationOwner, identity, showCached]);
+  }, [store, presentationOwner, identity]);
   const snapshot = useMemo(
     () => () => store.presentationView(presentationOwner, identity),
     [store, presentationOwner, identity],
