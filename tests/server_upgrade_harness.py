@@ -273,6 +273,10 @@ EXPECTED_BOUNDARIES: dict[str, tuple[str, str]] = {
         "12c87cc1647301808e78f37b1c4984957ebb9432",
         "33c427002be1fc6b7afc280b811985697902a59fa450ec4250559a41d6d9353b",
     ),
+    "pre-branch-cards-v59-efda2b5": (
+        "efda2b510633211e1c1f1ee0582f58fc09edb869",
+        "7abc6be6628610801e34a7572654c7a60501f8a2b085ca873c015736f3a4211f",
+    ),
 }
 
 

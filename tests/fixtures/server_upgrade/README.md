@@ -296,3 +296,9 @@ continuation chain's report artifacts fold into one artifact with aliases
 (migration 103). Exact source `12c87cc1647301808e78f37b1c4984957ebb9432`
 upgrades a copy of `pre-parent-first-v57-368950c` through the existing fixture
 builder.
+
+`pre-branch-cards-v59-efda2b5` freezes migration 105 before Proposal parks
+(migration 106) and refresh baselines (migration 107) gain a graph target and
+watcher files gain per-agent names (migration 108). Exact source
+`efda2b510633211e1c1f1ee0582f58fc09edb869` upgrades a copy of
+`pre-chain-reports-v58-12c87cc` through the existing fixture builder.
