@@ -290,6 +290,7 @@ export function AgentWindowTranscript({
             )}
             <div
               className={`agent-chat-view-line ${limitLineTask ? "limit" : (lineClassName?.(line) ?? line.role)}${failedTurn ? " unsent" : ""}`}
+              data-line-id={line.lineId}
               data-source={line.source ?? undefined}
               data-task-id={line.taskId}
               data-time-shown={timeShownIds.has(line.lineId) ? "" : undefined}

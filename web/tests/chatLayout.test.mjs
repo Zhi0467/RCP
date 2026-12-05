@@ -5,9 +5,11 @@ import {
   CHAT_LIST_MAX_WIDTH,
   CHAT_LIST_MIN_WIDTH,
   CHAT_LIST_MIN_WIDTH_COMPACT,
+  CHAT_SCROLL_MEMORY_LIMIT,
   chatListWidthBounds,
   chatScrollRestore,
   isChatListToggleShortcut,
+  parseSavedChatScrolls,
   savedChatScroll,
 } from "../src/chat/chatLayout.ts";
 
@@ -48,21 +50,51 @@ test("command B toggles the chat list exactly once", () => {
 
 test("a chat saves the bottom by distance alone, even after the reader nudged it up", () => {
   const view = { scrollHeight: 2000, clientHeight: 800 };
-  assert.deepEqual(savedChatScroll({ ...view, top: 1170 }, 48), { atBottom: true, top: 1170 });
-  assert.deepEqual(savedChatScroll({ ...view, top: 600 }, 48), { atBottom: false, top: 600 });
+  const line = { lineId: "message:a", offset: -40 };
+  assert.deepEqual(savedChatScroll({ ...view, top: 1170 }, 48, line), {
+    atBottom: true,
+    lineId: "message:a",
+    offset: -40,
+    top: 1170,
+  });
+  assert.deepEqual(savedChatScroll({ ...view, top: 600 }, 48, null), {
+    atBottom: false,
+    lineId: null,
+    offset: 0,
+    top: 600,
+  });
 });
 
 test("a chat reopens at its bottom unless the reader left it above, and a turn link wins", () => {
-  const bottom = { stick: true, top: null };
+  const bottom = { stick: true, place: null };
+  const above = { atBottom: false, lineId: "message:a", offset: -40, top: 600 };
   assert.deepEqual(chatScrollRestore(undefined, false), bottom);
-  assert.deepEqual(chatScrollRestore({ atBottom: true, top: 1200 }, false), bottom);
-  assert.deepEqual(chatScrollRestore({ atBottom: false, top: 600 }, false), {
-    stick: false,
-    top: 600,
-  });
-  assert.deepEqual(chatScrollRestore({ atBottom: false, top: 600 }, true), {
-    stick: false,
-    top: null,
-  });
-  assert.deepEqual(chatScrollRestore(undefined, true), { stick: false, top: null });
+  assert.deepEqual(chatScrollRestore({ ...above, atBottom: true }, false), bottom);
+  assert.deepEqual(chatScrollRestore(above, false), { stick: false, place: above });
+  assert.deepEqual(chatScrollRestore(above, true), { stick: false, place: null });
+  assert.deepEqual(chatScrollRestore(undefined, true), { stick: false, place: null });
+});
+
+test("stored chat places keep the newest well-formed entries", () => {
+  const place = { atBottom: false, lineId: "message:a", offset: 0, top: 10 };
+  assert.deepEqual(parseSavedChatScrolls(null), []);
+  assert.deepEqual(parseSavedChatScrolls("not json"), []);
+  assert.deepEqual(parseSavedChatScrolls(JSON.stringify({ a: place })), []);
+  assert.deepEqual(
+    parseSavedChatScrolls(
+      JSON.stringify([
+        ["a", place],
+        ["b", { top: 1 }],
+        [3, place],
+      ]),
+    ),
+    [["a", place]],
+  );
+  const many = Array.from({ length: CHAT_SCROLL_MEMORY_LIMIT + 5 }, (_, index) => [
+    `chat-${index}`,
+    place,
+  ]);
+  const kept = parseSavedChatScrolls(JSON.stringify(many));
+  assert.equal(kept.length, CHAT_SCROLL_MEMORY_LIMIT);
+  assert.equal(kept[0][0], "chat-5");
 });

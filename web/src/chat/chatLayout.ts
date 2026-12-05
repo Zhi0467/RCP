@@ -56,9 +56,20 @@ export function chatFollowsBottom(observation: ChatScrollObservation, tolerance:
   return observation.scrollHeight - observation.top - observation.clientHeight <= tolerance;
 }
 
-/** Where the reader left a chat: at its bottom, or at `top` above it. */
+/** The transcript line at the top edge of a chat view, `offset` pixels below that edge. */
+export interface ChatTopLine {
+  lineId: string;
+  offset: number;
+}
+
+/**
+ * Where the reader left a chat: at its bottom, or with line `lineId` `offset` pixels
+ * below the view's top edge. `top` places the view only when that line is gone.
+ */
 export interface SavedChatScroll {
   atBottom: boolean;
+  lineId: string | null;
+  offset: number;
   top: number;
 }
 
@@ -66,9 +77,12 @@ export interface SavedChatScroll {
 export function savedChatScroll(
   observation: Omit<ChatScrollObservation, "previousTop">,
   tolerance: number,
+  line: ChatTopLine | null,
 ): SavedChatScroll {
   return {
     atBottom: observation.scrollHeight - observation.top - observation.clientHeight <= tolerance,
+    lineId: line?.lineId ?? null,
+    offset: line?.offset ?? 0,
     top: observation.top,
   };
 }
@@ -80,10 +94,39 @@ export function savedChatScroll(
 export function chatScrollRestore(
   saved: SavedChatScroll | undefined,
   turnRequested: boolean,
-): { stick: boolean; top: number | null } {
-  if (turnRequested) return { stick: false, top: null };
-  if (saved && !saved.atBottom) return { stick: false, top: saved.top };
-  return { stick: true, top: null };
+): { stick: boolean; place: SavedChatScroll | null } {
+  if (turnRequested) return { stick: false, place: null };
+  if (saved && !saved.atBottom) return { stick: false, place: saved };
+  return { stick: true, place: null };
+}
+
+export const CHAT_SCROLL_MEMORY_LIMIT = 200;
+
+function isSavedChatScroll(value: unknown): value is SavedChatScroll {
+  if (typeof value !== "object" || value === null) return false;
+  const saved = value as Record<string, unknown>;
+  return (
+    typeof saved.atBottom === "boolean" &&
+    (saved.lineId === null || typeof saved.lineId === "string") &&
+    typeof saved.offset === "number" &&
+    typeof saved.top === "number"
+  );
+}
+
+/** Stored chat places, oldest first, keeping only well-formed entries. */
+export function parseSavedChatScrolls(raw: string | null): [string, SavedChatScroll][] {
+  try {
+    const entries: unknown = JSON.parse(raw ?? "[]");
+    if (!Array.isArray(entries)) return [];
+    return entries
+      .filter(
+        (entry): entry is [string, SavedChatScroll] =>
+          Array.isArray(entry) && typeof entry[0] === "string" && isSavedChatScroll(entry[1]),
+      )
+      .slice(-CHAT_SCROLL_MEMORY_LIMIT);
+  } catch {
+    return [];
+  }
 }
 
 export function chatFarFromBottom(observation: ChatScrollObservation): boolean {

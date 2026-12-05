@@ -10,17 +10,49 @@ import {
   chatFarFromBottom,
   chatFollowsBottom,
   chatReaderMovedUp,
+  CHAT_SCROLL_MEMORY_LIMIT,
   chatScrollRestore,
+  parseSavedChatScrolls,
   savedChatScroll,
+  type ChatTopLine,
   type SavedChatScroll,
 } from "../chat/chatLayout";
 import { flashRect, toRect } from "../comments/react/domText";
 import { hashWithoutTurn, turnFromHash } from "../core/graphTarget";
 import { CHAT_SCROLL_BOTTOM_TOLERANCE_PX } from "../core/uiConstants";
-// Where the reader left each chat in this session; a chat without an entry
-// opens at its bottom.
-const chatScrollPositions = new Map<string, SavedChatScroll>();
+const CHAT_SCROLL_STORAGE_KEY = "rcp:chat-scroll";
+const CHAT_SCROLL_STORE_DELAY_MS = 250;
 const TURN_FLASH_DELAY_MS = 350;
+
+function storedChatScrolls(): Map<string, SavedChatScroll> {
+  try {
+    return new Map(parseSavedChatScrolls(localStorage.getItem(CHAT_SCROLL_STORAGE_KEY)));
+  } catch {
+    return new Map();
+  }
+}
+
+// Where the reader left each chat, kept across reloads; a chat without an entry
+// opens at its bottom.
+const chatScrollPositions = storedChatScrolls();
+let chatScrollStoreTimer: number | undefined;
+
+function setChatScroll(scrollKey: string, saved: SavedChatScroll) {
+  chatScrollPositions.delete(scrollKey);
+  chatScrollPositions.set(scrollKey, saved);
+  for (const key of chatScrollPositions.keys()) {
+    if (chatScrollPositions.size <= CHAT_SCROLL_MEMORY_LIMIT) break;
+    chatScrollPositions.delete(key);
+  }
+  window.clearTimeout(chatScrollStoreTimer);
+  chatScrollStoreTimer = window.setTimeout(() => {
+    try {
+      localStorage.setItem(CHAT_SCROLL_STORAGE_KEY, JSON.stringify([...chatScrollPositions]));
+    } catch {
+      return;
+    }
+  }, CHAT_SCROLL_STORE_DELAY_MS);
+}
 
 function subscribeHash(listener: () => void): () => void {
   window.addEventListener("hashchange", listener);
@@ -59,12 +91,44 @@ function readingAnchor(root: HTMLElement): ReadingAnchor | null {
   return { element, top: element.getBoundingClientRect().top - edge };
 }
 
+/** The transcript line at the top edge of the view. */
+function topLine(root: HTMLElement): ChatTopLine | null {
+  const edge = root.getBoundingClientRect().top;
+  const line = [...root.querySelectorAll<HTMLElement>("[data-line-id]")].find(
+    (element) => element.getBoundingClientRect().bottom > edge,
+  );
+  if (!line?.dataset.lineId) return null;
+  return { lineId: line.dataset.lineId, offset: line.getBoundingClientRect().top - edge };
+}
+
 function rememberChatScroll(scrollKey: string, element: HTMLElement) {
   if (element.clientHeight === 0) return;
-  chatScrollPositions.set(
+  setChatScroll(
     scrollKey,
-    savedChatScroll(chatScrollObservation(element, 0), CHAT_SCROLL_BOTTOM_TOLERANCE_PX),
+    savedChatScroll(
+      chatScrollObservation(element, 0),
+      CHAT_SCROLL_BOTTOM_TOLERANCE_PX,
+      topLine(element),
+    ),
   );
+}
+
+/**
+ * Moves the view toward a saved place and says whether it is placed. The saved line
+ * waits until the transcript renders; a transcript without it falls back to `top`.
+ */
+function placeSavedScroll(element: HTMLElement, place: SavedChatScroll): boolean {
+  const line = place.lineId
+    ? element.querySelector(`[data-line-id="${CSS.escape(place.lineId)}"]`)
+    : null;
+  if (line) {
+    element.scrollTop +=
+      line.getBoundingClientRect().top - element.getBoundingClientRect().top - place.offset;
+    return true;
+  }
+  if (place.lineId && !element.querySelector("[data-line-id]")) return false;
+  element.scrollTop = place.top;
+  return place.lineId !== null || element.scrollHeight > element.clientHeight;
 }
 
 export function useAgentWindowScroll(
@@ -75,9 +139,9 @@ export function useAgentWindowScroll(
   cards: unknown,
 ) {
   const [opening] = useState(() => chatScrollRestore(chatScrollPositions.get(scrollKey), false));
-  // A saved position is applied as the transcript renders, until the view
-  // reaches it or the reader scrolls.
-  const restoreTopRef = useRef(opening.top);
+  // A saved place is applied as the transcript renders, until its line is placed
+  // or the reader scrolls.
+  const restoreRef = useRef(opening.place);
   const shouldStickToBottomRef = useRef(opening.stick);
   // The last scroll position this view observed; a smaller one means the reader
   // moved up, and only the reader's own return to the bottom re-sticks.
@@ -95,7 +159,7 @@ export function useAgentWindowScroll(
   useEffect(() => {
     if (!requestedTurn) return;
     pendingTurnRef.current = requestedTurn;
-    restoreTopRef.current = null;
+    restoreRef.current = null;
     shouldStickToBottomRef.current = false;
   }, [requestedTurn]);
   useEffect(() => () => window.clearTimeout(flashTimerRef.current), []);
@@ -104,7 +168,7 @@ export function useAgentWindowScroll(
       chatScrollPositions.get(lastChatIdRef.current),
       Boolean(pendingTurnRef.current),
     );
-    restoreTopRef.current = next.top;
+    restoreRef.current = next.place;
     shouldStickToBottomRef.current = next.stick;
   };
   const placeRef = useRef<() => void>(() => undefined);
@@ -128,11 +192,11 @@ export function useAgentWindowScroll(
         TURN_FLASH_DELAY_MS,
       );
     }
-    if (restoreTopRef.current !== null) {
-      element.scrollTop = restoreTopRef.current;
+    if (restoreRef.current !== null) {
+      const placed = placeSavedScroll(element, restoreRef.current);
       lastScrollTopRef.current = element.scrollTop;
-      if (element.scrollHeight > element.clientHeight) {
-        restoreTopRef.current = null;
+      if (placed) {
+        restoreRef.current = null;
         readingAnchorRef.current = readingAnchor(element);
       }
       settle();
@@ -171,7 +235,7 @@ export function useAgentWindowScroll(
   useLayoutEffect(() => {
     const element = chatLinesRef.current;
     return () => {
-      if (element && restoreTopRef.current === null)
+      if (element && restoreRef.current === null)
         rememberChatScroll(lastChatIdRef.current, element);
     };
   }, [chatLinesRef]);
@@ -213,9 +277,9 @@ export function useAgentWindowScroll(
   const handleChatScroll = (event: React.UIEvent<HTMLDivElement>) => {
     const element = event.currentTarget;
     // A restore the transcript was still too short to reach is not the reader's move.
-    if (restoreTopRef.current !== null) {
+    if (restoreRef.current !== null) {
       if (element.scrollTop === lastScrollTopRef.current) return;
-      restoreTopRef.current = null;
+      restoreRef.current = null;
     }
     const observation = chatScrollObservation(element, lastScrollTopRef.current);
     if (chatReaderMovedUp(observation)) shouldStickToBottomRef.current = false;
@@ -229,9 +293,11 @@ export function useAgentWindowScroll(
 
   const follow = () => {
     shouldStickToBottomRef.current = true;
-    restoreTopRef.current = null;
-    chatScrollPositions.set(scrollKey, {
+    restoreRef.current = null;
+    setChatScroll(scrollKey, {
       atBottom: true,
+      lineId: null,
+      offset: 0,
       top: chatLinesRef.current?.scrollTop ?? 0,
     });
   };
@@ -245,7 +311,6 @@ export function useAgentWindowScroll(
   };
 
   return {
-    restoreTopRef,
     handleChatScroll,
     follow,
     farFromBottom,
