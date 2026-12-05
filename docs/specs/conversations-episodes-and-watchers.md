@@ -1153,7 +1153,9 @@ ending records insert their mail in the same transaction as the source event.
 A turn of a still-open child that fails for good, by the same rule a handoff
 settles on, sends one `failure` item keyed by that turn: the episode status,
 the turn id and its error. The run stays open for the parent to have it retried
-or stopped; a later successful Retry or Resume sends nothing more.
+or stopped; a later successful Retry or Resume sends nothing more. Finality is
+decided once, when the turn settles. A sign-in failure that a sign-in release would
+still retry sends no failure item.
 The mailbox reuses the Auto-research mail table, addressed to an orchestrator
 actor, a chat or an Experiment chain, so it keeps one id space and claim rule.
 Project transfer refuses while any mail is undelivered and imports it delivered.
@@ -1543,7 +1545,9 @@ its machine, check command, log path, directory, and cancel command. Only live
 compared. A file's name is the watcher's label among its agent's live
 watchers. It keeps that name across turns and may reuse the name of a watcher
 that ended or that another agent holds. Watcher ids are internal; agent-facing
-wake text names the watcher. Retiring one check does not strand its siblings, because a group's
+wake text names the watcher. The Experiment loop control file still lists
+`delivered_watcher_ids`, and the staged watcher-state file maps each id to its
+name. Retiring one check does not strand its siblings, because a group's
 readiness ignores retired checks. Generic Work and child Work arming is
 unchanged. Observing one
 job through genuinely different commands cannot be told apart mechanically, so

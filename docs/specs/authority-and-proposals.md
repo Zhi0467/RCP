@@ -312,7 +312,9 @@ draws the inherited copy; below a merge the destination draws the copied or
 merge-review Proposal. A stale Proposal a merge left behind stays the branch's:
 the receipt lists it in `uncarried_proposal_ids` and the branch draws it. So one
 change draws one card, with no id matching across targets. An unreadable branch
-is skipped and logged; an unreadable main answers the cards route 503. Its raising chat is the chat that `created_by_operation_id` is a turn
+is skipped and logged. An unreadable main answers 503 to the project Inbox and to a
+named thread's card read; a chat dock then shows no Proposal cards, and the
+member-wide list skips that project. Its raising chat is the chat that `created_by_operation_id` is a turn
 of, if any: a node or project chat turn of the project, bound to its member thread
 when the chat is one (`raising_chat` and `raised_proposals` in
 [`runs/approval_cards.py`](../../src/rcp/runs/approval_cards.py)). An Experiment a
@@ -345,8 +347,10 @@ deletes it. The Proposal stays pending, so parking writes no Patch. A parked
 Proposal's card still shows, marked `parked`, but it leaves every Needs you count:
 its chat's state and the digest's Needs you lines. Parked wins over stale: a parked
 Proposal that goes stale stays parked everywhere and gets no automatic refresh
-until Unpark. Only a drawn pending Proposal parks, on its own target, so a park
-on one target leaves the same id elsewhere unparked. A Proposal that merges into
+until Unpark. Park accepts any Proposal pending on the named target, and a park
+on one target leaves the same id elsewhere unparked. The next sweep drops parks on
+Proposals that target does not draw, but keeps the park rows of an open branch it
+could not read. A Proposal that merges into
 main loses its branch park; main's copy is a new card. The sweep after each
 accepted main or branch transition drops the rows of Proposals no target draws,
 however they were decided.
@@ -366,8 +370,9 @@ filing keeps only the card's manual Refresh. A chat holds at most one unstarted
 automatic refresh turn, so a later stale Proposal there waits for the sweep after
 that turn, and takes at most `PROPOSAL_AUTO_REFRESH_MAX_PER_DAY` such turns in a
 rolling day; past that, its cards keep the manual Refresh. A queued refresh rechecks
-its Proposal when the queue would start it: one no longer pending, parked, refiled or
-no longer refreshable is dropped unstarted, and its key still blocks a requeue. The upgrade that adds this gives each
+its Proposal when the queue would start it: one no longer pending, parked, refiled,
+refreshable or drawn by its target, or whose branch is archived or unknown, is dropped
+unstarted, and its key still blocks a requeue. An unreadable target holds the row. The upgrade that adds this gives each
 existing project and each branch open at upgrade a baseline: its first sweep
 records the Proposals already stale then and never queues a turn for them, so an
 upgrade starts no burst of turns. A branch created later has no baseline. A manual
@@ -414,8 +419,8 @@ whose target does not exist or no longer applies (for example `branch_not_found`
 `truth_scope_unchanged`). Reusing an ask key
 requires the same action and question; it does not refresh the presented pins.
 The agent's usage renders each granted action kind and its fields from the action
-models, and the meaning of each outcome. Ask refuses a main Proposal card whose
-derived card the asking thread already draws, with `proposal_card_shown`:
+models, and the meaning of each outcome. Ask refuses a Proposal card, on main or on
+the action's `branch_id`, whose derived card the asking thread already draws, with `proposal_card_shown`:
 in a project thread, one this thread raised; in the Space thread, one any of the
 member's open project threads raised. Another project thread may still ask for
 the same Proposal, so the Space thread can show both cards; deciding

@@ -53,9 +53,10 @@ a ticket captured before dispatch: a response issued before view entry cannot
 admit cached content into that entry, and a failed observation exposes an error.
 
 A request with `agent_cards: true` also gets `agent_cards: {version}`, a digest
-of the epoch, the member, and each `(project_id, graph:main generation)` pair
+of the epoch, the member, each `(project_id, graph:main generation)` pair
 for the member's open project threads (not closed, not archived, project not
-retired). The generation is the workspace's in-memory token, so the read opens
+retired), and each open branch of those projects as
+`(project_id, branch_id, graph:branch:<id> generation)`. The generation is the workspace's in-memory token, so the read opens
 no project. The digest also covers the member's own `agent_threads` counter,
 each member project's `episodes` and `watchers` counters, and the open
 questions the member can see in those projects and the Space, with whether
@@ -63,7 +64,8 @@ each asking chat still admits turns. That set is read
 directly because the project `questions` counter also moves on another
 member's private-thread question; `tasks.status` is left out for the same
 reason. Card fetches and the Running list key on this version and on the `agent_threads` version,
-so a finished turn brings its new cards and a main commit clears decided ones.
+so a finished turn brings its new cards and a main or open-branch commit clears
+decided ones.
 Graph generations stay out of the `agent_threads` version because that version
 reloads the open thread's transcript, questions and task. A remote project's
 generation moves only when this process publishes or captures it, so a card
@@ -604,7 +606,8 @@ a second tap returns `409 card_taken`. A declined card that approves a
 Proposal adds `rejected` (and `reason` when false) unless the Proposal was
 already decided. A derived Proposal card decides through
 `POST /api/approval-cards/proposals/{project_id}/{proposal_id:path}` with
-`{decision: "approved" | "rejected"}`; ids contain slashes, so the web encodes
+`{decision: "approved" | "rejected", branch_id?: string}`, where a null or absent
+`branch_id` means main; ids contain slashes, so the web encodes
 them. It returns `{proposal_id, status}`, `409 proposal_not_pending` when the
 Proposal is decided, withdrawn or stale, `409 graph_changed`, admission and fence
 refusals, 403, 404, 422 or 503. The
@@ -1410,12 +1413,13 @@ identity:
 The [consolidation spec](graph-consolidation-and-lessons.md#evidence-to-check)
 owns fact-check behavior, flag lifecycle, and the Evidence to check Inbox rows.
 
-`POST .../proposals/{proposal_id}/refresh` (empty body; the id may contain
-slashes) returns `{"chat_id": string, "operation_id": string}`. It admits a
-light node Work chat on main on the Proposal's subject node, with a backend
+`POST .../proposals/{proposal_id}/refresh` (empty body, optional `branch_id`
+query parameter; the id may contain slashes) returns
+`{"chat_id": string, "operation_id": string}`. It admits a light node Work chat
+on main, or on that branch, on the Proposal's subject node, with a backend
 message holding the Proposal, its moved dependencies, and its stale cause edges.
-Its request key is
-derived from the Proposal, so any repeat by any member returns the first chat.
+Its request key is derived from the Proposal and its target, so any repeat by any
+member returns the first chat.
 Once that chat exists, every repeat returns it, whatever the Proposal's state.
 Before it does, a Proposal that is not pending, not stale, a form ordinary
 Work cannot file, or names no current node returns 409 with code `proposal_not_pending`,
@@ -1455,13 +1459,16 @@ shows only when the card's target differs from the chat's. A collapsed Parked fo
 Proposals, stale ones included, and plan cards in their one-line form. Every
 Inbox count, the Needs you badge, the Inbox heading and the nav badge, takes its
 cards from the length of that Needs you list, parked cards left out; a failed card
-read shows the amber cards icon in place of the list. On a branch target, a Proposal keeps inline judgment because
-it is not a node. Its proposed action links each existing node the Proposal
-changes, both ends of a relation included. A stale Proposal card has a red edge and replaces Approve with
-one icon-only Refresh, which then opens the refresh chat; a failed Refresh turns
-the icon red and stays the retry. A form ordinary Work cannot file, one whose
-nodes are all gone, a branch target, or a staleness only a staged draft
-introduces offers Reject alone. A Decision row opens the existing node-detail
+read shows the amber cards icon in place of the list. On a branch target, the
+Inbox judges that branch's Proposals inline in place of the card list, because a
+Proposal is not a node. Its proposed action links each existing node the Proposal
+changes, both ends of a relation included. A stale Proposal card has a red edge and
+drops Approve. In the card list, a refreshable one, on main or a branch, shows one
+icon-only Refresh, which then opens the refresh chat on the card's target; a failed
+Refresh turns the icon red and stays the retry. A form ordinary Work cannot file
+or one whose nodes are all gone is not refreshable and offers Reject alone. Inline
+on a branch target, every stale Proposal offers Reject alone, including one only a
+staged draft makes stale. A Decision row opens the existing node-detail
 ballot. That
 ballot marks the prior choice on the matching option, and shows it separately
 when no option matches: an agent may reword a Decision's options but never
@@ -2665,14 +2672,16 @@ forks and archives, so the view shows those controls without a flag.
 projects: not closed, not archived, and never ensured by this read. A named
 thread must be the member's own; a named Space thread returns only the cards it
 asked, while open and unarchived.
-`proposal_cards` are `ProposalCardView`s (project, raising thread, `chat_title`,
+`proposal_cards` are `ProposalCardView`s (project, `graph_target`, `branch_name`
+(null on main), raising thread, `chat_title`,
 `parked`, the raising turn's first attempt and its creation time, the Proposal,
 `stale`, `refreshable`, and attention's change lines), newest turn first.
 `asked_cards` are the threads' pending card questions the member can answer,
 including claimed and parked ones, with `project_name`, newest first. The member-wide read's `asked_cards` also include the cards the
 member's open default Space thread asked; a Space branch's cards never relay. State comes from each project's local display snapshot, so no
-remote read happens. A member-wide read skips and logs a project whose state
-cannot be read; for a named thread that failure is 503.
+remote read happens. A member-wide read skips and logs a project whose main
+cannot be read; for a named thread an unreadable main is 503. An unreadable branch
+is skipped and logged.
 
 The member-wide read's `questions` span every member project, except those a
 member project thread already lists under its `episodes`. A named open default
@@ -2688,21 +2697,22 @@ Answers use `POST /api/projects/{project_id}/questions/{question_id}/answer`.
 
 `GET /api/projects/{project_id}/cards` returns `ProjectCardList`
 `{proposal_cards, asked_cards, questions}`, the Inbox's cards and the union of the
-member's docks for the project. `proposal_cards` lists every pending main
-Proposal; `thread_id` is null when no member chat raised it, and `chat_title` is
+member's docks for the project. `proposal_cards` lists every pending Proposal
+that main and each open branch draw; `thread_id` is null when no member chat raised it, and `chat_title` is
 set only for a chat the member can open. A Proposal filed by no task has an
 empty `turn_id`, and its `turn_created_at` is its filing revision's time. `asked_cards` are the card questions the member
 can answer from every project chat that can still take a turn, other members'
 private threads left out, and from their
 default Space thread when the card acts on this project, each with `chat_title`.
 `questions` are the project's relayed questions for the member, as above. Each
-list is newest first, parked rows included. An unreadable project state is a
-503.
+list is newest first, parked rows included. An unreadable main is a 503; an
+unreadable branch is skipped and logged.
 
 `POST /api/projects/{project_id}/proposals/{proposal_id}/park` takes
-`{"parked": bool}` and returns `{"parked": bool}` under project write admission
-for a patch-capable member. Parking a Proposal that is not pending on main returns
-409 `proposal_not_pending`; unparking always succeeds. A park or unpark moves the
+`{"parked": bool, "branch_id"?: string}` and returns `{"parked": bool}` under
+project write admission for a patch-capable member. A park applies to one graph
+target: main, or the named branch. Parking a Proposal that is not pending on that
+target returns 409 `proposal_not_pending`; unparking always succeeds. A park or unpark moves the
 project's `chats`, `questions` and `digest` versions and both member watermark
 versions (`agent_threads`, `agent_cards`).
 
