@@ -304,8 +304,15 @@ origin operation's thread; nothing new enters a Patch, so replay is unchanged.
 Protected acts wait for the member through a card: a derived Proposal card, an
 asked card, or an [episode plan card](#episode-plan-cards).
 
-**Proposal cards are derived, never stored.** Every pending Proposal on live main
-is one card. Its raising chat is the chat that `created_by_operation_id` is a turn
+**Proposal cards are derived, never stored.** Every Proposal a graph target draws
+is one card. Main draws every pending main Proposal. An open branch draws a
+pending Proposal raised past its handoff revision: the later of its fork point and
+the highest branch head its merge receipts record. Below the fork point the parent
+draws the inherited copy; below a merge the destination draws the copied or
+merge-review Proposal. A stale Proposal a merge left behind stays the branch's:
+the receipt lists it in `uncarried_proposal_ids` and the branch draws it. So one
+change draws one card, with no id matching across targets. An unreadable branch
+is skipped and logged; an unreadable main answers the cards route 503. Its raising chat is the chat that `created_by_operation_id` is a turn
 of, if any: a node or project chat turn of the project, bound to its member thread
 when the chat is one (`raising_chat` and `raised_proposals` in
 [`runs/approval_cards.py`](../../src/rcp/runs/approval_cards.py)). An Experiment a
@@ -319,8 +326,8 @@ the Inbox reads. The draw writes and caches nothing. A card carries Approve and 
 the agent. Approve and Decline call `decide_proposal`, which
 admits like an Inbox decision: a patch-capable member, project membership and
 write admission. A thread check would add no authority, so the route is not tied
-to a thread. It reads live main and decides only a pending Proposal, fenced at the
-revision it read. Approval needs it fresh; rejecting a stale one withdraws it, as an
+to a thread. It reads the card's target, main or the named branch, and decides only a pending
+Proposal, fenced at the revision it read. Approval needs it fresh; rejecting a stale one withdraws it, as an
 Inbox Sync does. No presented hash is needed: a Proposal's content
 never changes under its id, and staleness is rechecked at that revision. The
 recorded reason is "Approved from an approval card" or "Declined from an approval
@@ -333,24 +340,27 @@ up to `PROPOSAL_DECISION_ATTEMPTS`; only a graph that keeps moving answers
 Proposal fire as after any human Sync.
 
 **A Proposal parks project-wide, outside the graph.** Park for later stores one
-`proposal_parks` row per project and Proposal, with who parked it and when; Unpark
+`proposal_parks` row per project, graph target and Proposal, with who parked it and when; Unpark
 deletes it. The Proposal stays pending, so parking writes no Patch. A parked
 Proposal's card still shows, marked `parked`, but it leaves every Needs you count:
 its chat's state and the digest's Needs you lines. Parked wins over stale: a parked
 Proposal that goes stale stays parked everywhere and gets no automatic refresh
-until Unpark. Only a pending main Proposal parks. The sweep after each accepted
-main transition drops the rows of Proposals no longer pending, however they were
-decided.
+until Unpark. Only a drawn pending Proposal parks, on its own target, so a park
+on one target leaves the same id elsewhere unparked. A Proposal that merges into
+main loses its branch park; main's copy is a new card. The sweep after each
+accepted main or branch transition drops the rows of Proposals no target draws,
+however they were decided.
 
 **A stale Proposal gets one automatic refresh turn.** When a pending, unparked
 Proposal a member chat raised is refreshable, RCP queues the refresh message the
 Inbox's Refresh would send into that raising chat, as the member whose turn raised
 it, through the chat's ordinary queue (`queue_stale_proposal_refreshes` in
 [`runs/proposal_auto_refresh.py`](../../src/rcp/runs/proposal_auto_refresh.py)).
-The sweep runs after each accepted main transition and after a chat turn settles.
+The sweep runs after each accepted main or branch transition and after a chat turn
+settles, over drawn cards only, so an inherited copy never gets its own turn.
 It skips a chat that cannot take a turn, a member who left the project, and a chat
 whose turn is running; that turn's settlement sweeps again. The queue row's key
-names the Proposal and its `raised_rev`, so one filing gets at most one automatic
+names the Proposal, its `raised_rev`, and a branch card's branch, so one filing gets at most one automatic
 turn across sweeps and restarts. A Proposal that goes stale again under the same
 filing keeps only the card's manual Refresh. A chat holds at most one unstarted
 automatic refresh turn, so a later stale Proposal there waits for the sweep after
@@ -358,8 +368,10 @@ that turn, and takes at most `PROPOSAL_AUTO_REFRESH_MAX_PER_DAY` such turns in a
 rolling day; past that, its cards keep the manual Refresh. A queued refresh rechecks
 its Proposal when the queue would start it: one no longer pending, parked, refiled or
 no longer refreshable is dropped unstarted, and its key still blocks a requeue. The upgrade that adds this gives each
-existing project a baseline: its first sweep records the Proposals already stale
-then and never queues a turn for them, so an upgrade starts no burst of turns.
+existing project and each branch open at upgrade a baseline: its first sweep
+records the Proposals already stale then and never queues a turn for them, so an
+upgrade starts no burst of turns. A branch created later has no baseline. A manual
+Refresh on a branch card starts its refresh chat on that branch.
 
 A member's private thread, project or Space, may attach a strict action to
 `ask`. Work and the Space handler resolve this grant once with their verbs

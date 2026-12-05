@@ -1445,8 +1445,10 @@ the caller's comment mentions whose thread is open and readable; each row opens
 the thread's comment link. On main, Needs you lists the project card list
 (`GET /api/projects/{project_id}/cards`) newest first: Proposals, plan cards and
 questions, drawn by the same card components a chat draws and decided through the
-same card routes, so the chat and the Inbox never diverge. Each card names the chat
-it came from, which opens that chat. A collapsed Parked fold below holds parked
+same card routes, so the chat and the Inbox never diverge. Main's and every open
+branch's cards share the list; a branch card shows a branch tag. Each card names
+the chat it came from, which opens that chat on its target. Inside a chat the tag
+shows only when the card's target differs from the chat's. A collapsed Parked fold below holds parked
 Proposals, stale ones included, and plan cards in their one-line form. Every
 Inbox count, the Needs you badge, the Inbox heading and the nav badge, takes its
 cards from the length of that Needs you list, parked cards left out; a failed card
