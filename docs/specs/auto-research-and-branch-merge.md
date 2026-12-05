@@ -450,7 +450,7 @@ Decision lifecycle. Overlapping source Proposals join review groups. Independent
 ones retain their identity and content with new destination filing stamps. A
 pending source Proposal that is stale and absent at the destination is left
 behind, flagged `stale-source-proposal`; the merge provenance lists it in
-`uncarried_proposal_ids`, so the branch keeps drawing its card.
+`uncarried_proposal_ids`, so the branch keeps drawing its card while it stays open.
 
 Agents write only conflict answers and review prose in `answers.json`. Answers
 choose the branch value, destination value, merged value, or presence. Status and

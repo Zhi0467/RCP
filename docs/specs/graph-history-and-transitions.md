@@ -185,7 +185,10 @@ Patch written before the stamp has none. It keeps its exact bytes and transition
 id, and it may read any repository of its project. Branch Patches name the
 target. Every branch merge Patch, into main or into a fork's parent branch, also
 records the source branch, episode, parent head, and branch head, plus the
-prepared destination head, merge task, and human dispatcher.
+prepared destination head, merge task, and human dispatcher. Its
+`uncarried_proposal_ids` lists the stale pending source Proposals the merge did
+not carry. It is omitted when empty, so older merge Patches keep their bytes and
+replay with an empty list.
 Summary prose cannot replace those identities.
 
 ## Transition preparation
