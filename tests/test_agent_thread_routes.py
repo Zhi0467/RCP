@@ -1464,3 +1464,31 @@ def test_queue_lists_ready_handoffs_by_readiness_with_the_space_agent_name(manif
         assert items[0]["queue_id"] == queued.queue_id
         assert items[1]["message"] == "From done-source"
         assert items[1]["source_agent_name"] == space["agent_name"]
+
+
+def test_a_repeated_retry_returns_the_running_retry(manifest, tmp_path, monkeypatch):
+    from tests.helpers import fake_launch_admitted
+
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    tasks = app.state.background_tasks
+    store = tasks.store
+    fake_launch_admitted(monkeypatch, tasks)
+    with signed_in_client(app) as client:
+        thread = client.get("/api/agent-threads").json()["threads"][0]
+        base = "/api/agent-threads/" + thread["thread_id"]
+        first_id = client.post(base + "/turns", json={"message": "one"}).json()["operation_id"]
+        store.fail_agent_task(first_id, "try again")
+        other_id = client.post(base + "/turns", json={"message": "two"}).json()["operation_id"]
+        store.fail_agent_task(other_id, "try again")
+
+        retries = [client.post(f"{base}/tasks/{first_id}/retry", json={}) for _ in range(2)]
+
+        assert [retry.status_code for retry in retries] == [202, 202]
+        retry_ids = {retry.json()["operation_id"] for retry in retries}
+        assert len(retry_ids) == 1
+        with store.connection() as connection:
+            children = connection.execute(
+                "SELECT operation_id FROM graph_runs WHERE parent_operation_id = ?", (first_id,)
+            ).fetchall()
+        assert [row[0] for row in children] == list(retry_ids)
+        assert client.post(f"{base}/tasks/{other_id}/retry", json={}).status_code == 409

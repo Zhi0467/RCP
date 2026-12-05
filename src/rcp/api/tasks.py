@@ -1574,6 +1574,10 @@ def retry_agent_task(
                 record = store.agent_task(existing.operation_id or "")
                 assert record is not None
                 return record.model_dump(mode="json")
+            if previous.episode_id is None and (
+                successor := store.agent_task_continuation(operation_id)
+            ):
+                return successor.model_dump(mode="json")
             return retry_task_as(
                 previous,
                 authorized_by,

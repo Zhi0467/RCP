@@ -2841,7 +2841,9 @@ project chat: a replay by the same member and route returns the original operati
 Its task reads and controls are `GET /api/agent-threads/{thread_id}/tasks/{operation_id}`
 and `POST` to that path's `steer`, `pause`, `resume` and `retry`. Resume and
 Retry honor the `Idempotency-Key` the same way and return the task the first
-request started. Project chat routes enforce the same ownership, including
+request started. A Retry of an ordinary turn that another attempt already
+continues returns that attempt and starts nothing, so a late second click is a
+no-op. Project chat routes enforce the same ownership, including
 empty threads before their first turn. Task and question detail/control routes
 return 404 for another member's private thread; lists filter before pagination.
 Chat display and read projections also exclude other members' private ids.
