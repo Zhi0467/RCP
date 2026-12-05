@@ -19,7 +19,14 @@ from rcp.service import RunRequest, resolve_dispatch_authority
 from rcp.storage import AgentTaskRecord
 from rcp.transport.workspace_mailbox import RunStageMailbox
 
-from .helpers import async_wait_until, authorized_human, signed_in_client, wait_for_task, wait_until
+from .helpers import (
+    TASK_SETTLE_TIMEOUT,
+    async_wait_until,
+    authorized_human,
+    signed_in_client,
+    wait_for_task,
+    wait_until,
+)
 from .helpers import create_named_app as create_app
 
 THREAD_CHAT = str(uuid.uuid4())
@@ -166,7 +173,10 @@ class _Member:
     def failing_orchestrator(self) -> None:
         stage = str(self.stage)
 
-        async def stream(_project_id, _kind, _request, execution):
+        async def stream(_project_id, kind, _request, execution):
+            if kind != "auto_research":
+                yield _sse(AgentEvent(event="done"))
+                return
             execution.checkpoint_stage(BACKEND_MACHINE_ID, stage)
             yield _sse(AgentEvent(event="session", session_id="orchestrator-session"))
             yield _sse(AgentEvent(event="error", text="Watcher handoff failed."))
@@ -176,7 +186,10 @@ class _Member:
     def settling_orchestrator(self) -> None:
         stage = str(self.stage)
 
-        async def stream(_project_id, _kind, _request, execution):
+        async def stream(_project_id, kind, _request, execution):
+            if kind != "auto_research":
+                yield _sse(AgentEvent(event="done"))
+                return
             execution.checkpoint_stage(BACKEND_MACHINE_ID, stage)
             yield _sse(AgentEvent(event="session", session_id="orchestrator-session"))
             yield _sse(AgentEvent(event="done"))
@@ -325,6 +338,7 @@ def test_a_refused_start_retries_with_edited_arguments(
 def test_a_work_chat_retries_the_failed_turn_runs_offers(
     manifest, tmp_path: Path, monkeypatch
 ) -> None:
+    from rcp.runs.auto_research_recovery import reconcile_due_auto_research_recoveries
     from rcp.runs.operational_context import chat_child_episode_status
 
     member = _Member(manifest, tmp_path, monkeypatch)
@@ -338,6 +352,22 @@ def test_a_work_chat_retries_the_failed_turn_runs_offers(
     episode_id = started.json()["result"]["episode_id"]
     root_id = store.episode(episode_id).root_operation_id  # type: ignore[union-attr]
     wait_for_task(store, root_id, expect="failed")
+    scheduled = wait_until(
+        lambda: store.auto_research_recovery(f"task:{root_id}"),
+        timeout=TASK_SETTLE_TIMEOUT,
+        detail="the failed turn's settlement scheduled no recovery",
+    )
+    reconcile_due_auto_research_recoveries(member.background, as_of=scheduled.next_attempt_at)
+    blocked = wait_until(
+        lambda: (
+            recovery
+            if (recovery := store.auto_research_recovery(f"task:{root_id}")) is not None
+            and recovery.status == "blocked"
+            else None
+        ),
+        timeout=TASK_SETTLE_TIMEOUT,
+        detail="the repeated failure did not stop the automatic retries",
+    )
     [child] = chat_child_episode_status(member.executions["kickoff-turn"])
     assert (child["status"], child["task_control"]) == ("running", "retry")
 
@@ -351,7 +381,7 @@ def test_a_work_chat_retries_the_failed_turn_runs_offers(
     retried = act("retry", {"action": "retry", "episode_id": episode_id})
     assert retried.status == "ok", retried.message
     retry_id = str(retried.result["operation_id"])
-    assert retry_id != root_id
+    assert retry_id not in {root_id, blocked.operation_id}
     replayed = act("retry", {"action": "retry", "episode_id": episode_id})
     assert (replayed.status, replayed.result["operation_id"]) == ("ok", retry_id)
     wait_for_task(store, retry_id, expect="succeeded")
