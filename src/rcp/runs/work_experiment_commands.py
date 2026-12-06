@@ -559,7 +559,7 @@ def _with_worktree_default(
         resolved = _resolved_auto_research_start_request(
             service,
             StartEpisodeBody(
-                mode="auto_research",
+                mode=action.kind,
                 invocation_ceiling=action.invocation_ceiling,
                 starting_instruction=action.starting_instruction,
                 provider=action.provider,
