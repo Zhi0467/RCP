@@ -13,6 +13,7 @@ import {
 import {
   useAgentWindowLines,
   type PendingAgentWindowTurn,
+  type PendingSteer,
 } from "../agentWindow/useAgentWindowLines";
 import { useAgentWindowArtifacts } from "../agentWindow/useAgentWindowArtifacts";
 import { AgentWindowLines } from "../agentWindow/AgentWindowLines";
@@ -451,18 +452,26 @@ export function AgentChatView({
         refresh: () => feed.refresh(),
       }
     : chatQuestions;
+  const [pendingSteers, setPendingSteers] = useState<readonly PendingSteer[]>([]);
   const [steeringMessages, setSteeringMessages] = useState<{
     chatId: string;
     messages: ChatMessage[];
   }>({ chatId, messages: [] });
   useEffect(() => {
     setSteeringMessages({ chatId, messages: [] });
+    setPendingSteers([]);
   }, [chatId]);
   const loadedMessages = feed ? (feed.messages ?? EMPTY_HISTORY) : historyMessages;
   const displayedMessages = useMemo(() => {
     const messages = new Map(loadedMessages.map((message) => [message.message_id, message]));
     if (steeringMessages.chatId === chatId) {
-      steeringMessages.messages.forEach((message) => messages.set(message.message_id, message));
+      steeringMessages.messages.forEach((message) => {
+        const loaded = messages.get(message.message_id);
+        messages.set(
+          message.message_id,
+          loaded ? { ...loaded, steering: message.steering ?? loaded.steering } : message,
+        );
+      });
     }
     return [...messages.values()];
   }, [chatId, loadedMessages, steeringMessages]);
@@ -474,6 +483,7 @@ export function AgentChatView({
       messages: displayedMessages,
       tasks: relatedTasks,
       pendingTurn,
+      pendingSteers,
       parents: feed?.parents,
     });
   const shownLines = useMemo(() => transcript.filter((line) => !line.running), [transcript]);
@@ -1306,28 +1316,40 @@ export function AgentChatView({
       message: text,
       ...(threads ? { comment_thread_ids: [...threads.ids] } : {}),
     };
+    const pending: PendingSteer = {
+      messageId: request.message_id,
+      taskId: task.operation_id,
+      text,
+      timestamp: new Date().toISOString(),
+      ...(threads ? { sentComments: sentCommentsAtSend(text, threads.items) } : {}),
+    };
+    setPendingSteers((current) => [...current, pending]);
+    const settled = (receipt: ChatMessage | null) => {
+      if (receipt)
+        setSteeringMessages((current) => ({
+          chatId,
+          messages: [
+            ...(current.chatId === chatId ? current.messages : []).filter(
+              (entry) => entry.message_id !== receipt.message_id,
+            ),
+            receipt,
+          ],
+        }));
+      setPendingSteers((current) => current.filter((entry) => entry !== pending));
+    };
+    // Typing and skill selection are fenced while the receipt is awaited, so
+    // the delivered draft is exactly what is consumed.
+    draft.set((current) => (current === draftMessage ? "" : current));
     setSubmitError(null);
     setSubmitting(true);
     try {
-      const receipt = await endpoints.steer(task.operation_id, request);
-      setSteeringMessages((current) =>
-        current.chatId !== chatId
-          ? current
-          : {
-              chatId,
-              messages: [
-                ...current.messages.filter((entry) => entry.message_id !== receipt.message_id),
-                receipt,
-              ],
-            },
-      );
-      // Typing and skill selection are fenced while the receipt is awaited, so
-      // the delivered draft is exactly what is consumed.
-      draft.set((current) => (current === draftMessage ? "" : current));
+      settled(await endpoints.steer(task.operation_id, request));
       skills.reset();
       void feed?.refresh();
       return true;
     } catch (error) {
+      settled(null);
+      draft.set((current) => current || draftMessage);
       setSubmitError(
         `Steering receipt could not be read. Nothing was resent. ${error instanceof Error ? error.message : String(error)}`,
       );

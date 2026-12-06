@@ -824,7 +824,10 @@ The ordinary composer addresses the watched attempt while it can receive input.
 The backend supplies capability, button label and disabled reason from its actual
 runtime. No hint line or separate steering control is shown. Episode workers use
 orchestrator mail instead. Steers persist as human messages with delivered,
-refused or unknown receipts. Reload never infers acknowledgement from reply text
+refused or unknown receipts. A steer's bubble appears at Enter in its final form
+and place; a turn's reply always sorts after the steers sent into it, so no bubble
+moves when the receipt or reply lands. Only a receipt with a reason (refused or
+unknown) shows under the bubble. Reload never infers acknowledgement from reply text
 or resends input. [Provider steering](providers-and-containment.md#live-human-steering)
 owns transport races and placement.
 

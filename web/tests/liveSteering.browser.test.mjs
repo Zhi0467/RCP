@@ -67,7 +67,10 @@ for (const [actionLabel, receiptLabel] of [
       assert.equal(await page.getByRole("group", { name: "Conversation mode" }).count(), 0);
       await composer.fill("Use a shorter explanation.");
       await sendSteer.click();
-      await page.getByText(receiptLabel, { exact: true }).waitFor();
+      await page.getByText("Use a shorter explanation.", { exact: true }).waitFor();
+      while (!receipt) await new Promise((resolve) => setTimeout(resolve, 10));
+      await page.locator('textarea[aria-label="Message"]:enabled').waitFor();
+      assert.equal(await page.getByText(receiptLabel, { exact: true }).count(), 0);
       assert.equal(requests.length, 1);
       assert.match(requests[0].message_id, /^[0-9a-f-]{36}$/);
       assert.deepEqual(
@@ -85,7 +88,8 @@ for (const [actionLabel, receiptLabel] of [
 
       // Reopening uses the canonical message and must retain the same receipt.
       await page.evaluate((message) => window.reopenSteeringFixture([message]), receipt);
-      await page.getByText(receiptLabel, { exact: true }).waitFor();
+      await page.getByText("Use a shorter explanation.", { exact: true }).waitFor();
+      assert.equal(await page.getByText(receiptLabel, { exact: true }).count(), 0);
       assert.equal(requests.length, 1);
 
       outcome = "refused";
@@ -103,6 +107,8 @@ for (const [actionLabel, receiptLabel] of [
       await composer.fill("A slow steer");
       await sendSteer.click();
       while (requests.length < 3) await new Promise((resolve) => setTimeout(resolve, 10));
+      await page.getByText("A slow steer", { exact: true }).waitFor();
+      assert.equal(await composer.inputValue(), "");
       assert.equal(await composer.isDisabled(), true);
       assert.equal(await page.getByRole("button", { name: "Add", exact: true }).isDisabled(), true);
       gate = null;

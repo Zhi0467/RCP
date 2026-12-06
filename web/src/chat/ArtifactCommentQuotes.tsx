@@ -1,13 +1,12 @@
 import { File, SquareDashed } from "lucide-react";
-import type { SentComments } from "../agents/agentTasks";
 import type { DockedThread } from "../comments/react/CommentDock";
-import type { ChatArtifactComments } from "../core/types";
+import type { ChatArtifactComments, ChatSentComments } from "../core/types";
 
 /** The send the composer makes at Enter, shown before the backend admits it. */
 export function sentCommentsAtSend(
   message: string,
   threads: readonly DockedThread[],
-): SentComments {
+): ChatSentComments {
   return {
     message,
     quotes: threads.map((thread) => ({
@@ -67,7 +66,7 @@ export function ArtifactCommentQuotes({
 }
 
 /** A human turn's text-sent comments: each quote on one line, the member's words under it. */
-export function SentCommentQuotes({ comments }: { comments: SentComments }) {
+export function SentCommentQuotes({ comments }: { comments: ChatSentComments }) {
   return (
     <>
       {comments.message && <span className="agent-chat-view-text">{comments.message}</span>}

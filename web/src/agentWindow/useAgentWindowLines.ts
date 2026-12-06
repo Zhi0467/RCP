@@ -4,14 +4,15 @@ import {
   orderTranscriptLines,
   reconcileChatHistoryArtifacts,
   reconstructTaskTranscript,
+  type TaskTranscriptLine,
   withoutRepeatedTurnPrompts,
 } from "../agents/agentTasks";
 import { chatStatusTasks, compactionAnchors } from "../chat/agentStatusModel";
-import type { SentComments } from "../agents/agentTasks";
 import type {
   AgentTask,
   ChatAttachmentDescriptor,
   ChatMessage,
+  ChatSentComments,
   ConversationMode,
 } from "../core/types";
 
@@ -22,8 +23,17 @@ export interface PendingAgentWindowTurn {
   mode: ConversationMode;
   attachments: ChatAttachmentDescriptor[];
   /** The comment threads it carries, as the member wrote them. */
-  sentComments?: SentComments;
+  sentComments?: ChatSentComments;
   error?: string;
+}
+
+/** A steer shown from Enter until its receipt or the history carries it. */
+export interface PendingSteer {
+  messageId: string;
+  taskId: string;
+  text: string;
+  timestamp: string;
+  sentComments?: ChatSentComments;
 }
 
 /** Whether history already carries the in-flight store overlay. */
@@ -34,27 +44,44 @@ export function pendingTurnShownByHistory(
   return messages.some((message) => message.operation_id === clientId);
 }
 
+const NO_STEERS: readonly PendingSteer[] = [];
 const NO_PARENTS: ReadonlyMap<string, string | null> = new Map();
 
 export function useAgentWindowLines({
   messages,
   tasks,
   pendingTurn = null,
+  pendingSteers = NO_STEERS,
   parents = NO_PARENTS,
 }: {
   messages: ChatMessage[];
   tasks: AgentTask[];
   pendingTurn?: PendingAgentWindowTurn | null;
+  pendingSteers?: readonly PendingSteer[];
   /** Retry and Resume links of attempts not among `tasks`. */
   parents?: ReadonlyMap<string, string | null>;
 }) {
-  const transcript = useMemo(
-    () => [
+  const transcript = useMemo(() => {
+    const sending = new Set(pendingSteers.map((steer) => steer.messageId));
+    const shown = sending.size
+      ? messages.filter((message) => !sending.has(message.message_id))
+      : messages;
+    return [
       ...orderTranscriptLines(
         withoutRepeatedTurnPrompts(
           [
-            ...reconcileChatHistoryArtifacts(messages, tasks),
-            ...reconstructTaskTranscript(chatTasksMissingFromHistory(tasks, messages)),
+            ...reconcileChatHistoryArtifacts(shown, tasks),
+            ...reconstructTaskTranscript(chatTasksMissingFromHistory(tasks, shown)),
+            ...pendingSteers.map((steer): TaskTranscriptLine => ({
+              lineId: `message:${steer.messageId}`,
+              role: "human",
+              text: steer.text,
+              taskId: steer.taskId,
+              timestamp: steer.timestamp,
+              trigger: "human",
+              sentComments: steer.sentComments,
+              steerSending: true,
+            })),
           ],
           new Map([
             ...parents,
@@ -79,9 +106,8 @@ export function useAgentWindowLines({
             },
           ]
         : []),
-    ],
-    [messages, parents, pendingTurn, tasks],
-  );
+    ];
+  }, [messages, parents, pendingSteers, pendingTurn, tasks]);
   const statusTasks = useMemo(() => chatStatusTasks(tasks, messages), [tasks, messages]);
   const compactionByLine = useMemo(
     () => compactionAnchors(transcript, statusTasks),

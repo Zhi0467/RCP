@@ -32,6 +32,7 @@ from rcp.service import (
     ProjectService,
     RunRequest,
     SteeringReceipt,
+    _chat_message_from_record,
     _fold_chat_receipts,
     _StoredChatRecord,
     canonical_space_chat_path,
@@ -102,26 +103,6 @@ def _receipt(attempt: int, turn_id: str, status: str, reason: str | None) -> Ste
             status
         ],
         reason=reason,
-    )
-
-
-def _message(record: _StoredChatRecord) -> ChatMessage:
-    return ChatMessage(
-        message_id=record.uuid,
-        operation_id=record.operation_id,
-        question_id=record.question_id,
-        role=record.role,
-        text=record.text,
-        timestamp=record.timestamp,
-        native_session_id=record.native_session_id,
-        provider=record.provider,
-        model=record.model,
-        reasoning=record.reasoning,
-        execution_machine=record.execution_machine,
-        mode=record.mode,
-        trigger=record.trigger,
-        source=record.source,
-        steering=record.steering,
     )
 
 
@@ -371,7 +352,7 @@ def finish_chat_steer(
     """Wait without project/canonical locks; a disconnect never triggers a resend."""
     stored, future = delivery
     if future is None:
-        return _message(stored)
+        return _chat_message_from_record(stored)
     assert stored.steering is not None
     try:
         result = future.result(timeout=PROVIDER_STEER_ACK_TIMEOUT_SECONDS)
@@ -396,7 +377,7 @@ def finish_chat_steer(
             load_stored_request(RunRequest, record.request, operation_id=record.operation_id),
         )
         _append_steering_records(service, path, [stored.model_dump(mode="json", by_alias=True)])
-    message = _message(stored)
+    message = _chat_message_from_record(stored)
     # The final receipt replaces the queued one other members may already show.
     background.bump_steer_revision(record.operation_id)
     return message

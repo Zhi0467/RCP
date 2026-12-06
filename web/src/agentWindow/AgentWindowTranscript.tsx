@@ -252,7 +252,8 @@ export function AgentWindowTranscript({
         const line = entry.line;
         const messageId = line.lineId;
         const task = taskById.get(line.taskId);
-        const activeLineTask = task && !line.steering && isActiveTask(task) ? task : null;
+        const activeLineTask =
+          task && !line.steering && !line.steerSending && isActiveTask(task) ? task : null;
         // Only the newest turn's error row carries Retry; the header shows no second one.
         const retryLineTask =
           line.role === "error" &&
@@ -399,10 +400,10 @@ export function AgentWindowTranscript({
                         {expanded ? "See less" : "See more"}
                       </button>
                     )}
-                    {line.steering && (
+                    {line.steering?.reason && (
                       <div className="chat-steering-receipt" role="status">
                         <strong>{line.steering.label}</strong>
-                        {line.steering.reason && <span>{line.steering.reason}</span>}
+                        <span>{line.steering.reason}</span>
                       </div>
                     )}
                     <SentAttachments

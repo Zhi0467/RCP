@@ -3187,7 +3187,7 @@ export interface ChatArtifactQuote {
 /** A comment send as the member wrote it: their message and each thread's quote and words. */
 export interface ChatSentComments {
   message: string;
-  quotes: ChatArtifactQuote[];
+  quotes: readonly Pick<ChatArtifactQuote, "quote" | "comment">[];
 }
 
 export interface ChatArtifactComments {
