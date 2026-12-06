@@ -271,9 +271,11 @@ session before the message. Codex app-server sends `thread/compact/start`, which
 runs as its own provider turn, and starts the message's turn when that turn
 completes. Claude stream-json and Antigravity write `/compact` as the first
 stream-json input and write the message when its result arrives; Claude's
-result names the input and says `local_command: "compact"`. Antigravity reports
-no compaction event, so its runtime reports a manual compaction itself, and its
-compaction `checkpoint` step counts as usage. The compaction input starts the
+result names the input and says `local_command: "compact"`. Antigravity marks
+every compaction, automatic or `/compact`, with a completed `checkpoint` step,
+read as a compaction whose before count is that step's input; during compact-first
+it is the manual one, and the runtime marks one itself only if no checkpoint came
+(agy 1.5.18). The compaction input starts the
 turn, so the launch never falls back to another runtime. A runtime that cannot
 compact (Codex exec, OpenCode) fails the turn instead. A failed compaction ends
 the turn with `Compaction failed: … Your message was not sent.` and the message

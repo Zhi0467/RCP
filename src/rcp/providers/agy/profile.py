@@ -193,6 +193,7 @@ class _AgyStreamTurn(ProviderTurn):
         self.ready = False
         self.completed = False
         self.compacting = request.compact_first
+        self.compaction_reported = False
         self._held_text: tuple[object, str] | None = None
 
     def initial_input(self) -> bytes:
@@ -230,6 +231,18 @@ class _AgyStreamTurn(ProviderTurn):
         except ValueError:
             return ProviderRuntimeStep(events=(ProviderStreamEvent(event="raw", text=line),))
         event = self.profile.decode_event(value, line)
+        if self.compacting and event.status and event.status.compaction:
+            self.compaction_reported = True
+            event = replace(
+                event,
+                status=event.status.model_copy(
+                    update={
+                        "compaction": event.status.compaction.model_copy(
+                            update={"trigger": "manual"}
+                        )
+                    }
+                ),
+            )
         if isinstance(value, dict):
             released = self._hold_text(value)
             if released:
@@ -268,6 +281,8 @@ class _AgyStreamTurn(ProviderTurn):
                 explicit_terminal=True,
                 stop_process=True,
             )
+        if self.compaction_reported:
+            return ProviderRuntimeStep(outgoing=(self._input(self.prompt),))
         compacted = AgentStatusDelta(compaction=AgentCompaction(trigger="manual"))
         return ProviderRuntimeStep(
             outgoing=(self._input(self.prompt),),
@@ -565,14 +580,17 @@ class AgyProfile(ProviderProfile):
             return ProviderStreamEvent(event="raw", text=raw)
         if kind == "step_update" and step.get("step_type") in {"agent_response", "checkpoint"}:
             usage = self.decode_usage(value, raw)
-            return ProviderStreamEvent(
-                event="raw",
-                text=raw,
-                usage=usage,
-                status=AgentStatusDelta(context_tokens=usage.processed_input_tokens)
-                if usage and step.get("step_type") == "agent_response"
-                else None,
-            )
+            if usage is None:
+                status = None
+            elif step.get("step_type") == "agent_response":
+                status = AgentStatusDelta(context_tokens=usage.processed_input_tokens)
+            else:
+                status = AgentStatusDelta(
+                    compaction=AgentCompaction(
+                        trigger="auto", before_tokens=usage.processed_input_tokens
+                    )
+                )
+            return ProviderStreamEvent(event="raw", text=raw, usage=usage, status=status)
         return ProviderStreamEvent(event="raw", text=raw)
 
     def decode_usage(self, value: dict[str, object], raw: str) -> ProviderUsage | None:

@@ -55,18 +55,28 @@ def test_recorded_decoder_and_usage():
             assert AGY.decode_usage(record, json.dumps(record)) is None
 
 
-def test_compaction_checkpoint_counts_as_usage_without_resetting_context():
+def test_compaction_checkpoint_marks_an_auto_compaction_without_resetting_context():
     record = {
         "event": "step_update",
         "step_update": {
             "step_type": "checkpoint",
             "state": "DONE",
-            "usage": {"input_tokens": 90000, "output_tokens": 2000, "total_tokens": 92000},
+            "usage": {
+                "input_tokens": 14000,
+                "cache_read_tokens": 23000,
+                "output_tokens": 1000,
+                "total_tokens": 15000,
+            },
         },
     }
     event = AGY.decode_event(record, json.dumps(record))
-    assert event.usage is not None and event.usage.processed_input_tokens == 90000
-    assert event.status is None
+    assert event.usage is not None and event.usage.processed_input_tokens == 37000
+    assert event.status is not None and event.status.context_tokens is None
+    assert event.status.compaction is not None
+    assert (event.status.compaction.trigger, event.status.compaction.before_tokens) == (
+        "auto",
+        37000,
+    )
 
 
 @pytest.mark.parametrize("fixture", ["denied_resume.jsonl", "bad_model.jsonl"])
