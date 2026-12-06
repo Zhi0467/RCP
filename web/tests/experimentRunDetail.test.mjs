@@ -1298,8 +1298,6 @@ test("detail separates watcher provenance from semantic meaning and execution bi
   assert.match(html, /decision\/resources/);
 
   assert.match(html, /decision\/data moved to v2/);
-
-  assert.match(html, /episode-1[^<]*3 \/ 3/);
 });
 
 test("stopped watcher history is collapsed separately from current watchers", () => {

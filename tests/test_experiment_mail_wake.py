@@ -7,6 +7,8 @@ from concurrent.futures import Future
 from pathlib import Path
 from typing import Any, cast
 
+import pytest
+
 from rcp.agents.launcher import AgentProcessControl
 from rcp.background import BackgroundAgentTasks
 from rcp.core.transition_models import GraphTargetRef
@@ -97,7 +99,7 @@ def test_idle_episode_wakes_once_and_the_wake_claims_the_mail(tmp_path, monkeypa
     cause = store.agent_task_continuation_cause(wake)
     assert cause == "watcher_wake"
     assert experiment_loop_phase(RunRequest.model_validate(task.request), cause) == "mail_wake"
-    assert _used(store, episode_id) == 2
+    assert _used(store, episode_id) == 1
     assert [
         item.message_id for item in store.claim_episode_mail("episode", episode_id, [wake])
     ] == [message_id]
@@ -271,7 +273,7 @@ def test_a_sender_can_queue_mail_without_waking(tmp_path, monkeypatch):
     queued = send(wake=False)
     assert not queued.woke and launches == [] and _used(store, episode_id) == 1
     woken = send(wake=True)
-    assert woken.woke and len(launches) == 1 and _used(store, episode_id) == 2
+    assert woken.woke and len(launches) == 1 and _used(store, episode_id) == 1
 
 
 def test_a_mention_refused_by_cooldown_is_retried_later(tmp_path, monkeypatch):
@@ -334,4 +336,108 @@ def test_a_mention_of_an_ended_experiments_chat_wakes_the_chat(tmp_path, monkeyp
     wake_bulletin_mentions(tasks, "project", post)
 
     assert admitted == [("project", "episode-chat", "bulletin_mention", [post])]
+    assert _used(store, episode_id) == 1
+
+
+def _settle_wake(store: AppStore, operation_id: str, invocation: int) -> None:
+    task = store.agent_task(operation_id)
+    assert task is not None and task.stage_root is not None
+    store.commit_experiment_episode_turn(
+        episode_id=task.episode_id,
+        project_id="project",
+        control_node_id="exp-one",
+        provider="codex",
+        machine_id=BACKEND_MACHINE_ID,
+        native_session_id="native-session",
+        stage_machine_id=BACKEND_MACHINE_ID,
+        stage_root=task.stage_root,
+        chat_id="episode-chat",
+        operation_id=operation_id,
+        invocation=invocation,
+        graph_result="no graph change",
+        watcher_ids=[],
+        context_baseline={},
+    )
+    store.complete_agent_task(operation_id, applied_revision=None, result={})
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE graph_runs SET created_at='2000-01-01T00:00:00+00:00' WHERE operation_id=?",
+            (operation_id,),
+        )
+
+
+def _runtime(store: AppStore):
+    return store.experiment_loop_runtime("project", "exp-one", graph_target=GraphTargetRef())
+
+
+def test_free_wakes_take_turn_numbers_and_a_watcher_wake_spends_the_budget(tmp_path, monkeypatch):
+    from .test_experiment_episode_storage import _task, _watcher
+
+    store, episode_id = _idle_episode(tmp_path, ceiling=2)
+    launches: list[str] = []
+    tasks = _tasks(monkeypatch, store, launches)
+
+    for number in (2, 3):
+        _mail(store, episode_id, f"Note {number}.")
+        assert wake_experiment_for_mail(tasks, episode_id, cause="mail") == "now"
+        woken = store.agent_task(launches[-1])
+        assert woken is not None
+        assert woken.request["control_invocation"] == number
+        assert woken.request["charge_turn"] is False
+        assert _used(store, episode_id) == 1
+        _settle_wake(store, launches[-1], number)
+    assert _runtime(store).last_invocation == 3
+    assert [item.invocation_number for item in store.episode_invocations(episode_id)] == [1, 2, 3]
+
+    store.arm_watcher(_watcher(store, "evaluation-done"))
+    wake = _task(
+        store,
+        "watcher-wake",
+        episode_id,
+        invocation=4,
+        ceiling=2,
+        trigger="watcher",
+        watcher_ids=["evaluation-done"],
+        session_id="native-session",
+        stage_root=str(tmp_path / "stage"),
+    ).model_copy(update={"stage_machine_id": BACKEND_MACHINE_ID})
+    assert store.create_experiment_watcher_invocation(wake, ["evaluation-done"]) is not None
+    assert _used(store, episode_id) == 2
+    runtime = _runtime(store)
+    assert (runtime.last_invocation, runtime.invocations_used) == (4, 2)
+
+
+def test_a_recovered_free_wake_stays_free(tmp_path, monkeypatch):
+    store, episode_id = _idle_episode(tmp_path, ceiling=2)
+    launches: list[str] = []
+    tasks = _tasks(monkeypatch, store, launches)
+    _mail(store, episode_id)
+    assert wake_experiment_for_mail(tasks, episode_id, cause="mail") == "now"
+    [wake] = launches
+    store.fail_agent_task(wake, "provider failed")
+    failed = store.agent_task(wake)
+    assert failed is not None
+    now = store.now()
+    recovery = failed.model_copy(
+        update={
+            "operation_id": "free-retry",
+            "parent_operation_id": wake,
+            "attempt": 2,
+            "status": "queued",
+            "created_at": now,
+            "updated_at": now,
+            "error": None,
+        }
+    )
+
+    flipped = recovery.model_copy(
+        update={"operation_id": "paid-retry", "request": {**recovery.request, "charge_turn": True}}
+    )
+    with pytest.raises(ValueError, match="control binding"):
+        store.create_experiment_recovery_task(flipped)
+
+    stored = store.create_experiment_recovery_task(recovery)
+
+    assert stored.request["charge_turn"] is False
+    assert stored.request["control_invocation"] == 2
     assert _used(store, episode_id) == 1

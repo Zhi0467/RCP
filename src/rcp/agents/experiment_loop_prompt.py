@@ -34,7 +34,7 @@ from rcp.loop_status import LoopOverlap
 
 # Bumped by hand whenever the Experiment-loop policy prose in this module changes, so a live
 # session re-opens its master contract once instead of keeping the old policy.
-EXPERIMENT_LOOP_POLICY_VERSION = "experiment-loop-v34"
+EXPERIMENT_LOOP_POLICY_VERSION = "experiment-loop-v35"
 
 
 def experiment_loop_read_context(context: ChatContext, loops: LoopOverlap) -> str:
@@ -242,10 +242,11 @@ Context protocol:
   is as given here.
 - Read loop control first. `phase` names what started this turn: a human, a watcher, new mail,
   or an open Bulletin mention.
-  `invocation`, `invocation_ceiling`, and `remaining_invocations` are the operational budget; they
-  do not count or limit semantic attempts. `human_reauthorization` means a human started this
-  new episode at invocation 1 as a continuation of the same session with more turns after the
-  previous episode ended.
+  `invocation` numbers this turn in the episode. `invocations_used`, `invocation_ceiling`, and
+  `remaining_invocations` are the operational budget; they do not count or limit semantic attempts.
+  A mail, mention, or answer turn has `turn_charged` false and spends no budget.
+  `human_reauthorization` means a human started this new episode at invocation 1 as a
+  continuation of the same session with more turns after the previous episode ended.
   Completion criteria are advisory interpretation aids.
 - Read the focused Experiment's full current record in `graph.json`, including all attempts. Find
   every edge whose source or target is the Experiment, then read each one-hop node's full record.
@@ -399,7 +400,7 @@ Each turn lists other-target live loops for this node.
 def experiment_loop_wake_message(
     *,
     focused_experiment_id: str,
-    invocation: int,
+    invocations_used: int,
     invocation_ceiling: int,
     previous_graph_result: str,
     previous_watcher_names: list[str],
@@ -425,8 +426,8 @@ def experiment_loop_wake_message(
     previous_watchers_or_none = ", ".join(previous_watcher_names) or "none"
     delivered = ", ".join(delivered_watcher_names)
     return [
-        f"""The watched work for Experiment `{focused_experiment_id}` is ready for another look: this is
-turn {invocation} of {invocation_ceiling} of the same bounded loop. Read the new loop control and watcher state first.
+        f"""The watched work for Experiment `{focused_experiment_id}` is ready for another look: this turn
+brings the same bounded loop to {invocations_used} of {invocation_ceiling} turns. Read the new loop control and watcher state first.
 
 RCP accepted the previous turn's handoff:
 - graph update: {previous_graph_result}
@@ -438,7 +439,7 @@ This turn was triggered by: {delivered}"""
 def experiment_loop_mail_wake_message(
     *,
     focused_experiment_id: str,
-    invocation: int,
+    invocations_used: int,
     invocation_ceiling: int,
     cause: Literal["episode_mail", "bulletin_mention"],
 ) -> list[str]:
@@ -450,8 +451,8 @@ def experiment_loop_mail_wake_message(
         else "You have open Bulletin mentions."
     )
     return [
-        f"""{news} This is turn {invocation} of {invocation_ceiling} of the same bounded loop for
-Experiment `{focused_experiment_id}`. Read the new loop control first."""
+        f"""{news} This turn of the same bounded loop for Experiment `{focused_experiment_id}` spends
+no budget; {invocations_used} of {invocation_ceiling} turns are used. Read the new loop control first."""
     ]
 
 

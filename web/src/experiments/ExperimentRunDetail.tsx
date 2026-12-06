@@ -388,11 +388,8 @@ export function ExperimentRunDetail({
       <p className="experiment-run-meta">
         {control && (
           <span>
-            <span className="eyebrow">Invocation</span>
-            {operational?.current_invocation ??
-              taskInvocation(currentTask) ??
-              control.invocations_used}{" "}
-            / {control.invocation_ceiling}
+            <span className="eyebrow">Turns</span>
+            {control.invocations_used} / {control.invocation_ceiling}
           </span>
         )}
         {control?.episode_id && (
@@ -929,8 +926,7 @@ function watcherGroupSummary(group: ExperimentWatcherGroup): string {
 function watcherProvenance(watcher: WatcherRecord): string {
   const episode = watcher.continuation.control_episode_id ?? "—";
   const invocation = watcher.continuation.control_invocation ?? "—";
-  const ceiling = watcher.continuation.control_invocation_ceiling;
-  return `episode ${episode} · invocation ${invocation}${ceiling ? ` / ${ceiling}` : ""}`;
+  return `episode ${episode} · turn ${invocation}`;
 }
 
 function watcherStopDisposition(watcher: WatcherRecord): string {
@@ -941,11 +937,6 @@ function watcherStopDisposition(watcher: WatcherRecord): string {
 
 function capitalize(value: string): string {
   return `${value[0].toUpperCase()}${value.slice(1)}`;
-}
-
-function taskInvocation(task: ExperimentRun["currentTask"]): number | null {
-  const value = task?.request.control_invocation;
-  return typeof value === "number" && Number.isInteger(value) ? value : null;
 }
 
 function formatMoment(value: string | null | undefined): string {

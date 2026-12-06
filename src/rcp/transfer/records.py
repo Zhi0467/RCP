@@ -483,6 +483,7 @@ class TransferRunRequestHistory(_StrictTransferRecord):
     control_episode_id: str | None = None
     control_invocation: int | None = Field(default=None, ge=1)
     control_invocation_ceiling: int | None = Field(default=None, ge=1)
+    charge_turn: bool = Field(default=True, exclude_if=lambda value: value)
     control_decision_bundle: tuple[TransferJsonDocument, ...] = ()
     control_completion_criteria: tuple[str, ...] = ()
     episode_id: str | None = None
@@ -668,6 +669,7 @@ def capture_task_request_history(
         control_episode_id=_optional_string(request.get("control_episode_id")),
         control_invocation=request.get("control_invocation"),
         control_invocation_ceiling=request.get("control_invocation_ceiling"),
+        charge_turn=request.get("charge_turn") is not False,
         control_decision_bundle=tuple(
             TransferJsonDocument.capture(item) for item in decision_bundle
         ),
@@ -1173,7 +1175,11 @@ class TransferEpisodeRecord(_StrictTransferRecord):
             raise ValueError("main-target episode history cannot carry a branch base head")
         if self.graph_target.kind == "branch" and self.graph_base_head is None:
             raise ValueError("branch episode history requires its immutable parent head")
-        if len(self.invocations) != self.invocations_used:
+        if (
+            len(self.invocations) < self.invocations_used
+            if self.mode == "experiment_loop"
+            else len(self.invocations) != self.invocations_used
+        ):
             raise ValueError("episode invocation history does not match its used count")
         if len(self.report_attempts) != self.report_attempts_used:
             raise ValueError("episode report attempts do not match their used count")
@@ -1343,10 +1349,16 @@ class TransferRecordBundle(_StrictTransferRecord):
             require(watcher.origin_operation_id, task_ids, "watcher origin task")
             require(watcher.episode_id, episode_ids, "watcher episode")
             require(watcher.stop_operation_id, task_ids, "watcher stop task")
+        tasks_by_id = {task.operation_id: task for task in self.tasks}
         for episode in self.episodes:
             require(episode.root_operation_id, task_ids, "episode root task")
             for invocation in episode.invocations:
                 require(invocation.operation_id, task_ids, "episode invocation task")
+            if episode.mode == "experiment_loop" and episode.invocations_used != sum(
+                getattr(tasks_by_id[invocation.operation_id].request, "charge_turn", True)
+                for invocation in episode.invocations
+            ):
+                raise ValueError("Experiment history charged turns do not match its used count")
             for attempt in episode.report_attempts:
                 require(attempt.allocation_operation_id, task_ids, "report allocation task")
             if episode.wrapup is not None:

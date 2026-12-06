@@ -1134,6 +1134,7 @@ class RunRequest(BaseModel):
     control_episode_id: str | None = None
     control_invocation: int | None = Field(default=None, ge=1)
     control_invocation_ceiling: int | None = Field(default=None, ge=1)
+    charge_turn: bool = Field(default=True, exclude_if=lambda value: value)
     control_decision_bundle: list[ExperimentDecisionPin] = Field(default_factory=list)
     control_completion_criteria: list[str] = Field(default_factory=list)
     control_overridden_blocker_ids: list[str] = Field(

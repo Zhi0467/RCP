@@ -205,3 +205,48 @@ def test_running_parent_child_experiment_watcher_claims_once(tmp_path):
     assert store.agent_task(claimed[0]).native_session_id == child.native_session_id
     assert store.auto_research_experiment_allowance(parent.episode_id).used == before + 1
     assert store.episode_budget_meter(child.episode_id).invocations_used == 2
+
+
+def _free_child_wake(store, child):
+    now = store.now()
+    return child.model_copy(
+        update={
+            "operation_id": str(uuid.uuid4()),
+            "stage_machine_id": None,
+            "created_at": now,
+            "updated_at": now,
+            "request": {
+                **child.request,
+                "trigger": "watcher",
+                "watcher_ids": [],
+                "control_invocation": 2,
+                "charge_turn": False,
+                "chat_wake": {"kind": "episode_mail", "item_ids": [], "chains": []},
+            },
+        }
+    )
+
+
+def test_free_child_wake_spends_no_allowance_and_parent_stop_refuses_it(tmp_path):
+    store, parent, _root, child, _watcher, _claimed, _deliver = _waiting_child(tmp_path)
+    allowance = store.auto_research_experiment_allowance(parent.episode_id)
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE episodes SET stop_requested_at=? WHERE episode_id=?",
+            (store.now(), parent.episode_id),
+        )
+    refused = _free_child_wake(store, child)
+
+    with pytest.raises(EpisodeNotRunning):
+        store.create_experiment_watcher_invocation(refused, [])
+    assert store.agent_task(refused.operation_id) is None
+
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE episodes SET stop_requested_at=NULL WHERE episode_id=?", (parent.episode_id,)
+        )
+    admitted = store.create_experiment_watcher_invocation(_free_child_wake(store, child), [])
+
+    assert admitted is not None
+    assert store.auto_research_experiment_allowance(parent.episode_id) == allowance
+    assert store.episode_budget_meter(child.episode_id).invocations_used == 1
