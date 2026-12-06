@@ -21,6 +21,27 @@ def _timestamp(value: object) -> datetime | None:
         return None
 
 
+class LimitWindow(BaseModel):
+    """One usage window of a provider sign-in, as its profile names it."""
+
+    label: str
+    used: float
+    resets_at: datetime | None = None
+
+
+class LimitReading(BaseModel):
+    """The latest windows a sign-in reported, kept per login."""
+
+    windows: list[LimitWindow]
+    observed_at: str
+
+
+def _fraction(value: object, scale: float) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return min(1.0, max(0.0, value / scale))
+
+
 class LimitEvidence(BaseModel):
     exhausted: bool
     resets_at: datetime | None = None

@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+import json
+from pathlib import Path
 
 import pytest
 
 from rcp.agents import AgentEvent, AgentProcessControl
+from rcp.api.tasks import _agent_task_response
 from rcp.background import AgentTaskExecution, BackgroundAgentTasks
+from rcp.machine_cards import BACKEND_MACHINE_ID, LoginKey
 from rcp.providers import ProviderUsage
 from rcp.runs.shared import _sse as encode_sse
 from rcp.service import RunRequest
@@ -77,3 +81,45 @@ def test_background_keeps_only_latest_rate_snapshot_in_memory(tmp_path):
     asyncio.run(background._consume(task.project_id, task.kind, request, execution))
     assert execution.rate_limit == last
     assert store.agent_task_receipts(task.operation_id) == receipts_before
+
+
+_LIMIT_FIXTURES = Path(__file__).parent / "fixtures" / "provider_usage_limits"
+
+
+@pytest.mark.parametrize(
+    ("provider", "snapshot_of", "used"),
+    [
+        ("codex", lambda value: value["notification"]["params"]["rateLimits"], [1.0]),
+        ("claude", lambda value: value["rate_limit_info"], [0.23, 0.44]),
+        ("agy", lambda value: value["command"]["data"], [0.457, 1.0, 0.017, 0.034]),
+    ],
+)
+def test_rate_snapshot_becomes_the_sign_ins_limit_reading(tmp_path, provider, snapshot_of, used):
+    store = _store(tmp_path)
+    request = RunRequest(provider=provider, model="test-model")
+    task = store.create_agent_task(
+        _task_record(store.now(), operation_id="limits", request=request.model_dump(mode="json"))
+    )
+    login = LoginKey(provider, BACKEND_MACHINE_ID, "")
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE graph_runs SET login_id=?, stage_machine_id=? WHERE operation_id=?",
+            (login.login_id, login.machine_id, task.operation_id),
+        )
+    snapshot = snapshot_of(json.loads((_LIMIT_FIXTURES / f"{provider}.json").read_text()))
+
+    async def stream(*_args):
+        yield encode_sse(AgentEvent(event="rate_limit", rate_limit=snapshot))
+        yield encode_sse(AgentEvent(event="done"))
+
+    background = BackgroundAgentTasks(store, stream)
+    execution = AgentTaskExecution(task.operation_id, store, AgentProcessControl(), login_key=login)
+    asyncio.run(background._consume(task.project_id, task.kind, request, execution))
+
+    record = store.agent_task(task.operation_id)
+    assert record is not None
+    limits = _agent_task_response(store, record, background)["provider_limits"]
+    assert isinstance(limits, dict)
+    assert [window["used"] for window in limits["windows"]] == pytest.approx(used, abs=0.001)
+    assert all(window["label"] and window["resets_at"] for window in limits["windows"])
+    assert store.provider_limit_reading(LoginKey(provider, BACKEND_MACHINE_ID, "other")) is None

@@ -49,7 +49,13 @@ from rcp.providers.claude.remote import (
     is_claude_task_notice,
 )
 from rcp.providers.turn_fence import COMPACT_COMMAND
-from rcp.providers.usage_limits import LimitEvidence, _exhausted_windows, _timestamp
+from rcp.providers.usage_limits import (
+    LimitEvidence,
+    LimitWindow,
+    _exhausted_windows,
+    _fraction,
+    _timestamp,
+)
 
 if TYPE_CHECKING:
     from rcp.agents.invocation_broker import ProviderInvocationGate
@@ -376,6 +382,9 @@ _CLAUDE_TOOLS: dict[AgentCapability, tuple[str, ...]] = {
 }
 
 
+_CLAUDE_WINDOW_LABELS = {"five_hour": "5-hour", "seven_day": "7-day"}
+
+
 class ClaudeProfile(ProviderProfile):
     def limit_evidence(self, snapshot: dict[str, object]) -> LimitEvidence:
         windows = snapshot.get("unifiedWindows")
@@ -391,6 +400,26 @@ class ClaudeProfile(ProviderProfile):
             )
             exhausted_windows.append((exhausted, _timestamp(window.get("resetsAt"))))
         return _exhausted_windows(exhausted_windows)
+
+    def limit_windows(self, snapshot: dict[str, object]) -> list[LimitWindow]:
+        windows = snapshot.get("unifiedWindows")
+        if not isinstance(windows, dict):
+            return []
+        readings: list[LimitWindow] = []
+        for name, window in windows.items():
+            key = str(name)
+            used = _fraction(window.get("utilization"), 1) if isinstance(window, dict) else None
+            if used is None:
+                continue
+            resets = window.get("resetsAt")
+            readings.append(
+                LimitWindow(
+                    label=_CLAUDE_WINDOW_LABELS.get(key, key.replace("_", " ").capitalize()),
+                    used=used,
+                    resets_at=_timestamp(resets) if resets else None,
+                )
+            )
+        return readings
 
     @property
     def authentication(self) -> ProviderAuthentication:

@@ -260,6 +260,40 @@ test("an older failed repeated prompt remains beside a newer durable turn", () =
   );
 });
 
+test("a turn's reply follows the steers sent into it, delivered or still sending", () => {
+  const finished = task({
+    operation_id: "turn",
+    request: { message: "Prompt" },
+    result: { messages: ["Reply"] },
+  });
+  const steer = {
+    message_id: "steer",
+    operation_id: "turn",
+    role: "user",
+    text: "Steered",
+    timestamp: "2026-07-28T00:01:00Z",
+    mode: null,
+    graph_update: null,
+    steering: { attempt: 1, turn_id: "t", status: "delivered", label: "Delivered", reason: null },
+  };
+  const sending = {
+    lineId: "message:sending",
+    role: "human",
+    text: "Sending",
+    taskId: "turn",
+    timestamp: "2026-07-28T00:02:00Z",
+    steerSending: true,
+  };
+  assert.deepEqual(
+    orderTranscriptLines([
+      ...reconstructTaskTranscript([finished]),
+      chatMessageTranscriptLine(steer),
+      sending,
+    ]).map(({ text }) => text),
+    ["Prompt", "Steered", "Sending", "Reply"],
+  );
+});
+
 test("task-only failures are merged into chronological chat history", () => {
   const durable = {
     message_id: "answer",

@@ -873,6 +873,7 @@ def _work_contract_text(
         human_request_path=human_request_path,
         patch_path=turn.patch_inputs.patch_path,
         artifact_path=str(staged.artifact_directory),
+        workspace_path=str(turn.workspace),
         output_schema_path=turn.patch_inputs.schema_path,
         retry_diagnostics_path=retry_diagnostics_path,
         watch_path=turn.patch_inputs.watch_path,

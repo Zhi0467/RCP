@@ -5,6 +5,8 @@ import type {
   AgentTask,
   AgentTaskRequest,
   ChatMessage,
+  ProviderLimitReading,
+  ProviderLimitWindow,
 } from "../core/types";
 import type { TaskTranscriptLine } from "../agents/agentTasks";
 import { retryRefillsComposer, type ConversationAgentStatus } from "./chatWorkspace.ts";
@@ -38,6 +40,7 @@ export type StatusTask = Pick<
   | "runtime_label"
   | "agent_status"
   | "parent_operation_id"
+  | "provider_limits"
 > & { request: Pick<AgentTaskRequest, "provider" | "model" | "session_id"> };
 
 /** The chat's tasks and the turns that fell outside the bounded task list, known
@@ -89,6 +92,7 @@ export interface AgentStatusView {
   subagents: AgentSubagent[];
   runningSubagents: number;
   compactions: ChatCompaction[];
+  limits: ProviderLimitReading | null;
 }
 
 /** The chat's running or queued turn, else its newest turn; a paused turn leads only while newest. */
@@ -176,6 +180,7 @@ export function agentStatusView(tasks: StatusTask[]): AgentStatusView | null {
     subagents: status?.subagents ?? [],
     runningSubagents: runningSubagentCount(status),
     compactions: chatCompactions(tasks),
+    limits: task.provider_limits?.windows.length ? task.provider_limits : null,
   };
 }
 
@@ -222,4 +227,29 @@ export function compactionAnchors(
     else if (own.length) anchors.set(own.at(-1)!.lineId, { placement: "after", compactions });
   }
   return anchors;
+}
+
+/** A window this far used turns the context chip amber. */
+export const NEAR_LIMIT = 0.9;
+
+/** The most-used window past NEAR_LIMIT, or null. */
+export function nearLimitWindow(view: AgentStatusView): ProviderLimitWindow | null {
+  const windows = (view.limits?.windows ?? []).filter((window) => window.used > NEAR_LIMIT);
+  return windows.reduce<ProviderLimitWindow | null>(
+    (most, window) => (most && most.used >= window.used ? most : window),
+    null,
+  );
+}
+
+/** "2:10 PM" within a day, else the weekday. */
+export function formatLimitReset(resetsAt: string, now = Date.now()): string {
+  const at = new Date(resetsAt);
+  return at.getTime() - now < 24 * 60 * 60 * 1000
+    ? at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+    : at.toLocaleDateString([], { weekday: "short" });
+}
+
+export function limitTitle(window: ProviderLimitWindow, now = Date.now()): string {
+  const used = `${window.label} ${Math.round(window.used * 100)}%`;
+  return window.resets_at ? `${used} · resets ${formatLimitReset(window.resets_at, now)}` : used;
 }

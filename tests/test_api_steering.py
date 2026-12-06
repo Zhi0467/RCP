@@ -784,6 +784,7 @@ def test_steer_saved_threads_and_replay(running_chat):
     response = run.client.post(run.url + "/steer", json=body)
     assert response.status_code == 200, response.text
     assert response.json()["steering"]["status"] == "delivered"
+    assert response.json()["sent_comments"]["quotes"][0]["comment"] == "Thread steer payload"
     assert "Thread steer payload" in run.receipts[0][2]
     assert (
         store.get_comment_thread(run.project_id, thread["thread_id"])["sent_operation_id"]

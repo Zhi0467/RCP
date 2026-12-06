@@ -858,6 +858,19 @@ async def _prepare_hidden_read_scope(
         return unhidden_read_scope(machine_id=machine_id)
 
 
+def _runs_fast(request: RunRequest, task: AgentTaskRecord | None) -> bool:
+    """Whether one provider pass runs Fast. An episode turn never does.
+
+    Episode turns spend from their episode, and a branch merge runs the
+    orchestrator profile. A Fast pick stored on their request, from a human, a
+    parent, or the Settings profile, is ignored here, so old records still load.
+    """
+
+    if task is not None and (task.episode_id is not None or task.kind == "branch_merge"):
+        return False
+    return bool(request.fast)
+
+
 async def _stream_agent_events(
     launcher: AgentLauncher,
     request: RunRequest,
@@ -1104,7 +1117,7 @@ async def _stream_agent_events(
             cwd=workspace,
             model=request.model,
             reasoning=request.reasoning,
-            fast=bool(request.fast),
+            fast=_runs_fast(request, task),
             session_id=session_id,
             **fork,
             read_dirs=read_dirs,

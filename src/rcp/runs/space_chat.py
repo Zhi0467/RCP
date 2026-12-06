@@ -823,6 +823,7 @@ def render_space_master(turn: _SpaceTurn, profile: AgentProfile) -> str:
         work_turn_outcome_contract(str(stage / "outcome.json")),
         artifact_contract(
             f"{stage}/turns/<this turn's directory, named in the envelope>/artifacts",
+            workspace_path=str(stage),
             references="space",
         ),
     ]

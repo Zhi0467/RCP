@@ -46,6 +46,10 @@ def test_viewer_thread_send_and_replay(edit_origin, monkeypatch, lost_mark):
     assert selection["kind"] == "whole"
     assert "Please revise" in selection["comment"]
     assert selection["drawn_version"] == artifact.current_version
+    if sent.kind != "artifact_edit":
+        assert [quote["comment"] for quote in sent.request["sent_comments"]["quotes"]] == [
+            "Please revise"
+        ]
     thread = store.get_comment_thread(task.project_id, thread_id)
     assert thread["state"] == ("open" if lost_mark else "resolved")
     monkeypatch.setattr(store, "mark_threads_sent", mark_sent)
@@ -207,6 +211,7 @@ def test_viewer_send_queues_while_the_chat_turn_runs(edit_origin, monkeypatch):
     (selection,) = turn.request["artifact_context"]["selections"]
     assert (selection["kind"], selection["drawn_version"]) == ("whole", artifact.current_version)
     assert "Revise" in selection["comment"]
+    assert [quote["comment"] for quote in turn.request["sent_comments"]["quotes"]] == ["Revise"]
     assert _state(store, task, thread_id) == ("resolved", turn.operation_id)
 
 

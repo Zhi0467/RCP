@@ -78,7 +78,7 @@ from rcp.runs.paper_turns import (
     is_paper_turn,
     paper_turn_waits,
 )
-from rcp.runs.provider_limits import record_provider_limit_decision
+from rcp.runs.provider_limits import record_limit_reading, record_provider_limit_decision
 from rcp.runs.provider_login import (
     AdmissionRefused,
     MachineDependenciesMissing,
@@ -3491,6 +3491,7 @@ class BackgroundAgentTasks:
                     )
                 if event.event == "rate_limit":
                     execution.rate_limit = event.rate_limit
+                    record_limit_reading(self.store, execution.login_key, event.rate_limit)
                     continue
                 if event.event == "remote_result_pending":
                     awaiting_remote_result = (

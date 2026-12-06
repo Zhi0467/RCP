@@ -114,11 +114,23 @@ def test_agy_reports_the_compaction_and_answers_only_the_prompt(tmp_path: Path) 
     turn.receive_line(json.dumps({"event": "init", "conversation_id": "resumed-session"}))
     assert not turn.steering_state().can_steer
 
+    checkpoint = {
+        "event": "step_update",
+        "step_update": {
+            "step_type": "checkpoint",
+            "state": "DONE",
+            "usage": {"input_tokens": 2614, "cache_read_tokens": 10808, "output_tokens": 1335},
+        },
+    }
+    marked = turn.receive_line(json.dumps(checkpoint))
+    fence.output(checkpoint)
     step = turn.receive_line(json.dumps(_agy_result()))
     fence.output(_agy_result())
     assert not step.complete and not fence.terminal
-    (status,) = _status(step)
-    assert status.compaction is not None and status.compaction.trigger == "manual"
+    assert _status(step) == []
+    (status,) = _status(marked)
+    assert status.compaction is not None
+    assert (status.compaction.trigger, status.compaction.before_tokens) == ("manual", 13422)
     (prompt,) = [json.loads(item) for item in step.outgoing]
     assert prompt["message"]["content"] == "What word did I ask you to remember?"
     assert turn.steering_state().can_steer

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from rcp.agents.provider_accounts import LoginRefusal, ProviderAccounts
 from rcp.api.dependencies import require_registered_project
@@ -102,7 +102,14 @@ class StartEpisodeBody(BaseModel):
     provider: ProviderId | None = None
     model: str | None = None
     reasoning: str | None = None
-    fast: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def ignore_fast(cls, value: object) -> object:
+        """An episode never runs Fast; an older client's `fast` is dropped, not refused."""
+        if isinstance(value, dict) and "fast" in value:
+            return {key: item for key, item in value.items() if key != "fast"}
+        return value
 
     @field_validator("starting_instruction", mode="before")
     @classmethod

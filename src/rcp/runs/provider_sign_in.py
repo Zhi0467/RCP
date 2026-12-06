@@ -29,6 +29,7 @@ from rcp.limits import (
 from rcp.machine_cards import LoginKey, card, host_of
 from rcp.provider_auth import DeviceLogin
 from rcp.providers import profile_for
+from rcp.runs.provider_limits import record_limit_reading
 from rcp.runs.provider_login import delete_removed_credential, reconcile_login_removals
 from rcp.storage import AppStore
 from rcp.storage.models import MACHINE_LOGIN_ID, ProviderLoginStateRecord
@@ -328,6 +329,13 @@ class ProviderSignInRunner:
             )
             raise ProviderLoginRefused(detail)
         self.require_login(login, member_id=member_id)
+        if profile.login_probe_reads_limits and profile.limit_probe is not None:
+            try:
+                snapshot = profile.limit_probe(binary).parser(result.stdout)
+            except ValueError:
+                _LOGGER.warning("A verified sign-in's usage output could not be read.")
+            else:
+                record_limit_reading(self.store, login, snapshot)
         auth.verified(self.credentials, login.machine_id, login.login_id, now=self.store.now())
         try:
             state = self.store.mark_provider_login_verified(

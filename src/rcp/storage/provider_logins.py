@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from rcp.limits import PROVIDER_LOGIN_DETAIL_MAX_CHARS, PROVIDER_LOGIN_LIMIT_HINT_SECONDS
 from rcp.machine_cards import LoginKey
+from rcp.providers.usage_limits import LimitReading, LimitWindow
 from rcp.storage.mixin_base import StoreMixinBase
 from rcp.storage.models import (
     MACHINE_LOGIN_ID,
@@ -92,6 +93,14 @@ def migrate_per_member_provider_logins(connection: sqlite3.Connection) -> None:
 
 
 class ProviderLoginStoreMixin(StoreMixinBase):
+    limit_readings: dict[LoginKey, LimitReading]
+
+    def record_provider_limit_reading(self, key: LoginKey, windows: list[LimitWindow]) -> None:
+        self.limit_readings[key] = LimitReading(windows=windows, observed_at=self.now())
+
+    def provider_limit_reading(self, key: LoginKey) -> LimitReading | None:
+        return self.limit_readings.get(key)
+
     @contextmanager
     def _login_connection(
         self, connection: sqlite3.Connection | None

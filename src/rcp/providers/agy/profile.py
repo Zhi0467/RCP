@@ -39,7 +39,13 @@ from rcp.providers.base import (
 )
 from rcp.providers.browser_grant import BrowserGrant
 from rcp.providers.turn_fence import COMPACT_COMMAND
-from rcp.providers.usage_limits import LimitEvidence, _exhausted_windows, _iso_timestamp
+from rcp.providers.usage_limits import (
+    LimitEvidence,
+    LimitWindow,
+    _exhausted_windows,
+    _fraction,
+    _iso_timestamp,
+)
 
 if TYPE_CHECKING:
     from rcp.agents.invocation_broker import ProviderInvocationGate
@@ -193,6 +199,7 @@ class _AgyStreamTurn(ProviderTurn):
         self.ready = False
         self.completed = False
         self.compacting = request.compact_first
+        self.compaction_reported = False
         self._held_text: tuple[object, str] | None = None
 
     def initial_input(self) -> bytes:
@@ -230,6 +237,18 @@ class _AgyStreamTurn(ProviderTurn):
         except ValueError:
             return ProviderRuntimeStep(events=(ProviderStreamEvent(event="raw", text=line),))
         event = self.profile.decode_event(value, line)
+        if self.compacting and event.status and event.status.compaction:
+            self.compaction_reported = True
+            event = replace(
+                event,
+                status=event.status.model_copy(
+                    update={
+                        "compaction": event.status.compaction.model_copy(
+                            update={"trigger": "manual"}
+                        )
+                    }
+                ),
+            )
         if isinstance(value, dict):
             released = self._hold_text(value)
             if released:
@@ -268,6 +287,8 @@ class _AgyStreamTurn(ProviderTurn):
                 explicit_terminal=True,
                 stop_process=True,
             )
+        if self.compaction_reported:
+            return ProviderRuntimeStep(outgoing=(self._input(self.prompt),))
         compacted = AgentStatusDelta(compaction=AgentCompaction(trigger="manual"))
         return ProviderRuntimeStep(
             outgoing=(self._input(self.prompt),),
@@ -311,6 +332,9 @@ class _AgyStreamRuntime(ProviderRuntime):
 
 
 _AUTOCOMPACT_MIN_TOKENS = 30_000
+
+
+_AGY_WINDOW_LABELS = {"5h": "5-hour", "weekly": "Week"}
 
 
 class AgyProfile(ProviderProfile):
@@ -362,6 +386,32 @@ class AgyProfile(ProviderProfile):
                     raise ValueError("Antigravity usage bucket has no remaining_fraction")
                 windows.append((remaining <= 0, _iso_timestamp(bucket.get("reset_time"))))
         return _exhausted_windows(windows)
+
+    def limit_windows(self, snapshot: dict[str, object]) -> list[LimitWindow]:
+        groups = snapshot.get("groups")
+        readings: list[LimitWindow] = []
+        for group in groups if isinstance(groups, list) else []:
+            buckets = group.get("buckets") if isinstance(group, dict) else None
+            for bucket in buckets if isinstance(buckets, list) else []:
+                remaining = (
+                    _fraction(bucket.get("remaining_fraction"), 1)
+                    if isinstance(bucket, dict)
+                    else None
+                )
+                if remaining is None:
+                    continue
+                window = str(bucket.get("window") or bucket.get("name") or "")
+                readings.append(
+                    LimitWindow(
+                        label=f"{group.get('name') or 'Usage'} · "
+                        f"{_AGY_WINDOW_LABELS.get(window, window)}",
+                        used=1 - remaining,
+                        resets_at=_iso_timestamp(bucket.get("reset_time")),
+                    )
+                )
+        return readings
+
+    login_probe_reads_limits = True
 
     @property
     def authentication(self) -> AgyAuthentication:
@@ -565,14 +615,17 @@ class AgyProfile(ProviderProfile):
             return ProviderStreamEvent(event="raw", text=raw)
         if kind == "step_update" and step.get("step_type") in {"agent_response", "checkpoint"}:
             usage = self.decode_usage(value, raw)
-            return ProviderStreamEvent(
-                event="raw",
-                text=raw,
-                usage=usage,
-                status=AgentStatusDelta(context_tokens=usage.processed_input_tokens)
-                if usage and step.get("step_type") == "agent_response"
-                else None,
-            )
+            if usage is None:
+                status = None
+            elif step.get("step_type") == "agent_response":
+                status = AgentStatusDelta(context_tokens=usage.processed_input_tokens)
+            else:
+                status = AgentStatusDelta(
+                    compaction=AgentCompaction(
+                        trigger="auto", before_tokens=usage.processed_input_tokens
+                    )
+                )
+            return ProviderStreamEvent(event="raw", text=raw, usage=usage, status=status)
         return ProviderStreamEvent(event="raw", text=raw)
 
     def decode_usage(self, value: dict[str, object], raw: str) -> ProviderUsage | None:

@@ -63,19 +63,20 @@ export function isExperimentLoopRecovery(task: AgentTask): boolean {
 }
 
 /**
- * A turn bound to an episode keeps the machine its watchers and stage live on;
- * a standalone turn may move to a reachable one. Everything else is rebindable
- * on every recovery.
+ * A turn bound to an episode keeps the machine its watchers and stage live on
+ * and never runs Fast; a standalone turn may move to a reachable one and keeps
+ * its own Fast. Everything else is rebindable on every recovery.
  */
 export function taskRetryRequestBody(
   task: AgentTask,
   config: AgentRunConfig,
-): AgentRunConfig | Omit<AgentRunConfig, "run_on"> {
+): AgentRunConfig | Omit<AgentRunConfig, "run_on" | "fast"> {
   const rebound = {
     provider: config.provider,
     model: config.model,
     reasoning: config.reasoning,
-    fast: config.fast,
   };
-  return task.episode_id ? rebound : { ...rebound, run_on: config.run_on };
+  return task.episode_id
+    ? rebound
+    : { ...rebound, fast: task.request.fast ?? false, run_on: config.run_on };
 }

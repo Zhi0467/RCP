@@ -1,5 +1,20 @@
 import { File, SquareDashed } from "lucide-react";
+import type { DockedThread } from "../comments/react/CommentDock";
 import type { ChatArtifactComments, ChatSentComments } from "../core/types";
+
+/** The send the composer makes at Enter, shown before the backend admits it. */
+export function sentCommentsAtSend(
+  message: string,
+  threads: readonly DockedThread[],
+): ChatSentComments {
+  return {
+    message,
+    quotes: threads.map((thread) => ({
+      quote: thread.quote.split(/\s+/).filter(Boolean).join(" "),
+      comment: thread.text,
+    })),
+  };
+}
 
 /** The free text before the numbered comments, or null when the message is not their composition. */
 export function artifactCommentLead(text: string, comments: ChatArtifactComments): string | null {

@@ -140,9 +140,16 @@ def reference_contract(scope: ReferenceScope) -> str:
     )
 
 
+def workspace_scratch_path(workspace_path: str) -> str:
+    """Where a turn keeps logs, test output, and scratch: its workspace, outside every turn folder."""
+
+    return f"{workspace_path}/scratch"
+
+
 def artifact_contract(
     artifact_path: str,
     *,
+    workspace_path: str,
     allow_episode: bool = False,
     references: ReferenceScope = "project",
 ) -> str:
@@ -155,6 +162,7 @@ def artifact_contract(
 - Cite a file with an ordinary Markdown link to its absolute path on its host; add a `:line` suffix only for a repository file. Only an authorized repository file, a saved artifact, or an artifact in a turn folder of this session's workspace resolves in RCP.
 {reference_contract(references)}
 - Artifacts are optional; an empty directory is normal. RCP discovers direct regular files in `{artifact_path}`, at most {CHAT_ARTIFACT_MAX_COUNT} files, {CHAT_ARTIFACT_MAX_FILE_BYTES} bytes per file and {CHAT_ARTIFACT_MAX_TOTAL_BYTES} bytes total. Do not use nested directories or symlinks.
+- Every file left in the artifact directory is shown to the member as a deliverable. Write logs, test output, JSON dumps, and other scratch to `{workspace_scratch_path(workspace_path)}` instead.
 - Viewable media types: {viewable}. PDFs open separately; other types are download-only. Artifact cards offer Download and Keep.
 - Artifacts from earlier turns of this session stay in their own turn folders under the workspace's `turns` directory. Update an ongoing record note or a requested revision at its original path; changing that tracked file in place makes its next version. Repeating its basename in this turn's directory creates a separate artifact, not a new version. Create a new file only for a distinct deliverable or when the human asks for a separate copy.
 - To rename an HTML artifact, change the `<title>` in its tracked file in place; its next version shows the new name. Never copy or move the file to rename it. A name a member gave it stays.

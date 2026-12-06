@@ -1067,6 +1067,8 @@ def _send_artifact_comments(
                     catalog, project_id, origin.graph_target.branch_id, write=True
                 )
                 turn = artifact_send_chat_turn(store, artifact, context, message)
+                if turn is not None and sent.shown is not None:
+                    turn[1]["sent_comments"] = sent.shown.model_dump(mode="json")
                 chat_id = str(turn[1]["chat_id"]) if turn is not None else ""
                 if turn is not None and (
                     store.agent_thread_queue_for_key(chat_id, key)
