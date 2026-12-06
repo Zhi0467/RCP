@@ -1111,6 +1111,18 @@ def _auto_plan_card(plan, *, chat_id="shared-chat", key="auto", land=True):
     return card
 
 
+@pytest.mark.parametrize("eligible", [True, False])
+def test_an_auto_research_card_opens_with_the_worktree_start_would_choose(
+    plan, monkeypatch, eligible
+):
+    monkeypatch.setattr(
+        "rcp.api.episode_routes.auto_research_code_worktree_eligible",
+        lambda *_args: eligible,
+    )
+    card = _auto_plan_card(plan)
+    assert card["card"]["action"]["code_worktree"] is eligible
+
+
 def _start_auto_card(plan, card, **overrides):
     return plan.client.post(
         f"/api/approval-cards/{card['question_id']}",

@@ -438,6 +438,7 @@ def raise_plan_cards(execution: AgentTaskExecution, catalog: ProjectCatalog) -> 
                     },
                 }
             )
+            action = _with_worktree_default(service, store, action)
             title = "Auto-research"
         else:
             node = experiment_node(state, subject)
@@ -543,6 +544,34 @@ def _card_subject(action: dict[str, object]) -> str | None:
     if action["kind"] == "auto_research":
         return "auto_research"
     return str(action["node_id"]) if action["kind"] == "experiment_start" else None
+
+
+def _with_worktree_default(
+    service: ProjectService, store: AppStore, action: AutoResearchAction
+) -> AutoResearchAction:
+    """A card the agent left the worktree open on opens with what Start would choose."""
+    if action.code_worktree is not None or action.worktree_repository is not None:
+        return action
+    from rcp.api.episode_routes import _resolved_auto_research_start_request
+    from rcp.api.episodes import StartEpisodeBody
+
+    try:
+        resolved = _resolved_auto_research_start_request(
+            service,
+            StartEpisodeBody(
+                mode="auto_research",
+                invocation_ceiling=action.invocation_ceiling,
+                starting_instruction=action.starting_instruction,
+                provider=action.provider,
+                model=action.model,
+                reasoning=action.reasoning,
+            ),
+            store=store,
+            project_id=action.project_id,
+        )
+    except (ValueError, LookupError):
+        return action
+    return action.model_copy(update={"code_worktree": resolved.code_worktree})
 
 
 def _mark_raised(store: AppStore, operation_id: str, kickoff_id: str) -> None:
