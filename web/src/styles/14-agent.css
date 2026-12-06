@@ -1454,6 +1454,7 @@ button.approval-head {
     display: none;
   }
   .space-header .landing-space-settings ~ .landing-identity-menu,
+  .space-header > .feedback-menu,
   .space-header .landing-refresh + .landing-space-settings {
     margin-left: 6px;
   }

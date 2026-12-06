@@ -1,4 +1,5 @@
 import { Archive, ArchiveRestore, LoaderCircle } from "lucide-react";
+import { Avatar } from "../ui/Avatar";
 import { useState } from "react";
 import type { AuthorizedHuman, Episode } from "../core/types";
 
@@ -58,9 +59,7 @@ export function EpisodeAuthor({ author }: { author: AuthorizedHuman | null }) {
   const name = author.display_name;
   return (
     <span className="episode-author" title={`Started by ${name}`}>
-      <span className="landing-identity-avatar episode-author-avatar" aria-hidden="true">
-        {Array.from(name.trim())[0]?.toLocaleUpperCase() ?? "?"}
-      </span>
+      <Avatar className="episode-author-avatar" userId={author.user_id} name={name} />
       <span className="episode-author-name">{name}</span>
     </span>
   );

@@ -670,6 +670,7 @@ export function ProjectLanding({
           identityError={identityError}
           onRequestName={onRequestIdentityName}
           onAddTeamSpace={desktop ? () => setAddTeamOpen(true) : undefined}
+          onOpenSettings={onOpenSpaceSettings}
         />
       </header>
 

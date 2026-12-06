@@ -668,8 +668,6 @@
   pointer-events: auto;
 }
 .episode-author-avatar {
-  background: var(--cobalt);
-  border-radius: 50%;
   font-size: var(--type-xs);
   height: 22px;
   width: 22px;

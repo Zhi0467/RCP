@@ -4700,6 +4700,7 @@ function MemberApp({
             void refreshProviderLogins();
           }}
           viewerUserId={actorIdentity?.user.user_id ?? null}
+          spaceName={actorIdentity?.space_name ?? ""}
           focusSignIns={spaceSettings.signIns}
           onClose={() => setSpaceSettings(null)}
         />
@@ -5052,6 +5053,7 @@ function MemberApp({
         identity={actorIdentity}
         identityError={actorIdentityError}
         onRequestName={requestActorName}
+        onOpenSettings={openSpaceSettings}
       />
     </>
   );

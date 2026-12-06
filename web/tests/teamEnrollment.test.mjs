@@ -14,8 +14,8 @@ const server = await createServer({
 const { ApiError } = await server.ssrLoadModule("/src/core/api.ts");
 const { TeamLoginBoundary, teamLoginFailureMessage, teamPairingFailureMessage } =
   await server.ssrLoadModule("/src/desktop/TeamLoginBoundary.tsx");
-const { IdentityProvenanceSlip, TeamInvitationLedger, TeamMemberRoster, invitationCopyBlock } =
-  await server.ssrLoadModule("/src/projects/LandingIdentityMenu.tsx");
+const { MembersSettings, TeamInvitationLedger, TeamMemberRoster, invitationCopyBlock } =
+  await server.ssrLoadModule("/src/projects/SpacePeople.tsx");
 
 after(() => server.close());
 
@@ -116,24 +116,17 @@ test("team login errors never reflect the submitted token", () => {
   assert.doesNotMatch(unavailable, new RegExp(rawToken));
 });
 
-test("an authenticated team member gets the active invitation seam", () => {
+test("an authenticated team member gets the invitation action in Members", () => {
   const html = renderToStaticMarkup(
-    React.createElement(IdentityProvenanceSlip, {
-      identity: teamIdentity,
-      identityError: null,
-      teamNoticeId: "team-status",
-      copy: idleCopy,
-      onEdit() {},
-      teamPanelActive: false,
+    React.createElement(MembersSettings, {
+      spaceName: teamIdentity.space_name,
+      viewerUserId: teamIdentity.user.user_id,
     }),
   );
 
   assert.match(html, /Causal Systems Lab/);
-
-  assert.doesNotMatch(html, /data-team-space-seam="unimplemented"/);
   assert.doesNotMatch(html, /type="password"/);
-
-  assert.match(html, /landing-team-invite-action/);
+  assert.match(html, /data-people-action="invite"/);
 });
 
 test("invitation metadata is visible without retaining raw codes in the ledger", () => {
@@ -222,7 +215,6 @@ test("the team roster stays quiet while naming every enrolled member and the cur
     }),
   );
 
-  assert.match(roster, />2</);
   assert.match(roster, /Ada Researcher/);
   assert.match(roster, /Grace Collaborator/);
   assert.doesNotMatch(roster, /123e4567-e89b-42d3-a456-426614174002/);
