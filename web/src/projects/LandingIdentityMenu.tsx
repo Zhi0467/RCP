@@ -63,29 +63,6 @@ export function ProfileCard({
             {spaceLabel} · {role}
           </small>
         </span>
-        <button
-          className="icon-button"
-          type="button"
-          data-identity-action="edit"
-          aria-label="Rename"
-          title="Rename"
-          onClick={onEdit}
-        >
-          <Pencil size={14} aria-hidden="true" />
-        </button>
-      </div>
-      <div className="profile-card-id">
-        <code tabIndex={0} title={userId} aria-label={`User ID ${userId}`}>
-          {shortId(userId)}
-        </code>
-        <CopyButton
-          className="icon-button"
-          data-identity-action="copy-id"
-          label="Copy user ID"
-          iconSize={12}
-          text={userId}
-          control={copy}
-        />
       </div>
       {copy.state === "failed" && (
         <p className="profile-card-error" role="alert">
@@ -124,6 +101,32 @@ export function ProfileCard({
         {identity.space_kind === "personal" && onAddTeamSpace && (
           <ProfileRow icon={<Plus size={15} />} label="Add team space" onClick={onAddTeamSpace} />
         )}
+      </div>
+      <div className="profile-card-rows">
+        <button
+          className="profile-card-row"
+          type="button"
+          data-identity-action="edit"
+          onClick={onEdit}
+        >
+          <Pencil size={15} aria-hidden="true" />
+          <span>Rename</span>
+        </button>
+        <CopyButton
+          className="profile-card-row"
+          data-identity-action="copy-id"
+          label="Copy user ID"
+          iconSize={15}
+          text={userId}
+          control={copy}
+        >
+          {(state) => (
+            <>
+              <span>User ID</span>
+              <em title={userId}>{state === "copied" ? "Copied" : shortId(userId)}</em>
+            </>
+          )}
+        </CopyButton>
       </div>
     </div>
   );

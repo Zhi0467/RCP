@@ -292,8 +292,8 @@
   align-items: center;
   display: grid;
   gap: 12px;
-  grid-template-columns: 42px minmax(0, 1fr) auto;
-  padding: 10px 8px 4px;
+  grid-template-columns: 42px minmax(0, 1fr);
+  padding: 10px 8px 12px;
 }
 .profile-card-person > span:nth-child(2) {
   display: grid;
@@ -309,17 +309,6 @@
 .profile-card-person small {
   color: var(--landing-muted);
   font-size: var(--type-2xs);
-}
-.profile-card-id {
-  align-items: center;
-  display: flex;
-  gap: 4px;
-  padding: 0 8px 8px 62px;
-}
-.profile-card-id code {
-  color: var(--landing-muted);
-  font: var(--type-2xs) / 1.2 var(--mono);
-  user-select: all;
 }
 .profile-card-error {
   color: var(--coral);
@@ -358,6 +347,13 @@
   color: var(--landing-muted);
   font-style: normal;
   font-variant-numeric: tabular-nums;
+}
+.profile-card-row > em[title] {
+  font: var(--type-2xs) / 1.2 var(--mono);
+}
+.profile-card-row > svg {
+  color: var(--landing-muted);
+  flex: none;
 }
 button.profile-card-row:hover {
   background: var(--landing-sheet);
