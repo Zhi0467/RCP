@@ -785,6 +785,8 @@ test("a sentence comment beside a table anchors in its own paragraph and the sen
       quotes: [{ kind: "text", quote: sentence, comment: "Which rows?" }],
     };
     let sent = false;
+    let admit;
+    const admitted = new Promise((resolve) => (admit = resolve));
     await page.route("**/api/agent-threads/moss/transcript", (route) =>
       route.fulfill({
         json: transcript("moss", [
@@ -804,7 +806,8 @@ test("a sentence comment beside a table anchors in its own paragraph and the sen
         ]),
       }),
     );
-    await page.route("**/api/agent-threads/moss/turns", (route) => {
+    await page.route("**/api/agent-threads/moss/turns", async (route) => {
+      await admitted;
       sent = true;
       return route.fulfill({ status: 202, json: { operation_id: "op-new" } });
     });
@@ -848,7 +851,14 @@ test("a sentence comment beside a table anchors in its own paragraph and the sen
     await moss.getByRole("button", { name: "Send", exact: true }).click();
     const bubble = moss.locator(".chat-human-message").filter({ hasText: "Please check" });
     await bubble.locator("blockquote").waitFor();
+    const pending = await bubble.innerText();
+    const reread = page.waitForResponse(
+      (response) => sent && response.url().endsWith("/api/agent-threads/moss/transcript"),
+    );
+    admit();
+    await reread;
     const shown = await bubble.innerText();
+    assert.equal(pending, shown);
     for (const label of ["Quote:", "Before:", "After:", "Alex:"])
       assert.ok(!shown.includes(label), label);
     assert.equal(await bubble.locator("blockquote").innerText(), sentence);

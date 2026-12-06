@@ -1,5 +1,21 @@
 import { File, SquareDashed } from "lucide-react";
-import type { ChatArtifactComments, ChatSentComments } from "../core/types";
+import type { SentComments } from "../agents/agentTasks";
+import type { DockedThread } from "../comments/react/CommentDock";
+import type { ChatArtifactComments } from "../core/types";
+
+/** The send the composer makes at Enter, shown before the backend admits it. */
+export function sentCommentsAtSend(
+  message: string,
+  threads: readonly DockedThread[],
+): SentComments {
+  return {
+    message,
+    quotes: threads.map((thread) => ({
+      quote: thread.quote.split(/\s+/).filter(Boolean).join(" "),
+      comment: thread.text,
+    })),
+  };
+}
 
 /** The free text before the numbered comments, or null when the message is not their composition. */
 export function artifactCommentLead(text: string, comments: ChatArtifactComments): string | null {
@@ -51,7 +67,7 @@ export function ArtifactCommentQuotes({
 }
 
 /** A human turn's text-sent comments: each quote on one line, the member's words under it. */
-export function SentCommentQuotes({ comments }: { comments: ChatSentComments }) {
+export function SentCommentQuotes({ comments }: { comments: SentComments }) {
   return (
     <>
       {comments.message && <span className="agent-chat-view-text">{comments.message}</span>}

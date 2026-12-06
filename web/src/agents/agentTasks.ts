@@ -7,7 +7,7 @@ import type {
   ArtifactOmissions,
   AgentTask,
   ChatArtifactComments,
-  ChatSentComments,
+  ChatArtifactQuote,
   AgentTaskKind,
   ChatMessage,
   BrowserTurnStatus,
@@ -19,6 +19,12 @@ import type {
   SteerReceipt,
   TurnOutcome,
 } from "../core/types";
+
+/** A comment send as the member wrote it: their words, then each thread's quote and words. */
+export interface SentComments {
+  message: string;
+  quotes: readonly Pick<ChatArtifactQuote, "quote" | "comment">[];
+}
 
 export interface TaskTranscriptLine {
   source?: ChatMessage["source"];
@@ -37,7 +43,7 @@ export interface TaskTranscriptLine {
   artifactEditOutcomes?: ArtifactEditOutcome[];
   attachments?: ChatAttachmentDescriptor[];
   artifactComments?: ChatArtifactComments | null;
-  sentComments?: ChatSentComments | null;
+  sentComments?: SentComments | null;
   mode?: ConversationMode | null;
   trigger?: ChatTrigger;
   graphUpdate?: GraphUpdateResult | null;

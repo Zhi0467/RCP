@@ -125,7 +125,13 @@ import {
 import { arrowScrollsTranscript, returnSends } from "../ui/composerKeys";
 import { replaceTextSpan } from "./chatInput";
 import { useReplyComments } from "./ReplyComments";
-import { chatDockScope, useCommentDock } from "../comments/react/CommentDock";
+import { sentCommentsAtSend } from "./ArtifactCommentQuotes";
+import {
+  chatDockScope,
+  type DockedThread,
+  dockedThread,
+  useCommentDock,
+} from "../comments/react/CommentDock";
 import { sendKeys } from "../comments/react/threadModel";
 import { useInlineArtifactComments } from "./inlineArtifactComments";
 import type { DockThreads } from "../comments/react/useComments";
@@ -268,6 +274,13 @@ interface Props {
 }
 
 export { pendingTurnShownByHistory } from "../agentWindow/useAgentWindowLines";
+
+/** Comment threads a Send carries: their ids, the send key, and what their chips show. */
+interface CommentSend {
+  ids: readonly string[];
+  key: string;
+  items: readonly DockedThread[];
+}
 
 interface PendingChatTurn extends PendingAgentWindowTurn {
   /** The start's Idempotency-Key, kept across a Resend. */
@@ -1270,10 +1283,7 @@ export function AgentChatView({
 
   /** Steers the running turn with the composer's text and any comment threads, whose
    *  send key is the steer's message id. Resolves whether a receipt came back. */
-  const steer = async (
-    task: AgentTask,
-    threads: { ids: readonly string[]; key: string } | null = null,
-  ): Promise<boolean> => {
+  const steer = async (task: AgentTask, threads: CommentSend | null = null): Promise<boolean> => {
     const draftMessage = draft.get();
     const text = draftMessage.trim();
     // Files are staged for a new turn; a steer carries text only.
@@ -1340,7 +1350,7 @@ export function AgentChatView({
   /** Sends the composer's text, with any comment threads under their send key: a steer
    *  while the turn takes one, else a new turn. Resolves whether it was sent. */
   const send = async (
-    threads: { ids: readonly string[]; key: string } | null = null,
+    threads: CommentSend | null = null,
     queueing = false,
     compactFirst?: boolean,
   ): Promise<boolean> => {
@@ -1362,7 +1372,7 @@ export function AgentChatView({
 
   /** `compactFirst` is the human's answer to the compaction offer; undefined asks when due. */
   const sendNewTurn = async (
-    threads: { ids: readonly string[]; key: string } | null = null,
+    threads: CommentSend | null = null,
     queueing = false,
     compactFirst?: boolean,
   ): Promise<boolean> => {
@@ -1426,6 +1436,7 @@ export function AgentChatView({
       timestamp: new Date().toISOString(),
       mode: "work",
       attachments: readyAttachments,
+      ...(threads ? { sentComments: sentCommentsAtSend(text, threads.items) } : {}),
       submission: {
         kind: surface,
         config,
@@ -1554,7 +1565,10 @@ export function AgentChatView({
       });
     sending(true);
     try {
-      const sent = await deliver({ ids, key: dockKeys.current.key(ids) }, queueing);
+      const sent = await deliver(
+        { ids, key: dockKeys.current.key(ids), items: shownDock.items },
+        queueing,
+      );
       if (sent) {
         dockKeys.current.done();
         commentDock.clear(ids);
@@ -1589,9 +1603,11 @@ export function AgentChatView({
   );
   const sendSaved: DockThreads = (saved) => {
     const ids = saved.map((thread) => thread.thread_id);
-    void send({ ids, key: dockKeys.current.key(ids) }).then((sent) => {
-      if (sent) dockKeys.current.done();
-    });
+    void send({ ids, key: dockKeys.current.key(ids), items: saved.map(dockedThread) }).then(
+      (sent) => {
+        if (sent) dockKeys.current.done();
+      },
+    );
   };
   const chatCommentScope = useMemo<CommentScope>(
     () => ({ kind: "project", projectId: projectId ?? "", threadId: chatId }),

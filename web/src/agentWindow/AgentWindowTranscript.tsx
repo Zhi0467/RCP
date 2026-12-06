@@ -378,18 +378,7 @@ export function AgentWindowTranscript({
                     >
                       {humanLead?.(line)}
                       {sentComments ? (
-                        <>
-                          <SentCommentQuotes comments={sentComments} />
-                          {artifactComments && (
-                            <ArtifactCommentQuotes
-                              lead=""
-                              comments={artifactComments}
-                              onOpen={() =>
-                                endpoints.openArtifactPanel?.(artifactComments.artifact_id)
-                              }
-                            />
-                          )}
-                        </>
+                        <SentCommentQuotes comments={sentComments} />
                       ) : artifactComments && commentLead !== null ? (
                         <ArtifactCommentQuotes
                           lead={commentLead}

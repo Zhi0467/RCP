@@ -7,6 +7,7 @@ import {
   withoutRepeatedTurnPrompts,
 } from "../agents/agentTasks";
 import { chatStatusTasks, compactionAnchors } from "../chat/agentStatusModel";
+import type { SentComments } from "../agents/agentTasks";
 import type {
   AgentTask,
   ChatAttachmentDescriptor,
@@ -20,6 +21,8 @@ export interface PendingAgentWindowTurn {
   timestamp: string;
   mode: ConversationMode;
   attachments: ChatAttachmentDescriptor[];
+  /** The comment threads it carries, as the member wrote them. */
+  sentComments?: SentComments;
   error?: string;
 }
 
@@ -72,6 +75,7 @@ export function useAgentWindowLines({
               mode: pendingTurn.mode,
               attachments: pendingTurn.attachments,
               trigger: "human" as const,
+              sentComments: pendingTurn.sentComments,
             },
           ]
         : []),
