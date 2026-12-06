@@ -55,7 +55,13 @@ export function ProfileCard({
   const role = identity.user.identity_kind === "local_owner" ? "Owner" : "Member";
   return (
     <div className="profile-card" data-identity-record="profile-card">
-      <div className="profile-card-person">
+      <button
+        className="profile-card-person"
+        type="button"
+        data-identity-action="edit"
+        title="Edit name"
+        onClick={onEdit}
+      >
         <Avatar className="large" userId={userId} name={displayName} />
         <span>
           <strong>{displayName}</strong>
@@ -63,7 +69,8 @@ export function ProfileCard({
             {spaceLabel} · {role}
           </small>
         </span>
-      </div>
+        <Pencil size={14} aria-hidden="true" />
+      </button>
       {copy.state === "failed" && (
         <p className="profile-card-error" role="alert">
           Select the user ID to copy it manually.
@@ -103,15 +110,6 @@ export function ProfileCard({
         )}
       </div>
       <div className="profile-card-rows">
-        <button
-          className="profile-card-row"
-          type="button"
-          data-identity-action="edit"
-          onClick={onEdit}
-        >
-          <Pencil size={15} aria-hidden="true" />
-          <span>Rename</span>
-        </button>
         <CopyButton
           className="profile-card-row"
           data-identity-action="copy-id"

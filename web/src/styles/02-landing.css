@@ -290,10 +290,34 @@
 }
 .profile-card-person {
   align-items: center;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  color: var(--landing-ink);
   display: grid;
   gap: 12px;
-  grid-template-columns: 42px minmax(0, 1fr);
-  padding: 10px 8px 12px;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  margin-bottom: 6px;
+  padding: 10px 8px;
+  text-align: left;
+  width: 100%;
+}
+.profile-card-person:hover {
+  background: var(--landing-sheet);
+}
+.profile-card-person > svg {
+  color: var(--landing-muted);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.profile-card-person:hover > svg,
+.profile-card-person:focus-visible > svg {
+  opacity: 1;
+}
+@media (hover: none) {
+  .profile-card-person > svg {
+    opacity: 1;
+  }
 }
 .profile-card-person > span:nth-child(2) {
   display: grid;
