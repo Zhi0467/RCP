@@ -1224,6 +1224,7 @@ def _experiment_start_contract(
         patch_path=turn.patch_inputs.patch_path,
         watch_path=str(turn.workspace / "watchers"),
         artifact_path=str(staged.artifact_directory),
+        workspace_path=str(turn.workspace),
         output_schema_path=turn.patch_inputs.schema_path,
         command_client=turn.patch_inputs.command_client,
         write_scope=turn.write_scope,

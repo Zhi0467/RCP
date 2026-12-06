@@ -43,6 +43,8 @@ export interface TaskTranscriptLine {
   graphUpdate?: GraphUpdateResult | null;
   turnOutcome?: TurnOutcome | null;
   steering?: SteerReceipt | null;
+  /** A steer into its turn whose receipt has not come back. */
+  steerSending?: boolean;
   /** Holds the live progress of a running turn the human did not type. */
   running?: boolean;
 }
@@ -558,7 +560,9 @@ export function withoutRepeatedTurnPrompts(
 ): TaskTranscriptLine[] {
   const prompted = new Set(
     lines.flatMap((line) =>
-      line.role === "human" && !line.steering && !line.questionId ? [line.taskId] : [],
+      line.role === "human" && !line.steering && !line.steerSending && !line.questionId
+        ? [line.taskId]
+        : [],
     ),
   );
   return lines.filter((line) => {
@@ -579,10 +583,26 @@ export function turnEndLineIds(lines: readonly TaskTranscriptLine[]): Set<string
   return new Set(last.values());
 }
 
+/** Chronological, except a turn's own output follows every steer of that turn: a
+ *  reply is stamped with its turn's start but answers what was steered into it. */
 export function orderTranscriptLines(lines: TaskTranscriptLine[]): TaskTranscriptLine[] {
-  return [...lines].sort(
-    (left, right) => comparableTime(left.timestamp) - comparableTime(right.timestamp),
-  );
+  const lastSteer = new Map<string, number>();
+  for (const line of lines)
+    if (line.steering || line.steerSending)
+      lastSteer.set(
+        line.taskId,
+        Math.max(lastSteer.get(line.taskId) ?? 0, comparableTime(line.timestamp)),
+      );
+  const at = (line: TaskTranscriptLine): [number, number] => {
+    const time = comparableTime(line.timestamp);
+    if (line.steering || line.steerSending || line.role === "human") return [time, 0];
+    return [Math.max(time, lastSteer.get(line.taskId) ?? time), 1];
+  };
+  return [...lines].sort((left, right) => {
+    const [leftTime, leftAfter] = at(left);
+    const [rightTime, rightAfter] = at(right);
+    return leftTime - rightTime || (left.taskId === right.taskId ? leftAfter - rightAfter : 0);
+  });
 }
 
 export function artifactUrl(

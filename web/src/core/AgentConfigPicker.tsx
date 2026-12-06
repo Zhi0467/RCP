@@ -18,9 +18,10 @@ export function launchEffectiveModel(
 }
 
 /**
- * A launch's agent: the member's explicit pick, else the seed (the agent the
- * run last used), else the profile. Only the pick is state, so an untouched
- * picker follows the profile; `reset` drops the pick.
+ * An episode launch's agent: the member's explicit pick, else the seed (the
+ * agent the run last used), else the profile. Only the pick is state, so an
+ * untouched picker follows the profile; `reset` drops the pick. An episode
+ * never runs Fast, so the config never carries it.
  */
 export function useLaunchConfig(
   project: (AgentConfigSource & Pick<ProjectSnapshot, "run_on">) | undefined,
@@ -29,8 +30,9 @@ export function useLaunchConfig(
 ) {
   const [picked, setConfig] = useState<AgentRunConfig | null>(null);
   const reset = useCallback(() => setConfig(null), []);
-  const config =
+  const chosen =
     picked ?? seed ?? (project && profile ? profileRunConfig(profile, project.run_on) : undefined);
+  const config = useMemo(() => chosen && { ...chosen, fast: false }, [chosen]);
   return {
     config,
     setConfig,

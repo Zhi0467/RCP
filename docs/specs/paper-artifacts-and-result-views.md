@@ -567,7 +567,9 @@ answer, task, Patch, or graph. Discovery visits direct regular children of the
 exact turn artifact directory in filename order. It enforces the count,
 per-file, and total-byte caps in `limits.py` before reading. It ignores nested
 files, symlinks, provider paths and directives, and prose URLs. Empty or oversized
-files get no card. Durable omitted counts and discovery failures expose no paths.
+files get no card. The agent's contract says every file left in the folder is
+shown as a deliverable and names the workspace's `scratch` folder for logs, test
+output, and other scratch. Durable omitted counts and discovery failures expose no paths.
 They survive even when there are no cards or answer. In-place edits to old files
 use versioning.
 
@@ -920,10 +922,9 @@ place. PDF areas send the page, place, and text-layer quote, without pixels.
 Animation uses the first frame and labels it. SVG and oversized images carry only positions. Legacy
 viewer areas are never cropped. Both routes number human comments and regions
 identically. The human message carries each thread's posts; its anchor, quote, and
-context appear once, in the artifact item. Human bubbles name the artifact and fold
-the sent threads under "Sent N comment threads", each under its selected text,
-elements, or image area. This holds from the send on: the running task and the
-saved transcript carry the same quotes. Editable context provides a
+context appear once, in the artifact item. The member's bubble shows the comment
+send as written, like a reply-thread send below. Turns from before that name the
+artifact and fold the sent threads under "Sent N comment threads". Editable context provides a
 URL-encoded embed of the tracked path. All input is untrusted.
 
 ### Editing and versions
@@ -1101,11 +1102,13 @@ place. They ride the send path their target already uses:
 | One artifact of this chat | the composer's new turn | artifact context selections |
 | Artifact in the viewer | the viewer's Send, queued while the chat is busy | artifact context selections |
 
-The agent gets each text-sent thread rendered after the typed text. The
-member's bubble shows the typed text, then each thread's quote on one line with
-its newest sent post under it. The server keeps that view as `sent_comments` on
-the turn's request or the steer's transcript record. Turns sent before it show
-their full message.
+The agent gets each text-sent thread rendered after the typed text. For every
+comment send, the member's bubble shows the typed text, then each thread's chip
+quote on one line with its newest sent post under it. The composer shows that
+bubble at Enter, before admission, from the chips it sends. The server keeps the
+same view as `sent_comments` on the turn's request or the steer's transcript
+record, so admission never reshapes the bubble. An origin-bound artifact edit
+keeps the artifact form. Turns sent before it show their full message.
 
 Each thread must be open and belong to the sending chat: its replies, its
 artifacts, or Paper for a Paper chat. Otherwise the send answers 409. A composer send carries threads of

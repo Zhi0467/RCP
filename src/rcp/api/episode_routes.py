@@ -1424,7 +1424,6 @@ def _resolved_auto_research_start_request(
         provider=body.provider,
         model=body.model,
         reasoning=body.reasoning,
-        fast=body.fast,
     )
     worktree = body.worktree_repository is not None
     if worktree and body.code_worktree is False:
@@ -1440,7 +1439,6 @@ def _resolved_auto_research_start_request(
         provider=profile.provider,
         model=profile.model,
         reasoning=profile.reasoning,
-        fast=profile.fast,
         run_on=service.manifest.base_machine,
         # A code worktree narrows the run to its repository, as a chat worktree does.
         run_truth_scope=admitted_write_repositories(
@@ -1473,7 +1471,6 @@ def _resolved_branch_merge_request(
         provider=profile.provider,
         model=profile.model,
         reasoning=profile.reasoning,
-        fast=profile.fast,
         # A code-isolated merge runs where its worktree is.
         run_on=run_on or service.manifest.base_machine,
         run_truth_scope=sorted(set(service.history.state().project_truth_scope)),

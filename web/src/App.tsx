@@ -3395,7 +3395,6 @@ function MemberApp({
             provider: agent.provider,
             model: agent.model || null,
             reasoning: agent.reasoning,
-            fast: agent.fast ?? false,
             run_on: project.run_on,
             ...(isolation?.code_worktree && worktreeRepository
               ? { run_truth_scope: [worktreeRepository] }
@@ -3578,7 +3577,6 @@ function MemberApp({
                   provider: launchConfig.provider,
                   model: launchConfig.model || null,
                   reasoning: launchConfig.reasoning,
-                  fast: launchConfig.fast,
                 }
               : {}),
           },

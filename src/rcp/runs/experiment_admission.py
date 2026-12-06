@@ -145,14 +145,13 @@ def resolve_experiment_node_work_request(
         provider=request.provider,
         model=request.model,
         reasoning=request.reasoning,
-        fast=request.fast,
     )
     resolved = request.model_copy(
         update={
             "provider": profile.provider,
             "model": profile.model,
             "reasoning": profile.reasoning,
-            "fast": profile.fast,
+            "fast": False,
             "run_on": service.manifest.base_machine,
             # A start derived from an authorized turn keeps that turn's write set.
             "run_truth_scope": list(

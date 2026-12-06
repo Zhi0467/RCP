@@ -92,7 +92,7 @@ def chat_turn_send(
     replies = [item for item in routed if item[0]["target_kind"] != "artifact"]
     text = _text(message, replies, routed)
     context = _artifact_context(store, artifact_threads) if artifact_threads else None
-    return CommentSend(text, context, _through(routed), _shown(message, replies))
+    return CommentSend(text, context, _through(routed), _shown(message, routed))
 
 
 def artifact_thread_context(
@@ -113,7 +113,7 @@ def artifact_thread_context(
             )
         _require_chat(thread, route, user_id, route.chat_id or "", paper=False)
     _text("", [], routed)
-    return CommentSend("", _artifact_context(store, routed), _through(routed))
+    return CommentSend("", _artifact_context(store, routed), _through(routed), _shown("", routed))
 
 
 def _artifact_context(store: AppStore, routed: _Routed) -> ArtifactContextRequest:
@@ -187,7 +187,7 @@ def _text(message: str, shown: _Routed, routed: _Routed) -> str:
 
 
 def _shown(message: str, shown: _Routed) -> ChatSentComments | None:
-    """The member's words and, per text-sent thread, its quote and newest sent post."""
+    """The member's words and, per thread, its chip quote and newest sent post."""
     if not shown:
         return None
     quotes = []
@@ -198,7 +198,9 @@ def _shown(message: str, shown: _Routed) -> ChatSentComments | None:
         ]
         quotes.append(
             ChatArtifactQuote(
-                kind=anchor.kind, quote=anchor_quote(anchor), comment=post_text(sent[-1])
+                kind=anchor.kind,
+                quote=anchor_quote(anchor) or " ".join((anchor.where or "").split()),
+                comment=post_text(sent[-1]),
             )
         )
     return ChatSentComments(message=message, quotes=quotes)

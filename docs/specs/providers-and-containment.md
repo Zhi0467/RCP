@@ -271,9 +271,11 @@ session before the message. Codex app-server sends `thread/compact/start`, which
 runs as its own provider turn, and starts the message's turn when that turn
 completes. Claude stream-json and Antigravity write `/compact` as the first
 stream-json input and write the message when its result arrives; Claude's
-result names the input and says `local_command: "compact"`. Antigravity reports
-no compaction event, so its runtime reports a manual compaction itself, and its
-compaction `checkpoint` step counts as usage. The compaction input starts the
+result names the input and says `local_command: "compact"`. Antigravity marks
+every compaction, automatic or `/compact`, with a completed `checkpoint` step,
+read as a compaction whose before count is that step's input; during compact-first
+it is the manual one, and the runtime marks one itself only if no checkpoint came
+(agy 1.5.18). The compaction input starts the
 turn, so the launch never falls back to another runtime. A runtime that cannot
 compact (Codex exec, OpenCode) fails the turn instead. A failed compaction ends
 the turn with `Compaction failed: … Your message was not sent.` and the message
@@ -2254,13 +2256,13 @@ settle, stays for the retry. Project-local failures do not stop collection of
 others, and cleanup failures are receipted per project. A Patch in the folder of a
 project left out of admission, including one whose binding changed mid-turn, is
 reported `rejected` with its reason. So is a Patch for a member project added
-after the turn started. Other Patch files and all watch files are
-receipted and discarded. A `rejected` or `unavailable` project makes the turn
+after the turn started. Other Patch files are receipted as
+`space_stray_output_discarded` and cleared. A failed watcher reconcile adds
+its reason to the turn outcome. A `rejected` or `unavailable` project makes the turn
 outcome partial, naming each project by display name with its reason, without
 undoing another project's accepted transition. The assistant transcript record
 carries that outcome. The next turn's prompt carries the last turn's
-per-project results. Watcher
-storage also refuses a Space-task origin.
+per-project results.
 
 A Space turn's fixed contract is a session master, staged with the
 `session_master` mechanism project chat uses. The master holds the role, the

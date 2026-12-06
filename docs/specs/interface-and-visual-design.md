@@ -148,7 +148,8 @@ Status banners and the Overview
 revision use one line. Provider and compute notices expand from a summary while
 keeping failures visible. Inbox counts share a row.
 
-Every banner uses the shared `ui/Banner` component.
+Every page and status notice uses the shared `ui/Banner` component; the agent
+view's turn status row is not a dismissible notice.
 It has one icon-only Dismiss in its corner and uses one per-device store.
 Its key names one occurrence: a release, a sign-out, or a failure.
 A new occurrence shows again. A banner whose key cannot name its
@@ -359,12 +360,13 @@ conversations. It cannot send until restored. Conversation selection for node
 Ask and New session skips archived conversations, including archived drafts;
 when no eligible chat remains, it creates a fresh one. Revisits retain
 loaded rows until refresh.
-Switching to a chat paints its cached transcript at once and replaces it in
-place when the fresh read lands. A chat without a cached copy loads on its own
-and never holds back another. The most recently opened transcripts
+Switching from one shown transcript to another chat in the same panel paints
+its cached copy at once and replaces it in place when the fresh read lands.
+Otherwise the view waits for the fresh read, and the open and floating chats
+appear together. The most recently opened transcripts
 (`CHAT_WARM_TRANSCRIPTS`) keep refreshing in the background, and listed chats
-whose summaries show new replies (`CHAT_PREFETCH_TRANSCRIPTS`) are read before
-they are opened. A new backend epoch hides cached transcripts until they are reread.
+on the current graph whose message count or update time changes after the list
+first loads (`CHAT_PREFETCH_TRANSCRIPTS`) are read before they are opened. A new backend epoch hides cached transcripts until they are reread.
 Display ownership and admission follow
 [Agents](api-web-and-desktop-projections.md#agents).
 Use the shipped provider logos, with Claude in orange, Antigravity's Gemini mark in
@@ -414,7 +416,8 @@ status message, each with Resume. A failed turn shows its error in the error
 palette with Retry. The transcript drops that turn's status and error rows, so
 nothing repeats. An Experiment runner's banner offers only the turn action its
 run presentation offers, through the same task operation as the Runs card.
-Only the latest eligible turn offers recovery.
+A turn stopped on a usage limit shows its limit row instead, with that task's
+own Resume, Retry or Don't resume. Only the latest eligible turn offers recovery.
 Artifact edits and conversation turns are compared within their own families.
 Agents shows the selected graph plus listed unarchived branch orchestrators on
 main. It opens orchestrators in place. There is no graph filter or tags for branch

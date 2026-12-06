@@ -168,9 +168,11 @@ unmerged branch asks first. A failed list disables the picker but retains its na
 Switching ref keeps the view, valid destination-owned chat/episode selections,
 and nodes present in the new snapshot. The destination panel shows loading until
 this entry has current data; retained
-payloads never paint before admission. A chat transcript cached on the same graph
-is the one exception: switching chats inside a ref shows it at once and the fresh
-read replaces it ([instant switch](interface-and-visual-design.md)). Navigation stays usable. Failed admission
+payloads never paint before admission, with two exceptions below. Switching from
+a transcript this panel already shows to another chat shows that chat's
+current-epoch cached transcript at once, and the fresh read replaces it
+([instant switch](interface-and-visual-design.md)). Opening the panel fresh
+waits for admission. Navigation stays usable. Failed admission
 shows its error and Retry rather than a previous panel. Each ref retains its draft;
 resource ownership and subscription rules are in [Revision observation and drafts](#revision-observation-and-drafts).
 One URL helper owns project/ref/view plus chat or episode; exact Experiment routes
@@ -816,7 +818,9 @@ the entry waits for the matching payload. An older in-flight observation cannot
 admit it. Independent shared owners keep separate entries. Failure shows loading
 or an error with retry, never a previous saved view. Ordinary active polling keeps
 the admitted view, drafts, and focus; a backend epoch change requires admission
-again. The one exception is a project tab's return: the entry the member left the
+again. There are two exceptions. A presentation started with `showCached`, used
+only for the chat-transcript switch, exposes each id's current-epoch cache
+before admission while its status stays loading. The other is a project tab's return: the entry the member left the
 tab on shows its cached values at once, like a browser tab, while the usual reads
 revalidate it in place. Showing any other entry of that project ends the
 exception. The project barrier uses these same rules for the whole panel, and
@@ -1532,8 +1536,9 @@ health, section, recommendation, and control offers. `EpisodeResponse` and
 History; Blocker judgment stays in Inbox. Old Seed and Refresh rows are history
 only: they offer no Retry or Resume, and no route starts a new one.
 
-The exhaustive episode projection gives endings precedence over active state,
-then wrap-up. Exhaustion/human pause needs reauthorization; revoked login needs
+The exhaustive episode projection reads the stopped ending first, then wrap-up
+(sign-in block, report stall), then the completed, failed and exhaustion or
+human-pause endings, then active state. Exhaustion/human pause needs reauthorization; revoked login needs
 sign-in; stopped repeated recovery offers a changed provider/model/reasoning.
 `blocked_reason` identifies the clearing action or is null. Auto-research detail
 can include the cause in its recommendation and show a diagnostic; controls
@@ -1719,6 +1724,16 @@ counts. A compaction also leaves a divider with its before and
 after tokens in the turn where it happened. A runtime that reports no context
 shows no ring.
 
+The backend keeps each provider sign-in's latest usage-limit reading in memory,
+keyed by machine, provider, and login, so after a restart none shows until the next reading. A rate-limit event during a turn writes it, and so
+do the limit probe after a failed turn and an Antigravity sign-in verification,
+whose request is the usage probe. The provider profile normalizes its snapshot
+into windows of label, used fraction, and reset time when known. A task carries
+the reading of the sign-in it ran on as `provider_limits`. The popover then adds
+one limits row per window under Context. While any window is above 90% used, the
+context chip turns amber and names that window and its reset on hover. Without a
+reading nothing changes.
+
 Send asks once before a member's new message when the chat's resumed session has
 had no turn for `COMPACT_OFFER_IDLE_MS` (an hour, by which time provider prompt
 caches have expired), its latest context is at least `COMPACT_OFFER_MIN_TOKENS`
@@ -1769,8 +1784,10 @@ turns and the artifact edits that reply to the chain: each turn's starting
 instruction or the human mail it delivered, then its answers; worker turns keep
 their own cards. An artifact edit with a `chat_id` belongs to that chat's card and
 refreshes its order and status, but never creates a card by itself. Loaded turns
-supply live status and progress, and the episode's `needs_action` health (an open
-question) files the card under needs-you. While the chain runs, the card's
+supply live status and progress, and any `needs_action` health of the episode
+files the card under needs-you. An `episode` conversation takes needs-you from
+its newest run's `needs_action` health too, and a run in the running section
+never reads Done. While the chain runs, the card's
 `human_turn_refusal` is `auto_research_orchestrator_running` and its composer,
 with the episode's open questions, sends **Message orchestrator** to the newest
 chain member, gated by that member's `can_message`, `message_refusal`, and
@@ -2670,7 +2687,7 @@ record of each verb its turns can be granted. A test holds every grantable verb 
 forks and archives, so the view shows those controls without a flag.
 
 `GET /api/agent-threads/cards`, with optional `thread_id`, returns
-`{proposal_cards, asked_cards, questions, episodes, next_expiry_at}` for the member's open project threads in their
+`{proposal_cards, asked_cards, questions, episodes, next_expiry_at, run}` for the member's open project threads in their
 projects: not closed, not archived, and never ensured by this read. A named
 thread must be the member's own; a named Space thread returns only the cards it
 asked, while open and unarchived.
@@ -2740,6 +2757,9 @@ id. The buckets are disjoint by question id: the chat's own questions stay
 inline, its runs' questions appear only under `episodes`, and `questions` holds
 the rest of the project's relayed questions for a Project Agent thread only; a
 shared or node chat's `questions` is empty. `next_expiry_at` is always null.
+`run` is the chat's newest Experiment episode as an `EpisodeResponse`, with the
+Experiment control's `presentation` when it is its node's current run, or null;
+the header run chip reads it. Space-thread and no-thread responses omit it.
 Entries serialize without graph branch summaries, so a branch-owning child
 lists like any other.
 

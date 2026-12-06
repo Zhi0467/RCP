@@ -135,10 +135,12 @@ def test_artifact_threads_make_server_owned_selections(send_app):
     thread = _thread(store, task, kind="artifact", target=artifact.artifact_id)
     response = _send(client, task, [thread["thread_id"]])
     assert response.status_code == 202, response.text
-    context = store.agent_task(response.json()["operation_id"]).request["artifact_context"]
+    request = store.agent_task(response.json()["operation_id"]).request
+    context = request["artifact_context"]
     assert context["operation_id"] == task.operation_id
     assert context["selections"][0]["kind"] == "whole"
     assert "Please revise" in context["selections"][0]["comment"]
+    assert [quote["comment"] for quote in request["sent_comments"]["quotes"]] == ["Please revise"]
 
 
 def test_client_selections_are_rejected(send_app):

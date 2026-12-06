@@ -38,7 +38,13 @@ from rcp.providers.base import (
 from rcp.providers.browser_grant import BrowserGrant
 from rcp.providers.codex.remote import AppServerTurnFence, CodexSessionFormat
 from rcp.providers.turn_fence import TurnFence
-from rcp.providers.usage_limits import LimitEvidence, _exhausted_windows, _timestamp
+from rcp.providers.usage_limits import (
+    LimitEvidence,
+    LimitWindow,
+    _exhausted_windows,
+    _fraction,
+    _timestamp,
+)
 
 if TYPE_CHECKING:
     from rcp.agents.write_scope import ProviderWriteScope
@@ -57,6 +63,18 @@ _UNSANDBOXED = (
 # skills a turn loads. Native memories would inject one shared store, fed by
 # every project's and member's past runs, into each turn.
 _DISABLED_FEATURES = ("--disable", "apps", "--disable", "plugins", "--disable", "memories")
+
+
+def _window_label(minutes: object, name: str) -> str:
+    if isinstance(minutes, bool) or not isinstance(minutes, int) or minutes <= 0:
+        return name.capitalize()
+    if minutes == 7 * 24 * 60:
+        return "Week"
+    if minutes % (24 * 60) == 0:
+        return f"{minutes // (24 * 60)}-day"
+    if minutes % 60 == 0:
+        return f"{minutes // 60}-hour"
+    return f"{minutes}-minute"
 
 
 def is_encrypted_content_refusal(text: str) -> bool:
@@ -112,6 +130,23 @@ class CodexProfile(ProviderProfile):
                     )
                 )
         return _exhausted_windows(windows)
+
+    def limit_windows(self, snapshot: dict[str, object]) -> list[LimitWindow]:
+        windows: list[LimitWindow] = []
+        for name in ("primary", "secondary"):
+            window = snapshot.get(name)
+            if not isinstance(window, dict):
+                continue
+            used = _fraction(window.get("usedPercent"), 100)
+            if used is not None:
+                windows.append(
+                    LimitWindow(
+                        label=_window_label(window.get("windowDurationMins"), name),
+                        used=used,
+                        resets_at=_timestamp(window.get("resetsAt")),
+                    )
+                )
+        return windows
 
     @property
     def authentication(self) -> ProviderAuthentication:

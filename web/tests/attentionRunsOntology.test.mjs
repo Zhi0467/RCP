@@ -42,7 +42,6 @@ test("a retry rebinds everything but an episode's own execution machine", () => 
     provider: "claude",
     model: "claude-sonnet-4-5",
     reasoning: "high",
-    fast: false,
   };
 
   for (const task of [
@@ -55,7 +54,11 @@ test("a retry rebinds everything but an episode's own execution machine", () => 
     { kind: "node_chat", episode_id: null, request: {} },
     { kind: "project_chat", episode_id: null, request: {} },
   ]) {
-    assert.deepEqual(taskRetryRequestBody(task, config), { ...rebound, run_on: "cluster" });
+    assert.deepEqual(taskRetryRequestBody(task, config), {
+      ...rebound,
+      fast: false,
+      run_on: "cluster",
+    });
   }
 });
 
