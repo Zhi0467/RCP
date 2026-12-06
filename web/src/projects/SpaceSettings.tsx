@@ -9,8 +9,10 @@ import {
   Plus,
   Server,
   ServerCog,
+  Smartphone,
   Trash2,
   TriangleAlert,
+  Users,
 } from "lucide-react";
 import { useState } from "react";
 import {
@@ -36,10 +38,11 @@ import {
   type TextScaleControl,
 } from "../ui/AppearancePicker";
 import { SettingsRail, type SettingsSection } from "../ui/SettingsRail";
+import { MembersSettings, PersonalDevicesSettings, TeamDevicesSettings } from "./SpacePeople";
 import type { MachinePowerStatus, ProjectCacheMetrics, UpdateNotice } from "../core/types";
 
 export type SpaceSettingsSectionId =
-  "appearance" | "server" | "this-mac" | "machines" | "voice" | "caches";
+  "appearance" | "members" | "devices" | "server" | "this-mac" | "machines" | "voice" | "caches";
 
 type MachinePower = ReturnType<typeof useMachinePower>;
 
@@ -59,6 +62,7 @@ interface Props {
   onLoginChanged?: () => void;
   /** The signed-in member; their own logins fill each personal sign-ins tray. */
   viewerUserId?: string | null;
+  spaceName?: string;
   /** Open this login's "Sign-ins" fold, as a login notice asks. */
   focusSignIns?: { provider: string; machine_id: string } | null;
   onClose: () => void;
@@ -83,6 +87,7 @@ export function SpaceSettings({
   onAllCachesCleared,
   onLoginChanged,
   viewerUserId = null,
+  spaceName = "",
   focusSignIns = null,
   onClose,
 }: Props) {
@@ -106,6 +111,22 @@ export function SpaceSettings({
           <AppearancePicker {...appearance} textScale={textScale} />
         </section>
       ),
+    },
+    ...(spaceKind === "team"
+      ? [
+          {
+            id: "members",
+            label: "Members",
+            icon: <Users size={16} />,
+            content: <MembersSettings spaceName={spaceName} viewerUserId={viewerUserId} />,
+          },
+        ]
+      : []),
+    {
+      id: "devices",
+      label: "Devices",
+      icon: <Smartphone size={16} />,
+      content: spaceKind === "team" ? <TeamDevicesSettings /> : <PersonalDevicesSettings />,
     },
     ...(spaceKind === "team"
       ? [

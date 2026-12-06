@@ -160,8 +160,8 @@ another lock owner. [Install](../server.md) owns this procedure.
 
 The first member redeems bootstrap; later members redeem short-lived single-use
 invitations from any member. Repeated bad guesses lock that code only. Copy text
-names space/expiry and shows the code once, never in a URL. The identity panel
-shows an equal-ranked roster/count and creator-only invitation ledger: waiting,
+names space/expiry and shows the code once, never in a URL. Space Settings →
+Members shows an equal-ranked roster/count and creator-only invitation ledger: waiting,
 joined name, expired, locked or revoked. Refresh rereads both.
 
 Only a live invitation's creator may revoke it, idempotently preserving the first

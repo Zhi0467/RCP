@@ -15,8 +15,12 @@ const server = await createServer({
 const { ProjectActionsMenu, ProjectDeleteDialog, ProjectLanding } = await server.ssrLoadModule(
   "/src/projects/ProjectLanding.tsx",
 );
-const { LandingIdentityMenu, IdentityProvenanceSlip, TeamDevicePairingCard, TeamSessionList } =
-  await server.ssrLoadModule("/src/projects/LandingIdentityMenu.tsx");
+const { LandingIdentityMenu, ProfileCard } = await server.ssrLoadModule(
+  "/src/projects/LandingIdentityMenu.tsx",
+);
+const { PersonalDevicesSettings, TeamDeviceGuide, TeamSessionList } = await server.ssrLoadModule(
+  "/src/projects/SpacePeople.tsx",
+);
 
 after(() => server.close());
 
@@ -83,7 +87,7 @@ test("the project index starts with covers and exposes the named identity with i
   assert.match(html, /Ada Researcher/);
 
   assert.match(html, new RegExp(userId));
-  assert.match(html, /data-identity-record="provenance-slip"/);
+  assert.match(html, /data-identity-record="profile-card"/);
 });
 
 test("an unnamed personal identity presents the landing sign-in action", () => {
@@ -113,16 +117,15 @@ test("an unnamed personal identity presents the landing sign-in action", () => {
   trigger.props.onClick();
   assert.equal(requests, 1);
 
-  assert.doesNotMatch(html, /data-identity-record="provenance-slip"/);
+  assert.doesNotMatch(html, /data-identity-record="profile-card"/);
 });
 
-test("the identity slip delegates Edit and copies the user ID through its copy control", () => {
+test("the profile card delegates Edit and copies the user ID through its copy control", () => {
   let edits = 0;
   const copied = [];
-  const tree = IdentityProvenanceSlip({
+  const tree = ProfileCard({
     identity,
     identityError: null,
-    teamNoticeId: "team-status",
     copy: { ...idleCopy, copy: (text) => copied.push(text) },
     onEdit() {
       edits += 1;
@@ -141,46 +144,74 @@ test("the identity slip delegates Edit and copies the user ID through its copy c
   assert.equal(identity.user.user_id, userId);
 });
 
-test("the personal identity panel opens the desktop Add team space flow", () => {
-  const html = renderToStaticMarkup(
-    React.createElement(IdentityProvenanceSlip, {
-      identity,
-      identityError: null,
-      teamNoticeId: "team-status",
-      copy: idleCopy,
-      onEdit() {},
-      onAddTeamSpace() {},
-    }),
-  );
-
-  assert.match(html, /data-team-space-seam="available"/);
-
+test("the personal profile card opens the desktop Add team space flow and Devices", () => {
+  const opened = [];
+  let added = 0;
+  const tree = ProfileCard({
+    identity,
+    identityError: null,
+    copy: idleCopy,
+    onEdit() {},
+    onOpen: (section) => opened.push(section),
+    onAddTeamSpace() {
+      added += 1;
+    },
+  });
+  const html = renderToStaticMarkup(tree);
   assert.doesNotMatch(html, /<(form|input|textarea|select)\b/i);
-  assert.doesNotMatch(html, /password|access token|private key/i);
+  assert.doesNotMatch(html, /data-profile-row="Members"/);
 
-  // A personal space lists notification targets, never team sessions.
+  findElement(tree, (element) => element.props.label === "Devices").props.onClick();
+  findElement(tree, (element) => element.props.label === "Add team space").props.onClick();
+  assert.deepEqual(opened, ["devices"]);
+  assert.equal(added, 1);
+});
+
+test("a personal space lists notification targets, never team sessions", () => {
+  const html = renderToStaticMarkup(React.createElement(PersonalDevicesSettings));
   assert.match(html, /data-devices="personal"/);
   assert.doesNotMatch(html, /data-devices="team"/);
 });
 
-test("an issued device code is shown once with its expiry and can be dismissed", () => {
-  let dismissed = false;
+test("the device guide starts with Tailscale and issues a code only on request", () => {
+  let issued = 0;
+  let closed = 0;
   const props = {
-    pairing: {
-      pairing_id: "ABCD",
-      code: "ABCD-EFGHJK",
-      expires_at: new Date(Date.now() + 600_000).toISOString(),
-      connect_url: null,
+    pairing: null,
+    issuing: false,
+    onIssue() {
+      issued += 1;
     },
-    onDismiss() {
-      dismissed = true;
+    onClose() {
+      closed += 1;
     },
   };
-  const html = renderToStaticMarkup(React.createElement(TeamDevicePairingCard, props));
-  assert.match(html, /<code[^>]*>ABCD-EFGHJK<\/code>/);
+  const html = renderToStaticMarkup(React.createElement(TeamDeviceGuide, props));
+  assert.match(html, /href="https:\/\/tailscale\.com\/download"/);
+  assert.doesNotMatch(html, /<code/);
 
-  findElement(TeamDevicePairingCard(props), (element) => element.type === "button").props.onClick();
-  assert.equal(dismissed, true);
+  const tree = TeamDeviceGuide(props);
+  findElement(
+    tree,
+    (element) => element.props["data-people-action"] === "issue-code",
+  ).props.onClick();
+  findElement(tree, (element) => element.props["aria-label"] === "Close").props.onClick();
+  assert.equal(issued, 1);
+  assert.equal(closed, 1);
+
+  const shown = renderToStaticMarkup(
+    React.createElement(TeamDeviceGuide, {
+      ...props,
+      pairing: {
+        pairing_id: "ABCD",
+        code: "ABCD-EFGHJK",
+        expires_at: new Date(Date.now() + 600_000).toISOString(),
+        connect_url: null,
+      },
+    }),
+  );
+  assert.match(shown, /<code[^>]*>ABCD-EFGHJK<\/code>/);
+  assert.doesNotMatch(shown, /data-people-action="issue-code"/);
 });
 
 test("devices render backend current and revoke decisions and dispatch the public ID", () => {
@@ -212,7 +243,7 @@ test("devices render backend current and revoke decisions and dispatch the publi
 
   assert.equal((html.match(/<button/g) ?? []).length, 1);
   const tree = TeamSessionList(props);
-  findElement(tree, (element) => element.type === "button").props.onClick();
+  findElement(tree, (element) => element.props.action).props.action.props.onClick();
   assert.equal(revoked, "other-public-id");
 
   const unavailable = renderToStaticMarkup(
@@ -224,12 +255,11 @@ test("devices render backend current and revoke decisions and dispatch the publi
   assert.doesNotMatch(unavailable, /<button/);
 });
 
-test("the identity record names the team spaces already saved on this desktop", () => {
+test("the profile card names the team spaces already saved on this desktop", () => {
   const html = renderToStaticMarkup(
-    React.createElement(IdentityProvenanceSlip, {
+    React.createElement(ProfileCard, {
       identity,
       identityError: null,
-      teamNoticeId: "team-status",
       copy: idleCopy,
       onEdit() {},
       onAddTeamSpace() {},
@@ -248,19 +278,17 @@ test("the identity record names the team spaces already saved on this desktop", 
 
 test("a desktop with no saved team space still offers only the Add action", () => {
   const html = renderToStaticMarkup(
-    React.createElement(IdentityProvenanceSlip, {
+    React.createElement(ProfileCard, {
       identity,
       identityError: null,
-      teamNoticeId: "team-status",
       copy: idleCopy,
       onEdit() {},
       onAddTeamSpace() {},
     }),
   );
 
-  assert.doesNotMatch(html, /landing-team-seam-list/);
-
-  assert.match(html, /landing-team-seam-actions/);
+  assert.doesNotMatch(html, /profile-card-row static/);
+  assert.match(html, /data-profile-row="Add team space"/);
 });
 
 test("a team index names its space and carries the one way back to the local index", () => {
@@ -334,21 +362,23 @@ test("a pending project invitation is shelved beside the projects you have", () 
   );
 });
 
-test("a pairing card with an access address shows a scannable QR code and the address", () => {
+test("an issued device code with an access address shows a scannable QR code and the address", () => {
   const html = renderToStaticMarkup(
-    React.createElement(TeamDevicePairingCard, {
+    React.createElement(TeamDeviceGuide, {
       pairing: {
         pairing_id: "ABCD",
         code: "ABCD-EFGHJK",
         expires_at: new Date(Date.now() + 600_000).toISOString(),
         connect_url: "https://lab.tail1234.ts.net/#pair=ABCD-EFGHJK",
       },
-      onDismiss() {},
+      issuing: false,
+      onIssue() {},
+      onClose() {},
     }),
   );
   assert.match(html, /<svg[^>]*class="landing-team-qr"/);
   assert.match(html, /https:\/\/lab\.tail1234\.ts\.net\/#pair=ABCD-EFGHJK/);
-  assert.match(html, /<strong>https:\/\/lab\.tail1234\.ts\.net<\/strong>/);
+  assert.match(html, /<code>https:\/\/lab\.tail1234\.ts\.net<\/code>/);
 
   assert.match(html, />ABCD-EFGHJK</);
 });
@@ -370,7 +400,7 @@ test("a scanned pairing link prefills the code and only accepts the code shape",
 test("the ordinary browser does not advertise the desktop Add team space action", () => {
   const html = renderToStaticMarkup(React.createElement(ProjectLanding, landingProps()));
 
-  assert.doesNotMatch(html, /class="landing-team-seam-actions">\s*<button/);
+  assert.doesNotMatch(html, /data-profile-row="Add team space"/);
 });
 
 test("the personal index never offers an exit, because there is no space to leave", () => {
@@ -381,19 +411,19 @@ test("the personal index never offers an exit, because there is no space to leav
   assert.doesNotMatch(html, /team-space-exit/);
 });
 
-test("the team identity panel exposes Devices beside invitations", () => {
-  const html = renderToStaticMarkup(
-    React.createElement(IdentityProvenanceSlip, {
-      identity: { ...identity, space_kind: "team" },
-      identityError: null,
-      teamNoticeId: "team-status",
-      copy: idleCopy,
-      onEdit() {},
-    }),
-  );
-  assert.match(html, /landing-team-devices/);
-  assert.match(html, /landing-team-connect-device/);
-  assert.match(html, /landing-team-invitations/);
+test("the team profile card opens Members and Devices in Space settings", () => {
+  const opened = [];
+  const tree = ProfileCard({
+    identity: { ...identity, space_kind: "team" },
+    identityError: null,
+    copy: idleCopy,
+    onEdit() {},
+    onOpen: (section) => opened.push(section),
+    counts: { members: 3, devices: 2 },
+  });
+  findElement(tree, (element) => element.props.label === "Members").props.onClick();
+  findElement(tree, (element) => element.props.label === "Devices").props.onClick();
+  assert.deepEqual(opened, ["members", "devices"]);
 });
 
 test("the project menu renders backend deletion and personal-only move actions", () => {

@@ -1,675 +1,159 @@
 import {
   ChevronDown,
+  ChevronRight,
   Link2,
   Pencil,
-  RefreshCw,
+  Plus,
   Smartphone,
-  UserPlus,
   UserRound,
+  Users,
 } from "lucide-react";
-import { CopyButton, copiedOr, useCopy, type CopyControl } from "../core/CopyButton";
-import qrcode from "qrcode-generator";
-import { useEffect, useId, useRef, useState } from "react";
-import {
-  createTeamDevicePairing,
-  createTeamInvitation,
-  loadTeamDevicePairing,
-  loadSpaceUsers,
-  loadTeamInvitations,
-  loadTeamSessions,
-  revokeTeamInvitation,
-  revokeTeamSession,
-} from "../core/api";
+import { CopyButton, useCopy, type CopyControl } from "../core/CopyButton";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { loadSpaceUsers, loadTeamSessions } from "../core/api";
 import { listDesktopTeamConnections, type TeamConnectionMetadata } from "../core/desktopRuntime";
-import {
-  loadNotificationDevices,
-  type NotificationDevice,
-} from "../desktop/notificationDevicesModel";
-import {
-  DeviceNotificationControl,
-  notificationStatusLabel,
-  PersonalDevicesPanel,
-} from "../desktop/NotificationDevices";
-import type {
-  IdentityResponse,
-  SpaceUserSummary,
-  TeamDevicePairing,
-  TeamDevicePairingState,
-  TeamInvitation,
-  TeamInvitationIssue,
-  TeamSession,
-} from "../core/types";
+import type { IdentityResponse } from "../core/types";
+import { identityInitial } from "./SpacePeople";
+
+export type ProfileSettingsSection = "members" | "devices";
 
 interface Props {
   identity: IdentityResponse | null;
   identityError: string | null;
   onRequestName: () => Promise<boolean> | void;
   onAddTeamSpace?: () => void;
+  onOpenSettings?: (section: ProfileSettingsSection) => void;
   /** Inside a project the trigger shows the initial alone. */
   compact?: boolean;
 }
 
-interface IdentityProvenanceSlipProps {
+interface ProfileCardProps {
   identity: IdentityResponse;
   identityError: string | null;
-  teamNoticeId: string;
   copy: CopyControl;
   onEdit: () => void;
-  teamPanelActive?: boolean;
+  onOpen?: (section: ProfileSettingsSection) => void;
   onAddTeamSpace?: () => void;
   teamSpaces?: TeamConnectionMetadata[];
+  counts?: { members: number; devices: number } | null;
 }
 
-export function IdentityProvenanceSlip({
+export function ProfileCard({
   identity,
   identityError,
-  teamNoticeId,
   copy,
   onEdit,
-  teamPanelActive = true,
-  onAddTeamSpace,
-  teamSpaces,
-}: IdentityProvenanceSlipProps) {
-  const displayName = identity.user.display_name ?? "";
-  const spaceLabel = identity.space_kind === "personal" ? "Personal space" : "Team space";
-
-  return (
-    <>
-      <div className="landing-identity-slip" data-identity-record="provenance-slip">
-        <header>
-          <span>Identity record</span>
-          <span>{identity.user.identity_kind === "local_owner" ? "Local" : "Member"}</span>
-        </header>
-        <div className="landing-identity-slip-person">
-          <span className="landing-identity-avatar large" aria-hidden="true">
-            {identityInitial(displayName)}
-          </span>
-          <span>
-            <strong>{displayName}</strong>
-            <small>{spaceLabel}</small>
-          </span>
-          <button
-            className="landing-identity-edit"
-            type="button"
-            data-identity-action="edit"
-            onClick={onEdit}
-          >
-            <Pencil size={12} aria-hidden="true" />
-            Edit
-          </button>
-        </div>
-        <dl>
-          <div>
-            <dt>User ID</dt>
-            <dd>
-              <code tabIndex={0} aria-label={`User ID ${identity.user.user_id}`}>
-                {identity.user.user_id}
-              </code>
-              <CopyButton
-                className="landing-identity-copy"
-                data-identity-action="copy-id"
-                label="Copy user ID"
-                iconSize={12}
-                text={identity.user.user_id}
-                control={copy}
-              >
-                {copiedOr("Copy")}
-              </CopyButton>
-            </dd>
-          </div>
-          <div>
-            <dt>Scope</dt>
-            <dd>{spaceLabel}</dd>
-          </div>
-        </dl>
-        {copy.state === "failed" && (
-          <p className="landing-identity-copy-error" role="alert">
-            User ID could not be copied. Select it above to copy manually.
-          </p>
-        )}
-        {identityError && (
-          <p className="landing-identity-panel-error" role="alert">
-            {identityError}
-          </p>
-        )}
-      </div>
-
-      {identity.space_kind === "team" ? (
-        <>
-          <TeamInvitationPanel identity={identity} active={teamPanelActive} />
-          <TeamDevicesPanel key={identity.user.user_id} active={teamPanelActive} />
-        </>
-      ) : (
-        <>
-          <PersonalDevicesPanel active={teamPanelActive} />
-          <PersonalTeamSeam
-            noticeId={teamNoticeId}
-            onAddTeamSpace={onAddTeamSpace}
-            teamSpaces={teamSpaces}
-          />
-        </>
-      )}
-    </>
-  );
-}
-
-/**
- * The saved team spaces, named. Entering one stays the project index's job —
- * this roster only has to stop the record from reading as "you have none".
- * Names come from saved connection metadata, so listing them costs no tunnel.
- */
-export function PersonalTeamSeam({
-  noticeId,
+  onOpen,
   onAddTeamSpace,
   teamSpaces = [],
-}: {
-  noticeId: string;
-  onAddTeamSpace?: () => void;
-  teamSpaces?: TeamConnectionMetadata[];
-}) {
+  counts = null,
+}: ProfileCardProps) {
+  const displayName = identity.user.display_name ?? "";
+  const userId = identity.user.user_id;
+  const spaceLabel =
+    identity.space_kind === "personal" ? "Personal space" : identity.space_name || "Team space";
+  const role = identity.user.identity_kind === "local_owner" ? "Owner" : "Member";
   return (
-    <section
-      className="landing-team-seam"
-      aria-labelledby={`${noticeId}-title`}
-      data-team-space-seam="available"
-    >
-      <header>
-        <span id={`${noticeId}-title`}>Team spaces</span>
-        <span>Desktop</span>
-      </header>
-      {teamSpaces.length > 0 && (
-        <ul className="landing-team-seam-list">
-          {teamSpaces.map((connection) => (
-            <li key={connection.connection_id}>{connection.display_name}</li>
-          ))}
-        </ul>
-      )}
-      <div className="landing-team-seam-actions">
-        {onAddTeamSpace && (
-          <button type="button" onClick={onAddTeamSpace}>
-            <Link2 size={14} aria-hidden="true" />
-            Add team space
-          </button>
-        )}
-      </div>
-    </section>
-  );
-}
-
-const DEVICE_PAIRING_POLL_MS = 4000;
-const DEVICE_PAIRING_ENDED: Record<
-  Exclude<TeamDevicePairingState, "waiting" | "consumed">,
-  string
-> = {
-  expired: "The device code expired before a device connected. Issue a new one.",
-  revoked: "The device code was withdrawn. Issue a new one.",
-  locked: "The device code was locked after too many wrong attempts. Issue a new one.",
-};
-
-export function TeamDevicesPanel({ active = true }: { active?: boolean }) {
-  const [sessions, setSessions] = useState<TeamSession[]>([]);
-  const [devices, setDevices] = useState<NotificationDevice[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [revoking, setRevoking] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [refreshVersion, setRefreshVersion] = useState(0);
-  const [pairing, setPairing] = useState<TeamDevicePairing | null>(null);
-  const [issuing, setIssuing] = useState(false);
-  const titleId = useId();
-
-  useEffect(() => {
-    if (!active) {
-      // A pairing code is shown once, while the panel is open. Closing it
-      // discards the code; the server still holds it until it expires.
-      setPairing(null);
-      return;
-    }
-    let stopped = false;
-    setLoading(true);
-    setError(null);
-    void Promise.all([loadTeamSessions(), loadNotificationDevices().catch(() => [])])
-      .then(([next, nextDevices]) => {
-        if (stopped) return;
-        setSessions(next);
-        setDevices(nextDevices);
-      })
-      .catch(() => {
-        if (!stopped) setError("Devices could not be refreshed. Try again.");
-      })
-      .finally(() => {
-        if (!stopped) setLoading(false);
-      });
-    return () => {
-      stopped = true;
-    };
-  }, [active, refreshVersion]);
-
-  // While a code is on screen, watch that code's own state, so the person
-  // holding the phone sees the device appear here without pressing Refresh.
-  useEffect(() => {
-    if (!active || !pairing) return;
-    let stopped = false;
-    const timer = window.setInterval(() => {
-      void loadTeamDevicePairing(pairing.pairing_id)
-        .then((state) => {
-          if (stopped || state.status === "waiting") return;
-          setPairing(null);
-          if (state.status === "consumed") {
-            setRefreshVersion((current) => current + 1);
-          } else {
-            setError(DEVICE_PAIRING_ENDED[state.status]);
-          }
-        })
-        .catch(() => {
-          // A missed poll is not an error the person can act on; the next tick retries.
-        });
-    }, DEVICE_PAIRING_POLL_MS);
-    return () => {
-      stopped = true;
-      window.clearInterval(timer);
-    };
-  }, [active, pairing]);
-
-  const revoke = async (sessionId: string) => {
-    setRevoking(sessionId);
-    setError(null);
-    try {
-      await revokeTeamSession(sessionId);
-      setRefreshVersion((current) => current + 1);
-    } catch {
-      setError("That device could not be revoked. Refresh devices and try again.");
-    } finally {
-      setRevoking(null);
-    }
-  };
-
-  const connectDevice = async () => {
-    if (issuing) return;
-    setIssuing(true);
-    setError(null);
-    try {
-      setPairing(await createTeamDevicePairing());
-    } catch {
-      setError("A device code could not be issued. Try again.");
-    } finally {
-      setIssuing(false);
-    }
-  };
-
-  return (
-    <section
-      className="landing-team-devices"
-      data-devices="team"
-      aria-labelledby={titleId}
-      aria-busy={loading}
-    >
-      <header>
-        <span id={titleId}>Devices</span>
+    <div className="profile-card" data-identity-record="profile-card">
+      <div className="profile-card-person">
+        <span className="landing-identity-avatar large" aria-hidden="true">
+          {identityInitial(displayName)}
+        </span>
+        <span>
+          <strong>{displayName}</strong>
+          <small>
+            {spaceLabel} · {role}
+          </small>
+        </span>
         <button
+          className="icon-button"
           type="button"
-          disabled={loading || revoking !== null}
-          onClick={() => setRefreshVersion((current) => current + 1)}
+          data-identity-action="edit"
+          aria-label="Rename"
+          title="Rename"
+          onClick={onEdit}
         >
-          <RefreshCw size={12} aria-hidden="true" />
-          Refresh
+          <Pencil size={14} aria-hidden="true" />
         </button>
-      </header>
-      <button
-        className="landing-team-connect-device"
-        type="button"
-        disabled={issuing || loading}
-        onClick={() => void connectDevice()}
-      >
-        <Smartphone size={14} aria-hidden="true" />
-        {issuing ? "Issuing code" : "Connect a device"}
-      </button>
-      {pairing && <TeamDevicePairingCard pairing={pairing} onDismiss={() => setPairing(null)} />}
-      {error && <p role="alert">{error}</p>}
-      {loading ? (
-        <p role="status">Loading devices…</p>
-      ) : (
-        <TeamSessionList
-          sessions={sessions}
-          devices={devices}
-          revoking={revoking}
-          onRevoke={revoke}
-          onNotificationsChange={() => setRefreshVersion((current) => current + 1)}
+      </div>
+      <div className="profile-card-id">
+        <code tabIndex={0} title={userId} aria-label={`User ID ${userId}`}>
+          {shortId(userId)}
+        </code>
+        <CopyButton
+          className="icon-button"
+          data-identity-action="copy-id"
+          label="Copy user ID"
+          iconSize={12}
+          text={userId}
+          control={copy}
         />
-      )}
-    </section>
-  );
-}
-
-export function TeamDevicePairingCard({
-  pairing,
-  onDismiss,
-}: {
-  pairing: TeamDevicePairing;
-  onDismiss: () => void;
-}) {
-  return (
-    <div className="landing-team-pairing" aria-live="polite">
-      {pairing.connect_url ? (
-        <>
-          <p>
-            The other device must be on the team's Tailscale network first: install Tailscale, sign
-            in, and accept the share of this server from the operator. Until then this address does
-            not resolve.
-          </p>
-          <p>
-            Then scan this with the phone's camera, or open{" "}
-            <strong>{pairing.connect_url.split("/#")[0]}</strong> on the other device, choose{" "}
-            <strong>Connect this device</strong>, and enter the code with a name for the device.
-          </p>
-          <QrCodeImage value={pairing.connect_url} label={`QR code for ${pairing.connect_url}`} />
-        </>
-      ) : (
-        <p>
-          On the other device, open this team space in its browser, choose{" "}
-          <strong>Connect this device</strong>, and enter this code with a name for the device. Once
-          the server operator sets the team's access address, a QR code appears here instead.
+      </div>
+      {copy.state === "failed" && (
+        <p className="profile-card-error" role="alert">
+          Select the user ID to copy it manually.
         </p>
       )}
-      <code tabIndex={0} aria-label={`Device code ${pairing.code}`}>
-        {pairing.code}
-      </code>
-      <div>
-        <span>Expires {formatInvitationTime(pairing.expires_at)}</span>
-        <button type="button" onClick={onDismiss}>
-          Done
-        </button>
+      {identityError && (
+        <p className="profile-card-error" role="alert">
+          {identityError}
+        </p>
+      )}
+      <div className="profile-card-rows">
+        {identity.space_kind === "team" && onOpen && (
+          <ProfileRow
+            icon={<Users size={15} />}
+            label="Members"
+            count={counts?.members}
+            onClick={() => onOpen("members")}
+          />
+        )}
+        {onOpen && (
+          <ProfileRow
+            icon={<Smartphone size={15} />}
+            label="Devices"
+            count={counts?.devices}
+            onClick={() => onOpen("devices")}
+          />
+        )}
+        {identity.space_kind === "personal" &&
+          teamSpaces.map((connection) => (
+            <div className="profile-card-row static" key={connection.connection_id}>
+              <Link2 size={15} aria-hidden="true" />
+              <span>{connection.display_name}</span>
+            </div>
+          ))}
+        {identity.space_kind === "personal" && onAddTeamSpace && (
+          <ProfileRow icon={<Plus size={15} />} label="Add team space" onClick={onAddTeamSpace} />
+        )}
       </div>
     </div>
   );
 }
 
-export function TeamSessionList({
-  sessions,
-  devices = [],
-  revoking,
-  onRevoke,
-  onNotificationsChange = () => {},
+function ProfileRow({
+  icon,
+  label,
+  count,
+  onClick,
 }: {
-  sessions: TeamSession[];
-  devices?: NotificationDevice[];
-  revoking: string | null;
-  onRevoke: (sessionId: string) => void | Promise<void>;
-  onNotificationsChange?: () => void;
+  icon: ReactNode;
+  label: string;
+  count?: number;
+  onClick: () => void;
 }) {
   return (
-    <ul>
-      {sessions.map((session) => {
-        const device = devices.find((item) => item.session_id === session.session_id) ?? null;
-        return (
-          <li key={session.session_id}>
-            <div>
-              <strong>{session.label}</strong>
-              {session.is_current && <strong>Current device</strong>}
-              {session.is_current ? (
-                <DeviceNotificationControl device={device} onChange={onNotificationsChange} />
-              ) : (
-                <span>{notificationStatusLabel(device)}</span>
-              )}
-              <time dateTime={session.created_at}>
-                Connected {formatInvitationTime(session.created_at)}
-              </time>
-              <time dateTime={session.last_seen_at}>
-                Last seen {formatInvitationTime(session.last_seen_at)}
-              </time>
-            </div>
-            {session.can_revoke && (
-              <button
-                type="button"
-                disabled={revoking !== null}
-                onClick={() => void onRevoke(session.session_id)}
-                aria-label={`Revoke device connected ${formatInvitationTime(session.created_at)}`}
-              >
-                {revoking === session.session_id ? "Revoking…" : "Revoke"}
-              </button>
-            )}
-          </li>
-        );
-      })}
-    </ul>
+    <button className="profile-card-row" type="button" data-profile-row={label} onClick={onClick}>
+      {icon}
+      <span>{label}</span>
+      {count !== undefined && <em>{count}</em>}
+      <ChevronRight size={14} aria-hidden="true" />
+    </button>
   );
 }
 
-export function TeamInvitationPanel({
-  identity,
-  active = true,
-}: {
-  identity: IdentityResponse;
-  active?: boolean;
-}) {
-  const [invitations, setInvitations] = useState<TeamInvitation[]>([]);
-  const [members, setMembers] = useState<SpaceUserSummary[] | null>(null);
-  const [issued, setIssued] = useState<TeamInvitationIssue | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [refreshVersion, setRefreshVersion] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-  const copy = useCopy();
-  const resetCopy = copy.reset;
-  const titleId = useId();
-
-  useEffect(() => {
-    if (!active) {
-      // A raw invitation code is shown once, at the moment it is created.
-      // Closing the panel discards it, so reopening shows only metadata.
-      setIssued(null);
-      resetCopy();
-      return;
-    }
-    let stopped = false;
-    setLoading(true);
-    setError(null);
-    void Promise.all([loadTeamInvitations(), loadSpaceUsers()])
-      .then(([nextInvitations, nextMembers]) => {
-        if (!stopped) {
-          setInvitations(nextInvitations);
-          setMembers(nextMembers);
-        }
-      })
-      .catch(() => {
-        if (!stopped) setError("Team members and invitations could not be refreshed.");
-      })
-      .finally(() => {
-        if (!stopped) setLoading(false);
-      });
-    return () => {
-      stopped = true;
-    };
-  }, [active, identity.user.user_id, refreshVersion, resetCopy]);
-
-  const createInvitation = async () => {
-    if (creating) return;
-    setCreating(true);
-    setError(null);
-    resetCopy();
-    try {
-      const next = await createTeamInvitation();
-      setIssued(next);
-      setInvitations((current) => [
-        next.invitation,
-        ...current.filter(
-          (invitation) => invitation.invitation_id !== next.invitation.invitation_id,
-        ),
-      ]);
-    } catch {
-      setError("An invitation could not be created. Try again.");
-    } finally {
-      setCreating(false);
-    }
-  };
-
-  const revokeInvitation = async (invitationId: string) => {
-    setError(null);
-    try {
-      const revoked = await revokeTeamInvitation(invitationId);
-      setInvitations((current) =>
-        current.map((invitation) =>
-          invitation.invitation_id === revoked.invitation_id ? revoked : invitation,
-        ),
-      );
-      // The panel still holds the raw code it just showed; drop it so a
-      // revoked code cannot be copied out of a stale card.
-      setIssued((current) => (current?.invitation.invitation_id === invitationId ? null : current));
-    } catch {
-      setError("That invitation could not be revoked. Try opening this panel again.");
-    }
-  };
-
-  return (
-    <>
-      {members && (
-        <TeamMemberRoster
-          members={members}
-          currentUserId={identity.user.user_id}
-          loading={loading}
-        />
-      )}
-      <section className="landing-team-invitations" aria-labelledby={titleId}>
-        <header>
-          <span id={titleId}>Team invitations</span>
-          <span className="landing-team-invitation-tools">
-            <span>{identity.space_name || "Team space"}</span>
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => setRefreshVersion((current) => current + 1)}
-            >
-              <RefreshCw size={12} aria-hidden="true" />
-              Refresh
-            </button>
-          </span>
-        </header>
-        <button
-          className="landing-team-invite-action"
-          type="button"
-          disabled={creating}
-          onClick={() => void createInvitation()}
-        >
-          <UserPlus size={14} aria-hidden="true" />
-          {creating ? "Creating" : "Invite member"}
-        </button>
-
-        {issued && (
-          <div className="landing-team-invitation-code" aria-live="polite">
-            <div>
-              <span>Invitation for</span>
-              <strong>{issued.space_name}</strong>
-            </div>
-            <code tabIndex={0} aria-label={`Invitation code ${issued.code}`}>
-              {issued.code}
-            </code>
-            <div className="landing-team-invitation-expiry">
-              Expires {formatInvitationTime(issued.invitation.expires_at)}
-            </div>
-            <CopyButton iconSize={12} text={invitationCopyBlock(issued)} control={copy}>
-              {copiedOr("Copy invitation")}
-            </CopyButton>
-            {copy.state === "failed" && (
-              <p role="alert">
-                Invitation could not be copied. Select the code to copy it manually.
-              </p>
-            )}
-          </div>
-        )}
-
-        {error && (
-          <p className="landing-team-invitation-error" role="alert">
-            {error}
-          </p>
-        )}
-
-        <TeamInvitationLedger
-          invitations={invitations}
-          loading={loading}
-          onRevoke={revokeInvitation}
-        />
-      </section>
-    </>
-  );
-}
-
-export function TeamMemberRoster({
-  members,
-  currentUserId,
-  loading = false,
-}: {
-  members: SpaceUserSummary[];
-  currentUserId: string;
-  loading?: boolean;
-}) {
-  return (
-    <section className="landing-team-members" aria-busy={loading}>
-      <header>
-        <span>Team members</span>
-        <strong>{members.length}</strong>
-      </header>
-      <ul>
-        {members.map((member) => (
-          <li key={member.user_id}>
-            {member.display_name || "Unnamed member"}
-            {member.user_id === currentUserId ? " (you)" : ""}
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-export function TeamInvitationLedger({
-  invitations,
-  loading = false,
-  onRevoke,
-}: {
-  invitations: TeamInvitation[];
-  loading?: boolean;
-  onRevoke?: (invitationId: string) => void | Promise<void>;
-}) {
-  return (
-    <div className="landing-team-invitation-ledger" aria-busy={loading}>
-      <span>Created by you</span>
-      {!loading && invitations.length === 0 && <p>No invitations created yet.</p>}
-      {invitations.length > 0 && (
-        <ul>
-          {invitations.map((invitation) => (
-            <li key={invitation.invitation_id}>
-              <span>{invitation.status_label}</span>
-              <time dateTime={invitation.expires_at}>
-                Expires {formatInvitationTime(invitation.expires_at)}
-              </time>
-              {onRevoke && invitation.can_revoke && (
-                <button
-                  type="button"
-                  onClick={() => void onRevoke(invitation.invitation_id)}
-                  aria-label={`Revoke invitation expiring ${formatInvitationTime(
-                    invitation.expires_at,
-                  )}`}
-                >
-                  Revoke
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-export function invitationCopyBlock(issue: TeamInvitationIssue): string {
-  return `${issue.space_name}\n${issue.code}\nExpires ${formatInvitationTime(issue.invitation.expires_at)}`;
-}
-
-function formatInvitationTime(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(date);
+function shortId(userId: string): string {
+  return userId.length > 18 ? `${userId.slice(0, 8)}…${userId.slice(-7)}` : userId;
 }
 
 export function LandingIdentityMenu({
@@ -677,19 +161,21 @@ export function LandingIdentityMenu({
   identityError,
   onRequestName,
   onAddTeamSpace,
+  onOpenSettings,
   compact = false,
 }: Props) {
   const [open, setOpen] = useState(false);
   const copy = useCopy();
   const resetCopy = copy.reset;
   const [teamSpaces, setTeamSpaces] = useState<TeamConnectionMetadata[]>([]);
+  const [counts, setCounts] = useState<{ members: number; devices: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
-  const teamNoticeId = useId();
   const displayName = identity?.user.display_name?.trim() ?? "";
   const namedIdentity = identity && displayName ? identity : null;
   const spaceLabel = identity?.space_kind === "team" ? "Team space" : "Personal space";
+  const spaceKind = identity?.space_kind;
 
   useEffect(() => {
     if (namedIdentity) return;
@@ -716,27 +202,35 @@ export function LandingIdentityMenu({
     };
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    let stopped = false;
+    if (spaceKind === "personal") {
+      void listDesktopTeamConnections()
+        .then((next) => {
+          if (!stopped) setTeamSpaces(next);
+        })
+        .catch(() => {
+          if (!stopped) setTeamSpaces([]);
+        });
+    } else if (spaceKind === "team") {
+      void Promise.all([loadSpaceUsers(), loadTeamSessions()])
+        .then(([members, sessions]) => {
+          if (!stopped) setCounts({ members: members.length, devices: sessions.length });
+        })
+        .catch(() => {
+          if (!stopped) setCounts(null);
+        });
+    }
+    return () => {
+      stopped = true;
+    };
+  }, [open, spaceKind]);
+
   const requestName = () => {
     setOpen(false);
     void onRequestName();
   };
-
-  useEffect(() => {
-    if (!open || identity?.space_kind !== "personal") return;
-    let stopped = false;
-    void listDesktopTeamConnections()
-      .then((next) => {
-        if (!stopped) setTeamSpaces(next);
-      })
-      .catch(() => {
-        // The roster is a courtesy, not authority. An unreadable registry
-        // leaves the section at its Add action rather than claiming none.
-        if (!stopped) setTeamSpaces([]);
-      });
-    return () => {
-      stopped = true;
-    };
-  }, [open, identity?.space_kind]);
 
   return (
     <div
@@ -784,56 +278,33 @@ export function LandingIdentityMenu({
           id={panelId}
           role="dialog"
           aria-modal="false"
-          aria-label="Your identity and spaces"
+          aria-label="Your profile"
           hidden={!open}
         >
-          <IdentityProvenanceSlip
+          <ProfileCard
             identity={namedIdentity}
             identityError={identityError}
-            teamNoticeId={teamNoticeId}
             copy={copy}
             onEdit={requestName}
-            teamPanelActive={open}
+            onOpen={
+              onOpenSettings &&
+              ((section) => {
+                setOpen(false);
+                onOpenSettings(section);
+              })
+            }
+            onAddTeamSpace={
+              onAddTeamSpace &&
+              (() => {
+                setOpen(false);
+                onAddTeamSpace();
+              })
+            }
             teamSpaces={teamSpaces}
-            onAddTeamSpace={onAddTeamSpace}
+            counts={counts}
           />
         </section>
       )}
     </div>
-  );
-}
-
-function identityInitial(displayName: string): string {
-  return Array.from(displayName.trim())[0]?.toLocaleUpperCase() ?? "?";
-}
-
-// A QR code drawn as one SVG path, so no third-party markup is injected.
-export function QrCodeImage({ value, label }: { value: string; label: string }) {
-  const qr = qrcode(0, "M");
-  qr.addData(value);
-  qr.make();
-  const count = qr.getModuleCount();
-  // Four modules of quiet zone on every side; scanners expect no less.
-  const margin = 4;
-  const size = count + margin * 2;
-  let path = "";
-  for (let row = 0; row < count; row += 1) {
-    for (let column = 0; column < count; column += 1) {
-      if (qr.isDark(row, column)) {
-        path += `M${column + margin} ${row + margin}h1v1h-1z`;
-      }
-    }
-  }
-  return (
-    <svg
-      className="landing-team-qr"
-      viewBox={`0 0 ${size} ${size}`}
-      role="img"
-      aria-label={label}
-      shapeRendering="crispEdges"
-    >
-      <rect width={size} height={size} fill="#fff" />
-      <path d={path} fill="#000" />
-    </svg>
   );
 }

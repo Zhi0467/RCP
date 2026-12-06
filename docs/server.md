@@ -226,7 +226,7 @@ committing on a transferred detached HEAD. If source HEAD changed, start a new r
 
 ### Invite another person to the team space
 
-1. In the team index, open your identity → **Team invitations → Invite member**.
+1. Open your profile → **Members → New invite**.
    Send the displayed secret privately.
 2. The recipient selects **Add team space → Bootstrap or invitation code**,
    enters their own SSH route, port `8421`, name and code, then adds the space.
@@ -316,11 +316,13 @@ and set `X-Forwarded-Proto: https`. Test pairing to verify writes as well as rea
 
 ### Member pairing
 
-1. On a signed-in device, open profile → **Devices → Connect a device**.
+1. On a signed-in device, open profile → **Devices → Connect a device**. The guide
+   walks the three steps below.
 2. On the phone, install Tailscale, sign in with your own account and accept the
-   operator's share. Scan the QR, name the device and choose **Connect this device**.
-   Without a QR code, open the server address and enter the code and name manually.
-3. To revoke access, revoke the phone's session under **Devices** elsewhere.
+   operator's share. Choose **Show code**, scan the QR, name the device and choose
+   **Connect this device**. Without a QR code, open the server address and enter
+   the code and name manually.
+3. To revoke access, sign the phone out under **Devices** elsewhere.
    A second computer's browser uses this flow. Its native app uses **Add team space**.
 
 | Symptom | Action |

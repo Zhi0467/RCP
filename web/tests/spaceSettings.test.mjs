@@ -301,20 +301,25 @@ const spaceSettings = (spaceKind, props = {}) =>
 test("space-wide sections render on space Settings and project sections on project Settings", () => {
   // This Mac stays in a personal space's rail while its status loads.
   assert.deepEqual(panes(spaceSettings("team")), {
-    ids: ["appearance", "server", "machines", "voice"],
+    ids: ["appearance", "members", "devices", "server", "machines", "voice"],
     shown: ["appearance"],
   });
   assert.deepEqual(panes(spaceSettings("personal")), {
-    ids: ["appearance", "this-mac", "machines", "voice", "caches"],
+    ids: ["appearance", "devices", "this-mac", "machines", "voice", "caches"],
     shown: ["appearance"],
   });
   assert.deepEqual(panes(spaceSettings("personal", { cacheProjectId: null })).ids, [
     "appearance",
+    "devices",
     "this-mac",
     "machines",
     "voice",
   ]);
   assert.deepEqual(panes(spaceSettings("team", { initialSection: "voice" })).shown, ["voice"]);
+  assert.deepEqual(panes(spaceSettings("team", { initialSection: "members" })).shown, ["members"]);
+  assert.deepEqual(panes(spaceSettings("personal", { initialSection: "members" })).shown, [
+    "appearance",
+  ]);
   // A section the space lacks opens the first one.
   assert.deepEqual(panes(spaceSettings("team", { initialSection: "caches" })).shown, [
     "appearance",

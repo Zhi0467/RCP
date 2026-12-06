@@ -884,7 +884,9 @@ that group, and dropping it on the breadcrumb takes it out. The cover menu's
 `DELETE /api/project-groups[/{id}]` create, rename, and delete (409 while not
 empty); `PUT /api/projects/{id}/group` moves one project.
 
-The header identity panel edits display name and shows a copyable user id.
+The header profile card edits display name, shows a copyable user id, and links
+to Space Settings' Members (team) and Devices panes, with their counts. A personal
+space's card also names saved team spaces and offers Add team space.
 An unnamed personal owner's Sign in names their durable identity; authentication
 is separate. Team members manage their credential through the team boundary.
 Pending invitations appear here. The space home re-reads them every minute
@@ -892,8 +894,8 @@ and when the window regains focus. Its Refresh button, left of Space settings,
 re-reads the project index and invitations at once. Membership-hidden projects never appear locked;
 access loss closes their tabs and returns to index.
 
-Team Devices lists the member's unexpired sessions, refreshing on open, revoke,
-or explicit Refresh. Current device uses Logout, never Revoke. `GET
+Space Settings → Devices lists the member's unexpired sessions, refreshing on open
+and revoke. Current device uses Logout, never Revoke. `GET
 /api/team/sessions` returns `session_id`, label, creation/last-seen/expiry times,
 `is_current`, and backend `can_revoke`. Public ids are random UUIDs unrelated to
 secrets; listing does not renew other sessions. `POST .../sessions/{id}/revoke`
@@ -904,7 +906,8 @@ Connect a device POSTs `/api/team/devices/pairings`. One live code per member
 replaces the previous unused one. Codes have ten unambiguous characters, display
 as `ABCD-EFGHJK`, expire in ten minutes, are single use, lock after five failures,
 and store only secret hashes. Ending the issuing session revokes its code.
-The visible card polls `.../pairings/{id}` for waiting/consumed/expired/revoked/locked;
+Connect a device opens a numbered guide: install Tailscale, get the operator's
+share, then Show code. The visible code polls `.../pairings/{id}` for waiting/consumed/expired/revoked/locked;
 consumed refreshes Devices.
 
 Operator `access_url` in `/etc/rcp/team.toml` (source: `RCP_TEAM_ACCESS_URL`) is a
@@ -1844,7 +1847,8 @@ list, and a row opens that file's diff beside the chat
 ([change list](paper-artifacts-and-result-views.md#a-turns-change-list)). Settings has two
 levels. Space Settings, opened from the gear beside the identity menu, owns the
 display preferences in its Appearance pane
-([grammar](interface-and-visual-design.md#visual-grammar)), the server status
+([grammar](interface-and-visual-design.md#visual-grammar)), Members (team spaces),
+Devices, the server status
 (team spaces), This Mac's power controls (personal space), machine cards with
 their names (renamed in place) and their Sign-ins fold, Dictation and voice,
 and the personal space's clear-all-caches. A personal space shows its release

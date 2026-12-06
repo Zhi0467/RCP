@@ -299,11 +299,6 @@
       "count": 1
     }
   },
-  "src/desktop/NotificationDevices.tsx": {
-    "rcp/no-comments": {
-      "count": 1
-    }
-  },
   "src/desktop/UpdateNotice.tsx": {
     "rcp/no-comments": {
       "count": 1
@@ -587,11 +582,6 @@
   "src/projects/EvidenceFlagInbox.tsx": {
     "rcp/no-comments": {
       "count": 4
-    }
-  },
-  "src/projects/LandingIdentityMenu.tsx": {
-    "rcp/no-comments": {
-      "count": 13
     }
   },
   "src/projects/MachineBrowserRow.tsx": {
@@ -1211,7 +1201,7 @@
   },
   "tests/landingIdentity.test.mjs": {
     "rcp/no-comments": {
-      "count": 3
+      "count": 2
     }
   },
   "tests/liveArtifactTransport.browser.test.mjs": {
