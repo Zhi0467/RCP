@@ -2504,6 +2504,7 @@ class AutoResearchSpaceRunTaskState(BaseModel):
     can_retry: bool
     recovery_operation_id: str | None
     recovery_status: AutoResearchRecoveryStatus | None
+    recovery_settling: bool = False
 
 
 class AutoResearchSpaceRunProjectionSnapshot(BaseModel):

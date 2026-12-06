@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import uuid
 from pathlib import Path
 from unittest.mock import Mock
@@ -339,12 +340,23 @@ def test_a_work_chat_retries_the_failed_turn_runs_offers(
     manifest, tmp_path: Path, monkeypatch
 ) -> None:
     from rcp.runs.auto_research_recovery import reconcile_due_auto_research_recoveries
+    from rcp.runs.episodes import reconcile as episode_reconcile
     from rcp.runs.operational_context import chat_child_episode_status
 
     member = _Member(manifest, tmp_path, monkeypatch)
     store = member.store
     member.provider_ready()
     member.failing_orchestrator()
+    settlement_held = threading.Event()
+    settle = episode_reconcile.reconcile_auto_research_task_settlement
+
+    def held_settlement(*args):
+        settlement_held.wait(TASK_SETTLE_TIMEOUT)
+        return settle(*args)
+
+    monkeypatch.setattr(
+        episode_reconcile, "reconcile_auto_research_task_settlement", held_settlement
+    )
     act = member.turn("kickoff-turn")
     assert member.propose("kickoff-turn") is None
     started = member.start(member.land("kickoff-turn"))
@@ -352,6 +364,11 @@ def test_a_work_chat_retries_the_failed_turn_runs_offers(
     episode_id = started.json()["result"]["episode_id"]
     root_id = store.episode(episode_id).root_operation_id  # type: ignore[union-attr]
     wait_for_task(store, root_id, expect="failed")
+    [unsettled] = chat_child_episode_status(member.executions["kickoff-turn"])
+    assert unsettled["task_control"] is None
+    early = act("retry", {"action": "retry", "episode_id": episode_id})
+    assert early.status == "invalid"
+    settlement_held.set()
     scheduled = wait_until(
         lambda: store.auto_research_recovery(f"task:{root_id}"),
         timeout=TASK_SETTLE_TIMEOUT,

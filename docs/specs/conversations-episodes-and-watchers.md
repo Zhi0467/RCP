@@ -1694,7 +1694,10 @@ the episode, its wrap-up or its report task with no queued, running or pausing
 task on the episode, report included, or on an Auto-research child Experiment.
 It then shows Needs action with `report_stalled` and Review, since the ending
 masks every turn control and the report has no manual Retry. A scheduled
-automatic recovery keeps it waiting; a sign-in block keeps its own reason. A
+automatic recovery keeps it waiting; a sign-in block keeps its own reason.
+A failed Auto-research orchestrator turn reads Recovering, with no Retry, until
+its settlement records a recovery, an ending, or its own failure. Retry before
+then would race the automatic recovery, so the backend refuses it too. A
 terminal episode on a closed Experiment reads Completed even after human Stop,
 whose ending remains history.
 The browser neither rebuilds health from task rows nor suggests unavailable actions.

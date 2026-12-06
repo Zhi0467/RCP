@@ -59,6 +59,27 @@ _VISIBLE_EPISODE_REPORTS = "(SELECT * FROM episode_reports WHERE deleted_at IS N
 _REPORT_ATTEMPT_LIMIT = 3
 
 
+_UNSETTLED_ORCHESTRATOR_FAILURES = """
+    SELECT run.* FROM graph_runs AS run
+    JOIN auto_research_invocations AS invocation
+      ON invocation.operation_id = run.operation_id
+    JOIN episodes AS episode ON episode.episode_id = invocation.episode_id
+    WHERE run.status IN ('failed', 'interrupted')
+      AND invocation.role = 'orchestrator'
+      AND episode.status IN ('running', 'stopping')
+      AND NOT EXISTS (
+        SELECT 1 FROM graph_runs AS child
+        WHERE child.parent_operation_id = run.operation_id
+          AND child.episode_id = run.episode_id
+          AND child.attempt = run.attempt + 1
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM auto_research_recoveries AS recovery
+        WHERE recovery.operation_id = run.operation_id
+      )
+"""
+
+
 class EpisodeStoreMixin(StoreMixinBase):
     """Mode-neutral episode lifecycle, operational budget, and report ledger."""
 
@@ -715,6 +736,31 @@ class EpisodeStoreMixin(StoreMixinBase):
                 ).fetchall()
         return [str(row["episode_id"]) for row in rows]
 
+    def auto_research_settling_operation_ids(self, episode_ids: Sequence[str]) -> set[str]:
+        """Orchestrator failures in these episodes that still await their recovery decision.
+
+        Settlement records a recovery, an ending, or its own failure receipt;
+        until one exists, Retry would race the automatic recovery.
+        """
+
+        if not episode_ids:
+            return set()
+        placeholders = ", ".join("?" for _ in episode_ids)
+        with self.connection() as connection:
+            rows = connection.execute(
+                f"""
+                {_UNSETTLED_ORCHESTRATOR_FAILURES}
+                  AND run.episode_id IN ({placeholders})
+                  AND NOT EXISTS (
+                    SELECT 1 FROM graph_run_receipts AS receipt
+                    WHERE receipt.operation_id = run.operation_id
+                      AND receipt.category = 'auto_research_task_settled_callback_failed'
+                  )
+                """,
+                tuple(episode_ids),
+            ).fetchall()
+        return {str(row["operation_id"]) for row in rows}
+
     def auto_research_space_run_projection_snapshots(
         self,
         project_ids: set[str],
@@ -868,6 +914,7 @@ class EpisodeStoreMixin(StoreMixinBase):
         tasks_by_episode: dict[str, list[AutoResearchSpaceRunTaskState]] = {
             str(row["episode_id"]): [] for row in episode_rows
         }
+        settling = self.auto_research_settling_operation_ids(list(tasks_by_episode))
         for row in task_rows:
             data = dict(row)
             episode_id = str(data["episode_id"])
@@ -896,6 +943,7 @@ class EpisodeStoreMixin(StoreMixinBase):
                     can_retry=can_retry,
                     recovery_operation_id=recovery_operation_id,
                     recovery_status=recovery_status,
+                    recovery_settling=str(data["operation_id"]) in settling,
                 )
             )
 

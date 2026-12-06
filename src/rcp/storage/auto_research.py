@@ -20,7 +20,7 @@ from rcp.limits import (
 )
 from rcp.storage.branch_names import _chain_root, _insert_graph_branch
 from rcp.storage.digest import append_episode_ended
-from rcp.storage.episodes import compact_episode_receipt
+from rcp.storage.episodes import _UNSETTLED_ORCHESTRATOR_FAILURES, compact_episode_receipt
 from rcp.storage.mixin_base import StoreMixinBase
 from rcp.storage.models import (
     ACTIVE_AGENT_TASK_STATUSES,
@@ -2065,26 +2065,7 @@ class AutoResearchStoreMixin(StoreMixinBase):
     def auto_research_recovery_candidates(self) -> list[AgentTaskRecord]:
         with self.connection() as connection:
             rows = connection.execute(
-                """
-                SELECT run.* FROM graph_runs AS run
-                JOIN auto_research_invocations AS invocation
-                  ON invocation.operation_id = run.operation_id
-                JOIN episodes AS episode ON episode.episode_id = invocation.episode_id
-                WHERE run.status IN ('failed', 'interrupted')
-                  AND invocation.role = 'orchestrator'
-                  AND episode.status IN ('running', 'stopping')
-                  AND NOT EXISTS (
-                    SELECT 1 FROM graph_runs AS child
-                    WHERE child.parent_operation_id = run.operation_id
-                      AND child.episode_id = run.episode_id
-                      AND child.attempt = run.attempt + 1
-                  )
-                  AND NOT EXISTS (
-                    SELECT 1 FROM auto_research_recoveries AS recovery
-                    WHERE recovery.operation_id = run.operation_id
-                  )
-                ORDER BY run.created_at, run.operation_id
-                """
+                f"{_UNSETTLED_ORCHESTRATOR_FAILURES} ORDER BY run.created_at, run.operation_id"
             ).fetchall()
         return [self._agent_task_record(row) for row in rows]
 

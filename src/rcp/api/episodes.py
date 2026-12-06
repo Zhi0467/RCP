@@ -479,6 +479,13 @@ def serialize_episode(
                 episode_has_open_questions(store, episode.project_id, episode.episode_id),
                 has_report=report is not None,
                 report_stalled=episode_report_stalled(store, episode),
+                recovery_settling=(
+                    episode.mode == "auto_research"
+                    and recovery is None
+                    and current_control_task_id is not None
+                    and current_control_task_id
+                    in store.auto_research_settling_operation_ids([episode.episode_id])
+                ),
             )
         ]
     )[episode.episode_id]
@@ -1068,6 +1075,9 @@ def space_auto_research_episode_projection(
                 has_open_questions=snapshot.has_open_questions,
                 has_report=snapshot.has_report,
                 report_stalled=snapshot.report_stalled,
+                recovery_settling=recovery is None
+                and current_control_task_id in tasks_by_id
+                and tasks_by_id[current_control_task_id].recovery_settling,
             )
         ]
     )[episode.episode_id]
