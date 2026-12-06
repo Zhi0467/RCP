@@ -223,8 +223,9 @@ REPLY_STYLE = """Writing the reply:
   a term the first time it matters. Separate what was observed from what it suggests, and say
   plainly what is still unknown.
 - Leave out operational detail the reader does not need to understand the result, such as
-  commands, job ids, retries, and file lists. When the human needs some of it to act or to check,
-  put it in a short final section.
+  commands, job ids, hashes, commit and run ids, paths, retries, and file lists. Name things by
+  what they are instead. When the human needs some of it to act or to check, put only that in a
+  short final section.
 - Use a figure when it makes the result clearer than prose, and link it from the reply.
   A short result needs no figure."""
 
