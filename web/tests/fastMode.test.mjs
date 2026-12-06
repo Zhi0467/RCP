@@ -21,6 +21,7 @@ const { taskRetryConfig, taskRetryRequestBody } =
   await server.ssrLoadModule("/src/taskRecovery.ts");
 
 const { FastToggle, runnableConfig } = await server.ssrLoadModule("/src/chat/fastToggle.tsx");
+const { useLaunchConfig } = await server.ssrLoadModule("/src/core/AgentConfigPicker.tsx");
 
 const source = (fast) => ({
   provider_readiness: {},
@@ -136,4 +137,26 @@ test("profile, persisted pick and retry retain fast while old requests mean off"
     assert.equal(config.fast, fast ?? false);
     assert.equal(taskRetryRequestBody(task, config).fast, fast ?? false);
   }
+});
+
+test("an episode launch chip and its retry never carry Fast", () => {
+  const profile = { provider: "test", model: "fast", reasoning: "low", fast: true };
+  const project = { ...source(true), run_on: "local" };
+  for (const seed of [null, { ...profile, run_on: "local" }]) {
+    function EpisodeChip() {
+      const launch = useLaunchConfig(project, profile, seed);
+      return React.createElement(AgentConfigChip, {
+        project,
+        value: launch.config,
+        open: false,
+        label: "Experiment agent",
+        onToggle() {},
+      });
+    }
+    const chip = renderToStaticMarkup(React.createElement(EpisodeChip));
+    assert.equal(chip.includes('data-fast-mode="on"'), false);
+  }
+  const task = { kind: "node_chat", episode_id: "episode", request: { ...profile } };
+  const body = taskRetryRequestBody(task, { ...profile, run_on: "local" });
+  assert.equal("fast" in body, false);
 });

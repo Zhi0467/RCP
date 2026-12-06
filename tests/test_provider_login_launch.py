@@ -366,3 +366,51 @@ async def test_turn_boundary_records_setting_move_reason(
     assert selected == [expected]
     assert accounts.store.agent_task("current").login_id == expected.login_id
     assert [r.payload["reason"] for r in receipts] == [reason]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "episode_column,kind,runs_fast",
+    [
+        (None, "project_chat", True),
+        ("episode", "project_chat", False),
+        (None, "branch_merge", False),
+    ],
+)
+async def test_an_episode_turn_never_runs_fast(accounts, tmp_path, episode_column, kind, runs_fast):
+    key = _login(accounts, "claude", machine=True)
+    _started_task(accounts, "current", key, started=False)
+    with accounts.store.connection() as connection:
+        connection.execute("PRAGMA foreign_keys=OFF")
+        connection.execute(
+            "UPDATE graph_runs SET episode_id=?, kind=? WHERE operation_id='current'",
+            (episode_column, kind),
+        )
+    launched = []
+
+    async def stream(_provider, _prompt, **kwargs):
+        launched.append(kwargs["fast"])
+        await kwargs["before_start"]()
+        yield AgentEvent(event="done")
+
+    request = RunRequest(
+        provider="claude", mode="work", message="hello", run_on=BACKEND_MACHINE_ID, fast=True
+    )
+    async for _ in _stream_agent_events(
+        cast(AgentLauncher, SimpleNamespace(stream=stream)),
+        request,
+        "hello",
+        workspace=tmp_path,
+        session_id="session",
+        read_dirs=[],
+        write_dirs=[],
+        write_scope=None,
+        execution_host="",
+        execution=AgentTaskExecution("current", accounts.store, AgentProcessControl()),
+        remote_stage=None,
+        capability="discuss",
+        outcome=_ProviderOutcome(),
+        binary=None,
+    ):
+        pass
+    assert launched == [runs_fast]
