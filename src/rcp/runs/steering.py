@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import threading
 import uuid
 from concurrent.futures import Future
@@ -37,8 +38,11 @@ from rcp.service import (
     read_space_chat_records,
 )
 from rcp.storage import AgentTaskRecord, AppStore
+from rcp.storage.models import AutoResearchMessageRecord
 from rcp.storage.question_models import QuestionRecord
 from rcp.storage.questions import question_receiver_binds
+
+logger = logging.getLogger(__name__)
 
 
 def chat_steering_visible(store: AppStore, record: AgentTaskRecord) -> bool:
@@ -68,6 +72,12 @@ def chat_steering_state(
 ) -> ProviderSteeringState:
     if not chat_steering_visible(background.store, record):
         return ProviderSteeringState(False, "Only human conversation turns can be steered.", None)
+    return _live_steering_state(background, record)
+
+
+def _live_steering_state(
+    background: BackgroundAgentTasks, record: AgentTaskRecord
+) -> ProviderSteeringState:
     if record.history_only or record.status != "running":
         return ProviderSteeringState(False, "This task attempt is not running.", None)
     runtime = _recorded_runtime(record)
@@ -556,3 +566,53 @@ def _steer_answer(
     reconcile_question_receipt(store, question.question_id)
     _record_answer_steer(service, background, question, target, turn_id)
     return "steered"
+
+
+def steer_episode_mail(background: BackgroundAgentTasks, task: AgentTaskRecord) -> bool:
+    """Steer an Experiment's next mail batch into its running invocation.
+
+    The batch is claimed for that invocation before the write, so its chat shows
+    the mail on that turn. The provider's acknowledgment settles in the background,
+    so callers holding the project admission fence never wait on it. A refused
+    steer returns the batch to the next invocation; an unknown one keeps it,
+    because a steer is never resent.
+    """
+    assert task.episode_id is not None
+    state = _live_steering_state(background, task)
+    control = background.live_control(task.operation_id)
+    if not state.can_steer or state.turn_id is None or control is None:
+        return False
+    store = background.store
+    mail = store.claim_steered_episode_mail(task.episode_id, task.operation_id)
+    if not mail:
+        return False
+    message_ids = [item.message_id for item in mail]
+    try:
+        sent = control.steer(state.turn_id, str(uuid.uuid4()), _episode_mail_text(mail))
+    except Exception:
+        logger.exception("Episode mail steer for %s was not sent", task.operation_id)
+        store.release_steered_episode_mail(message_ids, task.operation_id)
+        return False
+
+    def refused(outcome: Future[ProviderSteerReceipt]) -> bool:
+        return outcome.exception() is None and outcome.result().status == "refused"
+
+    def settle(outcome: Future[ProviderSteerReceipt]) -> None:
+        if refused(outcome):
+            store.release_steered_episode_mail(message_ids, task.operation_id)
+
+    sent.add_done_callback(settle)
+    return not (sent.done() and refused(sent))
+
+
+def _episode_mail_text(mail: list[AutoResearchMessageRecord]) -> str:
+    return "\n\n".join(
+        [
+            "New mail in your episode mailbox:",
+            *(
+                f"From {item.authorized_by.display_name if item.authorized_by else item.sender_role}"
+                f" ({item.item_kind}):\n{item.body}"
+                for item in mail
+            ),
+        ]
+    )

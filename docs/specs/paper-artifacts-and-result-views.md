@@ -774,7 +774,8 @@ comment for the human to send.
 ### Artifacts inside a reply
 
 Markdown images and path links resolve registered artifacts in any turn folder
-of that chat. Resolution uses that turn's descriptors or the citing edit's new
+of that chat, cited by absolute path or as `turns/<turn>/artifacts/<name>`
+relative to the run workspace. Resolution uses that turn's descriptors or the citing edit's new
 or forked version. Episode-folder report paths resolve only for publishing turns,
 including deletion history. Paths from another chat and unregistered paths never
 navigate. Older turns fetch the exact task before declaring an artifact absent.

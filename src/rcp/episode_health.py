@@ -93,6 +93,7 @@ class EpisodeHealthInput:
     # Required: a forgotten report would silently hide Open report.
     has_report: bool = field(kw_only=True)
     report_stalled: bool = field(default=False, kw_only=True)
+    recovery_settling: bool = field(default=False, kw_only=True)
 
 
 def project_episode_health(
@@ -117,6 +118,7 @@ def project_episode_health(
             has_report=item.has_report,
             has_open_questions=item.has_open_questions,
             report_stalled=item.report_stalled,
+            recovery_settling=item.recovery_settling,
         )
         for item in inputs
     }
@@ -152,6 +154,7 @@ def _episode_projection(
     has_report: bool,
     has_open_questions: bool = False,
     report_stalled: bool = False,
+    recovery_settling: bool = False,
 ) -> tuple[
     EpisodeHealth,
     EpisodeRecommendationKind,
@@ -191,7 +194,7 @@ def _episode_projection(
         return "stopping", "wait", None, None
     if episode.status == "running" and has_open_questions:
         return "needs_action", "review", None, "question"
-    if recovery is not None and recovery.status == "pending":
+    if recovery_settling or (recovery is not None and recovery.status == "pending"):
         return "recovering", "wait", None, None
     # A retry that failed the way its predecessor did stopped the ladder. RCP
     # does not say why; the provider's own message is on the turn, and the
@@ -306,6 +309,7 @@ def load_episode_health(
         ]
         control_id = tasks[-1].operation_id if tasks else None
         recovery = None
+        settling = False
         if episode.mode == "auto_research":
             binding = None
             if episode.root_operation_id is not None:
@@ -331,6 +335,11 @@ def load_episode_health(
             )
             if control_id is not None:
                 recovery = store.auto_research_control_recovery(episode.episode_id, control_id)
+                settling = (
+                    recovery is None
+                    and control_id
+                    in store.auto_research_settling_operation_ids([episode.episode_id])
+                )
         wrapup = (
             store.episode_wrapup(episode.episode_id)
             if episode.wrapup_state in {"pending", "running"}
@@ -360,6 +369,7 @@ def load_episode_health(
                 episode_has_open_questions(store, episode.project_id, episode.episode_id),
                 has_report=episode.episode_id in reported,
                 report_stalled=episode_report_stalled(store, episode),
+                recovery_settling=settling,
             )
         )
     return project_episode_health(inputs)

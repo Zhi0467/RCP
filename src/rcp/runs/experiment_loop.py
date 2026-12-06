@@ -438,11 +438,12 @@ def experiment_mail_wait(store: AppStore, episode: EpisodeRecord) -> MailWait | 
 
 def wake_experiment_for_mail(
     tasks: BackgroundAgentTasks, episode_id: str, *, cause: Literal["mail", "mention"]
-) -> Literal["now", "next_turn"]:
+) -> Literal["now", "steered", "next_turn"]:
     """Wake an idle Experiment chain once to read its mailbox or open mentions.
 
     The wake is an ordinary paid invocation of the bound session, so its staging
-    claims the pending mail. A busy, paused, Stop-fenced, spent, cooling or
+    claims the pending mail. Mail to a running invocation steers into it when its
+    provider takes live input. A busy, paused, Stop-fenced, spent, cooling or
     unbound episode is left alone and reads the mail at its next invocation.
     Mail a mailbox- or mention-woken turn wrote never wakes, so two agents
     cannot keep waking each other. Cooling mail retries itself after the cooldown;
@@ -464,10 +465,17 @@ def wake_experiment_for_mail(
         episode.project_id, episode.control_node_id, graph_target=episode.graph_target
     )
     experiment = store.experiment_episode(episode.episode_id)
+    if runtime.episode_id != episode.episode_id or runtime.chat_id is None:
+        return "next_turn"
     if (
-        runtime.episode_id != episode.episode_id
-        or runtime.chat_id is None
-        or not experiment_accepts_mail(runtime)
+        cause == "mail"
+        and runtime.task_active
+        and not (runtime.stop_requested or runtime.episode_exited)
+        and _steer_mail_into_running_turn(tasks, episode.episode_id)
+    ):
+        return "steered"
+    if (
+        not experiment_accepts_mail(runtime)
         or runtime.task_active
         or runtime.run_on is None
         or experiment is None
@@ -476,11 +484,7 @@ def wake_experiment_for_mail(
     ):
         return "next_turn"
     if cause == "mail":
-        items = [
-            item.message_id
-            for item in store.pending_episode_mail("episode", episode.episode_id)
-            if not _sent_by_mail_woken_turn(store, item.sender_task_id)
-        ]
+        items = _waking_mail(store, episode.episode_id)
     else:
         items = store.bulletin_wake_candidates(episode.project_id, f"chat:{runtime.chat_id}")
     if not items:
@@ -526,6 +530,23 @@ def wake_experiment_for_mail(
         tasks, episode, request, [], episode.authorized_by, preflight=preflight, fence=None
     )
     return "now" if started else "next_turn"
+
+
+def _waking_mail(store: AppStore, episode_id: str) -> list[str]:
+    return [
+        item.message_id
+        for item in store.pending_episode_mail("episode", episode_id)
+        if not _sent_by_mail_woken_turn(store, item.sender_task_id)
+    ]
+
+
+def _steer_mail_into_running_turn(tasks: BackgroundAgentTasks, episode_id: str) -> bool:
+    from rcp.runs.steering import steer_episode_mail
+
+    running = [task for task in tasks.store.episode_tasks(episode_id) if task.status == "running"]
+    return bool(running and _waking_mail(tasks.store, episode_id)) and steer_episode_mail(
+        tasks, running[-1]
+    )
 
 
 def _sent_by_mail_woken_turn(store: AppStore, sender_task_id: str | None) -> bool:

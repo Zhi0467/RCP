@@ -11,12 +11,19 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Callable, Iterable
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Literal, cast
 
 from rcp.core.graph_targets import graph_target_json
 from rcp.core.models import AuthorizedHuman
 from rcp.core.transition_models import GraphHeadRef, GraphTargetRef
-from rcp.limits import WATCHER_ERROR_MAX_CHARS, WATCHER_GROUP_DIAGNOSTIC_ERROR_COUNT
+from rcp.limits import (
+    WATCHER_ERROR_BACKOFF_SECONDS,
+    WATCHER_ERROR_MAX_CHARS,
+    WATCHER_ERROR_STREAK_WAKE_SECONDS,
+    WATCHER_GROUP_DIAGNOSTIC_ERROR_COUNT,
+    WATCHER_MAX_WAIT_SECONDS,
+)
 from rcp.storage.mixin_base import StoreMixinBase
 from rcp.storage.models import (
     AgentTaskRecord,
@@ -80,6 +87,21 @@ _WATCHER_INDEXES = (
     "CREATE INDEX watcher_checks_watcher ON watcher_checks(watcher_id)",
     "CREATE INDEX watcher_checks_open ON watcher_checks(definition, completed_at, removed_at)",
 )
+
+
+def _errors_spanning(seconds: int) -> int:
+    """How many consecutive errors the backoff schedule takes to span ``seconds``."""
+
+    elapsed, errors = 0, 1
+    while elapsed < seconds:
+        elapsed += WATCHER_ERROR_BACKOFF_SECONDS[
+            min(errors - 1, len(WATCHER_ERROR_BACKOFF_SECONDS) - 1)
+        ]
+        errors += 1
+    return errors
+
+
+_ERROR_STREAK_WAKE_COUNT = _errors_spanning(WATCHER_ERROR_STREAK_WAKE_SECONDS)
 # An open watcher can still wake its agent.
 _OPEN = "w.cancelled_at IS NULL AND w.wake_turn_id IS NULL AND w.delivery_closed_at IS NULL"
 
@@ -368,6 +390,44 @@ class WatcherStoreMixin(StoreMixinBase):
             ).fetchall()
         return [_check_record(row) for row in rows]
 
+    def end_stalled_watchers(self) -> None:
+        """Make a watcher that waited too long ready, naming why on its pending checks.
+
+        Its checks become unobservable, so it wakes its agent like any fired watcher.
+        """
+
+        now = datetime.fromisoformat(self.now())
+        expired = (now - timedelta(seconds=WATCHER_MAX_WAIT_SECONDS)).isoformat()
+        pending = "c.watcher_id = w.watcher_id AND c.removed_at IS NULL AND c.completed_at IS NULL"
+        limit = WATCHER_GROUP_DIAGNOSTIC_ERROR_COUNT
+        with self.connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            rows = connection.execute(
+                f"""
+                SELECT w.watcher_id, w.created_at <= ? AS expired FROM watchers AS w
+                WHERE {_OPEN} AND EXISTS (SELECT 1 FROM watcher_checks AS c
+                    WHERE {pending} AND c.consecutive_error_count < {limit})
+                  AND (w.created_at <= ? OR EXISTS (SELECT 1 FROM watcher_checks AS c
+                    WHERE {pending} AND c.consecutive_error_count >= ?))
+                """,
+                (expired, expired, _ERROR_STREAK_WAKE_COUNT),
+            ).fetchall()
+            for row in rows:
+                reason = (
+                    "Expired: the check never passed within the watcher's maximum wait."
+                    if row["expired"]
+                    else "Woken early: another check of this watcher keeps failing."
+                )
+                connection.execute(
+                    """
+                    UPDATE watcher_checks
+                    SET consecutive_error_count = ?, last_error = ?
+                    WHERE watcher_id = ? AND removed_at IS NULL AND completed_at IS NULL
+                      AND consecutive_error_count < ?
+                    """,
+                    (limit, reason, row["watcher_id"], limit),
+                )
+
     def open_graph_checks(self, project_id: str) -> list[WatcherCheckRecord]:
         with self.connection() as connection:
             rows = connection.execute(
@@ -427,11 +487,12 @@ class WatcherStoreMixin(StoreMixinBase):
                     raise ValueError("a new watcher needs at least one check and must be open")
                 self._insert_watcher(connection, watcher)
 
-    def agent_episode(self, agent_id: str) -> EpisodeRecord | None:
-        """The newest episode this agent runs, if any.
+    def auto_research_agent_episode(self, agent_id: str) -> EpisodeRecord | None:
+        """The newest Auto-research episode this agent runs, if any.
 
-        An Experiment agent is its Run's chat; an Auto-research orchestrator is
-        its chain's root episode; a worker is its actor or child-Work route.
+        An orchestrator is its chain's root episode; a worker is its actor or
+        child-Work route. An Experiment chat's owner is
+        ``live_experiment_episode_for_chat``.
         """
 
         with self.connection() as connection:
@@ -445,9 +506,8 @@ class WatcherStoreMixin(StoreMixinBase):
                     JOIN chain ON child.continues_episode_id = chain.episode_id
                     WHERE child.mode = 'auto_research'
                 )
-                SELECT * FROM episodes WHERE episode_id IN (
-                    SELECT episode_id FROM experiment_episode_state WHERE chat_id = :agent
-                    UNION SELECT episode_id FROM auto_research_invocations
+                SELECT * FROM episodes WHERE mode = 'auto_research' AND episode_id IN (
+                    SELECT episode_id FROM auto_research_invocations
                         WHERE actor_operation_id = :agent AND role = 'worker'
                     UNION SELECT episode_id FROM auto_research_child_work
                         WHERE worker_id = :agent
@@ -461,6 +521,24 @@ class WatcherStoreMixin(StoreMixinBase):
                 {"agent": agent_id},
             ).fetchone()
         return cast("AppStore", self)._episode_record(row) if row is not None else None
+
+    def episode_armed_watcher_ids(self, watcher_ids: list[str]) -> set[str]:
+        """The watchers an episode's own turn armed; a member's ordinary turn armed the rest."""
+
+        ids = list(dict.fromkeys(watcher_ids))
+        if not ids:
+            return set()
+        with self.connection() as connection:
+            rows = connection.execute(
+                f"""
+                SELECT w.watcher_id FROM watchers AS w
+                JOIN graph_runs AS run ON run.operation_id = w.origin_turn_id
+                WHERE w.watcher_id IN ({",".join("?" * len(ids))})
+                  AND run.episode_id IS NOT NULL
+                """,
+                ids,
+            ).fetchall()
+        return {str(row["watcher_id"]) for row in rows}
 
     def watcher_authorizer_groups(self, watcher_ids: list[str]) -> list[list[str]]:
         """Watchers grouped by the member whose arming turn authorized them, oldest first.
@@ -526,8 +604,8 @@ class WatcherStoreMixin(StoreMixinBase):
             ):
                 return first
             self.close_watcher_delivery(
-                connection,
                 ids,
+                connection=connection,
                 reason=(
                     "RCP cannot prove which human authorized this wake. "
                     "Send the agent a message to continue."
@@ -752,10 +830,19 @@ class WatcherStoreMixin(StoreMixinBase):
         ).rowcount
 
     def close_watcher_delivery(
-        self, connection: sqlite3.Connection, watcher_ids: list[str], *, reason: str
+        self,
+        watcher_ids: list[str],
+        *,
+        reason: str,
+        connection: sqlite3.Connection | None = None,
     ) -> None:
         """End delivery RCP cannot perform, keeping the reason on the watcher."""
 
+        if connection is None:
+            with self.connection() as owned:
+                owned.execute("BEGIN IMMEDIATE")
+                self.close_watcher_delivery(watcher_ids, reason=reason, connection=owned)
+            return
         placeholders = ",".join("?" * len(watcher_ids))
         connection.execute(
             f"""

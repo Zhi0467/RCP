@@ -601,13 +601,12 @@ def _prepare_experiment_continuation(
     node_id = source.control_node_id
     if source.mode != "experiment_loop" or node_id is None:
         raise HTTPException(status_code=409, detail="This is not an Experiment-loop episode.")
-    experiment = store.experiment_episode(source.episode_id)
+    experiment = store.experiment_resumable_binding(source.episode_id)
     if (
         experiment is None
-        or not experiment.session_bound
-        or not experiment.native_session_id
-        or not experiment.stage_root
-        or not experiment.chat_id
+        or experiment.native_session_id is None
+        or experiment.stage_root is None
+        or experiment.chat_id is None
         or experiment.last_turn_operation_id is None
     ):
         raise HTTPException(

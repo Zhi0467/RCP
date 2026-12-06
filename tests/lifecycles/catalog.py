@@ -523,6 +523,8 @@ AUTO_RESEARCH_CHILDREN = Entry(
         AutoResearchStoreMixin.mark_auto_research_messages_delivered,
         AutoResearchStoreMixin.readdress_auto_research_question_answer,
         AutoResearchStoreMixin.claim_episode_mail,
+        AutoResearchStoreMixin._claim_next_episode_mail,
+        AutoResearchStoreMixin.release_steered_episode_mail,
         AutoResearchStoreMixin.record_episode_mail_diagnostic,
         AutoResearchStoreMixin.release_failed_wake_mail,
         append_episode_parent_mail,

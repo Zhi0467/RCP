@@ -204,7 +204,7 @@ export function useAgentWindowArtifacts({
       // repository, so the artifact the task already registered owns the preview.
       // Only when no root claims the path. Several matching roots stay a visible
       // error, because the reader must not be handed a guess about which one won.
-      const location = resolution.reason === "no-match" ? turnArtifactLocation(href) : null;
+      const location = resolution.reason !== "ambiguous" ? turnArtifactLocation(href) : null;
       if (location) {
         // An older answer's task, or the turn it cites, has aged out of the recent
         // list, so fetch the exact task rather than refusing a citation the

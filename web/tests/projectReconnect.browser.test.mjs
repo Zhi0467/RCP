@@ -1835,6 +1835,38 @@ for (const viewport of [undefined, { width: 390, height: 844 }]) {
   });
 }
 
+test("switching agents shows the cached transcript at once and refreshes it in place", async (t) => {
+  const held = { ...chat, message_count: 1 };
+  const other = { ...chat, chat_id: "other-chat", title: "Other conversation", message_count: 1 };
+  const { page, errors, state } = await openedShell(t, {
+    chats: [held, other],
+    transcripts: {
+      "held-chat": [transcriptMessage("Held first")],
+      "other-chat": [transcriptMessage("Other first")],
+    },
+  });
+  const open = (chatId) =>
+    page.evaluate((id) => (location.hash = `#/projects/demo?view=chats&chat=${id}`), chatId);
+  await open("held-chat");
+  await page.getByText("Held first", { exact: true }).waitFor();
+  await open("other-chat");
+  await page.getByText("Other first", { exact: true }).waitFor();
+  const payload = Promise.withResolvers();
+  state.payloadGates.set("/api/agent-threads/held-chat/transcript", payload);
+  state.resourceVersions.chat = "updated-chat";
+  state.transcripts["held-chat"] = [transcriptMessage("Held reply")];
+  await open("held-chat");
+  await page.getByText("Held first", { exact: true }).waitFor();
+  payload.resolve();
+  state.payloadGates.clear();
+  await page.getByText("Held reply", { exact: true }).waitFor();
+  assert.equal(await page.getByText("Held first", { exact: true }).count(), 0);
+  assert.deepEqual(
+    errors.filter((message) => !message.includes("Failed to load resource")),
+    [],
+  );
+});
+
 test("returning Agents admits the current transcript before its first frame at 390px", async (t) => {
   const summary = { ...chat, message_count: 1 };
   const { page, errors, state } = await openedShell(t, {

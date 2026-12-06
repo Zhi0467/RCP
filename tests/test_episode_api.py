@@ -775,6 +775,12 @@ def test_retry_stop_during_missing_remote_stage_probe_abandons_and_settles(
                 name="Worker", host="worker.example", os_account=""
             ).machine_id,
         )
+        store.schedule_auto_research_task_recovery(
+            root.operation_id,
+            failure_kind="provider",
+            retry_mode="blocked",
+            diagnostic="The provider failed the same way twice.",
+        )
         retry_url = f"/api/projects/{project_id}/tasks/{root.operation_id}/retry"
         stop_url = f"/api/projects/{project_id}/episodes/{episode.episode_id}/stop"
         try:
@@ -841,6 +847,12 @@ def test_clean_retry_stop_during_final_admission_abandons_and_settles(
             episode_id="clean-retry-stop-race",
             status="failed",
             stage=stage,
+        )
+        store.schedule_auto_research_task_recovery(
+            root.operation_id,
+            failure_kind="provider",
+            retry_mode="blocked",
+            diagnostic="The provider failed the same way twice.",
         )
         store.record_agent_task_receipt(
             root.operation_id,

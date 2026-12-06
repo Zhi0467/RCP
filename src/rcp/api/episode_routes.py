@@ -1198,10 +1198,14 @@ def send_episode_message_as(
                     "message": "This Experiment has ended. Add turns, with a note, to continue it.",
                 },
             ) from exc
-        woke = body.wake and (
-            wake_experiment_for_mail(background_tasks, saved.episode_id, cause="mail") == "now"
+        read_at = (
+            wake_experiment_for_mail(background_tasks, saved.episode_id, cause="mail")
+            if body.wake
+            else "next_turn"
         )
-        return EpisodeMessageSent(saved, woke=woke)
+        if read_at == "steered":
+            saved = store.auto_research_message(saved.message_id) or saved
+        return EpisodeMessageSent(saved, woke=read_at == "now")
     refusal = auto_research_message_refusal(store, episode)
     if refusal is not None:
         raise HTTPException(

@@ -227,7 +227,7 @@ class WatcherFolderChange:
             if (
                 not matching
                 or not matching[0].open
-                or matching[0].state == "finished"
+                or matching[0].state in {"fired", "finished"}
                 or _file(matching[0]) != definition
             ):
                 raise ValueError(f"watcher {name} is no longer live or has changed")

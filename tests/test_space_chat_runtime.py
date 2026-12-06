@@ -1099,7 +1099,7 @@ def test_a_space_agent_arms_watchers_from_its_folder_and_a_wake_continues_its_th
     assert _reconcile_space_watchers(turn, binding, baseline) is None
 
     (watcher,) = store.agent_watchers(owner.thread_id)
-    assert (watcher.project_id, watcher.state) == (store.space_id, "finished")
+    assert (watcher.project_id, watcher.state) == (store.space_id, "fired")
     store.complete_agent_task(task.operation_id, applied_revision=None, result={})
     tasks = app.state.background_tasks
     tasks.admit_provider_task = lambda *_args, **_kwargs: None

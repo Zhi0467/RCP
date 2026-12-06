@@ -528,7 +528,7 @@ def test_s41_ceiling_leaves_completed_watchers_undelivered(manifest, tmp_path: P
         persisted = reopened_store.agent_watchers(chat_id)
         assert len(persisted) == 2
         before_ceiling_ids = {task.operation_id for task in reopened_store.agent_tasks(project_id)}
-        pending = _wait_for_watcher_status(reopened_store, chat_id, "finished")
+        pending = _wait_for_watcher_status(reopened_store, chat_id, "fired")
         _assert_completed_job_artifacts(pending)
         assert all(record.ready for record in pending)
         _wait_for_delivery_pass(poll_passes, after=len(poll_passes))

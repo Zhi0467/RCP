@@ -42,7 +42,6 @@ _NOT_GRANTS = {
     "agents/graph_read_scope.py": "the persisted graph read grant field",
     "agents/prompts.py": "graph history argument forms",
     "agents/acceptance.py": "result fields naming each verb's durable effect",
-    "runs/work_episode_controls.py": "refusal codes for member turn controls",
     "server_ops/backup_capture.py": "unrelated keys that happen to be verb names",
     "storage/consolidation.py": "unrelated keys that happen to be verb names",
 }

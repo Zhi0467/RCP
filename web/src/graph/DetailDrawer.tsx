@@ -11,11 +11,19 @@ import { BrowserToggle } from "../core/BrowserControls";
 import { CopyReferenceButton } from "../core/CopyReferenceButton";
 import { MAIN_GRAPH, sameGraphTarget } from "../core/graphTarget";
 import { BranchNameField, branchNameRequest, branchNameValid } from "./BranchNameField";
-import type { AgentRunConfig, GraphRef, GraphTargetRef, ProjectSnapshot } from "../core/types";
+import type {
+  AgentRunConfig,
+  AgentTask,
+  GraphRef,
+  GraphTargetRef,
+  ProjectSnapshot,
+} from "../core/types";
 import { BranchChangeDetail } from "./BranchChangeDetail";
 import type { GraphBranchChanges, MergeDiffPath } from "../core/types";
 import { Check, Flag, MessageCircle, Minus, Pencil, Trash2, X } from "lucide-react";
-import { pausedResumeTurns, runPresentation } from "../experiments/runProjection";
+import { runPresentation } from "../experiments/runProjection";
+import type { EpisodeTaskAction } from "../experiments/episodeActions";
+import { TaskStateBadge } from "../agents/TaskCardHeader";
 import { EpisodeControls } from "../experiments/EpisodeControls";
 import { ExperimentStartButton } from "../experiments/ExperimentStartButton";
 import { useAgentConfigPicker, useLaunchConfig } from "../core/AgentConfigPicker";
@@ -93,6 +101,11 @@ interface Props {
   experimentEntriesStatus?: "loading" | "loaded" | "unavailable";
   experimentRunDisabled?: boolean;
   experimentRunBusy?: boolean;
+  /** The turn Runs would act on for this Experiment's episode. */
+  experimentTask?: AgentTask | null;
+  experimentStopBusy?: boolean;
+  /** The turn whose action is in flight, if any. */
+  taskActionId?: string | null;
   decisionChoiceStaged?: boolean;
   onUnstage?: () => void;
   onUpdateStagedNode?: (node: NewNode) => void;
@@ -121,6 +134,9 @@ interface Props {
     turns: number,
     overrideBlockerIds?: readonly string[],
   ) => void | Promise<void>;
+  onOperateExperimentTask?: (task: AgentTask, action: EpisodeTaskAction) => Promise<void>;
+  onSwitchExperimentProvider?: (task: AgentTask) => void;
+  onStopExperiment?: (episodeId: string) => Promise<void>;
   /** The server's branch-name refusal code from the last Experiment start, if any. */
   experimentBranchNameRefusal?: string | null;
   /** The project's branches, for the branch field's placeholder and overlap tags. */
@@ -190,6 +206,9 @@ export function DetailDrawer({
   experimentEntriesStatus = "loaded",
   experimentRunDisabled = false,
   experimentRunBusy = false,
+  experimentTask = null,
+  experimentStopBusy = false,
+  taskActionId = null,
   decisionChoiceStaged = false,
   onUnstage,
   onUpdateStagedNode,
@@ -205,6 +224,9 @@ export function DetailDrawer({
   project,
   onRunExperiment,
   onResumeExperiment,
+  onOperateExperimentTask,
+  onSwitchExperimentProvider,
+  onStopExperiment,
   experimentBranchNameRefusal = null,
   graphRefs = null,
   inheritedIsolation,
@@ -225,9 +247,11 @@ export function DetailDrawer({
   const resetLaunch = launch.reset;
   const [startMessage, setStartMessage] = useState("");
   const [resumeBusy, setResumeBusy] = useState(false);
+  const [editedTurns, setEditedTurns] = useState<string | null>(null);
   useEffect(() => {
     resetLaunch();
     setStartMessage("");
+    setEditedTurns(null);
   }, [node.id, resetLaunch]);
   const [editing, setEditing] = useState(behind);
   const [removalConfirmationOpen, setRemovalConfirmationOpen] = useState(false);
@@ -318,7 +342,7 @@ export function DetailDrawer({
   // flags locally let this panel and Runs disagree about the same Experiment.
   const experimentControlActive = Boolean(experimentControl?.active);
   const experimentPausedAtLimit = Boolean(experimentControl?.paused && !experimentControlActive);
-  const resumeTurns = pausedResumeTurns(experimentControl?.episode);
+  const experimentPresentation = experimentControl ? runPresentation(experimentControl) : null;
   const launchLocked = nodeMutationDisabled || experimentRunBusy;
   const launchPicker = useAgentConfigPicker({
     project: launchProfile ? project : undefined,
@@ -827,32 +851,41 @@ export function DetailDrawer({
                       <span className="eyebrow">Next episode limit</span>
                       <strong>{node.invocation_ceiling}</strong>
                     </div>
-                    {experimentControlActive && (
-                      <span className="experiment-loop-marker">Active loop</span>
+                    {experimentPresentation && (
+                      <TaskStateBadge presentation={experimentPresentation} />
                     )}
-                    {experimentPausedAtLimit && (
-                      <span className="experiment-loop-marker paused">Paused at limit</span>
-                    )}
-                    {onResumeExperiment && experimentControl.episode && resumeTurns !== null && (
+                    {experimentControl.episode && (
                       <EpisodeControls
-                        presentation={runPresentation(experimentControl)}
+                        presentation={experimentPresentation}
                         episode={experimentControl.episode}
                         experimentControl={experimentControl}
-                        additionalTurns=""
-                        onAdditionalTurnsChange={() => undefined}
+                        controlTask={experimentTask}
+                        additionalTurns={editedTurns ?? String(node.invocation_ceiling)}
+                        onAdditionalTurnsChange={setEditedTurns}
                         disabled={nodeMutationDisabled || experimentRunBusy}
                         busyAction={
-                          resumeBusy ? `continue:${experimentControl.episode.episode_id}` : null
+                          experimentStopBusy
+                            ? `stop:${experimentControl.episode.episode_id}`
+                            : resumeBusy
+                              ? `continue:${experimentControl.episode.episode_id}`
+                              : null
                         }
-                        taskActionId={null}
-                        onContinue={async (episodeId, turns, overrideBlockerIds) => {
-                          setResumeBusy(true);
-                          try {
-                            await onResumeExperiment(episodeId, turns, overrideBlockerIds);
-                          } finally {
-                            setResumeBusy(false);
-                          }
-                        }}
+                        taskActionId={taskActionId}
+                        onOperateTask={onOperateExperimentTask}
+                        onSwitchProvider={onSwitchExperimentProvider}
+                        onContinue={
+                          onResumeExperiment
+                            ? async (episodeId, turns, overrideBlockerIds) => {
+                                setResumeBusy(true);
+                                try {
+                                  await onResumeExperiment(episodeId, turns, overrideBlockerIds);
+                                } finally {
+                                  setResumeBusy(false);
+                                }
+                              }
+                            : undefined
+                        }
+                        onStop={onStopExperiment}
                       />
                     )}
                     {launchPicker.chip}

@@ -31,9 +31,7 @@ if TYPE_CHECKING:
 
 
 _WATCHING = (
-    f"{_OPEN} AND EXISTS (SELECT 1 FROM watcher_checks AS c WHERE c.watcher_id = w.watcher_id "
-    "AND c.removed_at IS NULL AND c.completed_at IS NULL) "
-    "AND w.agent_id NOT IN (SELECT actor_operation_id FROM auto_research_invocations "
+    f"{_OPEN} AND w.agent_id NOT IN (SELECT actor_operation_id FROM auto_research_invocations "
     "WHERE role = 'worker')"
 )
 _WATCHER_ORIGIN = (

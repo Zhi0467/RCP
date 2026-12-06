@@ -54,7 +54,7 @@ def test_human_work_waits_for_undelivered_watcher_by_chat_id(tmp_path) -> None:
         episode.project_id, episode.graph_target
     )
     with store.connection() as connection:
-        store.close_watcher_delivery(connection, [observer.watcher_id], reason="Closed.")
+        store.close_watcher_delivery([observer.watcher_id], reason="Closed.", connection=connection)
     assert bulletin_roster(store, episode.project_id, target)[0]["state"] == "done"
 
 

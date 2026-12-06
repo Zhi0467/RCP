@@ -1257,6 +1257,10 @@ class BackgroundAgentTasks:
         previous = self._require_operation(operation_id)
         if not previous.can_retry:
             raise ValueError("Only a paused, interrupted, or failed task can be retried.")
+        if operation_id in self.store.auto_research_settling_operation_ids(
+            [previous.episode_id or ""]
+        ):
+            raise ValueError("This turn's automatic recovery is still being decided.")
         original = self._request_from_record(previous)
         if not isinstance(original, AutoResearchRunRequest):
             raise ValueError("This task is not an Auto-research task.")

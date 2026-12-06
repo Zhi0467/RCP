@@ -125,7 +125,20 @@ def chat_child_episode_status(execution: AgentTaskExecution | None) -> list[dict
     chat_id = task.request.get("chat_id")
     if not isinstance(chat_id, str) or not chat_id:
         return []
-    return execution.store.chat_child_episode_status(chat_id, task.project_id)
+    from rcp.api.episodes import serialize_episode
+
+    store = execution.store
+    children = store.chat_child_episode_status(chat_id, task.project_id)
+    for child in children:
+        episode = store.episode(str(child["episode_id"]))
+        assert episode is not None
+        runs = serialize_episode(store, task.project_id, episode, include_graph_branch=False)
+        child.update(
+            health=runs.health,
+            recommendation=runs.recommendation,
+            task_control=runs.task_control,
+        )
+    return children
 
 
 def stage_episode_mail_pointer(

@@ -168,7 +168,9 @@ unmerged branch asks first. A failed list disables the picker but retains its na
 Switching ref keeps the view, valid destination-owned chat/episode selections,
 and nodes present in the new snapshot. The destination panel shows loading until
 this entry has current data; retained
-payloads never paint before admission. Navigation stays usable. Failed admission
+payloads never paint before admission. A chat transcript cached on the same graph
+is the one exception: switching chats inside a ref shows it at once and the fresh
+read replaces it ([instant switch](interface-and-visual-design.md)). Navigation stays usable. Failed admission
 shows its error and Retry rather than a previous panel. Each ref retains its draft;
 resource ownership and subscription rules are in [Revision observation and drafts](#revision-observation-and-drafts).
 One URL helper owns project/ref/view plus chat or episode; exact Experiment routes

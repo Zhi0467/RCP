@@ -479,6 +479,12 @@ def serialize_episode(
                 episode_has_open_questions(store, episode.project_id, episode.episode_id),
                 has_report=report is not None,
                 report_stalled=episode_report_stalled(store, episode),
+                recovery_settling=(
+                    recovery is None
+                    and current_control_task_id is not None
+                    and current_control_task_id
+                    in store.auto_research_settling_operation_ids([episode.episode_id])
+                ),
             )
         ]
     )[episode.episode_id]
@@ -859,8 +865,7 @@ def _continuable_session(store: AppStore, episode: EpisodeRecord) -> bool:
     """Whether a continuation could resume this episode's native session."""
 
     if episode.mode == "experiment_loop":
-        experiment = store.experiment_episode(episode.episode_id)
-        return experiment is not None and experiment.session_bound
+        return store.experiment_resumable_binding(episode.episode_id) is not None
     if episode.root_operation_id is None:
         return False
     binding = store.auto_research_actor_binding(episode.root_operation_id)
@@ -1069,6 +1074,9 @@ def space_auto_research_episode_projection(
                 has_open_questions=snapshot.has_open_questions,
                 has_report=snapshot.has_report,
                 report_stalled=snapshot.report_stalled,
+                recovery_settling=recovery is None
+                and current_control_task_id in tasks_by_id
+                and tasks_by_id[current_control_task_id].recovery_settling,
             )
         ]
     )[episode.episode_id]

@@ -372,6 +372,13 @@ def test_stopping_projection_preserves_exact_recovery_control(
             """,
             (task_status, task_status, now, now, recovery_task.operation_id),
         )
+    if task_role == "orchestrator" and task_status != "paused":
+        store.schedule_auto_research_task_recovery(
+            recovery_task.operation_id,
+            failure_kind="provider",
+            retry_mode="blocked",
+            diagnostic="The provider failed the same way twice.",
+        )
     stopping = store.request_episode_stop(episode.episode_id)
 
     full = serialize_episode(store, "project", stopping, branch_summary=_branch_summary)
@@ -970,6 +977,12 @@ def test_auth_failure_reaches_both_full_and_compact_episode_tasks(tmp_path) -> N
             "UPDATE graph_runs SET failure_kind = 'provider_auth' WHERE operation_id = ?",
             (root.operation_id,),
         )
+    store.schedule_auto_research_task_recovery(
+        root.operation_id,
+        failure_kind="provider_auth",
+        retry_mode="blocked",
+        diagnostic="Sign in again.",
+    )
     response = serialize_episode(store, "project", episode, branch_summary=_branch_summary)
     assert response.tasks[0].failure_kind == "provider_auth"
     assert response.blocked_reason == "sign_in"
@@ -981,6 +994,30 @@ def test_auth_failure_reaches_both_full_and_compact_episode_tasks(tmp_path) -> N
         "needs_action",
         "actionable",
     )
+
+
+def test_an_unsettled_orchestrator_failure_waits_in_full_and_compact_projections(
+    tmp_path,
+) -> None:
+    store = AppStore(tmp_path / "rcp.sqlite3")
+    _project(store)
+    episode, root = _auto_episode(store, "settling", root_status="failed")
+
+    def projections():
+        full = serialize_episode(store, "project", episode, branch_summary=_branch_summary)
+        [compact] = store.auto_research_space_run_projection_snapshots(
+            {"project"}, completed_since=episode.created_at
+        )
+        return (full.health, full.task_control), space_auto_research_episode_projection(compact)[0]
+
+    assert projections() == (("recovering", None), "recovering")
+    store.record_agent_task_receipt(
+        root.operation_id,
+        "auto_research_task_settled_callback_failed",
+        {"exception_type": "RuntimeError"},
+        tier="diagnostic",
+    )
+    assert projections() == (("needs_action", "retry"), "needs_action")
 
 
 @pytest.mark.parametrize("wrapup_state", ["not_started", "failed"])

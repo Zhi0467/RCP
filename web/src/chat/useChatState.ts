@@ -12,6 +12,7 @@ import { MAIN_GRAPH, sameGraphTarget } from "../core/graphTarget";
 import type { GraphTargetRef } from "../core/types";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ApiError, markChatRead } from "../core/api";
+import { CHAT_PREFETCH_TRANSCRIPTS, CHAT_WARM_TRANSCRIPTS } from "../core/uiConstants";
 import { chatSummariesForTarget, mergeChatSummaryPage } from "./chatApi";
 import {
   chatReadThrough,
@@ -220,13 +221,65 @@ export function useChatState({
   const profileIds = profiles.map((profile) => resourceKeyId(profile.key));
   const profileToken = JSON.stringify(profileIds);
   const entityToken = JSON.stringify(profiles.map((profile) => profile.key.entity));
+  const [recentChatIds, setRecentChatIds] = useState<string[]>([]);
+  const [risenChatIds, setRisenChatIds] = useState<string[]>([]);
+  const summaryMarks = useRef<Map<string, string> | null>(null);
+  useEffect(() => {
+    if (selectedChatId)
+      setRecentChatIds((current) =>
+        [selectedChatId, ...current.filter((id) => id !== selectedChatId)].slice(
+          0,
+          CHAT_WARM_TRANSCRIPTS,
+        ),
+      );
+  }, [selectedChatId]);
+  useEffect(() => {
+    const previous = summaryMarks.current;
+    const mark = (summary: ChatSummary) => `${summary.message_count}|${summary.updated_at}`;
+    summaryMarks.current = new Map(
+      chatSummaries.map((summary) => [summary.chat_id, mark(summary)]),
+    );
+    if (!previous) return;
+    const risen = chatSummariesForTarget(chatSummaries, graphTarget)
+      .filter((summary) => {
+        const before = previous.get(summary.chat_id);
+        return summary.message_count > 0 && before !== undefined && before !== mark(summary);
+      })
+      .sort((left, right) => right.updated_at.localeCompare(left.updated_at))
+      .map((summary) => summary.chat_id);
+    if (risen.length)
+      setRisenChatIds((current) =>
+        [...risen, ...current.filter((id) => !risen.includes(id))].slice(
+          0,
+          CHAT_PREFETCH_TRANSCRIPTS,
+        ),
+      );
+  }, [chatSummaries, graphTarget]);
+  const warmProfiles = [...new Set([...recentChatIds, ...risenChatIds])].flatMap((chatId) => {
+    const summary = chatSummaries.find((item) => item.chat_id === chatId);
+    return projectId && summary && summary.message_count > 0 && !admittedIds.includes(chatId)
+      ? [chatResourceProfile(projectId, summary.graph_target, chatId, apiBase)]
+      : [];
+  });
+  const warmToken = JSON.stringify(warmProfiles.map((profile) => resourceKeyId(profile.key)));
   const retainedTranscripts = useProjectTabResources(store);
-  const transcripts = useResourcePresentation("chat-transcripts", presentationKey, profileIds);
+  const shownTranscripts = useRef<string>("");
+  const switchingWithinPanel =
+    shownTranscripts.current !== "" && shownTranscripts.current.startsWith(presentationKey);
+  useEffect(() => {
+    shownTranscripts.current = profileIds.length ? presentationKey + profileToken : "";
+  }, [presentationKey, profileToken, profileIds.length]);
+  const transcripts = useResourcePresentation(
+    "chat-transcripts",
+    presentationKey,
+    profileIds,
+    switchingWithinPanel,
+  );
   useLayoutEffect(() => {
-    if (projectId) retainedTranscripts.select(projectId, profiles);
+    if (projectId) retainedTranscripts.select(projectId, [...profiles, ...warmProfiles]);
     // Resource identity includes the owning graph, independent of the viewed graph.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [retainedTranscripts, projectId, profileToken]);
+  }, [retainedTranscripts, projectId, profileToken, warmToken]);
   const transcriptViews = transcripts.views as readonly ResourceView<ChatTranscript>[];
   const chatTranscripts = useMemo(
     () =>
