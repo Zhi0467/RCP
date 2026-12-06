@@ -52,19 +52,34 @@
   outline-offset: 2px;
 }
 .landing-identity-avatar {
+  --avatar: var(--oxblood);
   align-items: center;
-  background: var(--landing-accent);
-  border-radius: 2px 7px 7px 2px;
-  box-shadow: inset 4px 0 rgb(255 250 240 / 13%);
-  color: var(--accent-ink);
+  background: color-mix(in srgb, var(--avatar) 18%, var(--sheet));
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--avatar) 30%, transparent);
+  color: color-mix(in srgb, var(--avatar) 62%, var(--walnut));
   display: inline-flex;
   flex: none;
-  font-family: var(--editorial);
-  font-size: var(--type-base);
+  font-size: var(--type-sm);
   font-weight: 650;
   height: 27px;
   justify-content: center;
   width: 27px;
+}
+.landing-identity-avatar[data-avatar-tone="1"] {
+  --avatar: var(--indigo);
+}
+.landing-identity-avatar[data-avatar-tone="2"] {
+  --avatar: var(--moss);
+}
+.landing-identity-avatar[data-avatar-tone="3"] {
+  --avatar: var(--plum);
+}
+.landing-identity-avatar[data-avatar-tone="4"] {
+  --avatar: var(--teal);
+}
+.landing-identity-avatar[data-avatar-tone="5"] {
+  --avatar: var(--mustard);
 }
 .landing-identity-avatar.large {
   font-size: var(--type-2xl);

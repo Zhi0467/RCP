@@ -13,7 +13,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { loadSpaceUsers, loadTeamSessions } from "../core/api";
 import { listDesktopTeamConnections, type TeamConnectionMetadata } from "../core/desktopRuntime";
 import type { IdentityResponse } from "../core/types";
-import { identityInitial } from "./SpacePeople";
+import { Avatar } from "../ui/Avatar";
 
 export type ProfileSettingsSection = "members" | "devices";
 
@@ -56,9 +56,7 @@ export function ProfileCard({
   return (
     <div className="profile-card" data-identity-record="profile-card">
       <div className="profile-card-person">
-        <span className="landing-identity-avatar large" aria-hidden="true">
-          {identityInitial(displayName)}
-        </span>
+        <Avatar className="large" userId={userId} name={displayName} />
         <span>
           <strong>{displayName}</strong>
           <small>
@@ -254,9 +252,13 @@ export function LandingIdentityMenu({
           setOpen((current) => !current);
         }}
       >
-        <span className="landing-identity-avatar" aria-hidden="true">
-          {namedIdentity ? identityInitial(displayName) : <UserRound size={14} />}
-        </span>
+        {namedIdentity ? (
+          <Avatar userId={namedIdentity.user.user_id} name={displayName} />
+        ) : (
+          <span className="landing-identity-avatar" aria-hidden="true">
+            <UserRound size={14} />
+          </span>
+        )}
         {!compact && (
           <span className="landing-identity-trigger-copy">
             <strong>{namedIdentity ? displayName : "Sign in"}</strong>

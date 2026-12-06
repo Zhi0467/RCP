@@ -12,6 +12,7 @@ import {
 import qrcode from "qrcode-generator";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { CopyButton, copiedOr, useCopy } from "../core/CopyButton";
+import { Avatar } from "../ui/Avatar";
 import {
   createTeamDevicePairing,
   createTeamInvitation,
@@ -204,9 +205,7 @@ export function TeamMemberRoster({
         const name = member.display_name || "Unnamed member";
         return (
           <li key={member.user_id}>
-            <span className="landing-identity-avatar" aria-hidden="true">
-              {identityInitial(name)}
-            </span>
+            <Avatar userId={member.user_id} name={name} />
             <span>{name}</span>
             {member.user_id === currentUserId && <small>you</small>}
           </li>
@@ -776,10 +775,6 @@ export function formatInvitationTime(value: string): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(
     date,
   );
-}
-
-export function identityInitial(displayName: string): string {
-  return Array.from(displayName.trim())[0]?.toLocaleUpperCase() ?? "?";
 }
 
 /** A QR code drawn as one SVG path, so no third-party markup is injected. */

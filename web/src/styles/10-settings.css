@@ -4493,6 +4493,7 @@ button.provider-path-state.available:disabled {
   gap: 8px;
 }
 .people-roster li {
+  padding: 2px 0;
   align-items: center;
   display: grid;
   font-size: var(--type-sm);
