@@ -55,6 +55,8 @@ from rcp.storage.resource_versions import (
 from rcp.storage.wake_inputs import WakeInputKind, take_wake_inputs
 
 if TYPE_CHECKING:
+    from rcp.machine_cards import LoginKey
+    from rcp.providers.usage_limits import LimitReading
     from rcp.storage import AppStore
 
 logger = logging.getLogger(__name__)
@@ -234,6 +236,7 @@ class AppStoreBase:
         self.path = path
         self._read_only_snapshot = False
         self._immutable_read_only = False
+        self.limit_readings: dict[LoginKey, LimitReading] = {}
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._initialize(space_kind)
 

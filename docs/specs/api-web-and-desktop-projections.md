@@ -1724,6 +1724,16 @@ counts. A compaction also leaves a divider with its before and
 after tokens in the turn where it happened. A runtime that reports no context
 shows no ring.
 
+The backend keeps each provider sign-in's latest usage-limit reading in memory,
+keyed by machine, provider, and login, so after a restart none shows until the next reading. A rate-limit event during a turn writes it, and so
+do the limit probe after a failed turn and an Antigravity sign-in verification,
+whose request is the usage probe. The provider profile normalizes its snapshot
+into windows of label, used fraction, and reset time when known. A task carries
+the reading of the sign-in it ran on as `provider_limits`. The popover then adds
+one limits row per window under Context. While any window is above 90% used, the
+context chip turns amber and names that window and its reset on hover. Without a
+reading nothing changes.
+
 Send asks once before a member's new message when the chat's resumed session has
 had no turn for `COMPACT_OFFER_IDLE_MS` (an hour, by which time provider prompt
 caches have expired), its latest context is at least `COMPACT_OFFER_MIN_TOKENS`

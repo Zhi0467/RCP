@@ -39,7 +39,13 @@ from rcp.providers.base import (
 )
 from rcp.providers.browser_grant import BrowserGrant
 from rcp.providers.turn_fence import COMPACT_COMMAND
-from rcp.providers.usage_limits import LimitEvidence, _exhausted_windows, _iso_timestamp
+from rcp.providers.usage_limits import (
+    LimitEvidence,
+    LimitWindow,
+    _exhausted_windows,
+    _fraction,
+    _iso_timestamp,
+)
 
 if TYPE_CHECKING:
     from rcp.agents.invocation_broker import ProviderInvocationGate
@@ -328,6 +334,9 @@ class _AgyStreamRuntime(ProviderRuntime):
 _AUTOCOMPACT_MIN_TOKENS = 30_000
 
 
+_AGY_WINDOW_LABELS = {"5h": "5-hour", "weekly": "Week"}
+
+
 class AgyProfile(ProviderProfile):
     id = "agy"
     label = "Antigravity"
@@ -377,6 +386,32 @@ class AgyProfile(ProviderProfile):
                     raise ValueError("Antigravity usage bucket has no remaining_fraction")
                 windows.append((remaining <= 0, _iso_timestamp(bucket.get("reset_time"))))
         return _exhausted_windows(windows)
+
+    def limit_windows(self, snapshot: dict[str, object]) -> list[LimitWindow]:
+        groups = snapshot.get("groups")
+        readings: list[LimitWindow] = []
+        for group in groups if isinstance(groups, list) else []:
+            buckets = group.get("buckets") if isinstance(group, dict) else None
+            for bucket in buckets if isinstance(buckets, list) else []:
+                remaining = (
+                    _fraction(bucket.get("remaining_fraction"), 1)
+                    if isinstance(bucket, dict)
+                    else None
+                )
+                if remaining is None:
+                    continue
+                window = str(bucket.get("window") or bucket.get("name") or "")
+                readings.append(
+                    LimitWindow(
+                        label=f"{group.get('name') or 'Usage'} · "
+                        f"{_AGY_WINDOW_LABELS.get(window, window)}",
+                        used=1 - remaining,
+                        resets_at=_iso_timestamp(bucket.get("reset_time")),
+                    )
+                )
+        return readings
+
+    login_probe_reads_limits = True
 
     @property
     def authentication(self) -> AgyAuthentication:

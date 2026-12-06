@@ -2564,6 +2564,10 @@
   border-color: var(--ink);
   color: var(--ink);
 }
+.agent-status-chip[data-near-limit] {
+  background: var(--amber-soft);
+  border-color: var(--amber);
+}
 .agent-status-context-short {
   display: none;
 }
@@ -2714,6 +2718,47 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.agent-status-limits {
+  align-items: center;
+  display: grid;
+  font-size: var(--type-sm);
+  font-variant-numeric: tabular-nums;
+  gap: 6px 8px;
+  grid-template-columns: minmax(0, max-content) minmax(40px, 1fr) auto auto;
+  margin: 0;
+}
+.agent-status-limits > div {
+  display: contents;
+}
+.agent-status-limits dt {
+  max-width: 11em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-status-limits dd {
+  margin: 0;
+  text-align: right;
+}
+.agent-status-limits dd:last-child {
+  color: var(--muted);
+  text-align: left;
+}
+.agent-status-limit-bar {
+  background: var(--paper-deep);
+  border-radius: 3px;
+  height: 5px;
+  position: relative;
+}
+.agent-status-limit-bar > i {
+  background: var(--muted);
+  border-radius: 3px;
+  inset: 0 auto 0 0;
+  position: absolute;
+}
+.agent-status-limits > div[data-near-limit] .agent-status-limit-bar > i {
+  background: var(--amber);
 }
 .agent-status-compactions {
   display: grid;

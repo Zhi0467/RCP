@@ -2658,6 +2658,8 @@ export interface AgentTask {
   can_retry: boolean;
   /** Set when this turn failed on a provider usage limit; absent from older servers. */
   limit_reset?: LimitReset | null;
+  /** The latest usage windows of the sign-in this turn ran on; null before any reading. */
+  provider_limits?: ProviderLimitReading | null;
   /** The backend's decision that this task's unavailable graph update may be applied again. */
   can_apply_again?: boolean;
   /** Whether a new chat may branch from this finished turn. */
@@ -2684,6 +2686,19 @@ export interface AgentTask {
   events?: AgentTaskEvent[];
   debug_receipts?: AgentTaskReceipt[];
   contracts?: AgentTaskContract[];
+}
+
+export interface ProviderLimitWindow {
+  label: string;
+  /** Fraction of the window used, 0 to 1. */
+  used: number;
+  resets_at: string | null;
+}
+
+export interface ProviderLimitReading {
+  provider_label: string;
+  windows: ProviderLimitWindow[];
+  observed_at: string;
 }
 
 /** When a usage-limited turn's limit ends, and whether RCP will resume it then. */

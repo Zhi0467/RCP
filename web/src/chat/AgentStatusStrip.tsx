@@ -1,11 +1,15 @@
 import { FoldVertical } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { AgentCompaction } from "../core/types";
+import type { AgentCompaction, ProviderLimitReading } from "../core/types";
 import {
   agentStatusView,
   contextFraction,
   contextScale,
+  formatLimitReset,
   formatTokens,
+  limitTitle,
+  nearLimitWindow,
+  NEAR_LIMIT,
   type AgentStatusView,
   type StatusTask,
 } from "./agentStatusModel";
@@ -44,6 +48,7 @@ export function AgentStatusStrip({ tasks }: { tasks: StatusTask[] }) {
     setOpen(!open);
   };
   const percent = fraction == null ? null : Math.round(fraction * 100);
+  const nearLimit = nearLimitWindow(view);
 
   return (
     <div className="agent-status" ref={root}>
@@ -76,6 +81,8 @@ export function AgentStatusStrip({ tasks }: { tasks: StatusTask[] }) {
           type="button"
           className="agent-status-chip context"
           data-compacting={view.compacting || undefined}
+          data-near-limit={nearLimit ? true : undefined}
+          title={nearLimit ? limitTitle(nearLimit) : undefined}
           aria-label="Context"
           aria-expanded={open}
           onClick={toggle}
@@ -171,6 +178,7 @@ function AgentStatusPanel({
           )}
         </section>
       )}
+      {view.limits && <ProviderLimitsSection reading={view.limits} />}
       {view.subagents.length > 0 && (
         <section>
           <h3>Subagents</h3>
@@ -210,6 +218,27 @@ function AgentStatusPanel({
         </section>
       )}
     </div>
+  );
+}
+
+/** One row per usage window of the turn's sign-in: label, bar, percent used, reset. */
+export function ProviderLimitsSection({ reading }: { reading: ProviderLimitReading }) {
+  return (
+    <section>
+      <h3>{reading.provider_label} limits</h3>
+      <dl className="agent-status-limits">
+        {reading.windows.map((window) => (
+          <div key={window.label} data-near-limit={window.used > NEAR_LIMIT || undefined}>
+            <dt title={window.label}>{window.label}</dt>
+            <dd className="agent-status-limit-bar">
+              <i style={{ width: `${window.used * 100}%` }} />
+            </dd>
+            <dd>{Math.round(window.used * 100)}%</dd>
+            <dd>{window.resets_at ? `resets ${formatLimitReset(window.resets_at)}` : ""}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 

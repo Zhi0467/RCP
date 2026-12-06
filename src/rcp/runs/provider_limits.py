@@ -22,6 +22,17 @@ if TYPE_CHECKING:
     from rcp.storage.models import AgentTaskRecord
 
 
+def record_limit_reading(
+    store: AppStore, login: LoginKey | None, snapshot: dict[str, object] | None
+) -> None:
+    """Keep the sign-in's latest usage windows for the agent status panel."""
+    if login is None or snapshot is None:
+        return
+    windows = profile_for(login.provider).limit_windows(snapshot)
+    if windows:
+        store.record_provider_limit_reading(login, windows)
+
+
 def record_provider_limit_decision(
     store: AppStore,
     launcher: AgentLauncher | None,
@@ -111,4 +122,6 @@ def _probe_limit(
     )
     if result.returncode:
         raise ValueError(result.stderr.strip() or f"Limit probe exited with {result.returncode}.")
-    return probe.parser(result.stdout)
+    snapshot = probe.parser(result.stdout)
+    record_limit_reading(store, login, snapshot)
+    return snapshot

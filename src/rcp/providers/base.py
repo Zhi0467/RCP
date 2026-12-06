@@ -20,7 +20,7 @@ from rcp.limits import (
     SHELL_TIMEOUT_MIN_MINUTES,
 )
 from rcp.providers.browser_grant import BrowserGrant
-from rcp.providers.usage_limits import LimitEvidence
+from rcp.providers.usage_limits import LimitEvidence, LimitWindow
 
 if TYPE_CHECKING:
     from rcp.agents.invocation_broker import ProviderInvocationGate
@@ -540,6 +540,12 @@ class ProviderProfile:
 
     def limit_evidence(self, snapshot: dict[str, object]) -> LimitEvidence:
         return LimitEvidence(exhausted=False)
+
+    def limit_windows(self, snapshot: dict[str, object]) -> list[LimitWindow]:
+        """The snapshot's usage windows for the agent status panel."""
+        return []
+
+    login_probe_reads_limits = False
 
     def limit_text_reset(self, error: str, failed_at: datetime) -> datetime | None:
         return None

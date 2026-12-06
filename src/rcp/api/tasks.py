@@ -71,8 +71,9 @@ from rcp.conversation_worktrees import conversation_worktree_recovery_admission
 from rcp.core.models import AuthorizedHuman
 from rcp.keyed_locks import ExperimentAdmission, KeyedLocks
 from rcp.limits import ARTIFACT_CONTEXT_MAX_SELECTIONS, STEERING_MESSAGE_MAX_CHARS
+from rcp.machine_cards import BACKEND_MACHINE_ID, LoginKey
 from rcp.projects import ProjectCatalog
-from rcp.providers import runtime_compacts_first
+from rcp.providers import profile_for, runtime_compacts_first
 from rcp.report_reader import html_download
 from rcp.runs.agent_threads import task_owner
 from rcp.runs.auto_research import AutoResearchRunRequest
@@ -259,6 +260,18 @@ def task_limit_reset(store: AppStore, record: AgentTaskRecord) -> dict[str, obje
     }
 
 
+def _provider_limits(store: AppStore, record: AgentTaskRecord) -> dict[str, object] | None:
+    provider = record.request.get("provider")
+    if not isinstance(provider, str) or not provider or record.login_id is None:
+        return None
+    reading = store.provider_limit_reading(
+        LoginKey(provider, record.stage_machine_id or BACKEND_MACHINE_ID, record.login_id)
+    )
+    if reading is None:
+        return None
+    return {**reading.model_dump(mode="json"), "provider_label": profile_for(provider).label}
+
+
 def _agent_task_response(
     store: AppStore,
     record: AgentTaskRecord,
@@ -282,6 +295,7 @@ def _agent_task_response(
         and runtime_compacts_first(provider, record.runtime_id)
     )
     response["limit_reset"] = task_limit_reset(store, record)
+    response["provider_limits"] = _provider_limits(store, record)
     response["via_agent"] = store.via_agent(record.operation_id)
     if session_resolutions is None:
         session_resolutions = store.agent_task_session_resolutions([record.operation_id])
