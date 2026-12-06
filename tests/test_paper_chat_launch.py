@@ -270,6 +270,7 @@ def _work_contract(scope: ProjectWriteScope) -> str:
         human_request_path=None,
         patch_path="/stage/patch.json",
         artifact_path="/stage/artifacts",
+        workspace_path="/stage",
         output_schema_path="/stage/schema.json",
         command_client="client",
         write_scope=scope,

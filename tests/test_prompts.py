@@ -194,6 +194,7 @@ def test_work_contract_preserves_inputs_outputs_and_command_client() -> None:
         human_request_path="/stage/inputs/human-request.txt",
         patch_path="/stage/patch.json",
         artifact_path="/stage/artifacts",
+        workspace_path="/stage",
         output_schema_path="/stage/inputs/patch-schema.json",
         command_client=command_client,
     )
@@ -250,6 +251,7 @@ def test_experiment_contract_preserves_control_paths_and_resolved_commands(
         watcher_state_path="/stage/inputs/experiment-watchers.json",
         patch_path="/stage/patch.json",
         artifact_path="/stage/artifacts",
+        workspace_path="/stage",
         output_schema_path="/stage/inputs/patch-schema.json",
         watch_path="/stage/watch.json",
         command_client=command_client,
@@ -284,6 +286,7 @@ def test_provider_switch_recovery_preserves_diagnostics_path(
         watcher_state_path="/stage/inputs/experiment-watchers.json",
         patch_path="/stage/patch.json",
         artifact_path="/stage/artifacts",
+        workspace_path="/stage",
         output_schema_path="/stage/inputs/patch-schema.json",
         watch_path="/stage/watch.json",
         command_client="python /stage/client.py",
@@ -305,6 +308,7 @@ def test_discuss_contract_preserves_artifact_path() -> None:
         paper_path=None,
         human_request_path="/stage/inputs/human-request.txt",
         artifact_path="/stage/artifacts",
+        workspace_path="/stage",
     )
 
     assert "/stage/artifacts" in contract
@@ -421,6 +425,7 @@ def _work_contract(**overrides: object) -> str:
         "human_request_path": "/stage/inputs/human-request.txt",
         "patch_path": "/stage/patch.json",
         "artifact_path": "/stage/artifacts",
+        "workspace_path": "/stage",
         "output_schema_path": "/stage/inputs/patch-schema.json",
         "command_client": "python /stage/validate_patch.py --token work-token",
     }

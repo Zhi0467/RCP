@@ -567,7 +567,9 @@ answer, task, Patch, or graph. Discovery visits direct regular children of the
 exact turn artifact directory in filename order. It enforces the count,
 per-file, and total-byte caps in `limits.py` before reading. It ignores nested
 files, symlinks, provider paths and directives, and prose URLs. Empty or oversized
-files get no card. Durable omitted counts and discovery failures expose no paths.
+files get no card. The agent's contract says every file left in the folder is
+shown as a deliverable and names the workspace's `scratch` folder for logs, test
+output, and other scratch. Durable omitted counts and discovery failures expose no paths.
 They survive even when there are no cards or answer. In-place edits to old files
 use versioning.
 

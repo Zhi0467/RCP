@@ -1168,6 +1168,7 @@ async def stream_discuss_run(
                         paper_path=context.paper_path,
                         human_request_path=human_request_path,
                         artifact_path=str(artifact_directory),
+                        workspace_path=str(workspace),
                         retry_diagnostics_path=retry_diagnostics_path,
                         skill_pointers=skill_pointers,
                         invoked_provider_skills=request.resolved_provider_skills,

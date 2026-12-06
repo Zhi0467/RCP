@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import html
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -12,6 +12,7 @@ from rcp.agents.artifact_contract import (
     ARTIFACT_REFERENCE_SCHEME,
     REFERENCE_SCOPES,
     artifact_contract,
+    workspace_scratch_path,
 )
 from rcp.artifact_theme import ARTIFACT_THEME_TOKENS, theme_tokens
 from rcp.artifact_views import (
@@ -157,14 +158,23 @@ def test_the_inline_shell_has_no_chrome() -> None:
 
 
 def test_the_agent_is_told_to_embed_within_the_bound_rcp_applies() -> None:
-    contract = artifact_contract("/stage/turns/op/artifacts")
+    contract = artifact_contract("/stage/turns/op/artifacts", workspace_path="/stage")
     assert "![" in contract and "(/stage/turns/op/artifacts/" in contract
     assert "--rcp-" not in contract
     assert f"{ARTIFACT_INLINE_HEIGHT_PX}px" in contract
     assert set(theme_tokens("aqua", "light")) == set(ARTIFACT_THEME_TOKENS)
     for scope, reach in REFERENCE_SCOPES.items():
-        contract = artifact_contract("/stage/turns/op/artifacts", references=scope)
+        contract = artifact_contract(
+            "/stage/turns/op/artifacts", workspace_path="/stage", references=scope
+        )
         assert f"]({ARTIFACT_REFERENCE_SCHEME}" in contract and reach in contract
+
+
+def test_the_agent_is_told_a_scratch_path_inside_its_workspace_outside_the_artifacts() -> None:
+    scratch = PurePosixPath(workspace_scratch_path("/stage"))
+    assert PurePosixPath("/stage") in scratch.parents
+    assert not scratch.is_relative_to("/stage/turns")
+    assert str(scratch) in artifact_contract("/stage/turns/op/artifacts", workspace_path="/stage")
 
 
 def _stored(app, name: str, data: bytes) -> AgentArtifactDescriptor:

@@ -34,7 +34,7 @@ from rcp.loop_status import LoopOverlap
 
 # Bumped by hand whenever the Experiment-loop policy prose in this module changes, so a live
 # session re-opens its master contract once instead of keeping the old policy.
-EXPERIMENT_LOOP_POLICY_VERSION = "experiment-loop-v34"
+EXPERIMENT_LOOP_POLICY_VERSION = "experiment-loop-v35"
 
 
 def experiment_loop_read_context(context: ChatContext, loops: LoopOverlap) -> str:
@@ -146,6 +146,7 @@ def experiment_loop_task_contract(
     patch_path: str,
     watch_path: str,
     artifact_path: str,
+    workspace_path: str,
     output_schema_path: str,
     command_client: str,
     execution_instructions: str,
@@ -382,7 +383,7 @@ Graph reflection and authority:
 {_EXPERIMENT_HANDOFF_CORRECTIONS}
 {REPLY_STYLE}
 
-{artifact_contract(artifact_path, allow_episode=True)}
+{artifact_contract(artifact_path, workspace_path=workspace_path, allow_episode=True)}
 - Say whether the episode continues, pauses, or finishes; a submission or watcher completion is not a scientific result.
 - Write no report of your own in a turn. RCP asks this session for the episode's one report when
   the episode ends.
