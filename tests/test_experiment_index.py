@@ -862,7 +862,7 @@ def test_space_runs_batches_recent_auto_research_without_full_parent_loads(
         completed_since=(datetime.now(UTC) - timedelta(days=7)).isoformat(),
     )
     assert len(snapshots) == 3
-    assert len(projection_selects) == 4
+    assert len(projection_selects) == 5
     snapshots_by_id = {snapshot.episode.episode_id: snapshot for snapshot in snapshots}
     assert expired_terminal_episode_id not in snapshots_by_id
     assert snapshots_by_id[terminal_episode_id].tasks == []

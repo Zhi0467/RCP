@@ -480,8 +480,7 @@ def serialize_episode(
                 has_report=report is not None,
                 report_stalled=episode_report_stalled(store, episode),
                 recovery_settling=(
-                    episode.mode == "auto_research"
-                    and recovery is None
+                    recovery is None
                     and current_control_task_id is not None
                     and current_control_task_id
                     in store.auto_research_settling_operation_ids([episode.episode_id])

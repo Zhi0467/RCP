@@ -419,6 +419,14 @@ def test_delivery_drops_changed_observation_even_within_same_kind(tmp_path):
     sender = NotificationSender(store, catalog, admission=RuntimeAdmissionGate())
     sender.run_pass()
     episode, root = _auto_episode(store, "changed-observation", root_status="failed")
+    store.schedule_auto_research_task_recovery(
+        root.operation_id, failure_kind="provider", retry_mode="exact", diagnostic="Failed."
+    )
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE auto_research_recoveries SET status='exhausted' WHERE operation_id=?",
+            (root.operation_id,),
+        )
     sender.run_pass()
     before = store.notification_outbox()
     assert len(before) == 1

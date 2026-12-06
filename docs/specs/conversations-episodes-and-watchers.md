@@ -1695,7 +1695,7 @@ task on the episode, report included, or on an Auto-research child Experiment.
 It then shows Needs action with `report_stalled` and Review, since the ending
 masks every turn control and the report has no manual Retry. A scheduled
 automatic recovery keeps it waiting; a sign-in block keeps its own reason.
-A failed Auto-research orchestrator turn reads Recovering, with no Retry, until
+A failed Auto-research orchestrator turn without a Stop request reads Recovering, with no Retry, until
 its settlement records a recovery, an ending, or its own failure. Retry before
 then would race the automatic recovery, so the backend refuses it too. A
 terminal episode on a closed Experiment reads Completed even after human Stop,

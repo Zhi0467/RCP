@@ -740,7 +740,8 @@ class EpisodeStoreMixin(StoreMixinBase):
         """Orchestrator failures in these episodes that still await their recovery decision.
 
         Settlement records a recovery, an ending, or its own failure receipt;
-        until one exists, Retry would race the automatic recovery.
+        until one exists, Retry would race the automatic recovery. After Stop,
+        recovery is the human's, so a Stop-requested episode has none settling.
         """
 
         if not episode_ids:
@@ -751,6 +752,7 @@ class EpisodeStoreMixin(StoreMixinBase):
                 f"""
                 {_UNSETTLED_ORCHESTRATOR_FAILURES}
                   AND run.episode_id IN ({placeholders})
+                  AND episode.stop_requested_at IS NULL
                   AND NOT EXISTS (
                     SELECT 1 FROM graph_run_receipts AS receipt
                     WHERE receipt.operation_id = run.operation_id
