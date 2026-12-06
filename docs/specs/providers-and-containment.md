@@ -2254,13 +2254,13 @@ settle, stays for the retry. Project-local failures do not stop collection of
 others, and cleanup failures are receipted per project. A Patch in the folder of a
 project left out of admission, including one whose binding changed mid-turn, is
 reported `rejected` with its reason. So is a Patch for a member project added
-after the turn started. Other Patch files and all watch files are
-receipted and discarded. A `rejected` or `unavailable` project makes the turn
+after the turn started. Other Patch files are receipted as
+`space_stray_output_discarded` and cleared. A failed watcher reconcile adds
+its reason to the turn outcome. A `rejected` or `unavailable` project makes the turn
 outcome partial, naming each project by display name with its reason, without
 undoing another project's accepted transition. The assistant transcript record
 carries that outcome. The next turn's prompt carries the last turn's
-per-project results. Watcher
-storage also refuses a Space-task origin.
+per-project results.
 
 A Space turn's fixed contract is a session master, staged with the
 `session_master` mechanism project chat uses. The master holds the role, the

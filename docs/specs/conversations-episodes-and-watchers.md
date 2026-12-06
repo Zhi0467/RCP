@@ -103,7 +103,8 @@ adds verbs:
   [Runs projection](#runs-projection) stays the only owner of their health
   text, and an Auto-research child has no row of its own. A thread row shows
   while its `live_state` is `needs_you`, `running`, `queued`, `paused` or
-  `failed`, or while it owns a live (active or degraded) watcher. Watching is a
+  `failed`, or while it owns an open watcher: watching, check failing, or fired and not
+  yet delivered. Watching is a
   state of the row that owns the watcher, never a row. A thread whose latest
   turn failed, with no retry or resume of it started, is `failed`; failures and
   pauses are list states, not cards, and the member acts on them through
@@ -1467,7 +1468,8 @@ episode, which owns its admission, budget and Stop fence. Its watcher claim and
 wake task commit together. A child Work wake returns to the child route that
 armed it. An Experiment chat whose newest episode has ended has no owner, so
 its episode-armed watchers close delivery with a visible reason instead of
-waiting. Bulletin mention wakes follow the same live-episode rule.
+waiting. Bulletin mention wakes use the same live-episode resolver: a live
+Experiment episode takes the mention, otherwise it is an ordinary chat wake.
 
 A new Experiment Run gets a new agent. Continuing an existing Run with
 additional turns keeps its agent and watchers. Cancelling a watcher ends
@@ -1697,7 +1699,8 @@ masks every turn control and the report has no manual Retry. A scheduled
 automatic recovery keeps it waiting; a sign-in block keeps its own reason.
 A failed Auto-research orchestrator turn without a Stop request reads Recovering, with no Retry, until
 its settlement records a recovery, an ending, or its own failure. Retry before
-then would race the automatic recovery, so the backend refuses it too. A
+then would race the automatic recovery, so the backend refuses it too. An open
+question on the running episode still reads Needs action first. A
 terminal episode on a closed Experiment reads Completed even after human Stop,
 whose ending remains history.
 The browser neither rebuilds health from task rows nor suggests unavailable actions.
