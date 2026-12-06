@@ -1097,8 +1097,6 @@ def _compose_wake_prompt(
             [
                 *experiment_loop_mail_wake_message(
                     focused_experiment_id=turn.request.control_node_id,
-                    invocation=turn.request.control_invocation,
-                    invocation_ceiling=turn.request.control_invocation_ceiling,
                     cause="episode_mail" if cause == "episode_mail" else "bulletin_mention",
                 ),
                 *_turn_invocations(turn, staged),
@@ -1113,8 +1111,6 @@ def _compose_wake_prompt(
         )
     parts = experiment_loop_wake_message(
         focused_experiment_id=turn.request.control_node_id,
-        invocation=turn.request.control_invocation,
-        invocation_ceiling=turn.request.control_invocation_ceiling,
         previous_graph_result=prepared.wake_episode.last_graph_result or "",
         previous_watcher_names=_watcher_names(
             turn.execution.store, prepared.wake_episode.last_watcher_ids

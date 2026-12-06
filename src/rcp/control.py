@@ -558,6 +558,7 @@ def admit_experiment_watcher_invocation(
     *,
     episode_id: str | None,
     invocations_used: int,
+    last_invocation: int,
     invocation_ceiling: int | None,
     decision_bundle: Iterable[ExperimentDecisionPin] | None,
     task_active: bool = False,
@@ -589,7 +590,7 @@ def admit_experiment_watcher_invocation(
         return None
     return ExperimentInvocationAdmission(
         episode_id=episode_id,
-        invocation=invocations_used + 1,
+        invocation=last_invocation + 1,
         invocation_ceiling=invocation_ceiling,
         decision_bundle=list(decision_bundle),
     )

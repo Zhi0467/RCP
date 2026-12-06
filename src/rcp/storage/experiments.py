@@ -192,8 +192,11 @@ class ExperimentStoreMixin(StoreMixinBase):
                 return None
             if episode.invocations_used >= episode.invocation_ceiling:
                 raise EpisodeInvocationCeilingReached("the episode requires human reauthorization")
-            if record.request.get("control_invocation") != episode.invocations_used + 1:
+            invocation = self._next_episode_invocation(connection, episode.episode_id)
+            if record.request.get("control_invocation") != invocation:
                 raise ValueError("Experiment answer invocation is out of sequence")
+            if record.request.get("charge_turn") is not False:
+                raise ValueError("An Experiment answer wake spends no turn")
             if connection.execute(
                 "SELECT 1 FROM auto_research_child_experiments WHERE child_episode_id=?",
                 (episode.episode_id,),
@@ -230,18 +233,37 @@ class ExperimentStoreMixin(StoreMixinBase):
             self._insert_agent_task(connection, record, continuation_cause="message_wake")
             connection.execute(
                 "INSERT INTO episode_invocations (episode_id,operation_id,invocation_number,created_at) VALUES (?,?,?,?)",
-                (
-                    episode.episode_id,
-                    record.operation_id,
-                    episode.invocations_used + 1,
-                    record.created_at,
-                ),
+                (episode.episode_id, record.operation_id, invocation, record.created_at),
             )
             connection.execute(
-                "UPDATE episodes SET invocations_used=invocations_used+1,updated_at=? WHERE episode_id=?",
+                "UPDATE episodes SET updated_at=? WHERE episode_id=?",
                 (record.created_at, episode.episode_id),
             )
         return self.agent_task(record.operation_id)
+
+    def next_episode_invocation(self, episode_id: str) -> int:
+        """The turn number the episode's next admitted turn takes."""
+        with self.connection() as connection:
+            return self._next_episode_invocation(connection, episode_id)
+
+    @staticmethod
+    def _next_episode_invocation(connection: sqlite3.Connection, episode_id: str) -> int:
+        """The next turn number: every admitted root turn, charged or free, takes one."""
+        return (
+            int(
+                connection.execute(
+                    """
+                    SELECT COALESCE(MAX(CAST(json_extract(request_json,
+                        '$.control_invocation') AS INTEGER)), 0)
+                    FROM graph_runs
+                    WHERE parent_operation_id IS NULL
+                      AND json_extract(request_json, '$.control_episode_id') = ?
+                    """,
+                    (episode_id,),
+                ).fetchone()[0]
+            )
+            + 1
+        )
 
     @staticmethod
     def _experiment_episode_row(
@@ -551,9 +573,10 @@ class ExperimentStoreMixin(StoreMixinBase):
         record: AgentTaskRecord,
         watcher_ids: list[str],
     ) -> AgentTaskRecord | None:
-        """Check Stop, ending and budget, spend one invocation, and claim the wake at once.
+        """Check Stop, ending and budget, take the next turn, and claim the wake at once.
 
-        A wake with no watcher ids carries its mail or mention cause in ``chat_wake``.
+        A watcher wake spends one turn. A wake with no watcher ids carries its mail
+        or mention cause in ``chat_wake`` and spends none.
         None means the episode is ending, the cause is cooling down, or the claim
         lost: nothing was written.
         """
@@ -574,7 +597,8 @@ class ExperimentStoreMixin(StoreMixinBase):
             or not agent_id
             or (bool(ids) and isinstance(cause, dict))
         ):
-            raise ValueError("An Experiment watcher wake must be a queued paid root task.")
+            raise ValueError("An Experiment watcher wake must be a queued root task.")
+        charged = record.request.get("charge_turn") is not False
         self._validate_experiment_watcher_ids(record, ids)
         try:
             with self.connection() as connection:
@@ -605,7 +629,7 @@ class ExperimentStoreMixin(StoreMixinBase):
                     raise EpisodeInvocationCeilingReached(
                         "the episode has spent its operational invocation ceiling"
                     )
-                expected = episode.invocations_used + 1
+                expected = self._next_episode_invocation(connection, episode_id)
                 if record.request.get("control_invocation") != expected:
                     raise ValueError(
                         f"Experiment-loop invocation is out of sequence; expected {expected}."
@@ -660,6 +684,7 @@ class ExperimentStoreMixin(StoreMixinBase):
                         child_episode_id=episode_id,
                         operation_id=record.operation_id,
                         created_at=record.created_at,
+                        charged=charged,
                     )
                 connection.execute(
                     """
@@ -672,10 +697,10 @@ class ExperimentStoreMixin(StoreMixinBase):
                 connection.execute(
                     """
                     UPDATE episodes
-                    SET invocations_used = ?, updated_at = ?
+                    SET invocations_used = invocations_used + ?, updated_at = ?
                     WHERE episode_id = ?
                     """,
-                    (expected, self.now(), episode_id),
+                    (int(charged), self.now(), episode_id),
                 )
         except sqlite3.IntegrityError as exc:
             raise ValueError("Could not queue the Experiment watcher wake.") from exc
@@ -1063,7 +1088,11 @@ class ExperimentStoreMixin(StoreMixinBase):
         if request.get("patch_kind") != "experiment_loop":
             return
 
-        recovery_binding_keys = (*_EXPERIMENT_EPISODE_PINNED_FIELDS, "control_invocation")
+        recovery_binding_keys = (
+            *_EXPERIMENT_EPISODE_PINNED_FIELDS,
+            "control_invocation",
+            "charge_turn",
+        )
         node_id = request.get("control_node_id")
         control_revision = request.get("control_revision")
         episode_id = request.get("control_episode_id")
@@ -1095,8 +1124,6 @@ class ExperimentStoreMixin(StoreMixinBase):
             raise ValueError("A bounded experiment-loop task must name its invocation number.")
         if not isinstance(ceiling, int) or isinstance(ceiling, bool) or ceiling < 1:
             raise ValueError("A bounded experiment-loop task must pin its invocation ceiling.")
-        if invocation > ceiling:
-            raise ValueError("The experiment-loop invocation exceeds its pinned ceiling.")
 
         if record.parent_operation_id:
             parent = connection.execute(
@@ -1155,6 +1182,10 @@ class ExperimentStoreMixin(StoreMixinBase):
             raise ValueError(
                 "A root experiment-loop task must be a Run, orchestrator, or watcher invocation."
             )
+        if request.get("charge_turn") is False and (
+            trigger != "watcher" or request.get("watcher_ids")
+        ):
+            raise ValueError("A Run, orchestrator start, or watcher delivery spends a turn.")
         if trigger == "orchestrator":
             route = connection.execute(
                 """
@@ -2795,8 +2826,14 @@ class ExperimentStoreMixin(StoreMixinBase):
         if not latest_by_invocation or min(latest_by_invocation) < 1:
             raise ValueError("Stored experiment-loop root is missing its invocation number.")
         invocations_used = parent.invocations_used
-        if set(latest_by_invocation) != set(range(1, invocations_used + 1)):
+        last_invocation = max(latest_by_invocation)
+        if set(latest_by_invocation) != set(range(1, last_invocation + 1)):
             raise ValueError("Stored experiment-loop root invocations are out of sequence.")
+        if invocations_used != sum(
+            request.get("charge_turn") is not False
+            for _row, request in latest_by_invocation.values()
+        ):
+            raise ValueError("Stored experiment-loop charged turns do not match the budget spent.")
         if ceiling != parent.invocation_ceiling:
             raise ValueError("Stored experiment-loop root changed its parent invocation ceiling.")
         unresolved = any(
@@ -2860,6 +2897,7 @@ class ExperimentStoreMixin(StoreMixinBase):
         return ExperimentLoopRuntime(
             episode_id=episode_id,
             invocations_used=invocations_used,
+            last_invocation=last_invocation,
             invocation_ceiling=ceiling,
             control_revision=control_revision,
             task_active=unresolved,

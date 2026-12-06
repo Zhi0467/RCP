@@ -111,10 +111,11 @@ def _ready_answer(tmp_path: Path, *, ceiling=2):
         session_id="native-session",
         stage_root="/tmp/exact-experiment-stage",
     ).model_copy(update={"dispatch_authority": authority})
+    record.request["charge_turn"] = False
     return store, episode_id, question, record
 
 
-def test_answer_wake_claims_once_and_spends_experiment_budget(tmp_path):
+def test_answer_wake_claims_once_and_spends_no_experiment_budget(tmp_path):
     store, episode_id, question, record = _ready_answer(tmp_path)
     admitted = store.create_experiment_question_invocation(
         record, question_id=question.question_id, answer_revision=1
@@ -122,7 +123,7 @@ def test_answer_wake_claims_once_and_spends_experiment_budget(tmp_path):
     assert admitted is not None
     assert admitted.native_session_id == question.origin.native_session_id
     assert admitted.episode_id == episode_id
-    assert store.episode(episode_id).invocations_used == 2
+    assert store.episode(episode_id).invocations_used == 1
     assert store.get_question(question.question_id).followup_operation_id == record.operation_id
     assert (
         store.create_experiment_question_invocation(
@@ -132,7 +133,7 @@ def test_answer_wake_claims_once_and_spends_experiment_budget(tmp_path):
         )
         is None
     )
-    assert store.episode(episode_id).invocations_used == 2
+    assert store.episode(episode_id).invocations_used == 1
 
 
 def test_answer_wake_requires_reauthorization_at_ceiling(tmp_path):
@@ -321,7 +322,7 @@ def test_continuation_keeps_human_prompt_and_claimed_answer_distinct(
     assert store.episode(continued_id).invocations_used == 1
 
 
-def test_reconcile_restarts_claimed_queued_answer_without_spending_twice(tmp_path, monkeypatch):
+def test_reconcile_restarts_claimed_queued_answer_without_admitting_twice(tmp_path, monkeypatch):
     store, episode_id, question, _ = _ready_answer(tmp_path)
     launches = []
     tasks = _recording_tasks(monkeypatch, store, launches)
@@ -331,7 +332,7 @@ def test_reconcile_restarts_claimed_queued_answer_without_spending_twice(tmp_pat
     restarted = _recording_tasks(monkeypatch, AppStore(tmp_path / "rcp.sqlite3"), launches)
     assert reconcile_experiment_question_answers(restarted)[question.question_id] == claimed
     assert launches == [claimed, claimed]
-    assert store.episode(episode_id).invocations_used == 2
+    assert len(store.episode_invocations(episode_id)) == 2
 
 
 @pytest.mark.parametrize("invocation_kind", ["official", "provider"])
@@ -404,10 +405,10 @@ def test_experiment_answer_clears_the_asking_turns_skill_invocations(
     store.mark_agent_task_running(operation_id)
     store.complete_agent_task(operation_id, applied_revision=None, result={})
     assert reconcile_experiment_question_answers(tasks) == {}
-    assert launches == [operation_id] and store.episode(episode_id).invocations_used == 2
+    assert launches == [operation_id] and len(store.episode_invocations(episode_id)) == 2
 
 
-def test_refused_admission_leaves_answer_unclaimed_and_budget_unspent(tmp_path, monkeypatch):
+def test_refused_admission_leaves_answer_unclaimed_and_unadmitted(tmp_path, monkeypatch):
     store, episode_id, question, _ = _ready_answer(tmp_path)
     followup = question_followup_operation_id(question.question_id, question.answer_revision)
     launches = []
@@ -420,11 +421,11 @@ def test_refused_admission_leaves_answer_unclaimed_and_budget_unspent(tmp_path, 
     assert launches == []
     assert store.get_question(question.question_id).followup_operation_id is None
     assert store.agent_task(followup) is None
-    assert store.episode(episode_id).invocations_used == 1
+    assert len(store.episode_invocations(episode_id)) == 1
     monkeypatch.setattr(tasks, "admit_provider_task", _admit_any)
     claimed = reconcile_experiment_question_answers(tasks)[question.question_id]
     assert launches == [claimed]
-    assert store.episode(episode_id).invocations_used == 2
+    assert len(store.episode_invocations(episode_id)) == 2
 
 
 def test_settlement_reconcile_scans_only_live_answers_in_its_project(tmp_path, monkeypatch):
@@ -622,7 +623,7 @@ def test_only_acknowledged_answer_removes_experiment_continuation(tmp_path, ackn
 def _assert_repaired_answer_resumes_once(monkeypatch, store, question_id):
     question = store.get_question(question_id)
     episode_id = question.origin.owner_id
-    used = store.episode(episode_id).invocations_used
+    used = len(store.episode_invocations(episode_id))
     assert question.state == "answered" and question.answer_revision == 1
     assert question.followup_operation_id is None
     assert question.client_receipt_revision is None
@@ -652,14 +653,14 @@ def _assert_repaired_answer_resumes_once(monkeypatch, store, question_id):
     assert followup.stage_machine_id == BACKEND_MACHINE_ID
     assert followup.request["session_id"] == question.origin.native_session_id
     assert followup.episode_id == episode_id
-    assert store.episode(episode_id).invocations_used == used + 1
+    assert len(store.episode_invocations(episode_id)) == used + 1
     claimed = store.get_question(question_id)
     assert claimed.followup_operation_id == operation_id
     assert claimed.followup_claimed_at is not None
     assert claimed.origin == question.origin
     assert reconcile_experiment_question_answers(tasks) == {}
     assert launches == [operation_id] and len(admissions) == 1
-    assert store.episode(episode_id).invocations_used == used + 1
+    assert len(store.episode_invocations(episode_id)) == used + 1
     assert store.get_question(question_id) == claimed
     with store.connection() as connection:
         assert connection.execute("SELECT COUNT(*) FROM graph_runs").fetchone()[0] == task_count + 1

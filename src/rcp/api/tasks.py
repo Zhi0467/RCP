@@ -1812,6 +1812,7 @@ def _validated_task_request(
             "control_episode_id": None,
             "control_invocation": None,
             "control_invocation_ceiling": None,
+            "charge_turn": True,
             "control_decision_bundle": [],
             "control_completion_criteria": [],
             "watcher_ids": [],
