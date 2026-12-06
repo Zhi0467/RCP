@@ -5741,8 +5741,10 @@ async def test_experiment_work_stamps_and_applies_the_bound_control_patch(
         "phase",
         "episode_id",
         "invocation",
+        "invocations_used",
         "invocation_ceiling",
         "remaining_invocations",
+        "turn_charged",
         "decision_bundle",
         "decision_drift",
         "completion_criteria",
@@ -5752,6 +5754,7 @@ async def test_experiment_work_stamps_and_applies_the_bound_control_patch(
     assert control["phase"] == "initial_run"
     assert control["invocation"] == 1
     assert control["remaining_invocations"] == 1
+    assert control["turn_charged"] is True
     watcher_state = json.loads(launcher.input_snapshots[0][watcher_name])
     assert [item["watcher_id"] for item in watcher_state] == ["open-current-agent"]
     assert "remaining_invocations" not in launcher.prompts[0]

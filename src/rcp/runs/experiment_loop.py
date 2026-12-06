@@ -218,6 +218,7 @@ def experiment_watcher_delivery_request(
         control_episode_id=admission.episode_id,
         control_invocation=admission.invocation,
         control_invocation_ceiling=admission.invocation_ceiling,
+        charge_turn=bool(watcher_ids),
         control_decision_bundle=admission.decision_bundle,
         control_completion_criteria=runtime.completion_criteria,
         control_overridden_blocker_ids=runtime.overridden_blocker_ids,
@@ -312,6 +313,7 @@ def deliver_experiment_watchers(
             control_node_id,
             episode_id=runtime.episode_id,
             invocations_used=runtime.invocations_used,
+            last_invocation=runtime.last_invocation,
             invocation_ceiling=runtime.invocation_ceiling,
             decision_bundle=[
                 ExperimentDecisionPin.model_validate(item) for item in runtime.decision_bundle
@@ -441,9 +443,9 @@ def wake_experiment_for_mail(
 ) -> Literal["now", "steered", "next_turn"]:
     """Wake an idle Experiment chain once to read its mailbox or open mentions.
 
-    The wake is an ordinary paid invocation of the bound session, so its staging
-    claims the pending mail. Mail to a running invocation steers into it when its
-    provider takes live input. A busy, paused, Stop-fenced, spent, cooling or
+    The wake is a free turn of the bound session: it takes the next turn number
+    but spends no budget, and its staging claims the pending mail. Mail to a
+    running invocation steers into it when its provider takes live input. A busy, paused, Stop-fenced, spent, cooling or
     unbound episode is left alone and reads the mail at its next invocation.
     Mail a mailbox- or mention-woken turn wrote never wakes, so two agents
     cannot keep waking each other. Cooling mail retries itself after the cooldown;
@@ -509,7 +511,7 @@ def wake_experiment_for_mail(
     assert runtime.invocation_ceiling is not None
     admission = ExperimentInvocationAdmission(
         episode_id=episode.episode_id,
-        invocation=runtime.invocations_used + 1,
+        invocation=runtime.last_invocation + 1,
         invocation_ceiling=runtime.invocation_ceiling,
         decision_bundle=[
             ExperimentDecisionPin.model_validate(item) for item in runtime.decision_bundle
@@ -655,7 +657,7 @@ def experiment_loop_ending_signal(
 
     if graph_update.status != "applied":
         raise ValueError("Only an applied Experiment Patch can carry a semantic ending.")
-    if not episode_id or not control_node_id or invocation < 1 or invocation_ceiling < invocation:
+    if not episode_id or not control_node_id or invocation < 1 or invocation_ceiling < 1:
         raise ValueError("Experiment ending signal is missing its bounded episode identity.")
     attempts, attempt_count, current_summary, next_action = _receipt_control_result(
         control_snapshot,
@@ -1437,8 +1439,9 @@ async def stage_experiment_loop_context(
         watcher_state,
     )
     drift = decision_drift(state, request.control_decision_bundle)
-    if request.control_invocation > request.control_invocation_ceiling:
-        raise ValueError("Experiment-loop invocation exceeds its pinned ceiling.")
+    episode = execution.store.episode(request.control_episode_id)
+    if episode is None:
+        raise ValueError("Experiment-loop work lost its episode.")
     control_path = _stage_json_task_input(
         local_stage,
         remote_stage,
@@ -1447,10 +1450,12 @@ async def stage_experiment_loop_context(
             "phase": phase,
             "episode_id": request.control_episode_id,
             "invocation": request.control_invocation,
+            "invocations_used": episode.invocations_used,
             "invocation_ceiling": request.control_invocation_ceiling,
-            "remaining_invocations": (
-                request.control_invocation_ceiling - request.control_invocation
+            "remaining_invocations": max(
+                request.control_invocation_ceiling - episode.invocations_used, 0
             ),
+            "turn_charged": request.charge_turn,
             "decision_bundle": [
                 item.model_dump(mode="json") for item in request.control_decision_bundle
             ],

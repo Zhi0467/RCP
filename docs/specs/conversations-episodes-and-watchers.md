@@ -945,6 +945,16 @@ plain Retry remains separate.
 Only operational turns spend the ceiling. Validation, same-invocation repair,
 exact Resume/Retry and hidden reports spend no extra unit.
 
+An Experiment separates turn order from spend. Every admitted turn, charged or
+free, takes the next turn number (`control_invocation`) and a ledger row, so
+continuity, recovery and parent fences keep one sequence. `invocations_used`
+counts charged turns only, against the pinned ceiling. Admission records the
+choice as the run request's server-owned `charge_turn`: a Run, orchestrator
+start or watcher wake is charged; a mail, Bulletin mention or question-answer
+wake is free. A missing value means charged, so older history reads unchanged,
+and a recovery keeps its parent's value. A spent episode refuses free wakes too:
+only a human adds turns.
+
 ### Episode archive
 
 Project members may archive/unarchive any episode, including live or reporting
@@ -1142,7 +1152,8 @@ wait for its human is also open to the chat the Experiment runs in, as before.
   Experiment reads it in its first continued turn, and an orchestrator receives it
   as the member's mail.
 - `episode --message <id> --body-file <file> [--no-wake]` mails a running episode.
-  An idle episode with turns left wakes once to read it, spending one turn; a busy
+  An idle episode with turns left wakes once to read it, spending one turn (an
+  Experiment's mail wake is free); a busy
   one reads it at its next turn; `--no-wake` always waits for the next turn. The
   result's `read_at` is `now` when it woke, `next_turn`, `after_resume` when the
   Experiment paused for its human (`ending="human_pause"`), `after_added_turns` when
@@ -1263,10 +1274,11 @@ those of the original question.
 
 `episode --message <id> --body-file <file>` also accepts a running Experiment
 chain. An idle Experiment wakes once for new mail or a Bulletin mention through
-the same paid invocation path as a watcher wake, with phase `mail_wake` or
-`mention_wake`, unless the sender passed `--no-wake`. Mail written by a turn that
-a mail or mention woke never wakes it, and wakes share the chat wake cooldown;
-mention wakes also keep the Bulletin cooldown. The invocation claims the mail in
+the watcher wake path as a free turn, with phase `mail_wake` or `mention_wake`,
+unless the sender passed `--no-wake`. Mail written by a turn that a mail or
+mention woke never wakes it, and wakes share the chat wake cooldown; mention
+wakes also keep the Bulletin cooldown. Those two rules, not the ceiling, bound
+free wakes. The invocation claims the mail in
 the episode's saved session and stage under the Stop fence. Mail that would wake
 an episode whose invocation is running steers into that invocation instead, the
 way a member steers a running chat turn: RCP claims the next mail batch for the
@@ -1330,8 +1342,8 @@ revises its report in place. Why: an agent that stops to report at every gate
 moves the run's attention onto the human.
 
 Each invocation receives focused Experiment authority and a compact control file:
-phase, episode/target, counts, pinned Decisions, drift, completion criteria and
-delivered watchers. Watcher state is separate; no prior transcript is supplied.
+phase, episode/target, turn number, charged count and whether this turn is
+charged, pinned Decisions, drift, completion criteria and delivered watchers. Watcher state is separate; no prior transcript is supplied.
 [Continuation prompts](providers-and-containment.md#continuation-prompts) owns
 wake/recovery deltas, master pointers and report revocation. Current inline
 restrictions preserve the objective, attempt ledger and completed progress.
@@ -1595,8 +1607,8 @@ the staged watcher state is what every surface that arms an Experiment observer
 reconciles against first. An empty final watcher declaration is
 legal with a success, Proposal, or Blocker Patch exit, or an open human question
 or undelivered answer belonging to that human-started episode. A question never
-excuses unwatched compute. An answer wake spends one normal Experiment invocation
-and preserves the session, scope, target, Stop fence and ceiling; exhaustion needs
+excuses unwatched compute. An answer wake is a free Experiment turn and preserves
+the session, scope, target, Stop fence and ceiling; a spent episode still needs
 human reauthorization. Continuation episodes reopen their predecessor's questions
 without changing origin provenance. Only Stop withdraws an episode's cards: an
 ending turn may ask several questions, and its human answers them after the

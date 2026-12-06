@@ -3075,6 +3075,7 @@ class ExperimentLoopRuntime(BaseModel):
     browser_requested: bool = False
     episode_id: str | None = None
     invocations_used: int = Field(default=0, ge=0)
+    last_invocation: int = Field(default=0, ge=0)
     invocation_ceiling: int | None = Field(default=None, ge=1)
     control_revision: int | None = Field(default=None, ge=0)
     active: bool = False
@@ -3451,6 +3452,8 @@ def _experiment_pinned_value(request: dict[str, object], field: str) -> object:
         return sorted({str(item) for item in value})
     if field == "control_overridden_blocker_ids":
         return sorted(str(item) for item in value) if isinstance(value, list) else []
+    if field == "charge_turn":
+        return value is not False
     return value
 
 

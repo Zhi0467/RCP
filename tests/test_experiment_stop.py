@@ -2401,4 +2401,5 @@ def test_answered_question_waits_for_active_session_without_human_action(
         loop.store.agent_task(delivered.followup_operation_id).native_session_id
         == "native-session-abc"
     )
-    assert loop.store.episode(loop.episode_id).invocations_used == 4
+    assert loop.store.agent_task(delivered.followup_operation_id).request["charge_turn"] is False
+    assert loop.store.episode(loop.episode_id).invocations_used == 3

@@ -208,6 +208,7 @@ def test_only_an_open_blocker_is_overridable_and_only_for_the_episode_that_overr
             EXPERIMENT_ID,
             episode_id="episode",
             invocations_used=1,
+            last_invocation=1,
             invocation_ceiling=3,
             decision_bundle=[PIN],
             overridden_blocker_ids=overridden,

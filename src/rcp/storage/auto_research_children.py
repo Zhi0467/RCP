@@ -1231,7 +1231,9 @@ class AutoResearchChildrenStoreMixin(StoreMixinBase):
         child_episode_id: str,
         operation_id: str,
         created_at: str,
+        charged: bool = True,
     ) -> AutoResearchExperimentAllowance:
+        """Check the parent still admits this child turn; only a charged turn reserves allowance."""
         existing = connection.execute(
             """
             SELECT auto_research_episode_id, child_episode_id
@@ -1258,6 +1260,8 @@ class AutoResearchChildrenStoreMixin(StoreMixinBase):
         if route is None or route["state"] != "running":
             raise ValueError("the child Experiment invocation has no live parent route")
         allowance = self._auto_research_experiment_allowance(connection, auto_research_episode_id)
+        if not charged:
+            return allowance
         pending = self._pending_child_experiment_reservations(
             connection, auto_research_episode_id, exclude_child_id=child_episode_id
         )

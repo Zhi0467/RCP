@@ -759,6 +759,7 @@ def test_finished_experiment_exports_sanitized_state_wrapup_and_report(
     store, project_id, attributions = _store(manifest, tmp_path)
     episode_id = str(uuid.uuid4())
     turn_id = str(uuid.uuid4())
+    free_turn_id = str(uuid.uuid4())
     report_task_id = str(uuid.uuid4())
     attempt_id = str(uuid.uuid4())
     report_id = str(uuid.uuid4())
@@ -779,6 +780,13 @@ def test_finished_experiment_exports_sanitized_state_wrapup_and_report(
         control_invocation=1,
         control_invocation_ceiling=1,
     ).model_dump(mode="json")
+    free_turn_request = {
+        **turn_request,
+        "trigger": "watcher",
+        "control_invocation": 2,
+        "charge_turn": False,
+        "chat_wake": {"kind": "episode_mail", "item_ids": [], "chains": []},
+    }
     report_request = EpisodeReportRunRequest(
         episode_id=episode_id,
         provider="codex",
@@ -810,6 +818,7 @@ def test_finished_experiment_exports_sanitized_state_wrapup_and_report(
     with store.connection() as connection:
         for operation_id, kind, request, visible in (
             (turn_id, "node_chat", turn_request, 1),
+            (free_turn_id, "node_chat", free_turn_request, 1),
             (report_task_id, "episode_report", report_request, 0),
         ):
             connection.execute(
@@ -848,9 +857,9 @@ def test_finished_experiment_exports_sanitized_state_wrapup_and_report(
             """,
             (episode_id, project_id, turn_id, now, now, now),
         )
-        connection.execute(
-            "INSERT INTO episode_invocations VALUES (?, ?, 1, ?)",
-            (episode_id, turn_id, now),
+        connection.executemany(
+            "INSERT INTO episode_invocations VALUES (?, ?, ?, ?)",
+            [(episode_id, turn_id, 1, now), (episode_id, free_turn_id, 2, now)],
         )
         connection.execute(
             """
@@ -949,6 +958,9 @@ def test_finished_experiment_exports_sanitized_state_wrapup_and_report(
     }
     assert episode.report is not None
     assert episode.report.artifact_id == report_id
+    assert [item.invocation_number for item in episode.invocations] == [1, 2]
+    free_turn = next(item for item in bundle.tasks if item.operation_id == free_turn_id)
+    assert free_turn.request.charge_turn is False
     report_task = next(item for item in bundle.tasks if item.operation_id == report_task_id)
     assert report_task.visible is False
     assert report_task.request.shape == "episode_report"
@@ -1201,3 +1213,29 @@ def test_experiment_mail_transfer_roundtrip_stays_inert(manifest, tmp_path, reci
         target.export_project_transfer_records(project_id, attributions=attributions).episodes
         == bundle.episodes
     )
+
+
+@pytest.mark.parametrize("charge_turn", [False, True, None])
+def test_experiment_turn_charge_survives_transfer_history(charge_turn) -> None:
+    from rcp.transfer.records import TransferRunRequestHistory, capture_task_request_history
+
+    request = RunRequest(
+        provider="codex",
+        mode="work",
+        patch_kind="experiment_loop",
+        trigger="watcher",
+        control_node_id="node-1",
+        control_episode_id=str(uuid.uuid4()),
+        control_invocation=3,
+        control_invocation_ceiling=2,
+    ).model_dump(mode="json")
+    if charge_turn is None:
+        request.pop("charge_turn", None)
+    else:
+        request["charge_turn"] = charge_turn
+
+    history = capture_task_request_history("node_chat", request)
+    restored = TransferRunRequestHistory.model_validate_json(history.model_dump_json())
+
+    assert restored.charge_turn is (charge_turn is not False)
+    assert restored.control_invocation == 3

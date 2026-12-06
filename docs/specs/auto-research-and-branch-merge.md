@@ -39,9 +39,10 @@ recovery spends nothing. It restages durably claimed mail and lifecycle input
 from the allocation's attempts, replacing failed copies. Cleared input stays
 unread. If recovery input is oversized, it stages the oldest items that fit and
 logs omissions. Exhaustion lets current turns finish but admits no new work.
-Child Experiments share **E = 5 × B**. Each invocation spends one invocation from E
-and the child's pinned ceiling. Sleep reserves nothing. Exact recovery spends
-nothing, and the orchestrator cannot widen E.
+Child Experiments share **E = 5 × B**. Each charged invocation spends one invocation
+from E and the child's pinned ceiling; a free mail or mention wake spends neither but
+still needs the parent to admit new work and the child's route to be live. Sleep
+reserves nothing. Exact recovery spends nothing, and the orchestrator cannot widen E.
 
 ## Workers and child Experiments
 
