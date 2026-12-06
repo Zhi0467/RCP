@@ -400,8 +400,6 @@ Each turn lists other-target live loops for this node.
 def experiment_loop_wake_message(
     *,
     focused_experiment_id: str,
-    invocations_used: int,
-    invocation_ceiling: int,
     previous_graph_result: str,
     previous_watcher_names: list[str],
     delivered_watcher_names: list[str],
@@ -426,8 +424,8 @@ def experiment_loop_wake_message(
     previous_watchers_or_none = ", ".join(previous_watcher_names) or "none"
     delivered = ", ".join(delivered_watcher_names)
     return [
-        f"""The watched work for Experiment `{focused_experiment_id}` is ready for another look: this turn
-brings the same bounded loop to {invocations_used} of {invocation_ceiling} turns. Read the new loop control and watcher state first.
+        f"""The watched work for Experiment `{focused_experiment_id}` is ready for another look in the
+same bounded loop. Read the new loop control, with its remaining turns, and watcher state first.
 
 RCP accepted the previous turn's handoff:
 - graph update: {previous_graph_result}
@@ -439,8 +437,6 @@ This turn was triggered by: {delivered}"""
 def experiment_loop_mail_wake_message(
     *,
     focused_experiment_id: str,
-    invocations_used: int,
-    invocation_ceiling: int,
     cause: Literal["episode_mail", "bulletin_mention"],
 ) -> list[str]:
     """Wake one bounded episode's native session for new mail or an open mention."""
@@ -452,7 +448,7 @@ def experiment_loop_mail_wake_message(
     )
     return [
         f"""{news} This turn of the same bounded loop for Experiment `{focused_experiment_id}` spends
-no budget; {invocations_used} of {invocation_ceiling} turns are used. Read the new loop control first."""
+no budget. Read the new loop control first."""
     ]
 
 

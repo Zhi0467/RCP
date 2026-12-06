@@ -1177,7 +1177,7 @@ class TransferEpisodeRecord(_StrictTransferRecord):
             raise ValueError("branch episode history requires its immutable parent head")
         if (
             len(self.invocations) < self.invocations_used
-            if self.mode == "experiment_loop"
+            if self.experiment is not None
             else len(self.invocations) != self.invocations_used
         ):
             raise ValueError("episode invocation history does not match its used count")
@@ -1354,7 +1354,7 @@ class TransferRecordBundle(_StrictTransferRecord):
             require(episode.root_operation_id, task_ids, "episode root task")
             for invocation in episode.invocations:
                 require(invocation.operation_id, task_ids, "episode invocation task")
-            if episode.mode == "experiment_loop" and episode.invocations_used != sum(
+            if episode.experiment is not None and episode.invocations_used != sum(
                 getattr(tasks_by_id[invocation.operation_id].request, "charge_turn", True)
                 for invocation in episode.invocations
             ):

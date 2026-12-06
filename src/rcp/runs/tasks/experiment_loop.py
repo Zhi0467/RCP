@@ -1087,9 +1087,6 @@ def _compose_wake_prompt(
         or not prepared.watcher_state_path
     ):
         raise ValueError("Experiment-loop wake inputs are incomplete after staging.")
-    episode = turn.execution.store.episode(turn.request.control_episode_id or "")
-    if episode is None:
-        raise ValueError("Experiment-loop wake lost its episode.")
     cause = (turn.request.chat_wake or {}).get("kind")
     if cause in {"episode_mail", "bulletin_mention"}:
         return _compose_continuation(
@@ -1100,8 +1097,6 @@ def _compose_wake_prompt(
             [
                 *experiment_loop_mail_wake_message(
                     focused_experiment_id=turn.request.control_node_id,
-                    invocations_used=episode.invocations_used,
-                    invocation_ceiling=turn.request.control_invocation_ceiling,
                     cause="episode_mail" if cause == "episode_mail" else "bulletin_mention",
                 ),
                 *_turn_invocations(turn, staged),
@@ -1116,8 +1111,6 @@ def _compose_wake_prompt(
         )
     parts = experiment_loop_wake_message(
         focused_experiment_id=turn.request.control_node_id,
-        invocations_used=episode.invocations_used,
-        invocation_ceiling=turn.request.control_invocation_ceiling,
         previous_graph_result=prepared.wake_episode.last_graph_result or "",
         previous_watcher_names=_watcher_names(
             turn.execution.store, prepared.wake_episode.last_watcher_ids

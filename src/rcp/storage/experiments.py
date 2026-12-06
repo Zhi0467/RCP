@@ -248,12 +248,17 @@ class ExperimentStoreMixin(StoreMixinBase):
 
     @staticmethod
     def _next_episode_invocation(connection: sqlite3.Connection, episode_id: str) -> int:
-        """The next turn number: every admitted turn, charged or free, takes one."""
+        """The next turn number: every admitted root turn, charged or free, takes one."""
         return (
             int(
                 connection.execute(
-                    "SELECT COALESCE(MAX(invocation_number), 0) FROM episode_invocations "
-                    "WHERE episode_id = ?",
+                    """
+                    SELECT COALESCE(MAX(CAST(json_extract(request_json,
+                        '$.control_invocation') AS INTEGER)), 0)
+                    FROM graph_runs
+                    WHERE parent_operation_id IS NULL
+                      AND json_extract(request_json, '$.control_episode_id') = ?
+                    """,
                     (episode_id,),
                 ).fetchone()[0]
             )
@@ -1177,12 +1182,10 @@ class ExperimentStoreMixin(StoreMixinBase):
             raise ValueError(
                 "A root experiment-loop task must be a Run, orchestrator, or watcher invocation."
             )
-        if (request.get("charge_turn") is not False) != (
-            trigger != "watcher" or bool(request.get("watcher_ids"))
+        if request.get("charge_turn") is False and (
+            trigger != "watcher" or request.get("watcher_ids")
         ):
-            raise ValueError(
-                "Only a Run, orchestrator start, or watcher delivery spends an Experiment turn."
-            )
+            raise ValueError("A Run, orchestrator start, or watcher delivery spends a turn.")
         if trigger == "orchestrator":
             route = connection.execute(
                 """
