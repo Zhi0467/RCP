@@ -4643,3 +4643,6 @@ button.provider-path-state.available:disabled {
   color: var(--ink-soft);
   font-size: var(--type-2xs);
 }
+.people-add {
+  margin: 0 16px 16px;
+}

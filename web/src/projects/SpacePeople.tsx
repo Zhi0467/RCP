@@ -370,7 +370,7 @@ export function TeamDevicesSettings() {
         />
       ) : (
         <button
-          className="button secondary compact space-machine-add"
+          className="button secondary compact people-add"
           type="button"
           data-people-action="connect-device"
           onClick={() => setGuideOpen(true)}
@@ -668,7 +668,7 @@ export function PersonalDevicesSettings() {
         />
       ) : (
         <button
-          className="button secondary compact space-machine-add"
+          className="button secondary compact people-add"
           type="button"
           data-people-action="connect-device"
           onClick={() => setGuideOpen(true)}
