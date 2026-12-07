@@ -187,6 +187,7 @@ class AppStoreBase:
         (106, "proposal_parks_v2"),
         (107, "proposal_refresh_baselines_v2"),
         (108, "watcher_names_v1"),
+        (109, "parent_mail_senders_v1"),
     )
     _SCHEMA_NORMALIZED_TABLES: ClassVar[frozenset[str]] = frozenset(
         {
@@ -1334,6 +1335,14 @@ class AppStoreBase:
 
         self._run_storage_schema_migration(
             connection, version=108, name="watcher_names_v1", migration=migrate_watcher_names
+        )
+        from rcp.storage.questions import migrate_parent_mail_senders
+
+        self._run_storage_schema_migration(
+            connection,
+            version=109,
+            name="parent_mail_senders_v1",
+            migration=migrate_parent_mail_senders,
         )
         if schema_capture is not None:
             schema_capture.extend(self._storage_schema(connection))

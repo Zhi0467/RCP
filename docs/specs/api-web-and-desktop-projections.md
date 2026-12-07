@@ -526,7 +526,8 @@ to their owner. Reads use
 `GET /api/projects/{project_id}/chats/{chat_id}/questions` and
 `GET /api/projects/{project_id}/episodes/{episode_id}/questions`. Episode lists
 include predecessor questions without changing their origin, excluding pending
-parent-held questions. Each question
+parent-held questions. A chat list also includes episode questions whose asking
+turn ran in that chat, so an Experiment runner's ask shows as a card in its chat. Each question
 publishes its id, owner and asking operation, origin capability, text, choices,
 multiple-selection flag, state, answer, chosen choices, human resolver and time,
 creation time, `withdrawn_readonly`, the server's `can_answer` offer,
@@ -2414,8 +2415,9 @@ The chat accepts these only from that embed's own same-origin shell frame.
 
 `GET /api/projects/{project_id}/artifacts/{artifact_id}/state` returns
 `ArtifactViewerState` under project membership. It names the current version,
-its position among retained versions, and whether the storage Undo rule has a
-retained predecessor. Live is null for a static or invalid declaration, live
+its position among retained versions, every retained version oldest first, and
+whether the storage Undo rule has a retained predecessor. The viewer route takes
+an optional `version_id` of a retained version and shows it read-only. Live is null for a static or invalid declaration, live
 for a valid declaration, and finished once its final snapshot is saved. An
 admitted nonterminal edit supplies `editing_operation_id`.
 

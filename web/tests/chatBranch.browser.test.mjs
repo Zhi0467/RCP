@@ -48,7 +48,7 @@ const answerEmpty = (route) => {
   const path = new URL(route.request().url()).pathname;
   return route.fulfill({
     contentType: "application/json",
-    body: JSON.stringify(path.endsWith("/questions") ? [] : {}),
+    body: JSON.stringify(path.endsWith("/questions") || path.endsWith("/artifact-list") ? [] : {}),
   });
 };
 
@@ -66,7 +66,7 @@ for (const width of [1000, 390]) {
       const path = new URL(request.url()).pathname;
       const body = request.method() === "POST" ? request.postDataJSON() : null;
       requests.push({ method: request.method(), path, body });
-      let data = path.endsWith("/questions") ? [] : {};
+      let data = path.endsWith("/questions") || path.endsWith("/artifact-list") ? [] : {};
       if (path === "/api/agent-threads/source/branch") {
         if (requests.filter((item) => item.path === path).length === 1) {
           await route.fulfill(

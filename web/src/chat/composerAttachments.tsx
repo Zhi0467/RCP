@@ -21,6 +21,7 @@ import {
   labelArtifactReferences,
   mergeReferences,
   parseReferenceDraft,
+  pendingReferenceAttachment,
   referenceFallbackLabel,
   referenceKey,
   unlabeledArtifactIds,
@@ -603,8 +604,8 @@ export function useComposerAttachments({
   };
 
   return {
-    /** The files ready to travel with the next turn. */
-    ready,
+    /** Every chip the next turn carries, references then files, as its bubble shows them. */
+    sent: [...references.map(pendingReferenceAttachment), ...ready],
     /** Files or references are staged. */
     staged: attachments.length + references.length > 0,
     preparing,

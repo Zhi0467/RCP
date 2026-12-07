@@ -473,6 +473,26 @@ def test_send_back_gates_live_parent_chat_and_legacy_child(manifest, tmp_path, m
     assert retried.status_code == 200, retried.text
     assert retried.json()["held_at"] == sent_back.json()["held_at"]
     with store.connection() as connection:
+        senders = connection.execute(
+            "SELECT sender_task_id FROM auto_research_messages "
+            "WHERE source_ref=? AND item_kind='question'",
+            (question.question_id,),
+        ).fetchall()
+    assert senders and {row[0] for row in senders} == {question.origin.operation_id}
+    from rcp.storage.questions import migrate_parent_mail_senders
+
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE auto_research_messages SET sender_task_id=NULL WHERE source_ref=?",
+            (question.question_id,),
+        )
+        migrate_parent_mail_senders(connection)
+        repaired = connection.execute(
+            "SELECT DISTINCT sender_task_id FROM auto_research_messages WHERE source_ref=?",
+            (question.question_id,),
+        ).fetchall()
+    assert [row[0] for row in repaired] == [question.origin.operation_id]
+    with store.connection() as connection:
         connection.execute(
             "UPDATE questions SET held_by='human' WHERE question_id=?", (question.question_id,)
         )

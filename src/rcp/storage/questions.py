@@ -101,6 +101,17 @@ def migrate_questions(connection: sqlite3.Connection) -> None:
     )
 
 
+def migrate_parent_mail_senders(connection: sqlite3.Connection) -> None:
+    """Sent-back questions once reached the parent without their asking turn."""
+    connection.execute(
+        """UPDATE auto_research_messages SET sender_task_id=(
+               SELECT json_extract(questions.origin_json,'$.operation_id') FROM questions
+               WHERE questions.question_id=auto_research_messages.source_ref)
+           WHERE sender_task_id IS NULL AND sender_role!='human'
+             AND recipient_kind='chat' AND item_kind='question'"""
+    )
+
+
 def migrate_parent_first_questions(connection: sqlite3.Connection) -> None:
     from rcp.storage.resource_versions import migrate_question_holder_versions
 
@@ -284,6 +295,21 @@ class QuestionStoreMixin(StoreMixinBase):
                 "SELECT * FROM questions" + where + " ORDER BY created_at,question_id", parameters
             ).fetchall()
         return [_question_record(row) for row in rows]
+
+    def episode_questions_asked_in_chat(
+        self, project_id: str, chat_id: str
+    ) -> list[QuestionRecord]:
+        """Episode questions whose asking turn ran in this chat, as a runner's do."""
+        with self.connection() as connection:
+            rows = connection.execute(
+                """SELECT questions.* FROM questions JOIN graph_runs
+                     ON graph_runs.operation_id=json_extract(questions.origin_json,'$.operation_id')
+                    WHERE questions.project_id=? AND questions.owner_kind='episode'
+                      AND json_extract(graph_runs.request_json,'$.chat_id')=?
+                    ORDER BY questions.created_at, questions.question_id""",
+                (project_id, chat_id),
+            ).fetchall()
+        return [record for row in rows if not (record := _question_record(row)).parent_held]
 
     def questions_needing_chat_reconciliation(
         self, *, project_id: str | None = None
@@ -477,8 +503,9 @@ class QuestionStoreMixin(StoreMixinBase):
                 row["owner_id"],
                 "question",
                 question_id,
-                _question_record(row).display_question,
+                record.display_question,
                 now,
+                record.origin.operation_id,
                 message_suffix=now,
             )
             queue_wake_input(connection, row["project_id"], "parent_question_holds", question_id)

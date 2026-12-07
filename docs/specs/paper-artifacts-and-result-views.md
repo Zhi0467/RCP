@@ -737,7 +737,8 @@ An artifact has one display name, `Artifact.display_title` or else its file
 name, and every surface shows it: Files, the viewer header, a chat's artifact
 pane, reply cards and embed bars, references, and agent reads. A chat card's
 `name` stays the tracked file name, because inline embeds match cited paths on
-it; its `display_name` is the shown name. A member renames an artifact by
+it; its `display_name` is the shown name until the chat's artifact list,
+which follows renames made anywhere, supplies the current one. A member renames an artifact by
 clicking its name in Files or in the viewer header. In the viewer, one click
 waits out a double click, so the title bar still drags and toggles full screen.
 `PATCH /api/projects/{project_id}/artifacts/{artifact_id}` sets the name under the
@@ -963,7 +964,9 @@ and admission refuses a moved version. Validation and recording of the new turn
 share the artifact lock; replaying an accepted request returns its recorded turn.
 Older clients that omit a version freeze current bytes at admission. Before turns,
 unchanged tracked files synchronize to current versions after Undo or peer edits.
-Locally changed or missing files remain as they are. A new comment restores its
+Locally changed or missing files remain as they are. Turn start also rewrites
+`ARTIFACTS.md` in the workspace, listing every tracked file left ready with its
+path, so an agent finds an earlier artifact to revise without a chip. A new comment restores its
 selected version even over missing text or text from a failed turn. Retrying or
 resuming the same comment keeps changes.
 It restores current bytes only when the file is missing. Different stages get a

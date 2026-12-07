@@ -448,6 +448,19 @@ def operational_episode_tasks(
     return tasks
 
 
-def episode_needs_action(health: str, blocked_reason: str | None) -> bool:
-    """Shared local episode attention predicate for pull and push projections."""
+def archived_episode_ids(store: AppStore, project_id: str) -> frozenset[str]:
+    return frozenset(
+        episode_id
+        for episode_id, state in store.episode_archive_states(project_id).items()
+        if state.archived
+    )
+
+
+def episode_needs_action(health: str, blocked_reason: str | None, *, archived: bool) -> bool:
+    """Shared local episode attention predicate for pull and push projections.
+
+    An archived run never asks for attention, whatever its health.
+    """
+    if archived:
+        return False
     return health == "needs_action" or (health == "wrapping_up" and blocked_reason == "sign_in")

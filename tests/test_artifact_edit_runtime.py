@@ -794,6 +794,7 @@ def test_transient_publish_failure_keeps_the_change_for_a_later_turn_end(
 
 @pytest.mark.parametrize("changed", [False, True])
 def test_turn_start_resyncs_only_an_untouched_tracked_file(manifest, tmp_path, changed):
+    from rcp.agents.artifact_contract import SESSION_ARTIFACT_INDEX
     from rcp.runs.session_artifacts import run_edits, sync_session_artifacts
 
     app, request, execution, source, workspace = _setup(manifest, tmp_path)
@@ -805,6 +806,7 @@ def test_turn_start_resyncs_only_an_untouched_tracked_file(manifest, tmp_path, c
     directory = workspace / "turns" / "next" / "artifacts"
     assert sync_session_artifacts(execution, run_edits(execution, plain), directory, None) == {}
     assert tracked.read_bytes() == (b"<p>agent</p>" if changed else b"<p>base</p>")
+    assert f"`{tracked}`" in (workspace / SESSION_ARTIFACT_INDEX).read_text()
     store.undo_artifact(source.artifact_id)
     sync_session_artifacts(execution, run_edits(execution, plain), directory, None)
     assert tracked.read_bytes() == (b"<p>agent</p>" if changed else b"<p>original</p>")

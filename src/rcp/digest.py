@@ -12,7 +12,7 @@ from urllib.parse import quote, urlencode
 from rcp.core.attention import project_graph_attention
 from rcp.core.models import GraphBranchMetadata, GraphState, Patch
 from rcp.core.transition_models import GraphTargetRef
-from rcp.episode_health import episode_needs_action, load_episode_health
+from rcp.episode_health import archived_episode_ids, episode_needs_action, load_episode_health
 from rcp.history.delta import SemanticDelta, semantic_delta
 from rcp.history.engine import ProjectHistoryEngine
 from rcp.history.queries import HeadSpec
@@ -1037,12 +1037,15 @@ def _episode_attention(store, project_id, episode_ids=None):
         else list(store.episodes_by_ids(episode_ids).values())
     )
     health = load_episode_health(store, episodes)
+    archived = archived_episode_ids(store, project_id)
     active = {}
     with store.connection() as conn:
         runs = _auto_research_runs(conn, project_id)
         for episode in episodes:
             current, _, _, blocked = health[episode.episode_id]
-            active[episode.episode_id] = episode_needs_action(current, blocked)
+            active[episode.episode_id] = episode_needs_action(
+                current, blocked, archived=episode.episode_id in archived
+            )
             # An Auto-research branch carries its own Decisions into the digest;
             # another episode's branch Decision surfaces through its episode.
             if episode.graph_target.kind != "branch" or episode.graph_target.key in runs:

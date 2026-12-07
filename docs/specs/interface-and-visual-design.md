@@ -968,8 +968,9 @@ and action. A hairline marks the edge; comment mode dashes it.
 [Artifact interaction](paper-artifacts-and-result-views.md#artifacts-inside-a-reply)
 owns content, comments, versions, polling, and recovery.
 
-The title holds the name, live state, version, offered Undo or reply link, dock,
-and close controls. The same-origin shell owns comments and availability without
+The title holds the name, live state, version picker, reply link, dock, and
+close controls. The picker only changes which retained version the viewer shows;
+an older version shows without the comment rail. The same-origin shell owns comments and availability without
 reading opaque HTML. Selection alone sends or stages nothing.
 
 The [comment](paper-artifacts-and-result-views.md#shared-comments) rail sits

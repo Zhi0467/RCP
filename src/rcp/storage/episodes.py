@@ -3816,7 +3816,7 @@ def append_episode_parent_mail(
     source_ref: str,
     body: str,
     created_at: str,
-    sender_task_id: str | None = None,
+    sender_task_id: str | None,
     *,
     message_suffix: str | None = None,
 ) -> bool:

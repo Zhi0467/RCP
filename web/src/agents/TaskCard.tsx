@@ -1,4 +1,6 @@
 import {
+  Archive,
+  ArchiveRestore,
   Bot,
   ChevronRight,
   FileText,
@@ -72,6 +74,15 @@ function useRunControls(run: DockEpisode | null, onChanged: () => void | Promise
   return {
     controls,
     error,
+    archive:
+      episode && (episode.archived || episode.presentation.needs_you)
+        ? () => {
+            setError(null);
+            return settle(() => actions.archive(episode.episode_id, !episode.archived)).catch(
+              (failure: unknown) => setError(errorMessage(failure)),
+            );
+          }
+        : null,
     openReport:
       episode && reportEpisodeId
         ? () => {
@@ -176,6 +187,11 @@ function StartedTaskCard({
         {run && (
           <EpisodeControls {...menu.controls} variant="menu" menuLabel={`${run.title} actions`} />
         )}
+        {menu.archive && (
+          <button className="button secondary" type="button" onClick={menu.archive}>
+            {episode?.archived ? "Unarchive" : "Archive"}
+          </button>
+        )}
         {menu.openReport && (
           <button className="button secondary" type="button" onClick={menu.openReport}>
             Open report
@@ -277,6 +293,14 @@ export function TaskCardRow({
     });
   if (menu.openReport)
     items.push({ label: "Open report", icon: FileText, onSelect: menu.openReport });
+  if (menu.archive) {
+    const archived = run?.episode.archived;
+    items.push({
+      label: archived ? "Unarchive" : "Archive",
+      icon: archived ? ArchiveRestore : Archive,
+      onSelect: () => void menu.archive?.(),
+    });
+  }
   if (!run && question?.card && question.can_answer) {
     const pinned = question.card.pinned_sha256;
     items.push({

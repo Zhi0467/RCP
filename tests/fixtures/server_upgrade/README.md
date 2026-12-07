@@ -302,3 +302,8 @@ builder.
 watcher files gain per-agent names (migration 108). Exact source
 `efda2b510633211e1c1f1ee0582f58fc09edb869` upgrades a copy of
 `pre-chain-reports-v58-12c87cc` through the existing fixture builder.
+
+`pre-parent-mail-senders-v60-b6de886` freezes migration 108 before sent-back question mail gains its
+asking turn as sender (migration 109). Exact source
+`b6de8864afb1e0394b2ebdab2b2b42f8160c9368` upgrades a copy of
+`pre-branch-cards-v59-efda2b5` through the existing fixture builder.

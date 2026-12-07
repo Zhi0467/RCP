@@ -981,9 +981,9 @@ _INLINE_CONTINUATION_RULES = {
 
 
 # Bumped by hand when the stable policy prose of `discuss_task_contract` changes.
-DISCUSS_POLICY_VERSION = "discuss-v24"
+DISCUSS_POLICY_VERSION = "discuss-v25"
 # Bumped by hand when the stable policy prose of `work_task_contract` changes.
-WORK_POLICY_VERSION = "work-v59"
+WORK_POLICY_VERSION = "work-v60"
 
 
 class PromptFactory:

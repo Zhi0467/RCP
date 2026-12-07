@@ -598,7 +598,6 @@ export function AgentChatView({
     referencesDisabled: submitting,
     onError: setSubmitError,
   });
-  const readyAttachments = composer.ready;
   const [dictationState, setDictationState] = useState<
     "idle" | "starting" | "preparing" | "recording" | "stopping" | "transcribing" | "error"
   >("idle");
@@ -1457,7 +1456,7 @@ export function AgentChatView({
       draft: draftMessage,
       timestamp: new Date().toISOString(),
       mode: "work",
-      attachments: readyAttachments,
+      attachments: composer.sent,
       ...(threads ? { sentComments: sentCommentsAtSend(text, threads.items) } : {}),
       submission: {
         kind: surface,
@@ -1706,6 +1705,7 @@ export function AgentChatView({
     readOnly,
     allowArtifactComments,
     repositories: project?.repositories ?? [],
+    chatArtifacts,
   });
 
   const watcherToggle = watcherRows.length > 0 && (
@@ -2212,7 +2212,11 @@ export function AgentChatView({
                 question={question}
                 apiBase={questionApiBase}
                 continueChat={
-                  !readOnly && !questionEpisodeId && question.state === "parked" && !relatedActive
+                  !readOnly &&
+                  !questionEpisodeId &&
+                  question.owner_kind === "chat" &&
+                  question.state === "parked" &&
+                  !relatedActive
                 }
                 onResolved={() => void cardsChanged()}
               />

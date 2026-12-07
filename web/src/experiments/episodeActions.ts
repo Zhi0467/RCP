@@ -1,5 +1,5 @@
 import { useCallback, useRef } from "react";
-import { api, ApiError, continueEpisode, stopEpisode } from "../core/api";
+import { api, ApiError, archiveEpisode, continueEpisode, stopEpisode } from "../core/api";
 import { useRefreshRuntime } from "../core/useResource";
 import { isActiveTask } from "../agents/agentTasks";
 import { taskControlHeaders } from "../agents/agentThreadsApi";
@@ -87,5 +87,15 @@ export function useEpisodeActions(projectId: string | null) {
     [apiBase, scheduler],
   );
 
-  return { operateTask, stop, addTurns };
+  const archive = useCallback(
+    async (episodeId: string, archived: boolean): Promise<Episode> => {
+      if (!apiBase) throw new Error("No RCP project is open.");
+      const next = await archiveEpisode(apiBase, episodeId, archived);
+      scheduler.now();
+      return next;
+    },
+    [apiBase, scheduler],
+  );
+
+  return { operateTask, stop, addTurns, archive };
 }

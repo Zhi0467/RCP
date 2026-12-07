@@ -968,6 +968,11 @@ new episodes start unarchived. Restart, backup and transfer retain the choice.
 checked atomically with the mutation. Projections supply `archived` and
 `can_archive`; lists expose **Show archived**.
 
+An archived run never needs you. Its card still shows where it was, but it
+leaves the Inbox, the open-cards count, and needs-action notifications. A card
+that needs you offers Archive beside its controls, so a paused run can be
+cleared without resuming it.
+
 ## Experiment readiness and budget
 
 Experiment starts are per exact graph target; loops elsewhere are informational.
@@ -1257,7 +1262,7 @@ holder; the parent cannot allocate continuation turns.
 
 **Send back** means the parent must decide. It requires a child question held by
 the human, an open unarchived parent chat and no required continuation turns.
-It hides the card, sends fresh question mail and permanently refuses further
+It hides the card, sends fresh question mail from the asking turn and permanently refuses further
 parent escalation with `question_sent_back`. Display wording survives Send back.
 Every hold lasts at most `PARENT_QUESTION_HOLD_SECONDS` (600), then RCP hands it
 to the human as not reviewed by the agent. Busy, closed or unavailable parents

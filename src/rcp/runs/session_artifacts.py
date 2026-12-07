@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 
+from rcp.agents.artifact_contract import SESSION_ARTIFACT_INDEX
 from rcp.artifacts import (
     AgentArtifactDescriptor,
     ArtifactMediaType,
@@ -41,6 +42,7 @@ from rcp.storage.artifact_models import ArtifactOperationConflict, ArtifactVersi
 from rcp.storage.artifacts import ArtifactByteLimitError, ArtifactDeleted
 from rcp.transport import RemoteRunStage
 from rcp.transport.remote_stage_root import artifact_digests, sync_artifact
+from rcp.transport.workspace_mailbox import RunStageMailbox
 
 OUTCOME_CATEGORIES = {
     "published": "artifact_edit_published",
@@ -247,11 +249,27 @@ def sync_session_artifacts(
     file is gone or dirty; a comment's retry keeps its failed attempt's bytes and
     otherwise gets the current version. Returns the edited files' paths for the
     turn's prompt, by artifact id. An edited file that cannot be made ready refuses
-    the turn; any other is left for a later turn with a warning.
+    the turn; any other is left for a later turn with a warning. Every tracked file
+    left ready is listed in the workspace's artifact index, so the agent can find an
+    earlier artifact to revise without a human attaching it.
     """
     workspace, scope_id = _parts(directory)
-    store = execution.store
     tracked = _tracked(execution, edits, scope_id)
+    ready: list[Artifact] = []
+    paths = _sync_tracked(execution, edits, workspace, remote, tracked, ready)
+    _write_index(execution, workspace, remote, ready)
+    return paths
+
+
+def _sync_tracked(
+    execution: AgentTaskExecution,
+    edits: dict[str, EditedArtifact],
+    workspace: Path | PurePosixPath,
+    remote: RemoteRunStage | None,
+    tracked: list[_Tracked],
+    ready: list[Artifact],
+) -> dict[str, str]:
+    store = execution.store
     if not tracked:
         return {}
     try:
@@ -286,9 +304,42 @@ def sync_session_artifacts(
                 level="warning",
             )
             continue
+        if item.durable:
+            ready.append(item.artifact)
         if edit is not None:
             paths[item.artifact.artifact_id] = _tracked_path(workspace, item.artifact)
     return paths
+
+
+def _write_index(
+    execution: AgentTaskExecution,
+    workspace: Path | PurePosixPath,
+    remote: RemoteRunStage | None,
+    ready: list[Artifact],
+) -> None:
+    lines = [
+        "# Artifacts of this session",
+        "",
+        "Change a file here in place to publish that artifact's next version.",
+        "",
+        *(
+            f"- {artifact.display_title or artifact.source_name}: "
+            f"`{_tracked_path(workspace, artifact)}`"
+            for artifact in sorted(ready, key=lambda artifact: artifact.created_at)
+        ),
+    ]
+    if not ready:
+        lines.append("None yet.")
+    try:
+        RunStageMailbox(Path(str(workspace)), remote).write_text(
+            SESSION_ARTIFACT_INDEX, "\n".join(lines) + "\n"
+        )
+    except (OSError, ValueError, RuntimeError):
+        execution.store.record_agent_task_event(
+            execution.operation_id,
+            "The list of this session's artifacts could not be written before the turn.",
+            level="warning",
+        )
 
 
 def _sync_one(

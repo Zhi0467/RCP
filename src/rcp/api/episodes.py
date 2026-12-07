@@ -609,6 +609,7 @@ def serialize_episode(
             ending=episode.ending,
             health=health,
             blocked_reason=blocked_reason,
+            archived=archive_state is not None and archive_state.archived,
             recommendation=next_step,
             invocations_used=budget.invocations_used,
             invocation_ceiling=budget.invocation_ceiling,

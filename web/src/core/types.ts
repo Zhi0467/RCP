@@ -2476,6 +2476,8 @@ export interface ArtifactViewerState {
   current_version: string;
   /** 1 for the original, counting retained versions in order. */
   version_number: number;
+  /** Retained versions, oldest first. */
+  versions: { version_id: string; created_at: string }[];
   can_undo: boolean;
   /** Null for a static artifact; "finished" once a final snapshot is saved. */
   live: "live" | "finished" | null;

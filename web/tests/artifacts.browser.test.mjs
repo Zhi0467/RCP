@@ -416,6 +416,7 @@ test("universal cards preserve actions, refresh Keep, and resolve file citations
           pinned_branch_ids: [],
           current_version: "v1",
           version_number: 1,
+          versions: [{ version_id: "v1", created_at: "2026-12-01T00:00:00Z" }],
           can_comment: true,
           can_keep: false,
           can_download: true,
@@ -602,6 +603,10 @@ function viewerState(artifactId, version = 1) {
     supplier: "turn",
     current_version: `version-${version}`,
     version_number: version,
+    versions: Array.from({ length: version }, (_, index) => ({
+      version_id: `version-${index + 1}`,
+      created_at: "2026-12-01T00:00:00Z",
+    })),
     can_undo: version > 1,
     live: null,
     editing_operation_id: null,
@@ -616,7 +621,7 @@ function viewerState(artifactId, version = 1) {
   };
 }
 
-test("viewer persists placement and follows an edit through publication and Undo", async () => {
+test("viewer persists placement, follows an edit through publication, and shows an older version", async () => {
   const server = await createServer({
     root: new URL("..", import.meta.url).pathname,
     logLevel: "silent",
@@ -634,11 +639,6 @@ test("viewer persists placement and follows an edit through publication and Undo
     await page.route("**/api/projects/project/artifacts/plot/state", (route) =>
       route.fulfill({ json: state }),
     );
-    await page.route("**/api/projects/project/artifacts/plot/undo", (route) => {
-      assert.equal(route.request().method(), "POST");
-      state = viewerState("plot");
-      return route.fulfill({ json: {} });
-    });
     await page.route("**/viewer-shell/plot?*", (route) =>
       route.fulfill({
         contentType: "text/html",
@@ -714,9 +714,13 @@ test("viewer persists placement and follows an edit through publication and Undo
     await artifactsChanged(page, "published");
     await page.frameLocator(".artifact-viewer iframe").getByText("2", { exact: true }).waitFor();
     await panel.getByRole("status").waitFor({ state: "detached" });
-    await panel.getByRole("button", { name: "Undo" }).click();
-    await page.frameLocator(".artifact-viewer iframe").getByText("1", { exact: true }).waitFor();
-    await panel.getByRole("button", { name: "Undo" }).waitFor({ state: "detached" });
+    await panel.getByRole("combobox", { name: "Version" }).selectOption("version-1");
+    assert.equal(
+      new URL(await panel.locator("iframe").getAttribute("src"), "http://x").searchParams.get(
+        "version_id",
+      ),
+      "version-1",
+    );
     await page
       .frameLocator(".artifact-viewer iframe")
       .getByRole("button", { name: "Open chat" })
