@@ -3317,7 +3317,12 @@ class BackgroundAgentTasks:
                 self.store, self.launcher, current, snapshot=execution.rate_limit
             )
         elif execution.rate_limit is None and request.provider:
-            refresh_limit_reading(self.store, self.launcher, current)
+            threading.Thread(
+                target=refresh_limit_reading,
+                args=(self.store, self.launcher, current),
+                name=f"rcp-limits-{record.operation_id}",
+                daemon=True,
+            ).start()
         if isinstance(request, EpisodeReportRunRequest):
             settle_provider_login(self, record)
             return
