@@ -39,6 +39,7 @@ test("pins share refresh, mount only the active version, open native nodes, and 
         json: {
           artifact_id: "a",
           current_version: version,
+          versions: [{ version_id: version, created_at: "2026-12-01T00:00:00Z" }],
           ...pinFields,
           can_pin: true,
           name: "A",
