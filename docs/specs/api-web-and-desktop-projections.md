@@ -807,10 +807,12 @@ unvisited-ref warming. Closing a tab releases its resources.
 One completion-scheduled watermark request sends the complete open set. Active
 projects are due every second, hidden projects every third beat, and expired
 deadlines immediately. Only one request runs at a time, with a five-second
-browser timeout and failure backoff of 3, 6, 12, then 30 seconds. A failure shows
-only after `RESOURCE_STALE_AFTER_FAILURES` (3) consecutive failed reads or
-watermark requests, so a short network wobble retries silently and a stale mark
-or retry appears only when a human click may be needed. Hidden pages
+browser timeout and failure backoff of 3, 6, 12, then 30 seconds. A resource is marked
+stale, and the backend-contact mark shows, only after
+`RESOURCE_STALE_AFTER_FAILURES` (3) consecutive failed reads or watermark
+requests, so a short network wobble retries silently and header retries appear
+only when a human click may be needed. A one-shot lookup still fails on its
+first error. Hidden pages
 pause; becoming visible coalesces validation. Payload reads use three slots,
 at most one for background work, with active priority and aging to prevent
 starvation. A new presentation entry withholds retained payloads synchronously,

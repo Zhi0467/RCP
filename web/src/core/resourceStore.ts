@@ -78,7 +78,7 @@ export interface ResourceView<T> {
   epoch: string | null;
   /** No accepted read yet. */
   loading: boolean;
-  /** The last read failed or the scheduler cannot reach the backend. */
+  /** Reads have failed RESOURCE_STALE_AFTER_FAILURES times in a row. */
   stale: boolean;
   error: unknown;
   /** Operation ids of commands still waiting on the server. */
@@ -360,8 +360,7 @@ export class ResourceStore {
     return { project, serial: ++this.observationSerial };
   }
 
-  failObservation(ticket: ObservationTicket, error: unknown, failures: number): void {
-    if (failures < RESOURCE_STALE_AFTER_FAILURES) return;
+  failObservation(ticket: ObservationTicket, error: unknown): void {
     for (const entry of this.presentations.values()) {
       if (
         !entry.admitted &&
@@ -449,10 +448,7 @@ export class ResourceStore {
     }
     const error = entry.admitted
       ? undefined
-      : (entry.error ??
-        states.find(
-          (state) => state?.error !== undefined && state.failures >= RESOURCE_STALE_AFTER_FAILURES,
-        )?.error);
+      : (entry.error ?? states.find((state) => state?.error !== undefined)?.error);
     const status = entry.admitted ? "ready" : error !== undefined ? "error" : "loading";
     const views = entry.admitted
       ? entry.ids.map((id) => this.view(id))
@@ -826,7 +822,6 @@ export class ResourceStore {
     const state = this.states.get(id);
     if (!state) return EMPTY_VIEW;
     if (!state.view) {
-      const shown = state.failures >= RESOURCE_STALE_AFTER_FAILURES ? state.error : undefined;
       let value = state.hasValue ? state.value : undefined;
       for (const operation of state.pending) value = operation.apply(value);
       for (const apply of state.overlays.values()) value = apply(value);
@@ -834,8 +829,8 @@ export class ResourceStore {
         value,
         epoch: state.valueEpoch,
         loading: !state.hasValue,
-        stale: shown !== undefined,
-        error: shown,
+        stale: state.error !== undefined && state.failures >= RESOURCE_STALE_AFTER_FAILURES,
+        error: state.error,
         pending: state.pending.map((operation) => operation.id),
       };
     }

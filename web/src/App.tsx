@@ -5227,7 +5227,7 @@ function MemberApp({
           }}
         />
       ))}
-      {Boolean(pinsResource.error) && (
+      {pinsResource.stale && (
         <button
           aria-label="Retry pinned views"
           title={errorMessage(pinsResource.error)}

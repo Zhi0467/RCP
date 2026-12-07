@@ -743,20 +743,15 @@ test("failed entry validation exposes an error without retained payload and reco
   store.beginPresentation("panel", "return", [id]);
   const request = store.beginObservation("p");
   const offline = new Error("offline");
-  store.failObservation(request, offline, 1);
-  assert.equal(store.presentationView("panel", "return").status, "loading");
-  store.failObservation(request, offline, 3);
+  store.failObservation(request, offline);
   assert.equal(store.presentationView("panel", "return").error, offline);
   assert.deepEqual(store.presentationView("panel", "return").views, []);
   observed(store, "2");
-  for (const read of [1, 2, 3]) {
-    if (read > 1) store.invalidate(id);
-    reads[read].reject(offline);
-    await settle();
-  }
+  reads[1].reject(offline);
+  await settle();
   assert.equal(store.presentationView("panel", "return").status, "error");
   store.invalidate(id);
-  reads[4].resolve("recovered");
+  reads[2].resolve("recovered");
   await settle();
   assert.equal(store.presentationView("panel", "return").views[0].value, "recovered");
 });
@@ -1042,14 +1037,12 @@ test("a failed global entry observation exposes its failure and the next success
   const id = store.register("entry", profile);
   store.beginPresentation("entry", "first", [id]);
   await time.advance(0);
-  assert.equal(store.presentationView("entry", "first").status, "loading");
-  await time.advance(3000 + 6000);
   const refused = store.presentationView("entry", "first");
   assert.equal(refused.status, "error");
   assert.equal(refused.error, offline);
   assert.equal(reads.length, 0);
   failing = false;
-  await time.advance(12_000);
+  await time.advance(3000);
   reads[0].resolve("current-v1");
   await settle();
   assert.equal(store.presentationView("entry", "first").status, "ready");
