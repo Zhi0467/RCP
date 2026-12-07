@@ -1262,7 +1262,7 @@ holder; the parent cannot allocate continuation turns.
 
 **Send back** means the parent must decide. It requires a child question held by
 the human, an open unarchived parent chat and no required continuation turns.
-It hides the card, sends fresh question mail and permanently refuses further
+It hides the card, sends fresh question mail from the asking turn and permanently refuses further
 parent escalation with `question_sent_back`. Display wording survives Send back.
 Every hold lasts at most `PARENT_QUESTION_HOLD_SECONDS` (600), then RCP hands it
 to the human as not reviewed by the agent. Busy, closed or unavailable parents

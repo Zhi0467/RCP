@@ -101,6 +101,17 @@ def migrate_questions(connection: sqlite3.Connection) -> None:
     )
 
 
+def migrate_parent_mail_senders(connection: sqlite3.Connection) -> None:
+    """Sent-back questions once reached the parent without their asking turn."""
+    connection.execute(
+        """UPDATE auto_research_messages SET sender_task_id=(
+               SELECT json_extract(questions.origin_json,'$.operation_id') FROM questions
+               WHERE questions.question_id=auto_research_messages.source_ref)
+           WHERE sender_task_id IS NULL AND sender_role!='human'
+             AND recipient_kind='chat' AND item_kind='question'"""
+    )
+
+
 def migrate_parent_first_questions(connection: sqlite3.Connection) -> None:
     from rcp.storage.resource_versions import migrate_question_holder_versions
 
@@ -492,8 +503,9 @@ class QuestionStoreMixin(StoreMixinBase):
                 row["owner_id"],
                 "question",
                 question_id,
-                _question_record(row).display_question,
+                record.display_question,
                 now,
+                record.origin.operation_id,
                 message_suffix=now,
             )
             queue_wake_input(connection, row["project_id"], "parent_question_holds", question_id)
