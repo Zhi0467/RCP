@@ -5134,27 +5134,20 @@ function MemberApp({
     );
   const branchPicker = (
     <>
-      {graphView.stale && (
-        <span aria-label="Graph may be stale" style={{ outline: "1px solid var(--danger, #c44)" }}>
+      {(graphView.stale || tasksUnavailable) && (
+        <span
+          aria-label="Project may be stale"
+          style={{ outline: "1px solid var(--danger, #c44)" }}
+        >
           <button
             className="button icon"
-            aria-label="Retry graph"
-            title="Retry graph"
-            onClick={() =>
-              store.invalidate(resourceKeyId(graphResourceKey(project.id, graphTarget)))
-            }
-          >
-            ↻
-          </button>
-        </span>
-      )}
-      {tasksUnavailable && (
-        <span aria-label="Tasks may be stale" style={{ outline: "1px solid var(--danger, #c44)" }}>
-          <button
-            className="button icon"
-            aria-label="Retry tasks"
-            title="Retry tasks"
-            onClick={retryTasks}
+            aria-label="Retry"
+            title="Retry"
+            onClick={() => {
+              if (graphView.stale)
+                store.invalidate(resourceKeyId(graphResourceKey(project.id, graphTarget)));
+              if (tasksUnavailable) retryTasks();
+            }}
           >
             ↻
           </button>

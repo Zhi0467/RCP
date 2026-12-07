@@ -135,7 +135,8 @@ test("a read started before a newer read never commits", async () => {
 });
 
 test("only an accepted read acknowledges the observed version", async () => {
-  const store = new ResourceStore();
+  let now = 0;
+  const store = new ResourceStore(() => now);
   const { reads, profile } = manualProfile("chats");
   const id = store.register("tab", profile);
   reads[0].resolve("a");
@@ -144,11 +145,18 @@ test("only an accepted read acknowledges the observed version", async () => {
   assert.equal(reads.length, 2);
   reads[1].reject(new Error("offline"));
   await settle();
-  assert.equal(store.view(id).value, "a");
-  assert.equal(store.view(id).stale, true);
   // The same token again does not erase the debt; the read retries after backoff.
   store.observe("p", [{ name: "chats", version: "2" }]);
   assert.equal(reads.length, 2);
+  for (const backoff of [3000, 6000]) {
+    now += backoff;
+    store.observe("p", [{ name: "chats", version: "2" }]);
+    reads.at(-1).reject(new Error("offline"));
+    await settle();
+  }
+  assert.equal(reads.length, 4);
+  assert.equal(store.view(id).value, "a");
+  assert.equal(store.view(id).stale, true);
 });
 
 test("a pending overlay shows at once and a failure removes only its own", async () => {
@@ -424,7 +432,9 @@ test("health is published only when it changes, not on every beat", async () => 
   await time.advance(1000);
   assert.equal(published, 2);
   fail = true;
-  await time.advance(1000);
+  await time.advance(1000 + 3000);
+  assert.equal(published, 2);
+  await time.advance(6000);
   assert.equal(published, 3);
   assert.equal(scheduler.getHealth().failing, true);
   scheduler.stop();
@@ -642,6 +652,11 @@ test("a stalled read times out and frees its slot", async (t) => {
   t.mock.timers.tick(RESOURCE_READ_TIMEOUT_MS);
   await settle();
   assert.equal(reads.length, 1);
+  for (let retry = 0; retry < 2; retry++) {
+    store.invalidate(stalled[0]);
+    t.mock.timers.tick(RESOURCE_READ_TIMEOUT_MS);
+    await settle();
+  }
   assert.ok(store.view(stalled[0]).stale);
 });
 
@@ -728,15 +743,20 @@ test("failed entry validation exposes an error without retained payload and reco
   store.beginPresentation("panel", "return", [id]);
   const request = store.beginObservation("p");
   const offline = new Error("offline");
-  store.failObservation(request, offline);
+  store.failObservation(request, offline, 1);
+  assert.equal(store.presentationView("panel", "return").status, "loading");
+  store.failObservation(request, offline, 3);
   assert.equal(store.presentationView("panel", "return").error, offline);
   assert.deepEqual(store.presentationView("panel", "return").views, []);
   observed(store, "2");
-  reads[1].reject(offline);
-  await settle();
+  for (const read of [1, 2, 3]) {
+    if (read > 1) store.invalidate(id);
+    reads[read].reject(offline);
+    await settle();
+  }
   assert.equal(store.presentationView("panel", "return").status, "error");
   store.invalidate(id);
-  reads[2].resolve("recovered");
+  reads[4].resolve("recovered");
   await settle();
   assert.equal(store.presentationView("panel", "return").views[0].value, "recovered");
 });
@@ -1022,12 +1042,14 @@ test("a failed global entry observation exposes its failure and the next success
   const id = store.register("entry", profile);
   store.beginPresentation("entry", "first", [id]);
   await time.advance(0);
+  assert.equal(store.presentationView("entry", "first").status, "loading");
+  await time.advance(3000 + 6000);
   const refused = store.presentationView("entry", "first");
   assert.equal(refused.status, "error");
   assert.equal(refused.error, offline);
   assert.equal(reads.length, 0);
   failing = false;
-  await time.advance(3000);
+  await time.advance(12_000);
   reads[0].resolve("current-v1");
   await settle();
   assert.equal(store.presentationView("entry", "first").status, "ready");

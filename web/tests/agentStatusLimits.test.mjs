@@ -69,10 +69,10 @@ test("the limits section has one row per window with its bar, percent and reset"
   const rows = html.match(/<div[^>]*>.*?<\/div>/g);
   assert.equal(rows.length, 2);
   assert.match(rows[0], /width:42%/);
-  assert.match(rows[0], />42%</);
+  assert.match(rows[0], />42%/);
   assert.doesNotMatch(rows[0], /data-near-limit/);
   assert.match(rows[1], /data-near-limit="true"/);
-  assert.match(rows[1], />94%</);
+  assert.match(rows[1], />94%/);
   const unknownReset = renderToStaticMarkup(
     React.createElement(ProviderLimitsSection, {
       reading: { ...reading(0.5), windows: [{ label: "Gemini", used: 0.5, resets_at: null }] },

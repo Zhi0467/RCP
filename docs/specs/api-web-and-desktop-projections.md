@@ -807,7 +807,10 @@ unvisited-ref warming. Closing a tab releases its resources.
 One completion-scheduled watermark request sends the complete open set. Active
 projects are due every second, hidden projects every third beat, and expired
 deadlines immediately. Only one request runs at a time, with a five-second
-browser timeout and failure backoff of 3, 6, 12, then 30 seconds. Hidden pages
+browser timeout and failure backoff of 3, 6, 12, then 30 seconds. A failure shows
+only after `RESOURCE_STALE_AFTER_FAILURES` (3) consecutive failed reads or
+watermark requests, so a short network wobble retries silently and a stale mark
+or retry appears only when a human click may be needed. Hidden pages
 pause; becoming visible coalesces validation. Payload reads use three slots,
 at most one for background work, with active priority and aging to prevent
 starvation. A new presentation entry withholds retained payloads synchronously,
@@ -1728,12 +1731,13 @@ after tokens in the turn where it happened. A runtime that reports no context
 shows no ring.
 
 The backend keeps each provider sign-in's latest usage-limit reading in memory,
-keyed by machine, provider, and login, so after a restart none shows until the next reading. A rate-limit event during a turn writes it, and so
-do the limit probe after a failed turn and an Antigravity sign-in verification,
-whose request is the usage probe. The provider profile normalizes its snapshot
+keyed by machine, provider, and login, so after a restart none shows until the next reading. A rate-limit event during a turn writes it. A turn that ends without one runs the
+provider's limit probe, so every provider with a probe shows the same rows; a
+failed probe only logs a warning. An Antigravity sign-in verification also writes
+it, because its request is the usage probe. The provider profile normalizes its snapshot
 into windows of label, used fraction, and reset time when known. A task carries
 the reading of the sign-in it ran on as `provider_limits`. The popover then adds
-one limits row per window under Context. While any window is above 90% used, the
+one limits row per window under Context, each showing the percent used. While any window is above 90% used, the
 context chip turns amber and names that window and its reset on hover. Without a
 reading nothing changes.
 

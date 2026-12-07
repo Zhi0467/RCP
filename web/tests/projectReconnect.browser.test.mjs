@@ -1984,7 +1984,7 @@ test("returning Files withholds its retained rows until current admission at 390
   );
 });
 
-test("a current task-list failure remains visible and its retry recovers", async (t) => {
+test("a persistent task-list failure becomes visible and its retry recovers", async (t) => {
   const { page, state } = await openedShell(t);
   state.taskListStatus = 503;
   state.resourceVersions["tasks.status"] = "tasks-changed";
@@ -1994,8 +1994,8 @@ test("a current task-list failure remains visible and its retry recovers", async
   );
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await failed;
-  const retry = page.getByRole("button", { name: "Retry tasks", exact: true });
-  await retry.waitFor();
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  await retry.waitFor({ timeout: 30_000 });
   state.taskListStatus = 200;
   const recovered = page.waitForResponse(
     (response) =>

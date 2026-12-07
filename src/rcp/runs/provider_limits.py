@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -12,7 +13,7 @@ from rcp.limits import (
     PROVIDER_LIMIT_PROBE_TIMEOUT_SECONDS,
     PROVIDER_LIMIT_SNAPSHOT_MAX_BYTES,
 )
-from rcp.machine_cards import LoginKey, host_of
+from rcp.machine_cards import BACKEND_MACHINE_ID, LoginKey, host_of
 from rcp.providers import profile_for
 from rcp.providers.usage_limits import LimitEvidence, reset_from_evidence
 
@@ -20,6 +21,8 @@ if TYPE_CHECKING:
     from rcp.agents.launcher import AgentLauncher
     from rcp.storage import AppStore
     from rcp.storage.models import AgentTaskRecord
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def record_limit_reading(
@@ -31,6 +34,19 @@ def record_limit_reading(
     windows = profile_for(login.provider).limit_windows(snapshot)
     if windows:
         store.record_provider_limit_reading(login, windows)
+
+
+def refresh_limit_reading(
+    store: AppStore, launcher: AgentLauncher | None, record: AgentTaskRecord
+) -> None:
+    """Read a finished turn's usage windows with the provider's own check."""
+    provider = str(record.request.get("provider") or "")
+    if not provider or launcher is None or profile_for(provider).limit_probe is None:
+        return
+    try:
+        _probe_limit(store, launcher, record, provider)
+    except (KeyError, OSError, ValueError, RuntimeError) as exc:
+        _LOGGER.warning("Usage limits could not be read after the turn: %s", exc)
 
 
 def record_provider_limit_decision(
@@ -105,7 +121,7 @@ def _probe_limit(
         raise ValueError("No launcher is wired for provider limit probes.")
     if record.login_id is None:
         raise ValueError("The failed turn has no recorded provider login.")
-    login = LoginKey(provider, record.stage_machine_id or "", record.login_id)
+    login = LoginKey(provider, record.stage_machine_id or BACKEND_MACHINE_ID, record.login_id)
     host = host_of(store, login.machine_id)
     binary = launcher.provider_binary(provider, login.machine_id) or launcher.discover_provider(
         provider, host=host

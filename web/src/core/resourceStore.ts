@@ -124,6 +124,8 @@ export const RESOURCE_BACKGROUND_READ_SLOTS = 1;
 // A stalled read must free its slot and enter retry backoff.
 export const RESOURCE_READ_TIMEOUT_MS = 30_000;
 export const RESOURCE_RETRY_BACKOFF_MS = [3000, 6000, 12_000, 30_000] as const;
+/** Retries that fail in a row before a failure is shown; a shorter wobble stays silent. */
+export const RESOURCE_STALE_AFTER_FAILURES = 3;
 
 export function resourceKeyId(key: ResourceKey): string {
   return JSON.stringify([
@@ -358,7 +360,8 @@ export class ResourceStore {
     return { project, serial: ++this.observationSerial };
   }
 
-  failObservation(ticket: ObservationTicket, error: unknown): void {
+  failObservation(ticket: ObservationTicket, error: unknown, failures: number): void {
+    if (failures < RESOURCE_STALE_AFTER_FAILURES) return;
     for (const entry of this.presentations.values()) {
       if (
         !entry.admitted &&
@@ -446,7 +449,10 @@ export class ResourceStore {
     }
     const error = entry.admitted
       ? undefined
-      : (entry.error ?? states.find((state) => state?.error !== undefined)?.error);
+      : (entry.error ??
+        states.find(
+          (state) => state?.error !== undefined && state.failures >= RESOURCE_STALE_AFTER_FAILURES,
+        )?.error);
     const status = entry.admitted ? "ready" : error !== undefined ? "error" : "loading";
     const views = entry.admitted
       ? entry.ids.map((id) => this.view(id))
@@ -820,6 +826,7 @@ export class ResourceStore {
     const state = this.states.get(id);
     if (!state) return EMPTY_VIEW;
     if (!state.view) {
+      const shown = state.failures >= RESOURCE_STALE_AFTER_FAILURES ? state.error : undefined;
       let value = state.hasValue ? state.value : undefined;
       for (const operation of state.pending) value = operation.apply(value);
       for (const apply of state.overlays.values()) value = apply(value);
@@ -827,8 +834,8 @@ export class ResourceStore {
         value,
         epoch: state.valueEpoch,
         loading: !state.hasValue,
-        stale: state.error !== undefined,
-        error: state.error,
+        stale: shown !== undefined,
+        error: shown,
         pending: state.pending.map((operation) => operation.id),
       };
     }
