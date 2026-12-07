@@ -285,6 +285,21 @@ class QuestionStoreMixin(StoreMixinBase):
             ).fetchall()
         return [_question_record(row) for row in rows]
 
+    def episode_questions_asked_in_chat(
+        self, project_id: str, chat_id: str
+    ) -> list[QuestionRecord]:
+        """Episode questions whose asking turn ran in this chat, as a runner's do."""
+        with self.connection() as connection:
+            rows = connection.execute(
+                """SELECT questions.* FROM questions JOIN graph_runs
+                     ON graph_runs.operation_id=json_extract(questions.origin_json,'$.operation_id')
+                    WHERE questions.project_id=? AND questions.owner_kind='episode'
+                      AND json_extract(graph_runs.request_json,'$.chat_id')=?
+                    ORDER BY questions.created_at, questions.question_id""",
+                (project_id, chat_id),
+            ).fetchall()
+        return [record for row in rows if not (record := _question_record(row)).parent_held]
+
     def questions_needing_chat_reconciliation(
         self, *, project_id: str | None = None
     ) -> list[QuestionRecord]:

@@ -2212,7 +2212,11 @@ export function AgentChatView({
                 question={question}
                 apiBase={questionApiBase}
                 continueChat={
-                  !readOnly && !questionEpisodeId && question.state === "parked" && !relatedActive
+                  !readOnly &&
+                  !questionEpisodeId &&
+                  question.owner_kind === "chat" &&
+                  question.state === "parked" &&
+                  !relatedActive
                 }
                 onResolved={() => void cardsChanged()}
               />

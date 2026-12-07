@@ -691,3 +691,15 @@ def test_already_upgraded_local_null_answer_resumes_original_experiment_once(tmp
     )
     _assert_repaired_answer_resumes_once(monkeypatch, upgraded, question.question_id)
     upgraded.close()
+
+
+def test_a_runners_question_lists_in_the_chat_its_turn_ran_in(tmp_path):
+    store = AppStore(tmp_path / "rcp.sqlite3")
+    episode_id, root = _admit_root(store)
+    question = _question(store, episode_id, root.operation_id)
+    chat_id = root.request["chat_id"]
+
+    asked = store.episode_questions_asked_in_chat(root.project_id, chat_id)
+
+    assert [item.question_id for item in asked] == [question.question_id]
+    assert store.episode_questions_asked_in_chat(root.project_id, "another-chat") == []

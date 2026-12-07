@@ -293,11 +293,24 @@ def chat_questions(
     require_registered_project(catalog, project_id)
     user_id = identity_access.acting_user(request).user_id
     _require_question_owner(store, chat_id, user_id)
-    return _serialize_all(
-        store,
-        store.list_questions(project_id=project_id, owner_kind="chat", owner_id=chat_id),
-        viewer_id=user_id,
-    )
+    return [
+        *_serialize_all(
+            store,
+            store.list_questions(project_id=project_id, owner_kind="chat", owner_id=chat_id),
+            viewer_id=user_id,
+        ),
+        *(
+            _serialize(
+                store,
+                question,
+                viewer_id=user_id,
+                continues=_answer_continues(store, question, _newest_episode(store, question))
+                if question.human_open
+                else None,
+            )
+            for question in store.episode_questions_asked_in_chat(project_id, chat_id)
+        ),
+    ]
 
 
 @router.get("/api/projects/{project_id}/episodes/{episode_id}/questions")

@@ -526,7 +526,8 @@ to their owner. Reads use
 `GET /api/projects/{project_id}/chats/{chat_id}/questions` and
 `GET /api/projects/{project_id}/episodes/{episode_id}/questions`. Episode lists
 include predecessor questions without changing their origin, excluding pending
-parent-held questions. Each question
+parent-held questions. A chat list also includes episode questions whose asking
+turn ran in that chat, so an Experiment runner's ask shows as a card in its chat. Each question
 publishes its id, owner and asking operation, origin capability, text, choices,
 multiple-selection flag, state, answer, chosen choices, human resolver and time,
 creation time, `withdrawn_readonly`, the server's `can_answer` offer,
