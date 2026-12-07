@@ -130,7 +130,11 @@ from rcp.storage.projects import ProjectStoreMixin
 from rcp.storage.provider_logins import ProviderLoginStoreMixin, migrate_per_member_provider_logins
 from rcp.storage.provider_session_sweeps import ProviderSessionSweepStoreMixin
 from rcp.storage.provisioning import ProjectProvisioningStoreMixin
-from rcp.storage.questions import QuestionStoreMixin, migrate_parent_first_questions
+from rcp.storage.questions import (
+    QuestionStoreMixin,
+    migrate_parent_first_questions,
+    migrate_parent_mail_senders,
+)
 from rcp.storage.report_chains import _fold as fold_chain_report
 from rcp.storage.restore_detachment import RestoreDetachmentStoreMixin
 from rcp.storage.spaces import SpaceStoreMixin
@@ -528,6 +532,7 @@ AUTO_RESEARCH_CHILDREN = Entry(
         AutoResearchStoreMixin.record_episode_mail_diagnostic,
         AutoResearchStoreMixin.release_failed_wake_mail,
         append_episode_parent_mail,
+        migrate_parent_mail_senders,
         AgentTaskStoreMixin.admit_chat_wake,
         AgentTaskStoreMixin.create_artifact_edit_task,
         AppStoreBase._migrate_per_target_experiment_loops,

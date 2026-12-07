@@ -277,6 +277,10 @@ EXPECTED_BOUNDARIES: dict[str, tuple[str, str]] = {
         "efda2b510633211e1c1f1ee0582f58fc09edb869",
         "7abc6be6628610801e34a7572654c7a60501f8a2b085ca873c015736f3a4211f",
     ),
+    "pre-parent-mail-senders-v60-b6de886": (
+        "b6de8864afb1e0394b2ebdab2b2b42f8160c9368",
+        "5dc3c62587ffc885263770a5ed6502f4e25fdd8e44a1d50c94c298b18daa2ff1",
+    ),
 }
 
 
