@@ -1,6 +1,7 @@
 import { memberDraftKey } from "./draftStorage";
 import { buildNotificationLink, parseNotificationLink } from "./notificationLinks";
 import type {
+  ChatAttachmentDescriptor,
   GraphTargetRef,
   ProjectArtifact,
   ProjectReferenceSelector,
@@ -225,5 +226,28 @@ export function sourceReference(source: ProjectReferenceSource): DraftReference 
               kind: "paper",
               ...(source.source_id === "introduction" ? {} : { file_id: source.source_id }),
             },
+  };
+}
+
+/** A reference chip as a sent bubble shows it before admission freezes its version. */
+export function pendingReferenceAttachment(reference: DraftReference): ChatAttachmentDescriptor {
+  const { selector } = reference;
+  return {
+    attachment_id: `pending-reference:${referenceKey(selector)}`,
+    name: reference.label,
+    media_type: "",
+    size: 0,
+    expires_at: "",
+    reference: {
+      kind: selector.kind,
+      source_id:
+        selector.kind === "artifact"
+          ? selector.artifact_id
+          : selector.kind === "node"
+            ? selector.node_id
+            : (selector.file_id ?? "introduction"),
+      version: null,
+      graph_head: null,
+    },
   };
 }

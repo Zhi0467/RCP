@@ -18,6 +18,7 @@ const {
   mergeReferences,
   referenceDraftKey,
   parseReferenceDraft,
+  pendingReferenceAttachment,
   referenceKey,
   sourceReference,
   referenceUrl,
@@ -205,4 +206,17 @@ test("paper files retain distinct identities through selection, drafts, paste, a
   });
   assert.deepEqual(source.selector, { kind: "paper", file_id: "file-2" });
   assert.equal(source.label, "sections/body.tex");
+});
+
+test("a pending bubble shows each reference chip as the composer held it", () => {
+  for (const selector of [
+    { kind: "artifact", artifact_id: "a1" },
+    { kind: "node", node_id: "n", branch_id: null },
+    { kind: "paper", file_id: "f" },
+    { kind: "paper" },
+  ]) {
+    const attachment = pendingReferenceAttachment({ selector, label: "Chip", target: main });
+    assert.equal(attachment.name, "Chip");
+    assert.deepEqual(sourceReference(attachment.reference).selector, selector);
+  }
 });

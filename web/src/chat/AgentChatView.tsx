@@ -598,7 +598,6 @@ export function AgentChatView({
     referencesDisabled: submitting,
     onError: setSubmitError,
   });
-  const readyAttachments = composer.ready;
   const [dictationState, setDictationState] = useState<
     "idle" | "starting" | "preparing" | "recording" | "stopping" | "transcribing" | "error"
   >("idle");
@@ -1457,7 +1456,7 @@ export function AgentChatView({
       draft: draftMessage,
       timestamp: new Date().toISOString(),
       mode: "work",
-      attachments: readyAttachments,
+      attachments: composer.sent,
       ...(threads ? { sentComments: sentCommentsAtSend(text, threads.items) } : {}),
       submission: {
         kind: surface,
