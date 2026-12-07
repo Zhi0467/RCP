@@ -1705,6 +1705,7 @@ export function AgentChatView({
     readOnly,
     allowArtifactComments,
     repositories: project?.repositories ?? [],
+    chatArtifacts,
   });
 
   const watcherToggle = watcherRows.length > 0 && (

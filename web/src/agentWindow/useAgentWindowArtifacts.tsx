@@ -3,7 +3,12 @@ import { Download, ExternalLink, File } from "lucide-react";
 import { ArtifactDownload } from "../artifacts/ArtifactDownload";
 import { api } from "../core/api";
 import { isDesktopRuntime } from "../core/desktopRuntime";
-import type { AgentArtifactDescriptor, AgentTask, ProjectSnapshot } from "../core/types";
+import type {
+  AgentArtifactDescriptor,
+  AgentTask,
+  ProjectSnapshot,
+  RunArtifactEntry,
+} from "../core/types";
 import { taskArtifacts, type TaskTranscriptLine } from "../agents/agentTasks";
 import {
   InlineArtifact,
@@ -43,6 +48,7 @@ export interface InlineComments {
 
 const INLINE_ARTIFACT_MAX_BYTES = 2 * 1024 * 1024;
 const NO_REPOSITORIES: ProjectSnapshot["repositories"] = [];
+const NO_CHAT_ARTIFACTS: readonly RunArtifactEntry[] = [];
 export function useAgentWindowArtifacts({
   endpoints,
   chatId,
@@ -53,6 +59,7 @@ export function useAgentWindowArtifacts({
   readOnly = false,
   allowArtifactComments = false,
   repositories = NO_REPOSITORIES,
+  chatArtifacts = NO_CHAT_ARTIFACTS,
 }: {
   endpoints: AgentWindowEndpoints;
   chatId: string;
@@ -63,7 +70,15 @@ export function useAgentWindowArtifacts({
   readOnly?: boolean;
   allowArtifactComments?: boolean;
   repositories?: ProjectSnapshot["repositories"];
+  /** The chat's artifact list, whose names follow renames made anywhere. */
+  chatArtifacts?: readonly RunArtifactEntry[];
 }) {
+  const names = useMemo(
+    () => new Map(chatArtifacts.map((entry) => [entry.artifact_id, entry.name])),
+    [chatArtifacts],
+  );
+  const shownName = (artifact: AgentArtifactDescriptor) =>
+    names.get(artifact.artifact_id) ?? artifact.display_name ?? artifact.name;
   const taskById = useMemo(
     () => new Map(relatedTasks.map((task) => [task.operation_id, task])),
     [relatedTasks],
@@ -339,7 +354,7 @@ export function useAgentWindowArtifacts({
       found.taskId,
       found.name,
       artifact,
-      artifact.display_name ?? (alt.trim() || artifact.name),
+      names.get(artifact.artifact_id) ?? artifact.display_name ?? (alt.trim() || artifact.name),
     );
   };
 
@@ -405,12 +420,7 @@ export function useAgentWindowArtifacts({
         )
           return null;
         if (artifact.view === "video" && artifact.available && artifact.can_open)
-          return renderArtifactPlayer(
-            line.taskId,
-            artifact.name,
-            artifact,
-            artifact.display_name ?? artifact.name,
-          );
+          return renderArtifactPlayer(line.taskId, artifact.name, artifact, shownName(artifact));
         const taskUpdatedAt = taskById.get(line.taskId)?.updated_at ?? "";
         const previewFailed = failedArtifactPreviews.has(`${line.taskId}:${artifact.artifact_id}`);
         const unavailable = !artifact.available;
@@ -446,7 +456,7 @@ export function useAgentWindowArtifacts({
               )}
             <File size={14} />
             <span title={artifact.name}>
-              {artifact.display_name ?? artifact.name}
+              {shownName(artifact)}
               {artifact.size_bytes != null && ` · ${formatBytes(artifact.size_bytes)}`}
               {(artifact.kept_at || artifact.kept_filename) && <em>Saved</em>}
             </span>

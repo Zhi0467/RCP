@@ -486,7 +486,22 @@ test("the actual App keeps global Space artifact interest out of project waterma
     [`${base}/schedules`, { schedules: [] }],
     [`${base}/watchers`, []],
     [`${base}/comment-threads`, { threads: [] }],
-    [`${base}/artifact-list`, []],
+    [
+      `${base}/artifact-list`,
+      [
+        {
+          artifact_id: "report",
+          name: "Renamed report",
+          download_name: "report.html",
+          media_type: "text/html",
+          view: "html",
+          supplier: "turn",
+          origin_operation_id: "op-space",
+          worker_label: null,
+          created_at: "2026-12-01T00:00:00Z",
+        },
+      ],
+    ],
     [
       `${base}/transcript`,
       transcript("space", [
@@ -546,6 +561,11 @@ test("the actual App keeps global Space artifact interest out of project waterma
   assert.ok(beats.some((beat) => beat.open.some((project) => project.project_id === "demo")));
   assert.ok(beats.every((beat) => beat.open.every((project) => project.project_id !== "")));
   assert.match(await frame.getAttribute("src"), /version_id=v1&presentation=inline/);
+  await page
+    .locator('.chat-inline-artifact[data-artifact-id="report"]')
+    .getByText("Renamed report")
+    .first()
+    .waitFor();
   assert.deepEqual(errors, [], refused.join("\n"));
 });
 
