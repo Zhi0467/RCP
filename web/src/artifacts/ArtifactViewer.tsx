@@ -2,7 +2,7 @@ import { chatDockScope, dockInScope, undockSent } from "../comments/react/Commen
 import { researchViewsProfile } from "../graph/researchViewResources";
 import { CopyReferenceButton } from "../core/CopyReferenceButton";
 import { graphTargetFromHash, projectViewHash } from "../core/graphTarget";
-import type { GraphTargetRef } from "../core/types";
+import type { ArtifactViewerState, GraphTargetRef } from "../core/types";
 import { branchName } from "../core/branchNames";
 import { GraphPicker } from "../graph/GraphPicker";
 import { refsProfile } from "../graph/graphResources";
@@ -96,7 +96,7 @@ export function ArtifactViewer({ onMerge }: { onMerge?: BranchMergeRequest }) {
   const [pinFailed, setPinFailed] = useState(false);
   const [editing, setEditing] = useState(false);
   const [pinning, setPinning] = useState(false);
-  const [undoing, setUndoing] = useState(false);
+  const [viewedVersion, setViewedVersion] = useState<string | null>(null);
   const [keeping, setKeeping] = useState(false);
   const [keepFailure, setKeepFailure] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -122,7 +122,7 @@ export function ArtifactViewer({ onMerge }: { onMerge?: BranchMergeRequest }) {
     previousVersion.current = null;
     setError("");
     setEditing(false);
-    setUndoing(false);
+    setViewedVersion(null);
     setKeeping(false);
     setKeepFailure(null);
     setPinning(false);
@@ -241,28 +241,11 @@ export function ArtifactViewer({ onMerge }: { onMerge?: BranchMergeRequest }) {
         ? target.viewerUrl
         : state?.media_type === "application/pdf"
           ? storedArtifactViewerUrl(target.projectId, target.artifactId)
-          : state?.viewer_url;
+          : state?.viewer_url && versionViewerUrl(state, viewedVersion);
   const linked =
     target.kind === "artifact" && linkedThread?.artifactId === target.artifactId
       ? `#comment=${encodeURIComponent(linkedThread.threadId)}`
       : "";
-  const undo = async () => {
-    if (target.kind !== "artifact" || undoing) return;
-    const generation = requestGeneration.current;
-    setUndoing(true);
-    try {
-      await api(
-        `/api/projects/${encodeURIComponent(target.projectId)}/artifacts/${encodeURIComponent(target.artifactId)}/undo`,
-        { method: "POST" },
-      );
-      if (generation !== requestGeneration.current) return;
-      refresh();
-    } catch (failure) {
-      if (generation === requestGeneration.current) setError(errorMessage(failure));
-    } finally {
-      if (generation === requestGeneration.current) setUndoing(false);
-    }
-  };
   const keep = async () => {
     if (target.kind !== "artifact") return;
     const generation = requestGeneration.current;
@@ -370,7 +353,13 @@ export function ArtifactViewer({ onMerge }: { onMerge?: BranchMergeRequest }) {
             {state.live === "live" ? "Live" : "Finished"}
           </span>
         )}
-        {state && <span>v{state.version_number}</span>}
+        {state && (
+          <ArtifactVersionPicker
+            versions={state.versions}
+            shown={viewedVersion ?? state.current_version}
+            onShow={setViewedVersion}
+          />
+        )}
         {target.kind === "artifact" && state && !error && (
           <CopyReferenceButton
             projectId={target.projectId}
@@ -432,15 +421,6 @@ export function ArtifactViewer({ onMerge }: { onMerge?: BranchMergeRequest }) {
             onClick={() => void keep()}
           >
             Keep
-          </button>
-        )}
-        {state?.can_undo && (
-          <button
-            className="artifact-viewer-control"
-            disabled={undoing}
-            onClick={() => void undo()}
-          >
-            Undo
           </button>
         )}
         {state?.thread_href && (
@@ -517,4 +497,43 @@ export function ArtifactViewer({ onMerge }: { onMerge?: BranchMergeRequest }) {
       )}
     </DraggableWindow>
   );
+}
+
+function ArtifactVersionPicker({
+  versions,
+  shown,
+  onShow,
+}: {
+  versions: ArtifactViewerState["versions"];
+  shown: string;
+  onShow: (versionId: string) => void;
+}) {
+  if (versions.length < 2) return <span>v{versions.length}</span>;
+  return (
+    <select
+      className="artifact-version-picker"
+      aria-label="Version"
+      value={shown}
+      onChange={(event) => onShow(event.target.value)}
+    >
+      {versions
+        .map((version, index) => (
+          <option key={version.version_id} value={version.version_id}>
+            v{index + 1}
+          </option>
+        ))
+        .reverse()}
+    </select>
+  );
+}
+
+function versionViewerUrl(
+  state: Pick<ArtifactViewerState, "viewer_url" | "current_version">,
+  versionId: string | null,
+): string | null {
+  if (!state.viewer_url || !versionId || versionId === state.current_version)
+    return state.viewer_url;
+  const url = new URL(state.viewer_url, window.location.origin);
+  url.searchParams.set("version_id", versionId);
+  return url.pathname + url.search;
 }

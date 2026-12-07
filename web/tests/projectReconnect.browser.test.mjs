@@ -504,6 +504,7 @@ test("the actual App keeps global Space artifact interest out of project waterma
       {
         current_version: "v1",
         version_number: 1,
+        versions: [{ version_id: "v1", created_at: "2026-12-01T00:00:00Z" }],
         can_comment: true,
         can_keep: false,
         fresh_session_required: false,
@@ -2231,6 +2232,7 @@ for (const owned of [true, false]) {
           pin_branch_id: null,
           can_pin: true,
           version_number: 1,
+          versions: [{ version_id: "v1", created_at: "2026-12-01T00:00:00Z" }],
           viewer_url: "/api/projects/second/artifacts/preview/viewer",
         },
       }),

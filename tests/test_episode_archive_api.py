@@ -147,14 +147,21 @@ def test_every_episode_state_can_archive_without_changing_retained_work_or_proje
     assert before["archived"] is False
     assert before["status"] == status
     assert before["tasks"]
+    assert before["presentation"]["needs_you"] is (status == "needs_action")
 
     for archived in (True, False):
+        presentation = before["presentation"]
+        if archived:
+            presentation = {
+                **presentation,
+                "needs_you": False,
+                "phase": presentation["section"],
+            }
+        expected = {**before, "archived": archived, "presentation": presentation}
         response = client.post(path, json={"archived": archived})
         assert response.status_code == 200, response.text
-        assert response.json() == {**before, "archived": archived}
-        assert client.get(base, params={"episode_id": episode.episode_id}).json() == [
-            {**before, "archived": archived}
-        ]
+        assert response.json() == expected
+        assert client.get(base, params={"episode_id": episode.episode_id}).json() == [expected]
         assert (
             store.episode(episode.episode_id),
             store.episode_tasks(episode.episode_id, include_hidden=True),

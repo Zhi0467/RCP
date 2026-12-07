@@ -968,6 +968,11 @@ new episodes start unarchived. Restart, backup and transfer retain the choice.
 checked atomically with the mutation. Projections supply `archived` and
 `can_archive`; lists expose **Show archived**.
 
+An archived run never needs you. Its card still shows where it was, but it
+leaves the Inbox, the open-cards count, and needs-action notifications. A card
+that needs you offers Archive beside its controls, so a paused run can be
+cleared without resuming it.
+
 ## Experiment readiness and budget
 
 Experiment starts are per exact graph target; loops elsewhere are informational.

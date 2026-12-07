@@ -592,6 +592,7 @@ test("thread windows share artifact rendering, comments, uploads, and in-place c
           artifact_id: "report",
           current_version: "one",
           version_number: 1,
+          versions: [{ version_id: "one", created_at: "2026-12-01T00:00:00Z" }],
           can_comment: true,
           can_keep: true,
           viewer_url: "/api/projects/p1/tasks/op-moss/artifacts/report/viewer",

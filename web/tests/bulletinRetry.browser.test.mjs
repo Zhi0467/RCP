@@ -384,6 +384,7 @@ test("artifact picker inserts a token and the post chip opens the shared viewer 
             view: "html",
             current_version: "v1",
             version_number: 1,
+            versions: [{ version_id: "v1", created_at: "2026-12-01T00:00:00Z" }],
             pinned_branch_ids: [],
             supplier: "turn",
             live: null,

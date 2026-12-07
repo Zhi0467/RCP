@@ -495,6 +495,11 @@ def _stored_artifact(store: AppStore, project_id: str, artifact_id: str):
     return readable
 
 
+class ArtifactVersionEntry(BaseModel):
+    version_id: str
+    created_at: str
+
+
 class ArtifactViewerState(BaseModel):
     artifact_id: str
     name: str
@@ -503,6 +508,7 @@ class ArtifactViewerState(BaseModel):
     supplier: Literal["turn", "episode_ending"]
     current_version: str
     version_number: int
+    versions: list[ArtifactVersionEntry]
     can_undo: bool
     live: Literal["live", "finished"] | None
     editing_operation_id: str | None
@@ -591,6 +597,10 @@ def stored_artifact_state(
         supplier=artifact.supplier,
         current_version=current.version_id,
         version_number=versions.index(current) + 1,
+        versions=[
+            ArtifactVersionEntry(version_id=version.version_id, created_at=version.created_at)
+            for version in versions
+        ],
         can_undo=can_undo,
         live=live,
         editing_operation_id=editing,
@@ -796,10 +806,14 @@ def stored_artifact_viewer(
     artifact_id: str,
     request: Request,
     presentation: ViewerPresentation = "panel",
+    version_id: str | None = None,
     *,
     store: Annotated[AppStore, Depends(get_store)],
 ) -> Response:
     artifact = _stored_artifact(store, project_id, artifact_id)
+    shown = version_id or artifact.current_version
+    if shown not in {version.version_id for version in store.artifact_versions(artifact_id)}:
+        raise HTTPException(status_code=404, detail="Artifact version not found")
     base = f"/api/projects/{quote(project_id, safe='')}/artifacts/{quote(artifact_id, safe='')}"
     descriptor = AgentArtifactDescriptor(
         artifact_id=artifact.artifact_id,
@@ -810,8 +824,8 @@ def stored_artifact_viewer(
     try:
         document, csp = artifact_viewer_document(
             descriptor,
-            content_url=f"{base}/content?{urlencode({'version_id': artifact.current_version})}",
-            live_url=f"{base}/versions/{quote(artifact.current_version, safe='')}/live",
+            content_url=f"{base}/content?{urlencode({'version_id': shown})}",
+            live_url=f"{base}/versions/{quote(shown, safe='')}/live",
             state="temporary" if _temporary(store, artifact) else "kept",
             presentation=presentation,
             selectable=artifact.media_type in COMMENT_MEDIA_TYPES["whole"],
@@ -822,7 +836,7 @@ def stored_artifact_viewer(
                     "mediaType": artifact.media_type,
                 }
             )
-            if supports_comments(artifact.media_type)
+            if supports_comments(artifact.media_type) and shown == artifact.current_version
             else None,
         )
     except ArtifactRendererUnavailable as exc:

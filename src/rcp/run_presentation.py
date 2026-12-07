@@ -218,19 +218,20 @@ def present_episode(
     ending: EpisodeEnding | None,
     health: EpisodeHealth,
     blocked_reason: EpisodeBlockedReason | None,
+    archived: bool,
     recommendation: RunRecommendation,
     invocations_used: int,
     invocation_ceiling: int,
     actions: list[RunAction],
 ) -> RunPresentation:
-    """The generic episode's presentation, decided from episode health alone."""
+    """The generic episode's presentation, decided from episode health and archive."""
 
     state = episode_run_state(health, ending)
     return present_run(
         state=state,
         title=title,
         ended=run_ended(status, ending, state),
-        needs_you=episode_needs_action(health, blocked_reason),
+        needs_you=episode_needs_action(health, blocked_reason, archived=archived),
         recommendation=recommendation,
         invocations_used=invocations_used,
         invocation_ceiling=invocation_ceiling,

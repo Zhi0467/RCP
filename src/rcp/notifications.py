@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 from rcp import web_push
 from rcp.core.attention import project_graph_attention
 from rcp.core.models import GraphState, Patch
-from rcp.episode_health import episode_needs_action, load_episode_health
+from rcp.episode_health import archived_episode_ids, episode_needs_action, load_episode_health
 from rcp.limits import (
     CONSOLIDATION_EXPIRY_NOTICE_DAYS,
     NOTIFICATION_RECHECK_SECONDS,
@@ -522,6 +522,7 @@ class NotificationSender:
                 baseline_at=baseline_at,
             )
             return
+        archived = archived_episode_ids(self.store, project.project_id)
         for episode in selected:
             health, _, _, blocked = healths[episode.episode_id]
             prior = observations.get(episode.episode_id)
@@ -531,7 +532,7 @@ class NotificationSender:
             ):
                 continue
             kind = None
-            if episode_needs_action(health, blocked):
+            if episode_needs_action(health, blocked, archived=episode.episode_id in archived):
                 kind = "episode_needs_action"
             elif health in _TERMINAL:
                 kind = "episode_finished"
@@ -745,7 +746,12 @@ class NotificationSender:
                     ) and (
                         health in _TERMINAL
                         if row["kind"] == "episode_finished"
-                        else episode_needs_action(health, blocked)
+                        else episode_needs_action(
+                            health,
+                            blocked,
+                            archived=episode.episode_id
+                            in archived_episode_ids(self.store, episode.project_id),
+                        )
                     )
             if not unresolved:
                 self.store.drop_notification(device_id, notification_id)

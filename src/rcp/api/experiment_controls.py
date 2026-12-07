@@ -205,7 +205,9 @@ def _experiment_control_response(
             ended=run_section == "completed"
             or health == "human_stopped"
             or (episode is not None and episode.presentation.section == "ended"),
-            needs_you=run_section == "actionable" and health != "human_stopped",
+            needs_you=run_section == "actionable"
+            and health != "human_stopped"
+            and not (episode is not None and episode.archived),
             recommendation=recommendation,
             invocations_used=control.invocations_used,
             invocation_ceiling=control.invocation_ceiling,

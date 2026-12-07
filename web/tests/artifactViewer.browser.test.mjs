@@ -69,6 +69,10 @@ test("served viewer observes watermark changes and Undo, deletes, retries errors
                 supplier: "turn",
                 current_version: `v${version}`,
                 version_number: version,
+                versions: Array.from({ length: version }, (_, index) => ({
+                  version_id: `v${index + 1}`,
+                  created_at: "2026-12-01T00:00:00Z",
+                })),
                 can_undo: version > 1,
                 can_delete: true,
                 live: null,

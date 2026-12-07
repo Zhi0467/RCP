@@ -130,6 +130,15 @@ def test_state_version_undo_and_current_viewer(viewer_app):
     assert viewer.status_code == 200
     assert second.version_id in unquote(viewer.text)
     assert "frame-ancestors 'self'" in viewer.headers["content-security-policy"]
+    assert [entry["version_id"] for entry in state["versions"]] == [
+        artifact.current_version,
+        second.version_id,
+    ]
+    older = client.get(state["viewer_url"], params={"version_id": artifact.current_version})
+    assert older.status_code == 200
+    assert artifact.current_version in unquote(older.text)
+    assert second.version_id not in unquote(older.text)
+    assert client.get(state["viewer_url"], params={"version_id": "missing"}).status_code == 404
     store.undo_artifact(artifact.artifact_id)
     reverted = _state(client, artifact)
     assert reverted["current_version"] == artifact.current_version
