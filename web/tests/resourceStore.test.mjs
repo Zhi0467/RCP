@@ -135,7 +135,8 @@ test("a read started before a newer read never commits", async () => {
 });
 
 test("only an accepted read acknowledges the observed version", async () => {
-  const store = new ResourceStore();
+  let now = 0;
+  const store = new ResourceStore(() => now);
   const { reads, profile } = manualProfile("chats");
   const id = store.register("tab", profile);
   reads[0].resolve("a");
@@ -144,11 +145,18 @@ test("only an accepted read acknowledges the observed version", async () => {
   assert.equal(reads.length, 2);
   reads[1].reject(new Error("offline"));
   await settle();
-  assert.equal(store.view(id).value, "a");
-  assert.equal(store.view(id).stale, true);
   // The same token again does not erase the debt; the read retries after backoff.
   store.observe("p", [{ name: "chats", version: "2" }]);
   assert.equal(reads.length, 2);
+  for (const backoff of [3000, 6000]) {
+    now += backoff;
+    store.observe("p", [{ name: "chats", version: "2" }]);
+    reads.at(-1).reject(new Error("offline"));
+    await settle();
+  }
+  assert.equal(reads.length, 4);
+  assert.equal(store.view(id).value, "a");
+  assert.equal(store.view(id).stale, true);
 });
 
 test("a pending overlay shows at once and a failure removes only its own", async () => {
@@ -424,7 +432,9 @@ test("health is published only when it changes, not on every beat", async () => 
   await time.advance(1000);
   assert.equal(published, 2);
   fail = true;
-  await time.advance(1000);
+  await time.advance(1000 + 3000);
+  assert.equal(published, 2);
+  await time.advance(6000);
   assert.equal(published, 3);
   assert.equal(scheduler.getHealth().failing, true);
   scheduler.stop();
@@ -642,6 +652,11 @@ test("a stalled read times out and frees its slot", async (t) => {
   t.mock.timers.tick(RESOURCE_READ_TIMEOUT_MS);
   await settle();
   assert.equal(reads.length, 1);
+  for (let retry = 0; retry < 2; retry++) {
+    store.invalidate(stalled[0]);
+    t.mock.timers.tick(RESOURCE_READ_TIMEOUT_MS);
+    await settle();
+  }
   assert.ok(store.view(stalled[0]).stale);
 });
 

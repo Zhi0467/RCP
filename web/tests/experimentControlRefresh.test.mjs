@@ -87,6 +87,11 @@ test("task read failure does not block independent resources", async () => {
   tasks.reads[0].reject(new Error("offline"));
   usage.reads[0].resolve({ total: 42 });
   await flush();
+  for (const read of [1, 2]) {
+    store.invalidate(taskId);
+    tasks.reads[read].reject(new Error("offline"));
+    await flush();
+  }
   assert.equal(store.view(taskId).stale, true);
   assert.deepEqual(store.view(usageId).value, { total: 42 });
 });

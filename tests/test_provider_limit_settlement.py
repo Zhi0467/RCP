@@ -466,3 +466,24 @@ def test_large_snapshot_does_not_erase_decision(accounts):
     assert stored["classification"] == "session_limit"
     assert stored["snapshot_omitted"] is True
     assert stored["resets_at"]
+
+
+def test_finished_turn_reads_usage_windows(accounts, tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from rcp.agents import launcher as launcher_module
+    from rcp.agents.launcher import AgentLauncher
+    from rcp.runs.provider_limits import refresh_limit_reading
+
+    key = _login(accounts, "agy")
+    record = _turn(accounts, key, status="succeeded")
+    payload = (Path(__file__).parent / "fixtures/provider_usage_limits/agy.json").read_text()
+    binary = tmp_path / "agy"
+    binary.write_text(f"#!/usr/bin/env python3\nprint({payload!r})\n")
+    binary.chmod(0o755)
+    monkeypatch.setattr(launcher_module, "_discover_local_provider", lambda _: str(binary))
+
+    refresh_limit_reading(accounts.store, AgentLauncher(accounts=accounts), record)
+
+    reading = accounts.store.provider_limit_reading(key)
+    assert reading is not None and reading.windows

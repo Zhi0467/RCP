@@ -50,7 +50,7 @@ export function useAgentTasks({ projectId, presentationKey }: UseAgentTasksOptio
     presentationKey,
   );
   // A failed list read must not pass for "no tasks" or keep stale rows silently.
-  const tasksUnavailable = Boolean(status.error || progress.error);
+  const tasksUnavailable = status.stale || progress.stale;
   const retryTasks = useCallback(() => {
     if (!projectId) return;
     store.invalidate(resourceKeyId(taskStatusProfile(projectId).key));

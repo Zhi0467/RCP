@@ -141,8 +141,8 @@ Unpin has its own icon button. The destination order ends with Terminals, Agents
 and Settings.
 
 At widths <=560px, one top bar holds Back, project name (opens the project dock),
-Sync while there are staged changes or the draft is behind, the branch picker with Retry graph or Retry tasks
-when stale, and a labelled-row ⋯ menu. Bottom tabs show Overview,
+Sync while there are staged changes or the draft is behind, the branch picker with one Retry
+when the graph or tasks are stale, and a labelled-row ⋯ menu. Bottom tabs show Overview,
 Inbox, Research, Runs, and More. More is active for its destinations.
 Status banners and the Overview
 revision use one line. Provider and compute notices expand from a summary while

@@ -78,7 +78,11 @@ from rcp.runs.paper_turns import (
     is_paper_turn,
     paper_turn_waits,
 )
-from rcp.runs.provider_limits import record_limit_reading, record_provider_limit_decision
+from rcp.runs.provider_limits import (
+    record_limit_reading,
+    record_provider_limit_decision,
+    refresh_limit_reading,
+)
 from rcp.runs.provider_login import (
     AdmissionRefused,
     MachineDependenciesMissing,
@@ -3312,6 +3316,13 @@ class BackgroundAgentTasks:
             record_provider_limit_decision(
                 self.store, self.launcher, current, snapshot=execution.rate_limit
             )
+        elif execution.rate_limit is None and request.provider:
+            threading.Thread(
+                target=refresh_limit_reading,
+                args=(self.store, self.launcher, current),
+                name=f"rcp-limits-{record.operation_id}",
+                daemon=True,
+            ).start()
         if isinstance(request, EpisodeReportRunRequest):
             settle_provider_login(self, record)
             return

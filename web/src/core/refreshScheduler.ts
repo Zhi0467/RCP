@@ -10,6 +10,7 @@
 
 import {
   retryBackoffMs,
+  RESOURCE_STALE_AFTER_FAILURES,
   type ObservationTicket,
   type ResourceStore,
   type ResourceWatermark,
@@ -313,7 +314,10 @@ export class RefreshScheduler {
       // and runs at once instead of waiting out the failure backoff.
       activatedDuringFailure = this.activated !== null;
       if (activated && this.activated === null) this.activated = activated;
-      this.setHealth({ ...this.health, failing: true });
+      this.setHealth({
+        ...this.health,
+        failing: this.failures >= RESOURCE_STALE_AFTER_FAILURES,
+      });
     } finally {
       this.clock.clearTimeout(timeout);
       if (this.inFlight === controller) {

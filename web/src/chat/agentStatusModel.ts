@@ -250,6 +250,6 @@ export function formatLimitReset(resetsAt: string, now = Date.now()): string {
 }
 
 export function limitTitle(window: ProviderLimitWindow, now = Date.now()): string {
-  const used = `${window.label} ${Math.round(window.used * 100)}%`;
+  const used = `${window.label} ${Math.round(window.used * 100)}% used`;
   return window.resets_at ? `${used} · resets ${formatLimitReset(window.resets_at, now)}` : used;
 }

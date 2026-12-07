@@ -42,7 +42,7 @@ export function useEpisodeDialogs({
     selectedAutoResearchEpisodeId && selected.value
       ? { [selectedAutoResearchEpisodeId]: selected.value.messages }
       : {};
-  const episodeRefreshError = resource.error ? String(resource.error) : null;
+  const episodeRefreshError = resource.stale ? String(resource.error) : null;
   const liveAutoResearchEpisodes = episodes.filter(
     (episode) => episode.mode === "auto_research" && isLiveEpisode(episode),
   );

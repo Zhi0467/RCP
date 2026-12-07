@@ -78,7 +78,7 @@ export interface ResourceView<T> {
   epoch: string | null;
   /** No accepted read yet. */
   loading: boolean;
-  /** The last read failed or the scheduler cannot reach the backend. */
+  /** Reads have failed RESOURCE_STALE_AFTER_FAILURES times in a row. */
   stale: boolean;
   error: unknown;
   /** Operation ids of commands still waiting on the server. */
@@ -124,6 +124,8 @@ export const RESOURCE_BACKGROUND_READ_SLOTS = 1;
 // A stalled read must free its slot and enter retry backoff.
 export const RESOURCE_READ_TIMEOUT_MS = 30_000;
 export const RESOURCE_RETRY_BACKOFF_MS = [3000, 6000, 12_000, 30_000] as const;
+/** Retries that fail in a row before a failure is shown; a shorter wobble stays silent. */
+export const RESOURCE_STALE_AFTER_FAILURES = 3;
 
 export function resourceKeyId(key: ResourceKey): string {
   return JSON.stringify([
@@ -827,7 +829,7 @@ export class ResourceStore {
         value,
         epoch: state.valueEpoch,
         loading: !state.hasValue,
-        stale: state.error !== undefined,
+        stale: state.error !== undefined && state.failures >= RESOURCE_STALE_AFTER_FAILURES,
         error: state.error,
         pending: state.pending.map((operation) => operation.id),
       };
