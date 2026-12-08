@@ -2292,7 +2292,10 @@ test("a live turn polls only its task, pauses while hidden, and reloads on a wat
     const oldest = page.waitForRequest(
       (request) => new URL(request.url()).pathname === "/api/agent-threads/moss/tasks/op-h0",
     );
-    await moss.locator(".agent-chat-view-lines").evaluate((lines) => (lines.scrollTop = 0));
+    await moss.locator(".agent-chat-view-lines").evaluate((lines) => {
+      lines.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+      lines.scrollTop = 0;
+    });
     await oldest;
 
     assert.ok(opened.distinct < 30, `history reads: ${opened.distinct}`);
@@ -3666,6 +3669,7 @@ test("Enter steers a steerable text-only run and otherwise queues behind the tur
     await rows.nth(2).waitFor();
     assert.equal(served.posted[2].body.comment_thread_ids.length, 1);
     await docked.waitFor({ state: "detached" });
+    await rows.nth(2).locator(".thread-queue-comments").waitFor();
 
     assert.equal(await rows.nth(2).locator(".thread-queue-comments").count(), 1);
     assert.equal(await rows.nth(1).locator(".thread-queue-comments").count(), 0);
@@ -4298,6 +4302,7 @@ test("open cards out of view show a counted pill that scrolls to the next one an
       assert.ok(clear);
       await shootUnify(page, `open-cards-pill-bottom-${width}`);
       await thread.locator(".agent-chat-view-lines").evaluate((lines) => {
+        lines.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
         lines.scrollTop = lines.scrollHeight - lines.clientHeight * 2.5;
       });
       await thread.locator(".agent-chat-view-jump[data-shown] button").waitFor();

@@ -105,7 +105,10 @@ test("a reopened place past the bottom is not reapplied once the view grows", as
     await page.waitForTimeout(800);
     await pane.click();
     await page.waitForTimeout(600);
-    await lines.evaluate((root) => (root.scrollTop = root.scrollHeight - root.clientHeight - 300));
+    await lines.evaluate((root) => {
+      root.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+      root.scrollTop = root.scrollHeight - root.clientHeight - 300;
+    });
     await page.waitForTimeout(300);
 
     await page.goto(`${base}#/agent/biscuit`);
