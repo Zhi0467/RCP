@@ -381,6 +381,8 @@ Refresh on a branch card starts its refresh chat on that branch.
 A stale Proposal no member chat raised, such as one an Experiment or Auto-research
 turn filed, has no chat to queue into. The same sweep starts the card's own Refresh
 chat for it instead, as the member whose task filed it, one such chat per sweep.
+This covers main only: a branch's raiserless Proposals belong to the episode that
+owns the branch, and a refresh turn there would hold that episode's merge.
 Its request receipt is the manual Refresh's, so it starts at most once per
 Proposal and target, and a later manual Refresh opens that chat. Every card names
 the chat whose refresh turn for it is queued or running (`refreshing_chat_id`).

@@ -13,8 +13,8 @@ waits for the sweep after that turn, and takes at most
 `PROPOSAL_AUTO_REFRESH_MAX_PER_DAY` in a rolling day; past that the card's manual
 Refresh stays. The same sweep drops the park marks of Proposals no target draws.
 
-A stale Proposal no member chat raised, such as an Experiment's, gets the card's own
-Refresh chat instead, as the member whose task raised it, one per sweep. Its receipt
+A stale Proposal on main no member chat raised, such as an Experiment's, gets the
+card's own Refresh chat instead, as the member whose task raised it, one per sweep. Its receipt
 under the manual Refresh key records it, so the card's Refresh then opens that chat.
 """
 
@@ -167,7 +167,11 @@ def queue_stale_proposal_refreshes(
         member = task.authorized_by.user_id
         key = proposal_auto_refresh_key(item.proposal, graph_target)
         if chat_id is None:
-            if key not in handled and store.is_project_member(project_id, member):
+            if (
+                graph_target.branch_id is None
+                and key not in handled
+                and store.is_project_member(project_id, member)
+            ):
                 unchatted.append(item)
             continue
         if (
