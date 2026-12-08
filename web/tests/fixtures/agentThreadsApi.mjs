@@ -225,6 +225,7 @@ export const proposalCard = (id, title, extra = {}) => ({
     },
   },
   stale: false,
+  refreshing_chat_id: null,
   changes: [{ label: "Standing", before: "asserted", text: "accepted" }],
   ...extra,
 });

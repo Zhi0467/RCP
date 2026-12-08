@@ -4567,6 +4567,8 @@ export interface ProposalCardView {
   proposal: Proposal;
   stale: boolean;
   refreshable: boolean;
+  /** The chat whose refresh turn for this Proposal is queued or running. */
+  refreshing_chat_id: string | null;
   /** The lines for every change other than `decision`. */
   changes: ProposalActionLine[];
   /** The Decision choice the Proposal records, as it reads once approved. */

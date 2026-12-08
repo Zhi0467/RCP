@@ -1168,11 +1168,14 @@ wait for its human is also open to the chat the Experiment runs in, as before.
   orchestrator with `--invocation-limit` is still accepted but no longer offered.
 
 Each direct child episode in the chat's read context carries the Runs
-projection's `health`, `recommendation` and `task_control`, from the same
-`serialize_episode` Runs shows. The chat picks the control from that projection,
-not from `status`: a `running` episode whose turn failed offers retry, not pause.
-It messages any episode, stops one that has not ended, pauses, resumes or retries
-the turn `task_control` offers, and adds turns to an ended one. A correction names
+projection's `health` and `recommendation`, from the same `serialize_episode`
+Runs shows, and its current `turn`: `running`, `paused` or `failed`, read from
+the Runs control on offer. A field named after the control read as the
+episode's state, so an agent tried to resume a running worker. The chat picks
+the control from `turn`, not from `status`: a `running` episode whose turn failed
+shows `turn` `failed` and is retried, not paused. It messages any episode, stops
+one that has not ended, pauses a running turn, resumes a paused one, retries a
+failed one, and adds turns to an ended one. A correction names
 what changed and which node to re-read. A correction that cannot wait for the
 next turn stops the episode and adds turns with a note. The Bulletin is broadcast,
 not a steering channel. The receiving agent treats mail from the member or from
@@ -1236,7 +1239,11 @@ structured code, and the parent's child status lists it as `undelivered_mail`
 
 Mail to an Experiment belongs to its chain. A message accepted during an
 episode's final invocation reaches the first invocation of its human-authorized
-continuation; a Stop-fenced episode claims no new mail.
+continuation; a Stop-fenced episode claims no new mail. Mail that waits on a busy
+Experiment wakes it when that turn settles, and startup visits every live
+Experiment holding mail, so waiting mail never depends on its one send attempt. A
+member's own turn in a live Experiment's chat claims that Experiment's waiting
+mail when the chat has none of its own.
 
 A child started from a chat is told that `ask` reaches that chat first, and
 that the chat answers or asks the human; the rule renders only when the

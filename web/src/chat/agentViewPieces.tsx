@@ -81,8 +81,23 @@ export type QueuedMessage = Extract<AgentThreadQueueItem, { kind: "message" }>;
  * What waits for the thread, one line each, above the composer. A removed or
  * dismissed line collapses first, then deletes; a failed delete brings it back.
  */
-function MailQueueRow({ item }: { item: Extract<AgentThreadQueueItem, { kind: "mail" }> }) {
+function MailQueueRow({
+  item,
+  onSend,
+}: {
+  item: Extract<AgentThreadQueueItem, { kind: "mail" }>;
+  onSend?: () => Promise<"now" | "steered" | "next_turn">;
+}) {
+  const [sending, setSending] = useState<"idle" | "sending" | "after_turn">("idle");
   const reason = item.refusal_reason?.replaceAll("_", " ");
+  const send = async () => {
+    setSending("sending");
+    try {
+      setSending((await onSend?.()) === "next_turn" ? "after_turn" : "idle");
+    } catch {
+      setSending("idle");
+    }
+  };
   return (
     <li className="thread-queue-row" data-refused={reason ? "" : undefined}>
       {reason && <TriangleAlert className="thread-queue-mark" size={13} aria-hidden="true" />}
@@ -95,6 +110,21 @@ function MailQueueRow({ item }: { item: Extract<AgentThreadQueueItem, { kind: "m
         {reason && <span className="thread-queue-reason">{reason}</span>}
         {item.message}
       </span>
+      {onSend && !reason && (
+        <button
+          className="button compact secondary"
+          type="button"
+          disabled={sending !== "idle"}
+          title={
+            sending === "after_turn"
+              ? "This agent can't take messages mid-turn. They send when the turn ends."
+              : "Send every waiting message now"
+          }
+          onClick={() => void send()}
+        >
+          {sending === "after_turn" ? "After this turn" : "Send now"}
+        </button>
+      )}
     </li>
   );
 }
@@ -102,10 +132,13 @@ function MailQueueRow({ item }: { item: Extract<AgentThreadQueueItem, { kind: "m
 export function ThreadQueue({
   items,
   onRemove,
+  onSendMail,
 }: {
   items: readonly AgentThreadQueueItem[];
   /** Deletes the row; a dismissed refusal also returns its text to the draft. */
   onRemove: (item: QueuedMessage, dismissed: boolean) => Promise<void>;
+  /** Delivers every waiting mail row at once: steered into the turn, or a wake. */
+  onSendMail?: () => Promise<"now" | "steered" | "next_turn">;
 }) {
   const [leaving, setLeaving] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set());
@@ -134,7 +167,13 @@ export function ThreadQueue({
           );
         const reason = item.refusal_reason?.replaceAll("_", " ");
         if (item.kind === "mail")
-          return <MailQueueRow key={`mail:${item.message_id}`} item={item} />;
+          return (
+            <MailQueueRow
+              key={`mail:${item.message_id}`}
+              item={item}
+              onSend={item === shown.find((row) => row.kind === "mail") ? onSendMail : undefined}
+            />
+          );
         const files = item.attachment_count ?? 0;
         const comments = item.comment_thread_ids?.length ?? 0;
         return (

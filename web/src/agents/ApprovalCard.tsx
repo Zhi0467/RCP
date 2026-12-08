@@ -7,6 +7,7 @@ import {
   Lightbulb,
   LoaderCircle,
   LockKeyhole,
+  MessageSquare,
   Rocket,
   RotateCw,
   Split,
@@ -338,8 +339,14 @@ type QuietOutcome = keyof typeof QUIET_OUTCOMES;
 /** What a Proposal card decided at once shows when it comes back, by card key. */
 const rolledBack = new Map<string, { error?: string; quiet?: QuietOutcome }>();
 
-/** The Inbox's Refresh: one server-keyed light chat, opened once it starts. */
-function RefreshStaleProposal({ view }: { view: ProposalCardView }) {
+/** Refresh starts one server-keyed light chat and stays in place; Open chat enters it. */
+function RefreshStaleProposal({
+  view,
+  onStarted,
+}: {
+  view: ProposalCardView;
+  onStarted: (chatId: string) => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const run = async () => {
@@ -351,9 +358,7 @@ function RefreshStaleProposal({ view }: { view: ProposalCardView }) {
         view.proposal.id,
         view.graph_target,
       );
-      window.location.hash = projectViewHash(view.project_id, view.graph_target, "chats", {
-        chatId: chat_id,
-      });
+      onStarted(chat_id);
     } catch (error) {
       setFailure(errorMessage(error));
     } finally {
@@ -371,6 +376,23 @@ function RefreshStaleProposal({ view }: { view: ProposalCardView }) {
     >
       <RotateCw size={14} />
     </button>
+  );
+}
+
+function ProposalRefreshing({ view, chatId }: { view: ProposalCardView; chatId: string }) {
+  return (
+    <span className="proposal-refreshing">
+      <LoaderCircle size={14} className="spin" aria-hidden />
+      <span>Agent refreshing</span>
+      <a
+        className="icon-button"
+        aria-label="Open chat"
+        title="Open chat"
+        href={projectViewHash(view.project_id, view.graph_target, "chats", { chatId })}
+      >
+        <MessageSquare size={14} />
+      </a>
+    </span>
   );
 }
 
@@ -502,6 +524,10 @@ export function ProposalApprovalCard({
     source: ProposalCardView;
     to: boolean;
   } | null>(null);
+  const [refreshedHere, setRefreshedHere] = useState<{
+    source: ProposalCardView;
+    chatId: string;
+  } | null>(null);
   const [expanded, setExpanded] = useState(false);
   const tap = useTapGuard();
   const { store } = useRefreshRuntime();
@@ -525,6 +551,8 @@ export function ProposalApprovalCard({
       </div>
     );
   const parked = parkedHere?.source === view ? parkedHere.to : view.parked;
+  const refreshingChat =
+    refreshedHere?.source === view ? refreshedHere.chatId : view.refreshing_chat_id;
   const folded = parked && !expanded;
   const decide = async (decision: "approve" | "decline") => {
     const release = tap();
@@ -629,7 +657,9 @@ export function ProposalApprovalCard({
       onReveal={parked ? () => setExpanded(true) : undefined}
       state="pending"
       needsYou={!parked}
-      stateLabel={parked ? "Parked" : view.stale ? "Out of date" : "Needs you"}
+      stateLabel={
+        parked ? "Parked" : refreshingChat ? "Refreshing" : view.stale ? "Out of date" : "Needs you"
+      }
       project={showProject ? { id: view.project_id, name: view.project_name } : null}
       branch={
         showBranch && (
@@ -648,9 +678,23 @@ export function ProposalApprovalCard({
       onApprove={view.stale ? undefined : () => void decide("approve")}
       onDecline={() => void decide("decline")}
       extraAction={
-        view.stale && !parked
-          ? view.refreshable && <RefreshStaleProposal view={view} />
-          : parkButton
+        view.stale && !parked ? (
+          refreshingChat ? (
+            <ProposalRefreshing view={view} chatId={refreshingChat} />
+          ) : (
+            view.refreshable && (
+              <RefreshStaleProposal
+                view={view}
+                onStarted={(chatId) => {
+                  setRefreshedHere({ source: view, chatId });
+                  changed();
+                }}
+              />
+            )
+          )
+        ) : (
+          parkButton
+        )
       }
     />
   );

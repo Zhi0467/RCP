@@ -441,3 +441,61 @@ def test_a_recovered_free_wake_stays_free(tmp_path, monkeypatch):
     assert stored.request["charge_turn"] is False
     assert stored.request["control_invocation"] == 2
     assert _used(store, episode_id) == 1
+
+
+def test_mail_left_during_a_turn_wakes_the_episode_when_the_turn_settles(tmp_path, monkeypatch):
+    from rcp.runs.episode_mailbox import reconcile_settled_chat_mail
+
+    store, episode_id = _idle_episode(tmp_path, settled=False)
+    launches: list[str] = []
+    tasks = _tasks(monkeypatch, store, launches)
+    message_id = _mail(store, episode_id)
+    assert wake_experiment_for_mail(tasks, episode_id, cause="mail") == "next_turn"
+    [turn] = store.episode_tasks(episode_id)
+    store.complete_agent_task(turn.operation_id, applied_revision=None, result={})
+
+    reconcile_settled_chat_mail(tasks, turn.operation_id)
+
+    [wake] = launches
+    assert [
+        item.message_id for item in store.claim_episode_mail("episode", episode_id, [wake])
+    ] == [message_id]
+
+
+def test_startup_wakes_an_idle_episode_with_waiting_mail(tmp_path, monkeypatch):
+    from rcp.runs.episode_mailbox import reconcile_pending_chat_mail
+
+    store, episode_id = _idle_episode(tmp_path)
+    launches: list[str] = []
+    tasks = _tasks(monkeypatch, store, launches)
+    _mail(store, episode_id)
+
+    assert reconcile_pending_chat_mail(tasks)[episode_id] == "now"
+    assert len(launches) == 1
+
+
+def test_a_members_own_turn_in_the_runner_chat_reads_its_waiting_mail(tmp_path):
+    from rcp.background import AgentTaskExecution
+    from rcp.runs.operational_context import stage_episode_mail_pointer
+    from rcp.storage import AgentTaskRecord
+
+    store, episode_id = _idle_episode(tmp_path)
+    message_id = _mail(store, episode_id)
+    now = store.now()
+    turn = store.create_agent_task(
+        AgentTaskRecord(
+            operation_id=str(uuid.uuid4()),
+            project_id="project",
+            kind="node_chat",
+            status="running",
+            request={"chat_id": "episode-chat", "message": "What is going on?"},
+            created_at=now,
+            updated_at=now,
+            status_message="",
+            authorized_by=_identity(store),
+        )
+    )
+    execution = AgentTaskExecution(turn.operation_id, store, AgentProcessControl())
+
+    assert stage_episode_mail_pointer(execution, tmp_path / "member-stage", None)
+    assert store.auto_research_message(message_id).delivery_operation_id == turn.operation_id

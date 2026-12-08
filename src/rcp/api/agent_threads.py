@@ -121,7 +121,7 @@ from rcp.runs.approval_cards import (
     proposal_cards,
 )
 from rcp.runs.artifact_edit_admission import admit_space_artifact_comment
-from rcp.runs.experiment_loop import experiment_mail_wait
+from rcp.runs.experiment_loop import experiment_mail_wait, wake_experiment_for_mail
 from rcp.runs.space_chat import admit_space_invocations, space_transcript_lock
 from rcp.runs.turn_attachments import claim_turn_attachments
 from rcp.service import (
@@ -1446,6 +1446,28 @@ def thread_queue(
         items.extend(_waiting_mail(store, thread.project_id, thread.agent_id))
     items.sort(key=lambda item: str(item.get("ready_at") or item.get("created_at")))
     return {"items": items}
+
+
+@router.post("/api/agent-threads/{thread_id}/mail/send")
+def send_waiting_mail(
+    thread_id: str,
+    request: Request,
+    *,
+    store: StoreDependency,
+    identity_access: IdentityDependency,
+    background_tasks: BackgroundTasksDependency,
+):
+    """Steer the runner's waiting mail into its live turn, or wake it to read the mail now."""
+    user_id = identity_access.acting_user(request).user_id
+    thread = accessible_agent(store, thread_id, user_id)
+    episode = (
+        store.live_experiment_episode_for_chat(thread.project_id, thread.agent_id)
+        if thread.project_id
+        else None
+    )
+    if episode is None:
+        raise HTTPException(status_code=404, detail="No live Experiment reads this chat's mail")
+    return {"read_at": wake_experiment_for_mail(background_tasks, episode.episode_id, cause="mail")}
 
 
 class SpaceTurnBody(BaseModel):

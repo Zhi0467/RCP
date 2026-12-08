@@ -499,7 +499,10 @@ def test_continue_resumes_an_ended_experiment_episode_in_its_session(
     with store.connection() as connection:
         connection.execute(
             "UPDATE graph_runs SET request_json=? WHERE operation_id=?",
-            (json.dumps({**last_turn.request, **_OLD_INVOCATIONS}), last_turn.operation_id),
+            (
+                json.dumps({**last_turn.request, **_OLD_INVOCATIONS, "charge_turn": False}),
+                last_turn.operation_id,
+            ),
         )
     seen: list[tuple[str | None, str | None]] = []
     tasks.stream = _session_resuming_stream(
@@ -554,6 +557,7 @@ def test_continue_resumes_an_ended_experiment_episode_in_its_session(
     assert root.native_session_id == "native-session-abc"
     assert root.stage_root == str(stage)
     assert request.trigger == "experiment_run"
+    assert request.charge_turn is True
     assert request.control_invocation == 1
     assert request.control_invocation_ceiling == 3
     assert request.control_episode_id == continuation_id
