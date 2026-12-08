@@ -672,6 +672,7 @@ def _prepare_experiment_continuation(
             "session_id": experiment.native_session_id,
             "chat_id": experiment.chat_id,
             "trigger": "experiment_run",
+            "charge_turn": True,
             # The member pressing Add N turns starts this episode, not the source's chat.
             "started_from_operation_id": None,
             "control_revision": state.revision,

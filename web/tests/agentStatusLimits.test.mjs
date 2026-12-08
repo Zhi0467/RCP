@@ -78,5 +78,5 @@ test("the limits section has one row per window with its bar, percent and reset"
       reading: { ...reading(0.5), windows: [{ label: "Gemini", used: 0.5, resets_at: null }] },
     }),
   );
-  assert.match(unknownReset, /<dd><\/dd><\/div>/);
+  assert.equal(unknownReset.match(/<dd/g).length, 2);
 });

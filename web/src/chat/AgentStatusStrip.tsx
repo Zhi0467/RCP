@@ -229,12 +229,14 @@ export function ProviderLimitsSection({ reading }: { reading: ProviderLimitReadi
       <dl className="agent-status-limits">
         {reading.windows.map((window) => (
           <div key={window.label} data-near-limit={window.used > NEAR_LIMIT || undefined}>
-            <dt title={window.label}>{window.label}</dt>
+            <dt>{window.label}</dt>
             <dd className="agent-status-limit-bar">
               <i style={{ width: `${window.used * 100}%` }} />
             </dd>
-            <dd>{Math.round(window.used * 100)}% used</dd>
-            <dd>{window.resets_at ? `resets ${formatLimitReset(window.resets_at)}` : ""}</dd>
+            <dd>
+              {Math.round(window.used * 100)}%
+              {window.resets_at ? ` · resets ${formatLimitReset(window.resets_at)}` : " used"}
+            </dd>
           </div>
         ))}
       </dl>

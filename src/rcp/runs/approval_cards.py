@@ -32,6 +32,7 @@ from rcp.history import HistoryManager, ReplayHalted
 from rcp.history.branches import BranchHistoryManager, BranchReadSnapshot
 from rcp.limits import ASK_MAX_ATTEMPTS, ASK_QUESTION_MAX_LENGTH, COMMAND_CLIENT_WAIT_SECONDS
 from rcp.runs.experiment_admission import experiment_node
+from rcp.runs.proposal_refresh import proposal_auto_refresh_key, proposal_refresh_key
 from rcp.runs.shared import turn_first_attempt
 from rcp.runs.work_episode_controls import sha256_uuid4
 from rcp.service import ProjectService
@@ -66,6 +67,7 @@ class ProposalCardView(BaseModel):
     proposal: dict[str, Any]
     stale: bool
     refreshable: bool
+    refreshing_chat_id: str | None = None
     changes: list[ProposalActionLine]
 
 
@@ -327,6 +329,7 @@ def _cards(
         seen = attention[key]
         proposal_id = item.proposal.id
         turn = turn_first_attempt(store, item.task) if item.task is not None else None
+        stale = proposal_id in seen.stale_proposal_ids
         cards.append(
             ProposalCardView(
                 project_id=project.project_id,
@@ -338,12 +341,39 @@ def _cards(
                 turn_id=turn.operation_id if turn is not None else "",
                 turn_created_at=turn.created_at if turn is not None else "",
                 proposal=item.proposal.model_dump(mode="json"),
-                stale=proposal_id in seen.stale_proposal_ids,
+                stale=stale,
                 refreshable=proposal_id in seen.refreshable_proposal_ids,
+                refreshing_chat_id=_refreshing_chat(store, project.project_id, item)
+                if stale
+                else None,
                 changes=seen.proposal_actions.get(proposal_id, []),
             )
         )
     return cards
+
+
+def _refreshing_chat(store: AppStore, project_id: str, item: RaisedProposal) -> str | None:
+    """The chat whose refresh turn for this Proposal is queued or running: the card's own
+    Refresh chat, or the automatic turn queued in the chat that raised it."""
+    graph_target = item.target.graph_target
+    receipt = store.client_request(
+        project_id, str(proposal_refresh_key(item.proposal.id, graph_target.branch_id))
+    )
+    task = store.agent_task(receipt.operation_id) if receipt and receipt.operation_id else None
+    if task is not None and task.active:
+        chat_id = task.request.get("chat_id")
+        return chat_id if isinstance(chat_id, str) else None
+    if item.chat_id is None:
+        return None
+    row = store.agent_thread_queue_for_key(
+        item.chat_id, proposal_auto_refresh_key(item.proposal, graph_target)
+    )
+    if row is None:
+        return None
+    if row.operation_id is None:
+        return item.chat_id
+    turn = store.agent_task(row.operation_id)
+    return item.chat_id if turn is not None and turn.active else None
 
 
 def approval_card_member(store: AppStore, task: AgentTaskRecord) -> AuthorizedHuman | None:

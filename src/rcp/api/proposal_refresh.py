@@ -31,14 +31,17 @@ from rcp.api.tasks import (
     CatalogDependency,
     IdentityDependency,
     StoreDependency,
-    start_agent_task,
+    start_ordinary_task,
 )
-from rcp.core.models import GraphState
+from rcp.attachments import ChatAttachmentStore
+from rcp.background import BackgroundAgentTasks
+from rcp.core.models import AuthorizedHuman, GraphState
 from rcp.core.transition_models import GraphTargetRef
 from rcp.core.validation.outcome_edges import edge_is_stale
 from rcp.core.validation.proposals import proposal_refresh_refusal, proposal_subject_node
 from rcp.keyed_locks import KeyedLocks
 from rcp.machine_cards import LoginKey
+from rcp.projects import ProjectCatalog
 from rcp.runs.proposal_refresh import (
     EDGE_REFRESH_SKILL_IDS,
     edge_refresh_key,
@@ -48,7 +51,8 @@ from rcp.runs.proposal_refresh import (
     proposal_refresh_skill_ids,
 )
 from rcp.service import ProjectService
-from rcp.storage.models import MACHINE_LOGIN_ID
+from rcp.storage import AppStore
+from rcp.storage.models import MACHINE_LOGIN_ID, AgentTaskRecord
 
 router = APIRouter(dependencies=[Depends(require_project_membership)])
 
@@ -97,23 +101,11 @@ def refresh_proposal(
     """Return the Proposal's refresh chat on main or `branch_id`, starting it only when the
     card offers Refresh."""
 
-    def chat(state: GraphState) -> LightChat:
-        proposal = state.proposals.get(proposal_id)
-        refusal = proposal_refresh_refusal(state, proposal)
-        if refusal is not None:
-            raise _refused(refusal, branch_id)
-        assert proposal is not None
-        return (
-            proposal_subject_node(state, proposal),
-            proposal_refresh_message(state, proposal),
-            proposal_refresh_skill_ids(proposal),
-        )
-
     return _light_refresh(
         project_id,
         request,
         proposal_refresh_key(proposal_id, branch_id),
-        chat,
+        lambda state: proposal_refresh_chat(state, proposal_id, branch_id),
         branch_id=branch_id,
         store=store,
         catalog=catalog,
@@ -228,14 +220,44 @@ def _light_refresh(
     attachment_store: AttachmentStoreDependency,
     background_tasks: BackgroundTasksDependency,
 ) -> dict[str, str]:
-    identity_access.require_patch_capable_identity(request)
-    project_id = catalog.resolve_project_id(project_id)
+    authorized_by = identity_access.require_patch_capable_identity(request)
+    record = admit_light_refresh(
+        catalog.resolve_project_id(project_id),
+        key,
+        chat,
+        authorized_by=authorized_by,
+        branch_id=branch_id,
+        store=store,
+        catalog=catalog,
+        attachment_store=attachment_store,
+        background_tasks=background_tasks,
+    )
+    return {"operation_id": record.operation_id, "chat_id": str(record.request["chat_id"])}
+
+
+def admit_light_refresh(
+    project_id: str,
+    key: uuid.UUID,
+    chat: Callable[[GraphState], LightChat],
+    *,
+    authorized_by: AuthorizedHuman,
+    branch_id: str | None,
+    store: AppStore,
+    catalog: ProjectCatalog,
+    attachment_store: ChatAttachmentStore,
+    background_tasks: BackgroundAgentTasks,
+) -> AgentTaskRecord:
+    """The key's refresh chat turn, started as `authorized_by` unless one already exists."""
     service = get_graph_service(catalog, project_id, branch_id, initialize=False, write=True)
-    with _LOCKS(f"{store.path.resolve()}:{project_id}:{key}"):
-        existing = store.client_request(project_id, str(key))
+    with (
+        _LOCKS(f"{store.path.resolve()}:{project_id}:{key}"),
+        store.client_request_admission(
+            project_id, authorized_by.user_id, str(key), "tasks/node_chat"
+        ) as existing,
+    ):
         if existing is not None:
             # A retry after the agent moved the subject on returns that chat.
-            operation_id = existing.operation_id or ""
+            record = store.agent_task(existing.operation_id or "")
         else:
             node_id, message, skills = chat(service.history.state())
             enabled = set(service.manifest.agent.skill_defaults.skill_ids)
@@ -249,24 +271,37 @@ def _light_refresh(
             effort = _lowest_effort(service)
             if effort is not None:
                 body["reasoning"] = effort
-            response = start_agent_task(
+            record = start_ordinary_task(
                 project_id,
                 "node_chat",
                 body,
-                request,
                 catalog=catalog,
                 store=store,
-                identity_access=identity_access,
                 attachment_store=attachment_store,
                 background_tasks=background_tasks,
-                idempotency_key=key,
+                authorized_by=authorized_by,
                 branch_id=branch_id,
             )
-            operation_id = str(response["operation_id"])
-    record = store.agent_task(operation_id)
     if record is None:
-        raise RuntimeError(f"Refresh task {operation_id} is missing.")
-    return {"operation_id": operation_id, "chat_id": str(record.request["chat_id"])}
+        raise RuntimeError(f"Refresh task for {key} is missing.")
+    return record
+
+
+def proposal_refresh_chat(
+    state: GraphState, proposal_id: str, branch_id: str | None = None
+) -> LightChat:
+    """The refresh chat's node, message and skills, or a refusal when the card offers no
+    Refresh."""
+    proposal = state.proposals.get(proposal_id)
+    refusal = proposal_refresh_refusal(state, proposal)
+    if refusal is not None:
+        raise _refused(refusal, branch_id)
+    assert proposal is not None
+    return (
+        proposal_subject_node(state, proposal),
+        proposal_refresh_message(state, proposal),
+        proposal_refresh_skill_ids(proposal),
+    )
 
 
 def _lowest_effort(service: ProjectService) -> str | None:

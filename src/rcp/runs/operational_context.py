@@ -116,6 +116,9 @@ def stage_operational_context_pointer(
     )
 
 
+_CHILD_TURN_STATE = {"pause": "running", "resume": "paused", "retry": "failed"}
+
+
 def chat_child_episode_status(execution: AgentTaskExecution | None) -> list[dict[str, object]]:
     if execution is None:
         return []
@@ -136,7 +139,7 @@ def chat_child_episode_status(execution: AgentTaskExecution | None) -> list[dict
         child.update(
             health=runs.health,
             recommendation=runs.recommendation,
-            task_control=runs.task_control,
+            turn=_CHILD_TURN_STATE.get(runs.task_control or ""),
         )
     return children
 
@@ -178,6 +181,14 @@ def stage_episode_mail_pointer(
         lineage.append(link.parent_operation_id)
         link = execution.store.agent_task(link.parent_operation_id)
     records = execution.store.claim_episode_mail(recipient_kind, recipient_id, lineage)
+    runner = (
+        execution.store.live_experiment_episode_for_chat(task.project_id, recipient_id)
+        if not records and recipient_kind == "chat"
+        else None
+    )
+    if runner is not None:
+        recipient_kind, recipient_id = "episode", runner.episode_id
+        records = execution.store.claim_episode_mail(recipient_kind, recipient_id, lineage)
     if not records:
         return ""
     if remote_stage is None:

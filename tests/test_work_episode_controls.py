@@ -365,7 +365,7 @@ def test_a_work_chat_retries_the_failed_turn_runs_offers(
     root_id = store.episode(episode_id).root_operation_id  # type: ignore[union-attr]
     wait_for_task(store, root_id, expect="failed")
     [unsettled] = chat_child_episode_status(member.executions["kickoff-turn"])
-    assert unsettled["task_control"] is None
+    assert unsettled["turn"] is None
     early = act("retry", {"action": "retry", "episode_id": episode_id})
     assert early.status == "invalid"
     settlement_held.set()
@@ -386,7 +386,7 @@ def test_a_work_chat_retries_the_failed_turn_runs_offers(
         detail="the repeated failure did not stop the automatic retries",
     )
     [child] = chat_child_episode_status(member.executions["kickoff-turn"])
-    assert (child["status"], child["task_control"]) == ("running", "retry")
+    assert (child["status"], child["turn"]) == ("running", "failed")
 
     paused = act("pause", {"action": "pause", "episode_id": episode_id})
     assert (paused.status, paused.result["code"]) == ("invalid", "episode_not_pausable")

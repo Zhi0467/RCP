@@ -1479,7 +1479,9 @@ Inbox judges that branch's Proposals inline in place of the card list, because a
 Proposal is not a node. Its proposed action links each existing node the Proposal
 changes, both ends of a relation included. A stale Proposal card has a red edge and
 drops Approve. In the card list, a refreshable one, on main or a branch, shows one
-icon-only Refresh, which then opens the refresh chat on the card's target; a failed
+icon-only Refresh. Like an Evidence flag's Address, it keeps the member in place:
+while that card's refresh turn is queued or running, the card reads Refreshing and
+offers Open chat in place of Refresh. A failed
 Refresh turns the icon red and stays the retry. A form ordinary Work cannot file
 or one whose nodes are all gone is not refreshable and offers Reject alone. Inline
 on a branch target, every stale Proposal offers Reject alone, including one only a
@@ -2846,6 +2848,10 @@ for undelivered human mail, where `refusal_reason` is `resume_to_deliver`,
 `add_turns_to_deliver`, or null. That chat's transcript adds each delivered mail
 as a `source: "mail"` user line with `sender_name`, before the turn that claimed
 it ([Experiment mail](conversations-episodes-and-watchers.md)).
+`POST /api/agent-threads/{thread_id}/mail/send` delivers the live Experiment's
+waiting mail now and returns `read_at`: `steered` into a turn that takes live
+input, `now` for a wake, or `next_turn` when the turn cannot take it. The strip
+offers it once, as Send now on the first unrefused mail row.
 
 Chat transcripts and the Space transcript stamp each message's `shown_at`
 (`stamp_shown_at` in `api/chats.py`). A member message shows its turn's first
