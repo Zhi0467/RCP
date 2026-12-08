@@ -14,12 +14,13 @@ import {
   chatScrollRestore,
   parseSavedChatScrolls,
   savedChatScroll,
+  type ChatScrollObservation,
   type ChatTopLine,
   type SavedChatScroll,
 } from "../chat/chatLayout";
 import { flashRect, toRect } from "../comments/react/domText";
 import { hashWithoutTurn, turnFromHash } from "../core/graphTarget";
-import { CHAT_SCROLL_BOTTOM_TOLERANCE_PX } from "../core/uiConstants";
+import { CHAT_SCROLL_BOTTOM_TOLERANCE_PX, READER_SCROLL_GRACE_MS } from "../core/uiConstants";
 const CHAT_SCROLL_STORAGE_KEY = "rcp:chat-scroll";
 const CHAT_SCROLL_STORE_DELAY_MS = 250;
 const TURN_FLASH_DELAY_MS = 350;
@@ -121,6 +122,51 @@ function topLine(root: HTMLElement): ChatTopLine | null {
   return { lineId: line.dataset.lineId, offset: line.getBoundingClientRect().top - edge };
 }
 
+let readerInputAt = Number.NEGATIVE_INFINITY;
+let readerHolding = false;
+let readerInputWatched = false;
+
+function watchReaderInput() {
+  if (readerInputWatched) return;
+  readerInputWatched = true;
+  const options = { capture: true, passive: true };
+  const mark = () => {
+    readerInputAt = performance.now();
+  };
+  for (const type of ["wheel", "touchmove", "keydown"])
+    document.addEventListener(type, mark, options);
+  document.addEventListener(
+    "pointerdown",
+    () => {
+      readerHolding = true;
+      mark();
+    },
+    options,
+  );
+  for (const type of ["pointerup", "pointercancel"])
+    document.addEventListener(
+      type,
+      () => {
+        readerHolding = false;
+        mark();
+      },
+      options,
+    );
+}
+
+/**
+ * Whether the reader has acted since `openedAt`. A view's own content shrinking
+ * lowers its scroll top too, and only the reader's move stops it following the bottom.
+ */
+function readerActedSince(openedAt: number): boolean {
+  if (readerInputAt <= openedAt) return false;
+  return readerHolding || performance.now() - readerInputAt < READER_SCROLL_GRACE_MS;
+}
+
+function rememberFollowing(scrollKey: string, top: number) {
+  setChatScroll(scrollKey, { atBottom: true, lineId: null, offset: 0, top });
+}
+
 function rememberChatScroll(scrollKey: string, element: HTMLElement) {
   if (element.clientHeight === 0) return;
   setChatScroll(
@@ -158,7 +204,10 @@ export function useAgentWindowScroll(
   questions: unknown,
   cards: unknown,
 ) {
-  const [opening] = useState(() => chatScrollRestore(chatScrollPositions.get(scrollKey), false));
+  const [opening] = useState(() => {
+    watchReaderInput();
+    return chatScrollRestore(chatScrollPositions.get(scrollKey), false);
+  });
   // A saved place is applied as the transcript renders, until its line is placed
   // or the reader scrolls.
   const restoreRef = useRef(opening.place);
@@ -166,6 +215,9 @@ export function useAgentWindowScroll(
   // The last scroll position this view observed; a smaller one means the reader
   // moved up, and only the reader's own return to the bottom re-sticks.
   const lastScrollTopRef = useRef(0);
+  const openedAtRef = useRef(performance.now());
+  const readerMoved = (observation: ChatScrollObservation) =>
+    readerActedSince(openedAtRef.current) && chatReaderMovedUp(observation);
   const lastChatIdRef = useRef(scrollKey);
   const readingAnchorRef = useRef<ReadingAnchor | null>(null);
   const [farFromBottom, setFarFromBottom] = useState(false);
@@ -180,6 +232,7 @@ export function useAgentWindowScroll(
   }, [requestedTurn]);
   useEffect(() => () => window.clearTimeout(flashTimerRef.current), []);
   const reopen = () => {
+    openedAtRef.current = performance.now();
     const next = chatScrollRestore(
       chatScrollPositions.get(lastChatIdRef.current),
       Boolean(pendingTurnRef.current),
@@ -220,7 +273,7 @@ export function useAgentWindowScroll(
     }
     // A refresh can render between the reader's scroll and its scroll event; their
     // position wins over a follow decided before they moved.
-    if (chatReaderMovedUp(chatScrollObservation(element, lastScrollTopRef.current)))
+    if (readerMoved(chatScrollObservation(element, lastScrollTopRef.current)))
       shouldStickToBottomRef.current = false;
     const anchor = readingAnchorRef.current;
     if (shouldStickToBottomRef.current) {
@@ -251,8 +304,10 @@ export function useAgentWindowScroll(
   useLayoutEffect(() => {
     const element = chatLinesRef.current;
     return () => {
-      if (element && restoreRef.current === null)
-        rememberChatScroll(lastChatIdRef.current, element);
+      if (!element || restoreRef.current !== null) return;
+      if (shouldStickToBottomRef.current)
+        rememberFollowing(lastChatIdRef.current, element.scrollTop);
+      else rememberChatScroll(lastChatIdRef.current, element);
     };
   }, [chatLinesRef]);
   useEffect(() => {
@@ -298,7 +353,7 @@ export function useAgentWindowScroll(
     if (element.scrollTop === lastScrollTopRef.current) return;
     restoreRef.current = null;
     const observation = chatScrollObservation(element, lastScrollTopRef.current);
-    if (chatReaderMovedUp(observation)) shouldStickToBottomRef.current = false;
+    if (readerMoved(observation)) shouldStickToBottomRef.current = false;
     else if (chatFollowsBottom(observation, CHAT_SCROLL_BOTTOM_TOLERANCE_PX))
       shouldStickToBottomRef.current = true;
     lastScrollTopRef.current = element.scrollTop;
@@ -319,12 +374,7 @@ export function useAgentWindowScroll(
   const follow = () => {
     shouldStickToBottomRef.current = true;
     restoreRef.current = null;
-    setChatScroll(scrollKey, {
-      atBottom: true,
-      lineId: null,
-      offset: 0,
-      top: chatLinesRef.current?.scrollTop ?? 0,
-    });
+    rememberFollowing(scrollKey, chatLinesRef.current?.scrollTop ?? 0);
   };
 
   const jumpToLatest = () => {

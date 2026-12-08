@@ -44,6 +44,9 @@ test("a reader keeps their line through refreshes, the pane, and growth above it
     await togglePane();
     assert.ok((await gap()) < 2);
 
+    await page.mouse.move(500, 400);
+    await page.mouse.wheel(0, -120);
+    await page.waitForTimeout(300);
     await lines
       .getByText("Question 15", { exact: true })
       .evaluate((element) => element.scrollIntoView({ block: "start" }));
@@ -150,11 +153,12 @@ test("a reader who leaves a chat comes back to the same line", async () => {
     const lines = page.getByRole("region", { name: "Moss" }).locator(".agent-chat-view-lines");
     await lines.getByText("Question 39", { exact: true }).waitFor();
     await page.waitForTimeout(800);
+    await page.mouse.move(500, 400);
+    await page.mouse.wheel(0, -120);
+    await page.waitForTimeout(300);
     await lines
       .getByText("Question 17", { exact: true })
       .evaluate((element) => element.scrollIntoView({ block: "start" }));
-    await page.mouse.move(500, 400);
-    await page.mouse.wheel(0, -120);
     await page.waitForTimeout(400);
     const offset = () =>
       lines.evaluate((root) => {
@@ -179,5 +183,39 @@ test("a reader who leaves a chat comes back to the same line", async () => {
         `round ${round}: Question 17 was at ${left}, came back at ${back}`,
       );
     }
+  });
+});
+
+test("a view following the bottom keeps following when content above shrinks", async () => {
+  await withFixture(async (browser, base) => {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 844 } });
+    await mockApi(page, []);
+    const answer = (index) =>
+      `Result ${index}: the validation loss fell steadily across every seed, the sparse attention kernel kept its memory budget, and the long run finished without a restart. `.repeat(
+        4,
+      );
+    const history = Array.from({ length: 30 }, (_, index) => [
+      message(`h${index}u`, "user", `Question ${index}`, `op-h${index}`),
+      message(`h${index}a`, "assistant", answer(index), `op-h${index}`),
+    ]).flat();
+    await page.route("**/api/agent-threads/moss/transcript", (route) =>
+      route.fulfill({ json: transcript("moss", history) }),
+    );
+    await page.goto(`${base}#/agent/moss`);
+    const lines = page.getByRole("region", { name: "Moss" }).locator(".agent-chat-view-lines");
+    await lines.getByText("Question 29", { exact: true }).waitFor();
+    await page.waitForTimeout(800);
+    await lines.evaluate(async (root) => {
+      const rows = root.querySelectorAll(".agent-chat-view-line");
+      rows[1].style.display = "none";
+      void root.scrollTop;
+      await new Promise((resolve) => setTimeout(resolve));
+      rows[rows.length - 1].style.paddingBottom = "600px";
+    });
+    await page.waitForTimeout(500);
+    const gap = await lines.evaluate(
+      (root) => root.scrollHeight - root.scrollTop - root.clientHeight,
+    );
+    assert.ok(gap < 2, `left ${gap}px above the bottom`);
   });
 });

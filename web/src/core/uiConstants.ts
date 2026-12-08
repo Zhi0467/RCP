@@ -3,6 +3,8 @@ export const NOTICE_TIMEOUT_MS = 3000;
 export const INVITATION_REFRESH_MS = 60_000;
 export const CHAT_USER_MESSAGE_COLLAPSE_THRESHOLD = 320;
 export const CHAT_SCROLL_BOTTOM_TOLERANCE_PX = 48;
+/** How long after the reader's last input a lower chat scroll top counts as their move. */
+export const READER_SCROLL_GRACE_MS = 1000;
 export const CHAT_ARROW_SCROLL_STEP_PX = 40;
 /** A newly shown transcript parses this many answers at each end of the reader's place first. */
 export const CHAT_EAGER_ANSWERS = 3;

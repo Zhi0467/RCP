@@ -450,7 +450,9 @@ More → Agents follows the same entry rule. Wider layouts retain
 resizable-list preferences independently of viewport changes. Only code, tables,
 and display math scroll sideways. Paths and URLs wrap.
 Code Copy is icon-only and copies the exact text. It has 44px phone targets.
-New chats open at the bottom and follow new content.
+New chats open at the bottom and follow new content. Only the reader's own move
+(wheel, touch, keys, or a click that scrolls it) stops a chat following; content
+above that shrinks does not. A chat that closes while following reopens at its bottom.
 This browser keeps each chat's place across reloads, for the last 200 chats.
 The place is its bottom, decided by distance from the bottom alone, or else the
 transcript line at the top of the view and its offset. A chat left at its bottom
