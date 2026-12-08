@@ -2406,12 +2406,13 @@ test("an out-of-date Proposal keeps its title with Decline and Refresh, and a fa
     for (const refreshable of [true, false]) {
       const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
       await mockApi(page, []);
-      await serveCards(page, {
+      const served = {
         proposals: [
           proposalCard("proposal/a", "H2 standing → supported", { stale: true, refreshable }),
         ],
         asked: [],
-      });
+      };
+      await serveCards(page, served);
       await page.route("**/api/projects/p1/chats/moss/questions", (route) =>
         route.fulfill({ json: [] }),
       );
@@ -2424,6 +2425,22 @@ test("an out-of-date Proposal keeps its title with Decline and Refresh, and a fa
       assert.equal(await stale.getByRole("button", { name: "Decline" }).count(), 1);
       assert.equal(await stale.locator(".proposal-refresh").count(), refreshable ? 1 : 0);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+      if (refreshable) {
+        await page.route("**/api/projects/p1/proposals/**", (route) => {
+          served.proposals = served.proposals.map((view) => ({
+            ...view,
+            refreshing_chat_id: "refresh-chat",
+          }));
+          return route.fulfill({ json: { chat_id: "refresh-chat", operation_id: "op-refresh" } });
+        });
+        const before = page.url();
+        await stale.locator(".proposal-refresh").click();
+        const open = stale.getByRole("link", { name: "Open chat" });
+        await open.waitFor();
+        assert.equal(page.url(), before);
+        assert.match(await open.getAttribute("href"), /refresh-chat/);
+        await shoot(page, "proposal-refreshing-390");
+      }
       await page.close();
     }
 

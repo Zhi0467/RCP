@@ -233,8 +233,10 @@ export function ProviderLimitsSection({ reading }: { reading: ProviderLimitReadi
             <dd className="agent-status-limit-bar">
               <i style={{ width: `${window.used * 100}%` }} />
             </dd>
-            <dd>{Math.round(window.used * 100)}% used</dd>
-            <dd>{window.resets_at ? `resets ${formatLimitReset(window.resets_at)}` : ""}</dd>
+            <dd>
+              {Math.round(window.used * 100)}%
+              {window.resets_at ? ` · resets ${formatLimitReset(window.resets_at)}` : " used"}
+            </dd>
           </div>
         ))}
       </dl>

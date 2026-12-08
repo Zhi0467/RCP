@@ -2644,8 +2644,8 @@ class AutoResearchStoreMixin(StoreMixinBase):
                 )
             ]
 
-    def experiments_with_pending_mail(self) -> list[str]:
-        """Experiment episodes holding undelivered mail, the longest-waiting first."""
+    def episodes_with_pending_mail(self) -> list[str]:
+        """Open episodes holding undelivered mail, the longest-waiting first."""
         with self.connection() as connection:
             return [
                 row[0]
@@ -2653,7 +2653,7 @@ class AutoResearchStoreMixin(StoreMixinBase):
                     "SELECT mail.episode_id FROM auto_research_messages AS mail "
                     "JOIN episodes AS episode ON episode.episode_id=mail.episode_id "
                     "WHERE mail.recipient_kind='episode' AND mail.delivered_at IS NULL "
-                    "AND episode.mode='experiment_loop' AND episode.ended_at IS NULL "
+                    "AND episode.ended_at IS NULL "
                     "GROUP BY mail.episode_id ORDER BY MIN(mail.created_at),mail.episode_id"
                 )
             ]

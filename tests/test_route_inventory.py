@@ -113,6 +113,7 @@ _FROZEN_ROUTE_INVENTORY: tuple[RouteEntry, ...] = (
     (("GET",), "/api/agent-threads/{thread_id}/tasks/{operation_id}"),
     (("POST",), "/api/agent-threads/{thread_id}/queue"),
     (("GET",), "/api/agent-threads/{thread_id}/queue"),
+    (("POST",), "/api/agent-threads/{thread_id}/mail/send"),
     (("DELETE",), "/api/agent-threads/{thread_id}/queue/{queue_id}"),
     (("POST",), "/api/agent-threads/{thread_id}/tasks/{operation_id}/pause"),
     (("POST",), "/api/agent-threads/{thread_id}/tasks/{operation_id}/resume"),
@@ -525,8 +526,8 @@ def test_frozen_route_inventory(route_app: FastAPI) -> None:
     entries = tuple(_route_entry(route) for route in routes)
 
     assert len(entries) == len(_FROZEN_ROUTE_INVENTORY)
-    assert len(_FROZEN_ROUTE_INVENTORY) == 364
+    assert len(_FROZEN_ROUTE_INVENTORY) == 365
     assert frozenset(entries) == frozenset(_FROZEN_ROUTE_INVENTORY)
 
-    assert sum(isinstance(route, APIRoute) for route in routes) == 360
+    assert sum(isinstance(route, APIRoute) for route in routes) == 361
     assert len(routes) - sum(isinstance(route, APIRoute) for route in routes) == 4

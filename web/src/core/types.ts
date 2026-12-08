@@ -4559,6 +4559,8 @@ export interface ProposalCardView {
   proposal: Proposal;
   stale: boolean;
   refreshable: boolean;
+  /** The chat whose refresh turn for this Proposal is queued or running. */
+  refreshing_chat_id: string | null;
   changes: ProposalActionLine[];
 }
 

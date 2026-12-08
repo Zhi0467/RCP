@@ -1303,10 +1303,29 @@ def create_app(
 
     def refresh_stale_proposals(project_id: str) -> None:
         """Queue automatic Proposal refreshes off the publishing or settling thread."""
+        from rcp.api.proposal_refresh import admit_light_refresh, proposal_refresh_chat
+        from rcp.runs.approval_cards import RaisedProposal
         from rcp.runs.proposal_auto_refresh import queue_stale_proposal_refreshes
+        from rcp.runs.proposal_refresh import proposal_refresh_key
+
+        def start_refresh_chat(item: RaisedProposal) -> None:
+            assert item.task is not None and item.task.authorized_by is not None
+            proposal_id = item.proposal.id
+            branch_id = item.target.graph_target.branch_id
+            admit_light_refresh(
+                project_id,
+                proposal_refresh_key(proposal_id, branch_id),
+                lambda state: proposal_refresh_chat(state, proposal_id, branch_id),
+                authorized_by=item.task.authorized_by,
+                branch_id=branch_id,
+                store=store,
+                catalog=catalog,
+                attachment_store=attachment_store,
+                background_tasks=background_tasks,
+            )
 
         def sweep() -> None:
-            if queue_stale_proposal_refreshes(store, catalog, project_id):
+            if queue_stale_proposal_refreshes(store, catalog, project_id, start_refresh_chat):
                 reconcile_thread_handoffs()
 
         background_tasks.schedule_deferred_pass(f"proposal_auto_refresh:{project_id}", 0, sweep)

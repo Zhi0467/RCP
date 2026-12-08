@@ -129,7 +129,7 @@ def reconcile_pending_chat_mail(background: BackgroundAgentTasks) -> dict[str, s
                 continue
             seen.add((project_id, chat_id))
             statuses[chat_id] = reconcile_chat_mail_recipient(background, project_id, chat_id)
-    for episode_id in background.store.experiments_with_pending_mail():
+    for episode_id in background.store.episodes_with_pending_mail():
         statuses[episode_id] = _wake_experiment(background, episode_id)
     return statuses
 
@@ -153,9 +153,7 @@ def reconcile_settled_chat_mail(background: BackgroundAgentTasks, operation_id: 
     if task is None:
         return
     if task.episode_id is not None:
-        episode = background.store.episode(task.episode_id)
-        if episode is not None and episode.mode == "experiment_loop":
-            _wake_experiment(background, episode.episode_id)
+        _wake_experiment(background, task.episode_id)
         return
     background.store.release_failed_wake_mail(operation_id)
     chat_id = task.request.get("chat_id")

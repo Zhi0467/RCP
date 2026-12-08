@@ -1479,7 +1479,9 @@ Inbox judges that branch's Proposals inline in place of the card list, because a
 Proposal is not a node. Its proposed action links each existing node the Proposal
 changes, both ends of a relation included. A stale Proposal card has a red edge and
 drops Approve. In the card list, a refreshable one, on main or a branch, shows one
-icon-only Refresh, which then opens the refresh chat on the card's target; a failed
+icon-only Refresh. Like an Evidence flag's Address, it keeps the member in place:
+while that card's refresh turn is queued or running, the card reads Refreshing and
+offers Open chat in place of Refresh. A failed
 Refresh turns the icon red and stays the retry. A form ordinary Work cannot file
 or one whose nodes are all gone is not refreshable and offers Reject alone. Inline
 on a branch target, every stale Proposal offers Reject alone, including one only a

@@ -12,16 +12,21 @@ A chat holds at most one unstarted automatic turn, so a later stale Proposal the
 waits for the sweep after that turn, and takes at most
 `PROPOSAL_AUTO_REFRESH_MAX_PER_DAY` in a rolling day; past that the card's manual
 Refresh stays. The same sweep drops the park marks of Proposals no target draws.
+
+A stale Proposal no member chat raised, such as an Experiment's, gets the card's own
+Refresh chat instead, as the member whose task raised it, one per sweep. Its receipt
+under the manual Refresh key records it, so the card's Refresh then opens that chat.
 """
 
 from __future__ import annotations
 
 import hashlib
+import logging
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from rcp.core.attention import project_graph_attention
-from rcp.core.models import Proposal
 from rcp.core.transition_models import GraphTargetRef
 from rcp.history import ReplayHalted
 from rcp.limits import AGENT_THREAD_QUEUE_MAX_CHARS, PROPOSAL_AUTO_REFRESH_MAX_PER_DAY
@@ -35,7 +40,13 @@ from rcp.runs.approval_cards import (
     main_card_target,
     raised_proposals,
 )
-from rcp.runs.proposal_refresh import proposal_refresh_message, proposal_refresh_skill_ids
+from rcp.runs.proposal_refresh import (
+    PROPOSAL_AUTO_REFRESH_KEY_PREFIX,
+    proposal_auto_refresh_key,
+    proposal_refresh_key,
+    proposal_refresh_message,
+    proposal_refresh_skill_ids,
+)
 from rcp.storage import AppStore
 from rcp.storage.agent_threads import (
     AgentThreadQueueFull,
@@ -44,14 +55,7 @@ from rcp.storage.agent_threads import (
 )
 from rcp.transport.state import StateUnavailable
 
-_KEY_PREFIX = "rcp:proposal-auto-refresh:"
-
-
-def proposal_auto_refresh_key(proposal: Proposal, target: GraphTargetRef) -> str:
-    """One automatic turn per filing on one target: a re-filed Proposal has a new id or
-    `raised_rev`. Main's key is unchanged from before branches; a branch's appends it."""
-    branch = "" if target.branch_id is None else f"@{target.branch_id}"
-    return f"{_KEY_PREFIX}{proposal.id}:{proposal.raised_rev}{branch}"
+logger = logging.getLogger(__name__)
 
 
 def _chat_budget_spent(rows: list[AgentThreadQueueRecord], now: str) -> bool:
@@ -69,9 +73,11 @@ def proposal_auto_refresh_due(
     """Whether a queued message may start now: any message but an automatic refresh may;
     a refresh only while its Proposal is still drawn, pending, unparked and refreshable on
     its target under the filing its key names. None while that target cannot be read."""
-    if not row.idempotency_key.startswith(_KEY_PREFIX):
+    if not row.idempotency_key.startswith(PROPOSAL_AUTO_REFRESH_KEY_PREFIX):
         return True
-    proposal_id, _, tail = row.idempotency_key.removeprefix(_KEY_PREFIX).rpartition(":")
+    proposal_id, _, tail = row.idempotency_key.removeprefix(
+        PROPOSAL_AUTO_REFRESH_KEY_PREFIX
+    ).rpartition(":")
     raised_rev, _, branch_id = tail.partition("@")
     agent = store.agent(row.thread_id)
     if agent is None or agent.project_id is None:
@@ -99,7 +105,10 @@ def proposal_auto_refresh_due(
 
 
 def queue_stale_proposal_refreshes(
-    store: AppStore, catalog: ProjectCatalog, project_id: str
+    store: AppStore,
+    catalog: ProjectCatalog,
+    project_id: str,
+    start_refresh_chat: Callable[[RaisedProposal], None] | None = None,
 ) -> list[str]:
     """Queue the refresh message for each drawn, refreshable, unparked Proposal a member
     chat raised on any target, as the member whose turn raised it, and return the chats
@@ -144,24 +153,29 @@ def queue_stale_proposal_refreshes(
         )
     enabled = set(service.manifest.agent.skill_defaults.skill_ids)
     queued = []
+    unchatted = []
     for item in raised:
         chat_id, task = item.chat_id, item.task
         graph_target = item.target.graph_target
         if (
             item.parked
             or (graph_target.key, item.proposal.id) not in refreshable
-            or chat_id is None
             or task is None
             or task.authorized_by is None
         ):
             continue
         member = task.authorized_by.user_id
         key = proposal_auto_refresh_key(item.proposal, graph_target)
+        if chat_id is None:
+            if key not in handled and store.is_project_member(project_id, member):
+                unchatted.append(item)
+            continue
         if (
             key in handled
             or store.agent_thread_queue_for_key(chat_id, key) is not None
             or _chat_budget_spent(
-                store.agent_thread_queue_with_key_prefix(chat_id, _KEY_PREFIX), store.now()
+                store.agent_thread_queue_with_key_prefix(chat_id, PROPOSAL_AUTO_REFRESH_KEY_PREFIX),
+                store.now(),
             )
             or store.agent(chat_id) is None
             or store.chat_turn_refusal(project_id, chat_id) is not None
@@ -186,7 +200,33 @@ def queue_stale_proposal_refreshes(
         except (AgentThreadQueueFull, ValueError):
             continue
         queued.append(chat_id)
+    if start_refresh_chat is not None:
+        _start_one_refresh_chat(store, project_id, unchatted, start_refresh_chat)
     return queued
+
+
+def _start_one_refresh_chat(
+    store: AppStore,
+    project_id: str,
+    items: list[RaisedProposal],
+    start_refresh_chat: Callable[[RaisedProposal], None],
+) -> None:
+    """Start the Refresh chat of the first raiserless stale Proposal that has none yet.
+
+    One per sweep: the started turn's settlement sweeps again, so a burst of stale
+    Proposals refreshes one at a time.
+    """
+    for item in items:
+        key = proposal_refresh_key(item.proposal.id, item.target.graph_target.branch_id)
+        if store.client_request(project_id, str(key)) is not None:
+            continue
+        try:
+            start_refresh_chat(item)
+        except Exception:
+            logger.warning(
+                "Could not start the refresh chat of Proposal %s", item.proposal.id, exc_info=True
+            )
+        return
 
 
 def _forget_undrawn_parks(
