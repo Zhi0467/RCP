@@ -116,6 +116,9 @@ def stage_operational_context_pointer(
     )
 
 
+_CHILD_TURN_STATE = {"pause": "running", "resume": "paused", "retry": "failed"}
+
+
 def chat_child_episode_status(execution: AgentTaskExecution | None) -> list[dict[str, object]]:
     if execution is None:
         return []
@@ -136,7 +139,7 @@ def chat_child_episode_status(execution: AgentTaskExecution | None) -> list[dict
         child.update(
             health=runs.health,
             recommendation=runs.recommendation,
-            task_control=runs.task_control,
+            turn=_CHILD_TURN_STATE.get(runs.task_control or ""),
         )
     return children
 
