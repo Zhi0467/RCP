@@ -441,3 +441,34 @@ def test_a_recovered_free_wake_stays_free(tmp_path, monkeypatch):
     assert stored.request["charge_turn"] is False
     assert stored.request["control_invocation"] == 2
     assert _used(store, episode_id) == 1
+
+
+def test_mail_left_during_a_turn_wakes_the_episode_when_the_turn_settles(tmp_path, monkeypatch):
+    from rcp.runs.episode_mailbox import reconcile_settled_chat_mail
+
+    store, episode_id = _idle_episode(tmp_path, settled=False)
+    launches: list[str] = []
+    tasks = _tasks(monkeypatch, store, launches)
+    message_id = _mail(store, episode_id)
+    assert wake_experiment_for_mail(tasks, episode_id, cause="mail") == "next_turn"
+    [turn] = store.episode_tasks(episode_id)
+    store.complete_agent_task(turn.operation_id, applied_revision=None, result={})
+
+    reconcile_settled_chat_mail(tasks, turn.operation_id)
+
+    [wake] = launches
+    assert [
+        item.message_id for item in store.claim_episode_mail("episode", episode_id, [wake])
+    ] == [message_id]
+
+
+def test_startup_wakes_an_idle_episode_with_waiting_mail(tmp_path, monkeypatch):
+    from rcp.runs.episode_mailbox import reconcile_pending_chat_mail
+
+    store, episode_id = _idle_episode(tmp_path)
+    launches: list[str] = []
+    tasks = _tasks(monkeypatch, store, launches)
+    _mail(store, episode_id)
+
+    assert reconcile_pending_chat_mail(tasks)[episode_id] == "now"
+    assert len(launches) == 1

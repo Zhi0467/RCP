@@ -129,16 +129,33 @@ def reconcile_pending_chat_mail(background: BackgroundAgentTasks) -> dict[str, s
                 continue
             seen.add((project_id, chat_id))
             statuses[chat_id] = reconcile_chat_mail_recipient(background, project_id, chat_id)
+    for episode_id in background.store.experiments_with_pending_mail():
+        statuses[episode_id] = _wake_experiment(background, episode_id)
     return statuses
 
 
-def reconcile_settled_chat_mail(background: BackgroundAgentTasks, operation_id: str) -> None:
-    """A settled chat turn leaves its chat idle; mail that waited on it may wake it now.
+def _wake_experiment(background: BackgroundAgentTasks, episode_id: str) -> str:
+    from rcp.runs.experiment_loop import wake_experiment_for_mail
 
-    A wake that failed or was interrupted gives its claimed mail back first.
+    try:
+        return wake_experiment_for_mail(background, episode_id, cause="mail")
+    except (KeyError, ValueError, RuntimeError, OSError) as exc:
+        logger.warning("Experiment mailbox %s deferred: %s", episode_id, exc)
+        return _refusal_code(exc)
+
+
+def reconcile_settled_chat_mail(background: BackgroundAgentTasks, operation_id: str) -> None:
+    """A settled turn leaves its chat or Experiment idle; mail that waited on it may wake it now.
+
+    A chat wake that failed or was interrupted gives its claimed mail back first.
     """
     task = background.store.agent_task(operation_id)
-    if task is None or task.episode_id is not None:
+    if task is None:
+        return
+    if task.episode_id is not None:
+        episode = background.store.episode(task.episode_id)
+        if episode is not None and episode.mode == "experiment_loop":
+            _wake_experiment(background, episode.episode_id)
         return
     background.store.release_failed_wake_mail(operation_id)
     chat_id = task.request.get("chat_id")

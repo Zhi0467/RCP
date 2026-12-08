@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
@@ -88,6 +89,8 @@ ExperimentLoopPhase = Literal[
     "resume",
     "retry",
 ]
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -397,7 +400,8 @@ def _start_experiment_wake(
                 AutoResearchExperimentAllowanceReached,
                 EpisodeInvocationCeilingReached,
                 EpisodeNotRunning,
-            ):
+            ) as exc:
+                logger.warning("Experiment %s wake refused: %r", episode.episode_id, exc)
                 return
             if stored is not None and stored.status == "queued":
                 tasks.launch_admitted(stored.operation_id)
@@ -506,6 +510,9 @@ def wake_experiment_for_mail(
         return "next_turn"
     preflight = preflight_episode_wake(runtime, experiment, store=store)
     if preflight.readiness != "ready":
+        logger.warning(
+            "Experiment %s %s wake refused: %s", episode.episode_id, cause, preflight.diagnostic
+        )
         return "next_turn"
     assert preflight.session_id is not None
     assert runtime.invocation_ceiling is not None
