@@ -25,14 +25,9 @@ from rcp.approval_actions import (
 )
 from rcp.control import governing_links
 from rcp.core.attention import project_graph_attention, proposal_action_lines
-from rcp.core.models import AuthorizedHuman, Decision, GraphState, Proposal
-from rcp.core.operations import (
-    ProposalContentChangeOperation,
-    ProposalOperation,
-    ProposalStatusChangeOperation,
-)
+from rcp.core.models import AuthorizedHuman, GraphState, Proposal
 from rcp.core.transition_models import GraphTargetRef, ProposalActionLine
-from rcp.core.validation.approval import is_decision_choice
+from rcp.core.validation.approval import proposal_decision_choice
 from rcp.core.validation.proposals import proposal_is_stale
 from rcp.history import HistoryManager, ReplayHalted
 from rcp.history.branches import BranchHistoryManager, BranchReadSnapshot
@@ -92,36 +87,23 @@ class ProposalCardView(BaseModel):
 
 def _decision_ballot(
     proposal: Proposal, state: GraphState
-) -> tuple[DecisionBallotView, list[ProposalOperation]] | None:
-    """The first Decision choice a Proposal records, and its other operations."""
-
-    for index, operation in enumerate(proposal.ops):
-        if not isinstance(
-            operation, (ProposalContentChangeOperation, ProposalStatusChangeOperation)
-        ):
-            continue
-        for update in operation.nodes:
-            node = state.nodes.get(update.id)
-            if not isinstance(node, Decision) or not is_decision_choice(update.changes):
-                continue
-            chosen = node.model_copy(update=update.changes)
-            others = [other for other in operation.nodes if other is not update]
-            rest = [
-                *proposal.ops[:index],
-                *([operation.model_copy(update={"nodes": others})] if others else []),
-                *proposal.ops[index + 1 :],
-            ]
-            ballot = DecisionBallotView(
-                node_id=node.id,
-                node_title=node.title,
-                question=chosen.question,
-                options=chosen.options,
-                selected_option=chosen.selected_option,
-                rationale=chosen.rationale,
-                consequences=chosen.consequences,
-            )
-            return ballot, rest
-    return None
+) -> tuple[DecisionBallotView, Proposal] | None:
+    found = proposal_decision_choice(proposal, state)
+    if found is None:
+        return None
+    chosen, rest = found
+    return (
+        DecisionBallotView(
+            node_id=chosen.id,
+            node_title=chosen.title,
+            question=chosen.question,
+            options=chosen.options,
+            selected_option=chosen.selected_option,
+            rationale=chosen.rationale,
+            consequences=chosen.consequences,
+        ),
+        rest,
+    )
 
 
 @dataclass(frozen=True)
@@ -385,7 +367,7 @@ def _cards(
         changes = seen.proposal_actions.get(proposal_id, [])
         ballot = _decision_ballot(item.proposal, item.target.state)
         if ballot is not None:
-            rest = item.proposal.model_copy(update={"ops": ballot[1]})
+            rest = ballot[1]
             changes = proposal_action_lines(rest, item.target.state) if rest.ops else []
         stale = proposal_id in seen.stale_proposal_ids
         cards.append(

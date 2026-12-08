@@ -1570,7 +1570,12 @@ export function AgentChatView({
     setSubmitting(true);
     try {
       const started = await startTurn(turn.submission, turn.requestId, Boolean(turn.queue));
-      if (started && typeof started === "object" && "operation_id" in started)
+      if (
+        started &&
+        typeof started === "object" &&
+        "operation_id" in started &&
+        "request" in started
+      )
         setAdmitted({ chatId, task: started });
       // The admitted turn now carries the pick, so the chat follows its history
       // again; a newer pick made while submitting stays.

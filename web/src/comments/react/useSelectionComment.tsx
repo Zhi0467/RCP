@@ -18,7 +18,7 @@ const BUTTON = { width: 96, height: 26 };
 
 /** Offers Comment above a finished selection that `resolve` accepts, as chat does; the
  *  composer opens only when asked, so the platform's Copy stays usable. A selection
- *  still being dragged offers nothing, and a resize moves the offer with it. */
+ *  still being dragged offers nothing, and a resize or scroll moves the offer with it. */
 export function useSelectionComment(
   enabled: boolean,
   resolve: (selection: Selection) => SelectionCommentOffer | null,
@@ -61,6 +61,7 @@ export function useSelectionComment(
     document.addEventListener("keyup", read);
     document.addEventListener("selectionchange", changed);
     window.addEventListener("resize", read);
+    document.addEventListener("scroll", read, true);
     return () => {
       cancelAnimationFrame(frame);
       document.removeEventListener("pointerdown", press, true);
@@ -68,6 +69,7 @@ export function useSelectionComment(
       document.removeEventListener("keyup", read);
       document.removeEventListener("selectionchange", changed);
       window.removeEventListener("resize", read);
+      document.removeEventListener("scroll", read, true);
     };
   }, [enabled]);
   return { offer, setOffer };

@@ -124,22 +124,25 @@ export async function openEpisodeReport(input: {
   const id = store.register(input.projectId, runArtifactsProfile(input.projectId, input.episodeId));
   // A one-shot lookup: its registration ends with the lookup.
   const artifacts = await new Promise<RunArtifactEntry[]>((resolve, reject) => {
-    const read = () => {
-      const view = store.view<RunArtifactEntry[]>(id);
-      if (view.value !== undefined) {
-        unsubscribe();
-        resolve(view.value);
-      } else if (
-        view.error ||
-        resourceStore !== store ||
-        store.requests(input.projectId).length === 0
-      ) {
-        unsubscribe();
-        reject(view.error ?? new Error("Artifact refresh target was closed."));
-      }
+    const closed = () => {
+      if (resourceStore === store && store.requests(input.projectId).length > 0) return;
+      unsubscribe();
+      reject(new Error("Artifact refresh target was closed."));
     };
-    const unsubscribe = store.subscribe(read);
-    read();
+    const unsubscribe = store.subscribe(closed);
+    store.refresh(id).then(
+      () => {
+        unsubscribe();
+        const view = store.view<RunArtifactEntry[]>(id);
+        if (view.value !== undefined) resolve(view.value);
+        else reject(view.error ?? new Error("The episode report is unavailable."));
+      },
+      (error: unknown) => {
+        unsubscribe();
+        reject(error);
+      },
+    );
+    closed();
   }).finally(() => store.release(input.projectId, [id]));
   if (generation !== requestGeneration || resourceStore !== store) return;
   const report = artifacts.find((artifact) => artifact.supplier === "episode_ending");

@@ -31,13 +31,12 @@ from rcp.machine_cards import BACKEND_MACHINE_ID
 from rcp.storage import AppStore
 from rcp.storage.models import AgentTaskRecord
 
-_WORK_KINDS = frozenset({"node_chat", "project_chat", "space_chat"})
-
 
 class PendingNode(BaseModel):
     type: str
     title: str
     action: Literal["create", "change"]
+    chooses: bool = False
 
 
 class PendingChange(BaseModel):
@@ -50,7 +49,7 @@ _summaries: dict[Path, tuple[int, int, list[PendingNode]]] = {}
 
 
 def pending_change(store: AppStore, task: AgentTaskRecord) -> PendingChange | None:
-    if not task.active or task.kind not in _WORK_KINDS or not task.stage_root:
+    if not task.active or not task.stage_root:
         return None
     if (task.stage_machine_id or BACKEND_MACHINE_ID) != BACKEND_MACHINE_ID:
         return None
@@ -63,22 +62,21 @@ def pending_change(store: AppStore, task: AgentTaskRecord) -> PendingChange | No
         return None
     return PendingChange(
         nodes=nodes,
-        decisions=sum(node.type == "decision" for node in nodes),
-        proposals=sum(node.type == "proposal" for node in nodes),
+        decisions=sum(node.chooses for node in nodes),
+        proposals=sum(node.type == "proposal" and not node.chooses for node in nodes),
     )
 
 
 def _patch_paths(store: AppStore, task: AgentTaskRecord) -> list[Path]:
     from rcp.runs.agent_threads import _source_workspace
+    from rcp.runs.chat import CHAT_PATCH_FILE
 
     workspace = _source_workspace(store, task)
-    if task.kind != "space_chat":
-        return [workspace / "patch.json"]
     projects = workspace / "projects"
     if not projects.is_dir() or projects.is_symlink():
-        return []
+        return [workspace / CHAT_PATCH_FILE]
     return sorted(
-        entry / "patch.json"
+        entry / CHAT_PATCH_FILE
         for entry in projects.iterdir()
         if entry.is_dir() and not entry.is_symlink()
     )
@@ -126,9 +124,10 @@ def _operation_nodes(operation: object) -> list[PendingNode]:
     if isinstance(operation, CreateProposalsOperation):
         return [
             PendingNode(
-                type="decision" if _is_decision_choice(proposal.ops[0]) else "proposal",
+                type="proposal",
                 title=proposal.title,
                 action="change",
+                chooses=_is_decision_choice(proposal.ops[0]),
             )
             for proposal in operation.proposals
         ]

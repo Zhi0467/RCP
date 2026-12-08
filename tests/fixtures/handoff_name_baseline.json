@@ -7,7 +7,7 @@
   "agents/prompts.py": 4,
   "agents/staged_command_client.py": 4,
   "runs/auto_research_effects.py": 1,
-  "runs/chat.py": 5,
+  "runs/chat.py": 2,
   "runs/consolidation.py": 2,
   "runs/evidence_flag_commands.py": 1,
   "runs/experiment_loop.py": 1,

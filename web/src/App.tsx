@@ -2763,12 +2763,7 @@ function MemberApp({
     const listed = chatId
       ? inventoryConversations.find((item) => item.chatId === chatId)
       : undefined;
-    if (
-      project &&
-      listed &&
-      listed.conversationKind !== "auto_research" &&
-      !sameGraphTarget(listed.graphTarget, graphTarget)
-    ) {
+    if (project && listed && !listedConversations.some((item) => item.chatId === listed.chatId)) {
       window.location.hash = conversationHref(project.id, listed);
       return;
     }

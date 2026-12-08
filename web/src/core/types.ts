@@ -2693,7 +2693,7 @@ export interface AgentTask {
 }
 
 export interface PendingChange {
-  nodes: { type: string; title: string; action: "create" | "change" }[];
+  nodes: { type: string; title: string; action: "create" | "change"; chooses: boolean }[];
   decisions: number;
   proposals: number;
 }

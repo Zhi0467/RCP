@@ -205,7 +205,7 @@ def test_running_work_turn_reports_its_staged_decision_until_the_file_is_unreada
     pending = client.get(url).json()["pending_change"]
     assert pending["decisions"] == 1
     assert pending["proposals"] == 0
-    assert [(node["type"], node["action"]) for node in pending["nodes"]] == [("decision", "change")]
+    assert [(node["chooses"], node["action"]) for node in pending["nodes"]] == [(True, "change")]
     assert pending["nodes"][0]["title"] == "Use Adam"
 
     patch.write_text(patch.read_text()[:40])

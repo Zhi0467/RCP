@@ -112,6 +112,8 @@ test("a reopened place past the bottom is not reapplied once the view grows", as
     await page.waitForTimeout(800);
     const gap = () =>
       lines.evaluate((root) => root.scrollHeight - root.scrollTop - root.clientHeight);
+    await pane.click();
+    await page.waitForTimeout(600);
     assert.ok((await gap()) < 2, "the place lies past the wider view's bottom");
     await pane.click();
     await page.waitForTimeout(600);

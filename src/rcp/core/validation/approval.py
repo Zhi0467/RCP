@@ -11,10 +11,13 @@ from rcp.core.models import (
     GraphState,
     Patch,
     ProjectNode,
+    Proposal,
 )
 from rcp.core.operations import (
     CreateNodesOperation,
     GraphOperation,
+    ProposalContentChangeOperation,
+    ProposalStatusChangeOperation,
     RemoveNodesOperation,
     ResolveAmbiguitiesOperation,
     ResolveProposalsOperation,
@@ -42,6 +45,31 @@ def is_decision_choice(changes: Mapping[str, Any]) -> bool:
     """Whether Decision ``changes`` choose an outcome rather than edit or queue it."""
 
     return "selected_option" in changes or changes.get("status") == "decided"
+
+
+def proposal_decision_choice(
+    proposal: Proposal, state: GraphState
+) -> tuple[Decision, Proposal] | None:
+    """The first Decision a Proposal chooses, as it reads once chosen, and the
+    Proposal's other changes."""
+
+    for index, operation in enumerate(proposal.ops):
+        if not isinstance(
+            operation, (ProposalContentChangeOperation, ProposalStatusChangeOperation)
+        ):
+            continue
+        for update in operation.nodes:
+            node = state.nodes.get(update.id)
+            if not isinstance(node, Decision) or not is_decision_choice(update.changes):
+                continue
+            others = [other for other in operation.nodes if other is not update]
+            rest = [
+                *proposal.ops[:index],
+                *([operation.model_copy(update={"nodes": others})] if others else []),
+                *proposal.ops[index + 1 :],
+            ]
+            return node.model_copy(update=update.changes), proposal.model_copy(update={"ops": rest})
+    return None
 
 
 def checked_human_decision_choice(node: ProjectNode, changes: Mapping[str, Any]) -> str | None:
