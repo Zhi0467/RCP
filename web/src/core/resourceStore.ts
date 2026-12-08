@@ -822,6 +822,11 @@ export class ResourceStore {
   }
 
   /** Invalidates and waits for a read started after this request. */
+  /** Whether a registration still keeps this key current. */
+  isHeld(id: string): boolean {
+    return (this.states.get(id)?.owners.size ?? 0) > 0;
+  }
+
   refresh(id: string): Promise<void> {
     const state = this.states.get(id);
     if (!state?.owners.size) return Promise.reject(new Error("Resource is not registered"));

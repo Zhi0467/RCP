@@ -1831,6 +1831,7 @@ for (const viewport of [undefined, { width: 390, height: 844 }]) {
     await page.getByText("Line 59", { exact: true }).waitFor();
     const transcript = page.locator(".agent-chat-view-lines");
     const scrolledTo = await transcript.evaluate((root) => {
+      root.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
       root.scrollTop = Math.floor((root.scrollHeight - root.clientHeight) / 2);
       return root.scrollTop;
     });
