@@ -266,3 +266,28 @@ def test_delivered_mail_precedes_the_claiming_turns_reply(manifest, tmp_path):
     assert messages.index(mail) < next(
         index for index, message in enumerate(messages) if message["role"] == "assistant"
     )
+
+
+def test_send_now_wakes_the_idle_runner_for_its_waiting_mail(manifest, tmp_path, monkeypatch):
+    from tests.helpers import fake_launch_admitted
+
+    app, store, episode_id, root = _experiment_app(manifest, tmp_path, ceiling=3)
+    client = signed_in_client(app)
+    with store.connection() as connection:
+        connection.execute(
+            "INSERT INTO agent_threads(thread_id,user_id,kind,project_id,created_at) "
+            "VALUES(?,?,'project',?,?)",
+            (CHAT, _identity(store).user_id, app.state.default_project_id, store.now()),
+        )
+    tasks = app.state.background_tasks
+    monkeypatch.setattr(tasks, "admit_provider_task", lambda *_args, **_kwargs: None)
+    launches: list[str] = []
+    fake_launch_admitted(monkeypatch, tasks, launches.append)
+    _send(store, episode_id)
+    store.complete_agent_task(root.operation_id, applied_revision=None, result={})
+
+    sent = client.post(f"/api/agent-threads/{CHAT}/mail/send", json={})
+
+    assert sent.status_code == 200, sent.text
+    assert sent.json() == {"read_at": "now"}
+    assert len(launches) == 1

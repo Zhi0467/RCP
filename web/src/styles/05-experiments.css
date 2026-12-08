@@ -1495,3 +1495,10 @@ button.research-chip:focus-visible {
   border-color: var(--red);
   color: var(--red);
 }
+.proposal-refreshing {
+  align-items: center;
+  color: var(--muted);
+  display: inline-flex;
+  font-size: var(--type-sm);
+  gap: 6px;
+}

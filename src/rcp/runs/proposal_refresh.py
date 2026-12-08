@@ -6,6 +6,7 @@ import json
 import uuid
 
 from rcp.core.models import Edge, GraphState, Proposal
+from rcp.core.transition_models import GraphTargetRef
 from rcp.core.validation.outcome_edges import edge_is_stale
 from rcp.core.validation.proposals import (
     moved_proposal_dependencies,
@@ -24,6 +25,16 @@ def proposal_refresh_key(proposal_id: str, branch_id: str | None = None) -> uuid
 
     target = "" if branch_id is None else f"@{branch_id}"
     return uuid.uuid5(uuid.NAMESPACE_URL, f"rcp:proposal-refresh{target}:{proposal_id}")
+
+
+PROPOSAL_AUTO_REFRESH_KEY_PREFIX = "rcp:proposal-auto-refresh:"
+
+
+def proposal_auto_refresh_key(proposal: Proposal, target: GraphTargetRef) -> str:
+    """One automatic turn per filing on one target: a re-filed Proposal has a new id or
+    `raised_rev`. Main's key is unchanged from before branches; a branch's appends it."""
+    branch = "" if target.branch_id is None else f"@{target.branch_id}"
+    return f"{PROPOSAL_AUTO_REFRESH_KEY_PREFIX}{proposal.id}:{proposal.raised_rev}{branch}"
 
 
 def proposal_refresh_skill_ids(proposal: Proposal) -> list[str]:

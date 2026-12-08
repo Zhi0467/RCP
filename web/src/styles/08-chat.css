@@ -2724,26 +2724,24 @@
   display: grid;
   font-size: var(--type-sm);
   font-variant-numeric: tabular-nums;
-  gap: 6px 8px;
-  grid-template-columns: minmax(0, max-content) minmax(40px, 1fr) auto auto;
+  gap: 3px 10px;
+  grid-template-columns: minmax(0, 1fr) auto;
   margin: 0;
 }
 .agent-status-limits > div {
   display: contents;
 }
 .agent-status-limits dt {
-  max-width: 11em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  grid-column: 1 / -1;
+  line-height: 1.3;
+}
+.agent-status-limits > div + div > dt {
+  margin-top: 8px;
 }
 .agent-status-limits dd {
+  color: var(--muted);
   margin: 0;
   text-align: right;
-}
-.agent-status-limits dd:last-child {
-  color: var(--muted);
-  text-align: left;
 }
 .agent-status-limit-bar {
   background: var(--paper-deep);

@@ -2406,12 +2406,13 @@ test("an out-of-date Proposal keeps its title with Decline and Refresh, and a fa
     for (const refreshable of [true, false]) {
       const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
       await mockApi(page, []);
-      await serveCards(page, {
+      const served = {
         proposals: [
           proposalCard("proposal/a", "H2 standing → supported", { stale: true, refreshable }),
         ],
         asked: [],
-      });
+      };
+      await serveCards(page, served);
       await page.route("**/api/projects/p1/chats/moss/questions", (route) =>
         route.fulfill({ json: [] }),
       );
@@ -2424,6 +2425,22 @@ test("an out-of-date Proposal keeps its title with Decline and Refresh, and a fa
       assert.equal(await stale.getByRole("button", { name: "Decline" }).count(), 1);
       assert.equal(await stale.locator(".proposal-refresh").count(), refreshable ? 1 : 0);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+      if (refreshable) {
+        await page.route("**/api/projects/p1/proposals/**", (route) => {
+          served.proposals = served.proposals.map((view) => ({
+            ...view,
+            refreshing_chat_id: "refresh-chat",
+          }));
+          return route.fulfill({ json: { chat_id: "refresh-chat", operation_id: "op-refresh" } });
+        });
+        const before = page.url();
+        await stale.locator(".proposal-refresh").click();
+        const open = stale.getByRole("link", { name: "Open chat" });
+        await open.waitFor();
+        assert.equal(page.url(), before);
+        assert.match(await open.getAttribute("href"), /refresh-chat/);
+        await shoot(page, "proposal-refreshing-390");
+      }
       await page.close();
     }
 
@@ -3615,8 +3632,16 @@ test("mail waits in the strip, lands in the transcript, and leaves Steer and Sto
       for (const row of await rows.all()) {
         assert.equal(await row.locator(".chat-turn-trigger.mail").count(), 1);
         assert.ok((await row.textContent()).includes("Ada"));
-        assert.equal(await row.getByRole("button").count(), 0);
       }
+      assert.equal(await rows.nth(1).getByRole("button").count(), 0);
+      const sends = [];
+      await page.route("**/api/agent-threads/moss/mail/send", (route) => {
+        sends.push(route.request().method());
+        return route.fulfill({ json: { read_at: "next_turn" } });
+      });
+      await rows.nth(0).getByRole("button", { name: "Send now" }).click();
+      await rows.nth(0).getByRole("button", { name: "After this turn" }).waitFor();
+      assert.deepEqual(sends, ["POST"]);
       assert.equal(await rows.nth(0).getAttribute("data-refused"), null);
       assert.equal(await rows.nth(1).getAttribute("data-refused"), "");
       assert.equal(await rows.nth(1).locator(".thread-queue-mark").count(), 1);

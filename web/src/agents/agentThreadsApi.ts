@@ -183,6 +183,17 @@ export function removeQueuedTurn(
   });
 }
 
+export function sendWaitingMail(
+  thread: Pick<AgentThread, "thread_id">,
+  request: Request = api,
+): Promise<{ read_at: "now" | "steered" | "next_turn" }> {
+  return request(
+    `${threadPath(thread.thread_id)}/mail/send`,
+    { method: "POST", body: JSON.stringify({}) },
+    { retryIdentity: false },
+  );
+}
+
 export function loadThreadTask(
   thread: ThreadTaskOwner,
   operationId: string,
