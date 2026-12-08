@@ -27,23 +27,24 @@ export function ConsolidationInbox({
   onResolve,
   onOpenSettings,
 }: Props) {
-  const [busyRun, setBusyRun] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  // A closed row stays hidden until the refresh that drops it lands.
+  // A closed row hides at the tap and stays hidden until the refresh that drops it lands.
   const [closedRuns, setClosedRuns] = useState<ReadonlySet<string>>(new Set());
   const items = loadedItems.filter((item) => !closedRuns.has(item.run_id));
   if (items.length === 0 && !needsRenewal && !error) return null;
 
   const resolve = async (runId: string, action: "keep" | "dismiss") => {
-    setBusyRun(runId);
     setActionError(null);
+    setClosedRuns((closed) => new Set(closed).add(runId));
     try {
       await onResolve(runId, action);
-      setClosedRuns((closed) => new Set(closed).add(runId));
     } catch (failure) {
+      setClosedRuns((closed) => {
+        const next = new Set(closed);
+        next.delete(runId);
+        return next;
+      });
       setActionError(failure instanceof Error ? failure.message : String(failure));
-    } finally {
-      setBusyRun(null);
     }
   };
 
@@ -67,7 +68,6 @@ export function ConsolidationInbox({
         </button>
       ) : null}
       {items.map((item) => {
-        const busy = busyRun === item.run_id || writesDisabled;
         return (
           <article className={`consolidation-row ${item.kind}`} key={item.run_id}>
             <div className="proposal-topline">
@@ -122,7 +122,7 @@ export function ConsolidationInbox({
                   <button
                     className="button secondary"
                     type="button"
-                    disabled={busy}
+                    disabled={writesDisabled}
                     onClick={() => void resolve(item.run_id, "keep")}
                   >
                     <Bookmark size={14} /> Keep
@@ -132,7 +132,7 @@ export function ConsolidationInbox({
               <button
                 className="button secondary"
                 type="button"
-                disabled={busy}
+                disabled={writesDisabled}
                 onClick={() => void resolve(item.run_id, "dismiss")}
               >
                 <X size={14} /> Dismiss

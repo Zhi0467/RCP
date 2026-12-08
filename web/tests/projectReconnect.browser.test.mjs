@@ -103,6 +103,7 @@ async function openDemoProject(t, initialFreshness, options = {}) {
     payloadGates: new Map(),
     transcripts: options.transcripts ?? {},
     artifacts: [],
+    ownThreads: options.ownThreads ?? [],
   };
   const project = (id = "demo", target = mainTarget) => ({
     id,
@@ -272,6 +273,16 @@ async function openDemoProject(t, initialFreshness, options = {}) {
       json = { items, total: items.length, offset: 0, limit: 200 };
     } else if (path.endsWith("/chat-display"))
       json = { archived: state.archivedChats, titles: {}, pinned: [] };
+    else if (path === "/api/agent-threads")
+      json = {
+        threads: state.ownThreads.map((thread) => ({
+          ...thread,
+          agent: null,
+          capabilities: capabilities.project,
+          archived: false,
+        })),
+      };
+    else if (path === "/api/agent-threads/running") json = { rows: [], needs: 0, total: 0 };
     else if (/^\/api\/agent-threads\/[^/]+\/archive$/.test(path)) {
       const chatId = path.split("/").at(-2);
       state.archivedChats = route.request().postDataJSON().archived
@@ -279,7 +290,12 @@ async function openDemoProject(t, initialFreshness, options = {}) {
         : state.archivedChats.filter((id) => id !== chatId);
       json = { archived: state.archivedChats, titles: {}, pinned: [] };
     } else if (/^\/api\/agent-threads\/[^/]+\/transcript$/.test(path)) {
-      const found = state.chats.find((chat) => chat.chat_id === path.split("/").at(-2));
+      const id = path.split("/").at(-2);
+      if (state.ownThreads.some((thread) => thread.thread_id === id)) {
+        json = { ...transcript(id, state.transcripts[id] ?? []), origin: null };
+        return route.fulfill({ json });
+      }
+      const found = state.chats.find((chat) => chat.chat_id === id);
       if (!found) return route.fulfill({ status: 404, json: { detail: "Chat not found" } });
       json = { ...found, messages: state.transcripts[found.chat_id] ?? [] };
     } else if (path.endsWith("/tasks") && state.taskListStatus !== 200) {
@@ -1888,7 +1904,7 @@ test("switching agents shows the cached transcript at once and refreshes it in p
   );
 });
 
-test("returning Agents admits the current transcript before its first frame at 390px", async (t) => {
+test("returning Agents shows the retained transcript at once and replaces it with the current one at 390px", async (t) => {
   const summary = { ...chat, message_count: 1 };
   const { page, errors, state } = await openedShell(t, {
     viewport: { width: 390, height: 844 },
@@ -1916,18 +1932,17 @@ test("returning Agents admits the current transcript before its first frame at 3
   await recordReturningContent(page, ".agent-chat-view-lines", "Retained transcript");
   await page.locator(".phone-tab-bar").getByRole("button", { name: /^More/ }).click();
   await page.getByRole("button", { name: "Agents", exact: true }).click();
-  assert.deepEqual(await sampleEntryFrames(page), []);
+  await page.getByText("Retained transcript", { exact: true }).waitFor({ timeout: 2000 });
   const transcriptRequested = page.waitForRequest(
     (request) => new URL(request.url()).pathname === "/api/agent-threads/held-chat/transcript",
   );
   gate.resolve();
   state.watermarkGate = null;
   await transcriptRequested;
-  assert.deepEqual(await sampleEntryFrames(page), []);
   payload.resolve();
   state.payloadGates.clear();
   await page.getByText("Current transcript", { exact: true }).waitFor();
-  assert.deepEqual(await sampleEntryFrames(page), []);
+  assert.equal(await page.getByText("Retained transcript", { exact: true }).count(), 0);
   const editor = page.getByRole("textbox", { name: "Message", exact: true });
   await editor.fill("Unsent draft");
   await editor.focus();
@@ -2474,4 +2489,151 @@ test("App preserves an accepted fork merge UUID when its task-detail GET refuses
   await page
     .getByRole("button", { name: "Project history, task in progress", exact: true })
     .waitFor();
+});
+
+const ownThread = (threadId, isDefault) => ({
+  thread_id: threadId,
+  kind: "project",
+  is_default: isDefault,
+  project_id: "demo",
+  project_name: "Demo",
+  agent_name: isDefault ? "Moss" : "LR ablation",
+  unread: false,
+  last_activity_at: "2026-10-10T12:00:00Z",
+  live_state: "idle",
+  chat_state: "done",
+  browser_requested: true,
+});
+
+const ownThreadsOptions = () => ({
+  ownThreads: [ownThread("demo-own", true), ownThread("demo-branch", false)],
+});
+const routedChat = (page) =>
+  page.evaluate(() => new URLSearchParams(location.hash.split("?")[1]).get("chat"));
+const paneButton = (page) => page.getByRole("button", { name: "Tasks and artifacts", exact: true });
+async function activateDockTab(page, id) {
+  await page
+    .locator(".project-dock-select")
+    .filter({ hasText: `(${id})` })
+    .click();
+  await page
+    .locator(".project-dock-tab.active .project-dock-select")
+    .filter({ hasText: `(${id})` })
+    .waitFor();
+}
+
+test("a project tab returns at once to its thread with the list and pane as left", async (t) => {
+  const { page, errors } = await openedShell(t, ownThreadsOptions());
+  const list = page.locator("#conversation-list-panel");
+  await page.evaluate(() => (location.hash = "#/projects/demo?view=chats&chat=demo-branch"));
+  await paneButton(page).waitFor();
+  await page.getByRole("button", { name: "Expand conversation list" }).first().click();
+  await paneButton(page).click();
+  await page.evaluate(() => (location.hash = "#/projects/second"));
+  await page
+    .locator(".project-dock-tab.active .project-dock-select")
+    .filter({ hasText: "(second)" })
+    .waitFor();
+  await page.evaluate(() => {
+    window.__panelLoading = false;
+    new MutationObserver(() => {
+      if (document.querySelector(".project-view-loading")) window.__panelLoading = true;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await activateDockTab(page, "demo");
+  await paneButton(page).waitFor();
+  assert.equal(await routedChat(page), "demo-branch");
+  assert.equal(await paneButton(page).getAttribute("aria-expanded"), "true");
+  assert.equal(await list.isVisible(), true);
+  assert.equal(await page.evaluate(() => window.__panelLoading), false);
+  assert.deepEqual(
+    errors.filter((message) => !message.includes("Failed to load resource")),
+    [],
+  );
+});
+
+test("the Agents tab reopens a branch thread, and Back steps between chats", async (t) => {
+  const { page, errors } = await openedShell(t, ownThreadsOptions());
+  await page.evaluate(() => (location.hash = "#/projects/demo?view=chats&chat=demo-branch"));
+  await paneButton(page).waitFor();
+  await (await panelTab(page, "Overview")).click();
+  await paneButton(page).waitFor({ state: "detached" });
+  await (await panelTab(page, "Agents")).click();
+  await paneButton(page).waitFor();
+  assert.equal(await routedChat(page), "demo-branch");
+  await page.getByRole("button", { name: "Expand conversation list" }).first().click();
+  await page.getByRole("option", { name: "Moss, your agent" }).click();
+  await page.waitForFunction(() => location.hash.includes("chat=demo-own"));
+  await page.goBack();
+  await page.waitForFunction(() => location.hash.includes("chat=demo-branch"));
+  await page.locator('.your-thread-row.is-branch [aria-selected="true"]').waitFor();
+  assert.deepEqual(
+    errors.filter((message) => !message.includes("Failed to load resource")),
+    [],
+  );
+});
+
+/** Holds the matching mutation until the test refuses it. */
+async function holdRequest(page, suffix) {
+  const held = Promise.withResolvers();
+  await page.route(
+    (url) => url.pathname.endsWith(suffix),
+    async (route) => {
+      if (route.request().method() === "GET") return route.fallback();
+      held.resolve(() =>
+        route.fulfill({ status: 500, json: { detail: "Refused by the fixture" } }),
+      );
+    },
+  );
+  return held.promise;
+}
+
+test("Caught up clears the digest at once and brings it back when refused", async (t) => {
+  const { page } = await openedShell(t, {
+    digest: {
+      gate: Promise.resolve(),
+      value: {
+        cursor: 2,
+        mark: null,
+        target: "main",
+        needs_you: [],
+        changed: [{ source_key: "k", label: "Changed node", edits: 1, node_ids: [] }],
+        reports: [],
+        changed_node_ids: [],
+        count: 1,
+      },
+    },
+  });
+  const card = page.locator(".digest-card");
+  await card.waitFor();
+  const refused = holdRequest(page, "/digest/caught-up");
+  await card.getByRole("button", { name: "Caught up" }).click();
+  await card.waitFor({ state: "detached" });
+  (await refused)();
+  await card.getByRole("alert").waitFor();
+  await card.getByText("Changed node").waitFor();
+});
+
+test("Stop watching drops the watcher at once and restores it when refused", async (t) => {
+  const watcher = {
+    watcher_id: "held-watcher",
+    chat_id: "held-chat",
+    node_id: null,
+    episode_id: null,
+    status: "active",
+    graph_target: { kind: "main", branch_id: null },
+    continuation: { patch_kind: "project_chat" },
+    condition: { node_id: "n1", status_in: ["supported"] },
+    last_evaluated_at: null,
+    can_stop_watching: true,
+  };
+  const { page } = await openedShell(t, { chats: [chat], watchers: [watcher] });
+  await page.evaluate(() => (location.hash = "#/projects/demo?view=chats&chat=held-chat"));
+  await page.locator(".chat-watcher-count").click();
+  const refused = holdRequest(page, "/watchers/held-watcher/stop");
+  await page.getByRole("button", { name: "Stop watching" }).click();
+  await page.locator(".chat-watcher-count").waitFor({ state: "detached" });
+  (await refused)();
+  await page.locator(".chat-watcher-count").waitFor();
+  await page.locator(".toast.error, [role=alert]").first().waitFor();
 });

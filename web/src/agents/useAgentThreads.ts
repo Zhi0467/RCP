@@ -5,6 +5,12 @@ import type { AgentThread } from "../core/types";
 import { useRefreshRuntime } from "../core/useResource";
 import { loadAgentThreads } from "./agentThreadsApi";
 
+/** The last list any mount loaded, so a new mount shows it at once while it reloads. */
+let lastList: { threads: AgentThread[] | null; revision: string | null } = {
+  threads: null,
+  revision: null,
+};
+
 /**
  * The member's threads. The refresh scheduler reads the `agent_threads`
  * watermark, which moves on any turn, read, rename, schedule or question; each
@@ -16,12 +22,14 @@ import { loadAgentThreads } from "./agentThreadsApi";
  */
 export function useAgentThreads(enabled = true) {
   const { scheduler } = useRefreshRuntime();
-  const [threads, setThreads] = useState<AgentThread[] | null>(null);
-  const [revision, setRevision] = useState<string | null>(null);
+  const [threads, setThreads] = useState<AgentThread[] | null>(() => lastList.threads);
+  const [revision, setRevision] = useState<string | null>(() => lastList.revision);
   const [error, setError] = useState<string | null>(null);
   const reload = useCallback(async () => {
     try {
-      setThreads((await loadAgentThreads()).threads);
+      const loaded = (await loadAgentThreads()).threads;
+      lastList = { ...lastList, threads: loaded };
+      setThreads(loaded);
       setError(null);
       return true;
     } catch (failure) {
@@ -53,6 +61,7 @@ export function useAgentThreads(enabled = true) {
           failures = 0;
           retryAt = 0;
           seen = version;
+          lastList = { ...lastList, revision: version ?? null };
           setRevision(version ?? null);
         } else if (!loaded && threadsMoved) {
           failures += 1;
@@ -78,12 +87,24 @@ export function useAgentThreads(enabled = true) {
     };
   }, [enabled, reload, scheduler]);
   const patch = useCallback((thread: AgentThread) => {
-    setThreads(
-      (current) =>
-        current?.map((item) => (item.thread_id === thread.thread_id ? thread : item)) ?? current,
-    );
+    setThreads((current) => {
+      const next =
+        current?.map((item) => (item.thread_id === thread.thread_id ? thread : item)) ?? current;
+      lastList = { ...lastList, threads: next };
+      return next;
+    });
   }, []);
-  return { threads, revision, error, reload, patch };
+  const upsert = useCallback((thread: AgentThread) => {
+    setThreads((current) => {
+      const list = current ?? [];
+      const next = list.some((item) => item.thread_id === thread.thread_id)
+        ? list.map((item) => (item.thread_id === thread.thread_id ? thread : item))
+        : [...list, thread];
+      lastList = { ...lastList, threads: next };
+      return next;
+    });
+  }, []);
+  return { threads, revision, error, reload, patch, upsert };
 }
 
 /** The member's open-card version from the refresh beat; null until known. */

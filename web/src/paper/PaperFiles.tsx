@@ -17,17 +17,22 @@ import {
 } from "lucide-react";
 import { api } from "../core/api";
 import { readPref, writePref } from "../core/prefStorage";
+import { resourceKeyId } from "../core/resourceStore";
+import { useRefreshRuntime } from "../core/useResource";
 import { copyShareLink, useShareLinks } from "../core/shareLinks";
 import type { PaperFile } from "../core/types";
 import { OverflowMenu, type OverflowMenuItem } from "../ui/OverflowMenu";
 import { PaperConfirm } from "./PaperConfirm";
 import { downloadPaper, type StoredPaperItem } from "./paperDownloadModel";
+import { paperProfile, type PaperResource } from "./paperResources";
 
 type TreeFolder = { path: string; name: string; children: (TreeFolder | PaperFile)[] };
 /** A new or renamed file (`file` null for new), or a new or renamed folder (`from` null for new). */
 type PathEdit =
   | { mode: "file"; file: PaperFile | null; path: string }
   | { mode: "folder"; from: string | null; path: string };
+type FilesChange = (files: PaperFile[]) => PaperFile[];
+type Removal = { name: string; remove: () => Promise<void>; hide: FilesChange; folder?: string };
 
 const parentOf = (path: string) => path.split("/").slice(0, -1).join("/");
 
@@ -125,9 +130,7 @@ export function PaperFiles({
     input?.focus();
     input?.setSelectionRange(input.value.length, input.value.length);
   }, [edit?.mode, editing]);
-  const [deleting, setDeleting] = useState<{ name: string; remove: () => Promise<void> } | null>(
-    null,
-  );
+  const [deleting, setDeleting] = useState<Removal | null>(null);
   type Action = "path" | "upload" | "delete" | "download" | "link";
   type Failure = { message: string; retry: () => Promise<void> };
   const [failures, setFailures] = useState<Partial<Record<Action, Failure>>>({});
@@ -144,13 +147,37 @@ export function PaperFiles({
   const [busy, setBusy] = useState(false);
   const upload = useRef<HTMLInputElement>(null);
   const uploadFolder = useRef("");
-  const perform = async (kind: Action, action: () => Promise<void>) => {
+  const { store } = useRefreshRuntime();
+  /** `change` shows the result in the tree at once; a failure drops it and runs `restore`. */
+  const perform = async (
+    kind: Action,
+    action: () => Promise<void>,
+    change?: FilesChange,
+    restore?: () => void,
+  ) => {
     setBusy(true);
     clearFailure(kind);
+    const mutation =
+      change &&
+      store.beginMutation(
+        crypto.randomUUID(),
+        new Map([
+          [
+            resourceKeyId(paperProfile(projectId).key),
+            (value: unknown) => {
+              const current = value as PaperResource;
+              return { ...current, tree: { ...current.tree, files: change(current.tree.files) } };
+            },
+          ],
+        ]),
+      );
     try {
       await action();
+      mutation?.settle();
       onChanged();
     } catch (cause) {
+      mutation?.fail();
+      restore?.();
       setFailures((current) => ({ ...current, [kind]: { message: String(cause), retry: action } }));
     } finally {
       setBusy(false);
@@ -166,39 +193,63 @@ export function PaperFiles({
     const target = edit;
     const path = target?.path.trim().replace(/\/+$/, "");
     if (!target || !path) return;
+    const before = { folders: newFolders, opened };
+    const restore = () => {
+      setNewFolders(before.folders);
+      setOpened(() => before.opened);
+      setEdit(target);
+    };
+    setEdit(null);
     if (target.mode === "folder") {
       const from = target.from;
       const parent = parentOf(path);
-      void perform("path", async () => {
-        if (from && files.some((file) => under(file.path, from)))
+      const moved = (folder: string) =>
+        from && (folder === from || under(folder, from))
+          ? path + folder.slice(from.length)
+          : folder;
+      setNewFolders((current) => (from ? current.map(moved) : [...current, path]));
+      if (from) setOpened((current) => new Set([...current].map(moved)));
+      if (parent) expand(parent);
+      if (!from || !files.some((file) => under(file.path, from))) return;
+      void perform(
+        "path",
+        async () => {
           await api(`${apiBase}/paper/folders/rename`, {
             method: "POST",
             body: JSON.stringify({ path: from, to: path }),
           });
-        const moved = (folder: string) =>
-          from && (folder === from || under(folder, from))
-            ? path + folder.slice(from.length)
-            : folder;
-        setNewFolders((current) => (from ? current.map(moved) : [...current, path]));
-        if (from) setOpened((current) => new Set([...current].map(moved)));
-        if (parent) expand(parent);
-        setEdit(null);
-      });
+        },
+        (current) =>
+          current.map((file) =>
+            under(file.path, from) ? { ...file, path: moved(file.path) } : file,
+          ),
+        restore,
+      );
       return;
     }
     const file = target.file;
-    void perform("path", async () => {
-      const receipt = await api<{ file_ids: string[]; revision: number }>(
-        `${apiBase}/paper/files${file ? `/${encodeURIComponent(file.file_id)}/rename` : ""}`,
-        {
-          method: "POST",
-          body: JSON.stringify({ path, ...(!file ? { kind: "text" } : {}) }),
-        },
-      );
-      expand(parentOf(path));
-      setEdit(null);
-      if (!file) onSelect(receipt.file_ids[0], receipt.revision);
-    });
+    expand(parentOf(path));
+    void perform(
+      "path",
+      async () => {
+        const receipt = await api<{ file_ids: string[]; revision: number }>(
+          `${apiBase}/paper/files${file ? `/${encodeURIComponent(file.file_id)}/rename` : ""}`,
+          {
+            method: "POST",
+            body: JSON.stringify({ path, ...(!file ? { kind: "text" } : {}) }),
+          },
+        );
+        if (!file) onSelect(receipt.file_ids[0], receipt.revision);
+      },
+      (current) =>
+        file
+          ? current.map((item) => (item.file_id === file.file_id ? { ...item, path } : item))
+          : [
+              ...current,
+              { file_id: `pending:${path}`, path, kind: "text", format: "", size: 0, sha256: "" },
+            ],
+      restore,
+    );
   };
   const uploadFile = (file: globalThis.File, path: string, existing?: PaperFile) =>
     perform("upload", async () => {
@@ -248,8 +299,7 @@ export function PaperFiles({
   const entryItems = (
     rename: PathEdit,
     download: StoredPaperItem | null,
-    name: string,
-    remove: () => Promise<void>,
+    removal: Removal,
     fileId: string | null = null,
   ): OverflowMenuItem[] => [
     { label: "Rename", icon: Pencil, onSelect: () => startEdit(rename) },
@@ -278,17 +328,20 @@ export function PaperFiles({
       icon: Trash2,
       onSelect: () => {
         clearFailure("delete");
-        setDeleting({ name, remove });
+        setDeleting(removal);
       },
     },
   ];
-  const removeFolder = (path: string, empty: boolean) => async () => {
-    if (!empty)
-      await api(`${apiBase}/paper/folders/delete`, {
-        method: "POST",
-        body: JSON.stringify({ path }),
-      });
-    setNewFolders((current) => current.filter((folder) => folder !== path && !under(folder, path)));
+  const confirmDelete = (removal: Removal) => {
+    const folders = newFolders;
+    setDeleting(null);
+    const folder = removal.folder;
+    if (folder !== undefined)
+      setNewFolders((current) => current.filter((item) => item !== folder && !under(item, folder)));
+    void perform("delete", removal.remove, removal.hide, () => {
+      setNewFolders(folders);
+      setDeleting(removal);
+    });
   };
   // Cancel, then the action, which turns into its retry after a failure.
   const confirmButtons = (
@@ -342,11 +395,15 @@ export function PaperFiles({
               items={entryItems(
                 { mode: "file", file: entry, path: entry.path },
                 { fileId: entry.file_id, name: name! },
-                entry.path,
-                () =>
-                  api(`${apiBase}/paper/files/${encodeURIComponent(entry.file_id)}`, {
-                    method: "DELETE",
-                  }),
+                {
+                  name: entry.path,
+                  remove: async () => {
+                    await api(`${apiBase}/paper/files/${encodeURIComponent(entry.file_id)}`, {
+                      method: "DELETE",
+                    });
+                  },
+                  hide: (current) => current.filter((item) => item.file_id !== entry.file_id),
+                },
                 entry.file_id,
               )}
             />
@@ -384,8 +441,18 @@ export function PaperFiles({
               ...entryItems(
                 { mode: "folder", from: entry.path, path: entry.path },
                 empty ? null : { folder: entry.path, name: `${entry.name}.zip` },
-                `${entry.path}/`,
-                removeFolder(entry.path, empty),
+                {
+                  name: `${entry.path}/`,
+                  folder: entry.path,
+                  remove: async () => {
+                    if (!empty)
+                      await api(`${apiBase}/paper/folders/delete`, {
+                        method: "POST",
+                        body: JSON.stringify({ path: entry.path }),
+                      });
+                  },
+                  hide: (current) => current.filter((item) => !under(item.path, entry.path)),
+                },
               ),
             ]}
           />
@@ -510,11 +577,7 @@ export function PaperFiles({
               setDeleting(null);
               clearFailure("delete");
             },
-            () =>
-              void perform("delete", async () => {
-                await deleting.remove();
-                setDeleting(null);
-              }),
+            () => confirmDelete(deleting),
             "Retry delete",
           )}
         </PaperConfirm>

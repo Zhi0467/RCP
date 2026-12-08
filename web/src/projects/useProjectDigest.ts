@@ -5,7 +5,11 @@ import { resourceKeyId } from "../core/resourceStore";
 import { useRefreshRuntime } from "../core/useResource";
 import { catchUpProjectDigest } from "./projectDigest";
 import { digestProfile, useProjectResource } from "./projectResources";
-import type { GraphTargetRef } from "../core/types";
+import type { GraphTargetRef, ProjectDigest } from "../core/types";
+
+function caughtUp(digest: ProjectDigest): ProjectDigest {
+  return { ...digest, needs_you: [], changed: [], reports: [], changed_node_ids: [], count: 0 };
+}
 
 export function useProjectDigest(
   projectId: string | null,
@@ -24,7 +28,7 @@ export function useProjectDigest(
     if (!projectId || !digest || target.kind !== "main") return;
     const mutation = store.beginMutation(
       crypto.randomUUID(),
-      new Map([[id, (value: unknown) => value]]),
+      new Map([[id, (value: unknown) => caughtUp(value as ProjectDigest)]]),
     );
     setFailure(null);
     try {

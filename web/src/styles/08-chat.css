@@ -1940,7 +1940,8 @@
   overflow-wrap: anywhere;
 }
 /* In a transcript the card sits in the same column as the turns around it. */
-.agent-chat-view-lines > .question-card {
+.agent-chat-view-lines > .question-card,
+.agent-chat-view-lines > .card-reveal .question-card {
   max-width: 820px;
   margin: 0 auto 24px;
 }

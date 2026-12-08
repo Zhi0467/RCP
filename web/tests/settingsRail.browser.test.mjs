@@ -26,7 +26,13 @@ after(async () => {
 
 async function openRail(
   t,
-  { query = "", viewport = { width: 1280, height: 900 }, machinePower, configure } = {},
+  {
+    query = "",
+    viewport = { width: 1280, height: 900 },
+    machinePower,
+    configure,
+    refusals = false,
+  } = {},
 ) {
   const context = await browser.newContext({ viewport, reducedMotion: "reduce" });
   t.after(() => context.close());
@@ -34,7 +40,8 @@ async function openRail(
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
+    if (message.type() === "error" && !(refusals && message.text().includes("status of 500")))
+      errors.push(message.text());
   });
   t.after(() => assert.deepEqual(errors, []));
   await routeSpaceSettingsApi(page, { machinePower });
@@ -247,4 +254,54 @@ test("a save sends one profile per agent row", async (t) => {
   await page.locator(".settings-savebar .button.primary").click();
   const body = await saved;
   assert.equal(Object.keys(body.agent_profiles).length, rows);
+});
+
+/** Answers GETs with `value` and holds each write until the test refuses it. */
+const holdWrites = (pattern, value, refusals) => (page) =>
+  page.route(pattern, async (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: value });
+    const refused = Promise.withResolvers();
+    refusals.push(refused.resolve);
+    await refused.promise;
+    await route.fulfill({ status: 500, json: { detail: "Refused by the fixture" } });
+  });
+
+test("This Mac toggles show at once without disabling and roll back when refused", async (t) => {
+  const refusals = [];
+  const page = await openRail(t, {
+    query: "?section=this-mac",
+    machinePower: null,
+    refusals: true,
+    configure: holdWrites(
+      "**/api/machine-power",
+      { ...MACHINE_POWER_UNSUPPORTED, supported: true },
+      refusals,
+    ),
+  });
+  const stayAwake = page.getByRole("checkbox", { name: "Stay awake while RCP is working" });
+  await stayAwake.click();
+  assert.equal(await stayAwake.isChecked(), true);
+  assert.equal(await stayAwake.isEnabled(), true);
+  while (refusals.length === 0) await page.waitForTimeout(20);
+  refusals[0]();
+  await page.locator(".machine-power-settings [role=alert]").waitFor();
+  assert.equal(await stayAwake.isChecked(), false);
+});
+
+test("a notification toggle shows at once and rolls back when refused", async (t) => {
+  const refusals = [];
+  const preferences = { proposal: true, decision: false };
+  const page = await openRail(t, {
+    query: "?project",
+    refusals: true,
+    configure: holdWrites("**/api/projects/alpha/notifications", preferences, refusals),
+  });
+  await select(page, "notifications");
+  const decisions = page.getByRole("checkbox", { name: "Decisions" });
+  await decisions.check();
+  assert.equal(await decisions.isChecked(), true);
+  while (refusals.length === 0) await page.waitForTimeout(20);
+  refusals[0]();
+  await page.locator(".project-notifications .project-member-error").waitFor();
+  assert.equal(await decisions.isChecked(), false);
 });

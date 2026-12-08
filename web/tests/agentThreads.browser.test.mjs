@@ -1499,6 +1499,74 @@ test("thread switches keep the last view, a failed load retries, and notices cle
   });
 });
 
+test("reopening the Agent tab or a thread shows the list and the newest streamed text at once", async () => {
+  await withFixture(async (browser, base) => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 844 } });
+    await mockApi(page, []);
+    let holdList = false;
+    let releaseList = () => {};
+    await page.route("**/api/agent-threads", async (route) => {
+      if (holdList) await new Promise((resolve) => (releaseList = resolve));
+      return route.fulfill({
+        json: {
+          threads: threads.map((item) =>
+            item.thread_id === "space"
+              ? { ...item, latest_operation_id: "op-live", agent: null }
+              : item,
+          ),
+        },
+      });
+    });
+    let reads = 0;
+    let holdTask = false;
+    let releaseTask = () => {};
+    await page.route("**/api/agent-threads/space/tasks/op-live", async (route) => {
+      if (holdTask) await new Promise((resolve) => (releaseTask = resolve));
+      reads += 1;
+      const text = `Part ${reads}`;
+      return route.fulfill({
+        json: {
+          ...settled("op-live"),
+          active: true,
+          settled: false,
+          finished: false,
+          status_message: "Working",
+          agent_status: {
+            context_tokens: null,
+            context_window: null,
+            autocompact_tokens: null,
+            compacting: false,
+            compactions: [],
+            subagents: [],
+            messages: [{ text, at: ago(0) }],
+          },
+        },
+      });
+    });
+    await page.goto(`${base}?personal#/agent/space`);
+    const space = page.getByRole("region", { name: "Pip" });
+    const live = space.locator(".chat-progress.live li.turn-message");
+    await live.getByText("Part 3", { exact: true }).waitFor();
+
+    holdTask = true;
+    const newest = () => live.getByText(`Part ${reads}`, { exact: true });
+    const rail = page.getByRole("listbox", { name: "Threads" });
+    await rail.getByRole("option").nth(1).click();
+    await page.getByRole("region", { name: "Moss" }).waitFor();
+    await rail.getByRole("option").first().click();
+    await newest().waitFor({ timeout: 300 });
+
+    holdList = true;
+    await page.getByRole("button", { name: "Projects", exact: true }).click();
+    await page.getByRole("button", { name: "Agent", exact: true }).click();
+    await rail.getByRole("option").first().waitFor({ timeout: 300 });
+    await newest().waitFor({ timeout: 300 });
+    releaseTask();
+    releaseList();
+    await page.close();
+  });
+});
+
 test("Space and project replies link and embed repository files and saved artifacts in place", async () => {
   await withFixture(async (browser, base) => {
     const reply = [
@@ -2471,19 +2539,8 @@ test("an out-of-date Proposal keeps its title with Decline and Refresh, and a fa
     );
     await decided.goto(`${base}#/agent/moss`);
     const card = decided.getByRole("region", { name: "Moss" }).locator(".approval-card");
-    const decline = card.getByRole("button", { name: "Decline" });
-    const approve = card.getByRole("button", { name: "Approve" });
-    const before = await approve.boundingBox();
-    const badge = card.locator(".question-state");
-    const idle = await badge.innerText();
-    await decline.click();
-    await decline.click({ force: true });
-    await decided.waitForFunction(
-      ([text]) => document.querySelector(".approval-card .question-state")?.innerText !== text,
-      [idle],
-    );
-    assert.notEqual(await badge.innerText(), idle);
-    assert.deepEqual(await approve.boundingBox(), before);
+    await card.getByRole("button", { name: "Decline" }).click();
+    await card.waitFor({ state: "detached" });
     answer();
     const quiet = decided.locator(".approval-quiet");
     await quiet.waitFor();
@@ -2521,6 +2578,47 @@ test("an out-of-date Proposal keeps its title with Decline and Refresh, and a fa
     await moss.locator('.approval-card[aria-label*="H3 standing"]').waitFor({ timeout: 10_000 });
     assert.equal(await moss.locator(".agent-cards-unavailable").count(), 0);
     await failing.close();
+  });
+});
+
+test("a refused Proposal decision or park puts the card back with its error", async () => {
+  await withFixture(async (browser, base) => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await mockApi(page, []);
+    await serveCards(page, {
+      proposals: [proposalCard("proposal/a", "H2 standing → supported")],
+      asked: [],
+    });
+    await page.route("**/api/projects/p1/chats/moss/questions", (route) =>
+      route.fulfill({ json: [] }),
+    );
+    let refuse;
+    let refused = new Promise((resolve) => (refuse = resolve));
+    await page.route(/\/api\/approval-cards\/proposals\//, async (route) => {
+      await refused;
+      return route.fulfill({ status: 422, json: { detail: "Graph is locked" } });
+    });
+    await page.route(/\/api\/projects\/p1\/proposals\/.+\/park$/, async (route) => {
+      await refused;
+      return route.fulfill({ status: 422, json: { detail: "Park refused" } });
+    });
+    await page.goto(`${base}#/agent/moss`);
+    const moss = page.getByRole("region", { name: "Moss" });
+    const card = moss.locator('.approval-card[aria-label*="H2 standing"]');
+    await card.getByRole("button", { name: "Approve" }).click();
+    await card.waitFor({ state: "detached" });
+    refuse();
+    await card.getByRole("alert").filter({ hasText: "Graph is locked" }).waitFor();
+    refused = new Promise((resolve) => (refuse = resolve));
+    await card.getByRole("button", { name: "Park for later" }).click();
+    await moss.locator(".approval-card.parked.folded").waitFor();
+    refuse();
+    await moss
+      .locator(".approval-card:not(.parked)")
+      .getByRole("alert")
+      .filter({ hasText: "Park refused" })
+      .waitFor();
+    await page.close();
   });
 });
 
@@ -2687,7 +2785,15 @@ test("Pip's scroll relays a project question with its origin and time, and answe
         questions: [relayed],
       };
       await serveCards(page, served);
-      await page.route("**/api/projects/p2/questions/q-relay/answer", (route) => {
+      let refuse;
+      const refused = new Promise((resolve) => (refuse = resolve));
+      let answers = 0;
+      await page.route("**/api/projects/p2/questions/q-relay/answer", async (route) => {
+        answers += 1;
+        if (answers === 1) {
+          await refused;
+          return route.fulfill({ status: 409, json: { detail: "Question moved" } });
+        }
         served.questions = [];
         writes.push({
           path: new URL(route.request().url()).pathname,
@@ -2732,6 +2838,10 @@ test("Pip's scroll relays a project question with its origin and time, and answe
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
       await shoot(page, `pip-question-${width}`);
 
+      await question.getByRole("button", { name: "3e-4" }).click();
+      await dock.locator(".question-card[data-question-state='answered']").waitFor();
+      refuse();
+      await question.getByRole("alert").filter({ hasText: "Question moved" }).waitFor();
       await question.getByRole("button", { name: "3e-4" }).click();
       await question.waitFor({ state: "detached" });
       assert.deepEqual(writes.at(-1), {
@@ -2831,7 +2941,7 @@ test("Moss shows its own cards, its own open questions and relayed questions in 
   });
 });
 
-test("an own asked card waits for its questions and stays busy until the refresh shows its result", async () => {
+test("an own asked card waits for its questions and shows its decision before the refresh", async () => {
   await withFixture(async (browser, base) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const errors = [];
@@ -2872,8 +2982,8 @@ test("an own asked card waits for its questions and stays busy until the refresh
     releaseQuestions();
     const approve = lines.locator(".approval-card").getByRole("button", { name: "Approve" });
     await approve.click();
-    await page.waitForTimeout(300);
-    assert.equal(await approve.isDisabled(), true);
+    await lines.locator(".approval-card[data-state='approved']").waitFor();
+    assert.equal(await approve.count(), 0);
     releaseQuestions();
     await lines.locator(".approval-card[data-state='approved']").waitFor();
     assert.equal(await lines.locator(".approval-card").count(), 1);
@@ -4087,5 +4197,66 @@ test("open cards out of view show a counted pill that scrolls to the next one an
       assert.deepEqual(errors, []);
       await page.close();
     }
+  });
+});
+
+test("a send marks its rail row queued before the answer and restores it when the send fails", async () => {
+  await withFixture(async (browser, base) => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await mockApi(page, []);
+    let answer;
+    const answered = new Promise((resolve) => (answer = resolve));
+    await page.route("**/api/agent-threads/space/turns", async (route) => {
+      await answered;
+      await route.fulfill({ status: 500, json: { detail: "down" } });
+    });
+    await page.goto(`${base}#/agent/space`);
+    const space = page.getByRole("region", { name: "Pip" });
+    const row = page.getByRole("listbox", { name: "Threads" }).getByRole("option").first();
+    await space.locator(".chat-progress").waitFor();
+    assert.equal(await row.getAttribute("data-state"), "idle");
+    await space.getByRole("textbox", { name: "Message" }).fill("Plan the sweep");
+    await space.getByRole("button", { name: "Send", exact: true }).click();
+    await page.locator('[role="option"][data-state="queued"]').first().waitFor({ timeout: 1000 });
+    answer();
+    await row.and(page.locator('[data-state="idle"]')).waitFor();
+    await page.close();
+  });
+});
+
+test("a queued send lists at once and leaves the queue when the backend refuses it", async () => {
+  await withFixture(async (browser, base) => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await mockApi(page, []);
+    const served = { items: [], posted: [], deleted: [] };
+    await serveQueue(page, served);
+    await page.route("**/api/agent-threads/moss/tasks/op-moss", (route) =>
+      route.fulfill({
+        json: {
+          ...settled("op-moss"),
+          active: true,
+          settled: false,
+          finished: false,
+          status_message: "Working",
+        },
+      }),
+    );
+    let answer;
+    const answered = new Promise((resolve) => (answer = resolve));
+    await page.route(/\/api\/agent-threads\/moss\/queue$/, async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await answered;
+      return route.fulfill({ status: 500, json: { detail: "down" } });
+    });
+    await page.goto(`${base}#/agent/moss`);
+    const moss = page.getByRole("region", { name: "Moss" });
+    const rows = moss.locator(".thread-queue-row");
+    await moss.getByRole("button", { name: "Queue", exact: true }).waitFor();
+    await moss.getByRole("textbox", { name: "Message" }).fill("Then plot the loss");
+    await moss.getByRole("button", { name: "Queue", exact: true }).click();
+    await rows.filter({ hasText: "Then plot the loss" }).waitFor({ timeout: 1000 });
+    answer();
+    await rows.waitFor({ state: "detached" });
+    await page.close();
   });
 });

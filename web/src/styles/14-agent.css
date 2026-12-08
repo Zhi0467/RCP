@@ -370,6 +370,7 @@
 }
 .chat-dock.workspace .agent-chat-view-line,
 .chat-dock.workspace .agent-chat-view-lines > .question-card,
+.chat-dock.workspace .agent-chat-view-lines > .card-reveal .question-card,
 .chat-dock.workspace .approval-card,
 .chat-dock.workspace .approval-quiet {
   max-width: var(--thread-column);
@@ -921,6 +922,40 @@
 }
 .task-card-frame .approval-card {
   animation: none;
+}
+.card-reveal {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.card-reveal-clip {
+  min-height: 0;
+  min-width: 0;
+}
+.card-reveal-body {
+  display: flow-root;
+}
+.card-reveal[data-reveal] > .card-reveal-clip {
+  overflow: clip;
+}
+.card-reveal[data-reveal="wait"] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.card-reveal[data-reveal="in"] {
+  animation: card-reveal 0.22s ease-out both;
+}
+.card-reveal :is(.task-card-frame, .approval-card, .approval-quiet, .question-card) {
+  animation: none;
+}
+@keyframes card-reveal {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+  to {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
 }
 
 /* ---------- Experiment plan card: inline in its turn's answer, always open ---------- */

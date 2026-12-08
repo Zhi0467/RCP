@@ -51,13 +51,18 @@ test("retrying a failed post keeps a draft revised after the failure", async (t)
   const posted = [];
   let refreshedAfterRetry;
   const retrySettled = new Promise((resolve) => (refreshedAfterRetry = resolve));
-  await page.route("**/api/**", (route) => {
+  let refuse;
+  const refused = new Promise((resolve) => (refuse = resolve));
+  await page.route("**/api/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (url.pathname.endsWith("/bulletin/channels")) return route.fulfill({ json: [] });
     if (request.method() === "POST" && url.pathname.endsWith("/bulletin")) {
       posted.push(JSON.parse(request.postData() ?? "{}"));
-      if (posted.length === 1) return route.fulfill({ status: 409, json: { detail: "busy" } });
+      if (posted.length === 1) {
+        await refused;
+        return route.fulfill({ status: 409, json: { detail: "busy" } });
+      }
       return route.fulfill({ json: accepted(posted[1]) });
     }
     if (url.pathname.endsWith("/bulletin")) {
@@ -82,8 +87,13 @@ test("retrying a failed post keeps a draft revised after the failure", async (t)
   await composer.waitFor();
   await composer.fill("First draft");
   await composer.press("Enter");
+  const sent = page.locator(".bulletin-message", { hasText: "First draft" });
+  await sent.waitFor();
+  assert.equal(await composer.inputValue(), "");
+  refuse();
   const retry = page.getByRole("button", { name: "Retry", exact: true });
   await retry.waitFor();
+  assert.equal(await sent.count(), 0);
   assert.equal(await composer.inputValue(), "First draft");
 
   await composer.fill("Revised draft");
@@ -105,6 +115,10 @@ test("retrying a failed edit keeps a revision made after the failure", async (t)
   const saved = [];
   let refreshedAfterRetry;
   const retrySettled = new Promise((resolve) => (refreshedAfterRetry = resolve));
+  let refuse;
+  const refused = new Promise((resolve) => (refuse = resolve));
+  let refuseDelete;
+  const deleteRefused = new Promise((resolve) => (refuseDelete = resolve));
   const post = {
     post_id: "p1",
     author: { kind: "member", user_id: "member", display_name: "Member" },
@@ -114,13 +128,20 @@ test("retrying a failed edit keeps a revision made after the failure", async (t)
     created_at: new Date().toISOString(),
     reply_count: 0,
   };
-  await page.route("**/api/**", (route) => {
+  await page.route("**/api/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (url.pathname.endsWith("/bulletin/channels")) return route.fulfill({ json: [] });
+    if (request.method() === "DELETE") {
+      await deleteRefused;
+      return route.fulfill({ status: 409, json: { detail: "busy" } });
+    }
     if (request.method() === "PATCH") {
       saved.push(JSON.parse(request.postData() ?? "{}"));
-      if (saved.length === 1) return route.fulfill({ status: 409, json: { detail: "busy" } });
+      if (saved.length === 1) {
+        await refused;
+        return route.fulfill({ status: 409, json: { detail: "busy" } });
+      }
       return route.fulfill({ json: { post } });
     }
     if (url.pathname.endsWith("/bulletin")) {
@@ -154,8 +175,13 @@ test("retrying a failed edit keeps a revision made after the failure", async (t)
   );
   await box.fill("First edit");
   await box.press("Enter");
+  const body = page.locator(".bulletin-message").first();
+  await body.filter({ hasText: "First edit" }).waitFor();
+  assert.equal(await box.count(), 0);
+  refuse();
   const retry = page.getByRole("button", { name: "Retry", exact: true });
   await retry.waitFor();
+  assert.equal(await box.inputValue(), "First edit");
 
   await box.fill("Revised edit");
   await retry.click();
@@ -166,6 +192,14 @@ test("retrying a failed edit keeps a revision made after the failure", async (t)
   assert.equal(saved[1].text, "First edit");
   assert.equal(saved[1].key, saved[0].key);
   assert.equal(await box.inputValue(), "Revised edit");
+
+  await box.press("Escape");
+  await page.getByRole("button", { name: "Delete post", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm delete", exact: true }).click();
+  await page.locator(".bulletin-message.is-deleted").waitFor();
+  refuseDelete();
+  await page.getByRole("button", { name: "Retry", exact: true }).waitFor();
+  assert.equal(await page.locator(".bulletin-message.is-deleted").count(), 0);
   assert.deepEqual(errors, []);
 });
 

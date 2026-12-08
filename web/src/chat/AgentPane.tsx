@@ -51,7 +51,7 @@ export function useChatArtifacts(
     if (!id || previous?.id !== id || previous.revision === null) return;
     if (previous.revision !== revision) store.invalidate(id);
   }, [store, id, revision]);
-  const resource = useResource(owner, profile);
+  const resource = useResource(owner, profile, undefined, true);
   const refresh = useCallback(() => {
     if (id) store.invalidate(id);
   }, [store, id]);

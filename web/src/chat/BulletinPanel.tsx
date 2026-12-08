@@ -84,6 +84,40 @@ const NO_NODES: Record<string, Pick<GraphNode, "id" | "title">> = {};
 // The phone shell pins these above the scrolling page.
 const PINNED_BARS = ".phone-project-bar, .phone-tab-bar";
 
+function withBulletinPost(value: unknown, post: BulletinPost): unknown {
+  const page = value as BulletinPage | undefined;
+  if (!page) return value;
+  const fresh = !page.posts.some((item) => item.post_id === post.post_id);
+  return {
+    ...page,
+    posts: [
+      post,
+      ...page.posts
+        .filter((item) => item.post_id !== post.post_id)
+        .map((item) =>
+          fresh && item.post_id === post.reply_to
+            ? { ...item, reply_count: (item.reply_count ?? 0) + 1 }
+            : item,
+        ),
+    ],
+    newest_post_id: post.post_id,
+    total: fresh && !post.reply_to ? page.total + 1 : page.total,
+  };
+}
+
+function withBulletinChange(
+  value: unknown,
+  postId: string,
+  change: Partial<BulletinPost>,
+): unknown {
+  const page = value as BulletinPage | undefined;
+  if (!page) return value;
+  return {
+    ...page,
+    posts: page.posts.map((item) => (item.post_id === postId ? { ...item, ...change } : item)),
+  };
+}
+
 export function BulletinPanel({ projectId, target, actorId, nodes = NO_NODES, onOpenNode }: Props) {
   const { store } = useRefreshRuntime();
   const isMember = actorId !== null;
@@ -333,71 +367,118 @@ export function BulletinPanel({ projectId, target, actorId, nodes = NO_NODES, on
   };
   const post = () => {
     if (!draft.trim() || busy || !canPost) return;
+    const text = bulletinEncodeMentions(draft, candidates).trimEnd();
     // Captured once so a retry resends the same keyed request.
-    const body = JSON.stringify({
-      text: bulletinEncodeMentions(draft, candidates).trimEnd(),
-      key,
-      reply_to: reply?.post_id ?? null,
-    });
+    const body = JSON.stringify({ text, key, reply_to: reply?.post_id ?? null });
     const parent = reply?.post_id ?? null;
+    const replied = reply;
     const submitted = draft;
+    const shownHere = Boolean(parent || !cursor);
+    const sending: BulletinPost = {
+      post_id: `pending:${key}`,
+      author: {
+        kind: "member",
+        user_id: actorId ?? undefined,
+        display_name: members.find((member) => member.user_id === actorId)?.display_name,
+      },
+      text,
+      refs: [],
+      reply_to: parent,
+      created_at: new Date().toISOString(),
+    };
     void run(async () => {
-      const saved = await api<{ post: BulletinPost }>(url, { method: "POST", body });
-      // The accepted post shows at once; the confirming read follows over the network.
-      const shown = store.committedValue<BulletinPage>(resourceId);
-      if (shown && (parent || !cursor)) {
-        const fresh = !shown.posts.some((item) => item.post_id === saved.post.post_id);
-        store.write(resourceId, {
-          ...shown,
-          posts: [
-            saved.post,
-            ...shown.posts
-              .filter((item) => item.post_id !== saved.post.post_id)
-              .map((item) =>
-                fresh && item.post_id === parent
-                  ? { ...item, reply_count: (item.reply_count ?? 0) + 1 }
-                  : item,
-              ),
-          ],
-          newest_post_id: saved.post.post_id,
-          total: fresh && !parent ? shown.total + 1 : shown.total,
-        });
-      }
+      const mutation = store.beginMutation(
+        sending.post_id,
+        new Map(
+          shownHere ? [[resourceId, (value: unknown) => withBulletinPost(value, sending)]] : [],
+        ),
+      );
       if (parent) setOpenThreads((open) => new Set(open).add(parent));
       // A retry after the member revised the draft keeps the newer text unsent.
       if ((input.current?.value ?? submitted) === submitted) {
         setDraft("");
         setReply(null);
       }
+      let saved: { post: BulletinPost };
+      try {
+        saved = await api<{ post: BulletinPost }>(url, { method: "POST", body });
+      } catch (error) {
+        mutation.fail();
+        setDraft((current) => (current.trim() ? current : submitted));
+        setReply((current) => current ?? replied);
+        throw error;
+      }
+      const shown = store.committedValue<BulletinPage>(resourceId);
+      mutation.settle(
+        shown && shownHere
+          ? new Map([[resourceId, withBulletinPost(shown, saved.post)]])
+          : undefined,
+      );
       setKey(crypto.randomUUID());
       // A reply stays on its thread's page; a new post lands on the newest page.
       if (!parent) setCursor(null);
       reload();
     });
   };
+  const change = async (
+    postId: string,
+    method: "PATCH" | "DELETE",
+    shown: Partial<BulletinPost>,
+    body?: string,
+  ) => {
+    const target = graphTargetUrl(`${base}/${encodeURIComponent(postId)}`, channel);
+    const mutation = store.beginMutation(
+      `${postId}:${crypto.randomUUID()}`,
+      new Map([[resourceId, (value: unknown) => withBulletinChange(value, postId, shown)]]),
+    );
+    let saved: { post: BulletinPost };
+    try {
+      saved = await api<{ post: BulletinPost }>(target, { method, body });
+    } catch (error) {
+      mutation.fail();
+      throw error;
+    }
+    const committed = store.committedValue<BulletinPage>(resourceId);
+    mutation.settle(
+      committed
+        ? new Map([[resourceId, withBulletinChange(committed, postId, saved.post)]])
+        : undefined,
+    );
+    reload();
+  };
   const saveEdit = () => {
     if (!editing || !editing.text.trim() || busy) return;
-    const target = graphTargetUrl(`${base}/${encodeURIComponent(editing.postId)}`, channel);
-    const body = JSON.stringify({
-      text: bulletinEncodeMentions(editing.text, candidates).trimEnd(),
-      key: editing.key,
-    });
+    const text = bulletinEncodeMentions(editing.text, candidates).trimEnd();
+    const body = JSON.stringify({ text, key: editing.key });
     const submitted = editing;
     void run(async () => {
-      await api(target, { method: "PATCH", body });
       // A retry after the member revised the edit keeps the newer text open.
       setEditing((current) =>
         current?.postId === submitted.postId && current.text === submitted.text ? null : current,
       );
-      reload();
+      try {
+        await change(
+          submitted.postId,
+          "PATCH",
+          { text, edited_at: new Date().toISOString() },
+          body,
+        );
+      } catch (error) {
+        setEditing((current) => current ?? submitted);
+        throw error;
+      }
     });
   };
   const remove = (postId: string) => {
-    const target = graphTargetUrl(`${base}/${encodeURIComponent(postId)}`, channel);
+    const replied = reply?.post_id === postId ? reply : null;
     void run(async () => {
-      await api(target, { method: "DELETE" });
-      if (reply?.post_id === postId) setReply(null);
-      reload();
+      if (replied) setReply((current) => (current?.post_id === postId ? null : current));
+      try {
+        await change(postId, "DELETE", { text: "", deleted_at: new Date().toISOString() });
+      } catch (error) {
+        if (replied) setReply((current) => current ?? replied);
+        throw error;
+      }
     });
   };
   const channelCandidates = (targetKey: string) =>

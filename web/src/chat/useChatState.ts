@@ -188,6 +188,7 @@ export function useChatState({
     `${projectId}:chat-view`,
     projectId ? chatsResourceProfile(projectId, apiBase) : null,
     presentationKey,
+    true,
   );
   const chatSummaries = inventory.value?.summaries ?? EMPTY_SUMMARIES;
   const chatReads = inventory.value?.reads ?? null;
@@ -263,17 +264,11 @@ export function useChatState({
   });
   const warmToken = JSON.stringify(warmProfiles.map((profile) => resourceKeyId(profile.key)));
   const retainedTranscripts = useProjectTabResources(store);
-  const shownTranscripts = useRef<string>("");
-  const switchingWithinPanel =
-    shownTranscripts.current !== "" && shownTranscripts.current.startsWith(presentationKey);
-  useEffect(() => {
-    shownTranscripts.current = profileIds.length ? presentationKey + profileToken : "";
-  }, [presentationKey, profileToken, profileIds.length]);
   const transcripts = useResourcePresentation(
     "chat-transcripts",
     presentationKey,
     profileIds,
-    switchingWithinPanel,
+    true,
   );
   useLayoutEffect(() => {
     if (projectId) retainedTranscripts.select(projectId, [...profiles, ...warmProfiles]);

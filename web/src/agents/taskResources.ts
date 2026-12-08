@@ -11,11 +11,50 @@ export function tasksResourceKey(projectId: string): string {
   return resourceKeyId(key(projectId, "tasks.status"));
 }
 
+const sharedTaskReads = new Map<
+  string,
+  { response: Promise<AgentTask[]>; controller: AbortController; readers: number }
+>();
+
+/**
+ * Status and progress read the same list. Reads started in one synchronous run
+ * share a request: it was issued after every watermark either read observed.
+ */
+function readTasks(projectId: string, signal: AbortSignal): Promise<AgentTask[]> {
+  let shared = sharedTaskReads.get(projectId);
+  if (!shared) {
+    const controller = new AbortController();
+    shared = {
+      response: api(`/api/projects/${encodeURIComponent(projectId)}/tasks`, {
+        signal: controller.signal,
+      }),
+      controller,
+      readers: 0,
+    };
+    sharedTaskReads.set(projectId, shared);
+    queueMicrotask(() => sharedTaskReads.delete(projectId));
+  }
+  const read = shared;
+  read.readers += 1;
+  return new Promise((resolve, reject) => {
+    signal.addEventListener(
+      "abort",
+      () => {
+        reject(signal.reason);
+        read.readers -= 1;
+        if (read.readers === 0) read.controller.abort(signal.reason);
+      },
+      { once: true },
+    );
+    read.response.then(resolve, reject);
+  });
+}
+
 export function taskStatusProfile(projectId: string): ResourceProfile<AgentTask[]> {
   return {
     watch: [{ name: "chats" }],
     key: key(projectId, "tasks.status"),
-    fetch: (signal) => api(`/api/projects/${encodeURIComponent(projectId)}/tasks`, { signal }),
+    fetch: (signal) => readTasks(projectId, signal),
   };
 }
 

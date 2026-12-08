@@ -10,7 +10,7 @@ import {
   RotateCw,
   type LucideIcon,
 } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { chatsResourceKey } from "../chat/chatResources";
 import { AskedTime } from "../chat/QuestionCard";
 import { ApiError, refreshProposal } from "../core/api";
@@ -29,7 +29,7 @@ import type {
 import { approvalCardDetails, approvalCardTitle, askedCardOpen } from "./agentThreadModel";
 import { taskCardView } from "./taskCardModel";
 import { decideProposalCard, parkProposal, resolveApprovalCard } from "./agentThreadsApi";
-import { proposalCardKey } from "./useAgentCards";
+import { proposalCardKey, unsettleAgentCard } from "./useAgentCards";
 
 const ICONS: Record<ApprovalCardKind, LucideIcon> = {
   proposal: Lightbulb,
@@ -39,10 +39,6 @@ const ICONS: Record<ApprovalCardKind, LucideIcon> = {
   merge_branch: GitMerge,
   merge_episode: GitMerge,
 };
-
-export type Busy = "approve" | "decline" | null;
-
-const BUSY_LABELS = { approve: "Approving", decline: "Declining" } as const;
 
 function capitalized(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -85,7 +81,6 @@ export function ApprovalCardShell({
   approveDisabled = false,
   declineDisabled = false,
   error,
-  busy,
   running,
   onApprove,
   onDecline,
@@ -118,7 +113,6 @@ export function ApprovalCardShell({
   approveDisabled?: boolean;
   declineDisabled?: boolean;
   error: string | null;
-  busy?: Busy;
   running?: boolean;
   /** Approve is left out without it. */
   onApprove?: () => void;
@@ -172,15 +166,7 @@ export function ApprovalCardShell({
           )}
           {pending && branch}
         </div>
-        {busy === undefined || !pending ? (
-          <span className="question-state">{capitalized(stateLabel)}</span>
-        ) : (
-          <span className="question-state swap">
-            <span>{busy ? BUSY_LABELS[busy] : capitalized(stateLabel)}</span>
-            <span aria-hidden="true">{BUSY_LABELS.approve}</span>
-            <span aria-hidden="true">{BUSY_LABELS.decline}</span>
-          </span>
-        )}
+        <span className="question-state">{capitalized(stateLabel)}</span>
         <AskedTime at={askedAt} />
       </Head>
       {sub && <p className="approval-sub">{sub}</p>}
@@ -212,7 +198,6 @@ export function ApprovalCardShell({
             disabled={running || declineDisabled}
             onClick={onDecline}
           >
-            {busy === "decline" && <LoaderCircle className="spin" size={14} />}
             {declineLabel}
           </button>
           {extraAction}
@@ -223,9 +208,7 @@ export function ApprovalCardShell({
               disabled={running || approveDisabled}
               onClick={onApprove}
             >
-              {(busy === "approve" || (running && busy === null)) && (
-                <LoaderCircle className="spin" size={14} />
-              )}
+              {running && <LoaderCircle className="spin" size={14} />}
               {approveLabel}
             </button>
           )}
@@ -266,18 +249,20 @@ export function AskedApprovalCard({
   projectName: string | null;
   onResolved: (result: ApprovalCardResult | null) => void | Promise<unknown>;
 }) {
-  const [busy, setBusy] = useState<Busy>(null);
-  const [declined, setDeclined] = useState(false);
+  const [decided, setDecided] = useState<"approve" | "decline" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const tap = useTapGuard();
   const server = askedCardState(question, card);
   const { state, stateLabel } =
-    declined && server.pending ? { state: "declined", stateLabel: "Declined" } : server;
+    decided && server.pending
+      ? decided === "approve"
+        ? { state: "approved", stateLabel: "Approved" }
+        : { state: "declined", stateLabel: "Declined" }
+      : server;
   const decide = async (decision: "approve" | "decline") => {
     const release = tap();
     if (!release) return;
-    setBusy(decision);
-    setDeclined(decision === "decline");
+    setDecided(decision);
     setError(null);
     let result: ApprovalCardResult | null = null;
     try {
@@ -285,19 +270,18 @@ export function AskedApprovalCard({
         decision,
         pinned_sha256: card.pinned_sha256,
       });
-      if (result.outcome !== "declined") setDeclined(false);
+      if (result.outcome !== (decision === "approve" ? "approved" : "declined")) setDecided(null);
     } catch (failure) {
       // Another tap took the card; its outcome arrives with the refresh.
       if (!(failure instanceof ApiError && failure.code === "card_taken")) {
-        setDeclined(false);
+        setDecided(null);
         setError(errorMessage(failure));
       }
     }
     try {
       await onResolved(result);
     } finally {
-      setBusy(null);
-      setDeclined(false);
+      setDecided(null);
       release();
     }
   };
@@ -324,8 +308,7 @@ export function AskedApprovalCard({
         </>
       }
       error={error}
-      busy={busy}
-      running={card.state === "running" || busy !== null}
+      running={card.state === "running"}
       onApprove={() => void decide("approve")}
       onDecline={() => void decide("decline")}
     />
@@ -344,6 +327,11 @@ const QUIET_OUTCOMES = {
   approved: "Already approved",
   rejected: "Already declined",
 } as const;
+
+type QuietOutcome = keyof typeof QUIET_OUTCOMES;
+
+/** What a Proposal card decided at once shows when it comes back, by card key. */
+const rolledBack = new Map<string, { error?: string; quiet?: QuietOutcome }>();
 
 /** The Inbox's Refresh: one server-keyed light chat, opened once it starts. */
 function RefreshStaleProposal({ view }: { view: ProposalCardView }) {
@@ -450,10 +438,10 @@ export function ProposalApprovalCard({
   onDecided: () => void;
   onChanged: () => void;
 }) {
-  const [busy, setBusy] = useState<Busy>(null);
+  const key = proposalCardKey(view);
   const [parking, setParking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [quiet, setQuiet] = useState<keyof typeof QUIET_OUTCOMES | null>(null);
+  const [error, setError] = useState<string | null>(() => rolledBack.get(key)?.error ?? null);
+  const [quiet, setQuiet] = useState<QuietOutcome | null>(() => rolledBack.get(key)?.quiet ?? null);
   const [parkedHere, setParkedHere] = useState<{
     source: ProposalCardView;
     to: boolean;
@@ -461,6 +449,9 @@ export function ProposalApprovalCard({
   const [expanded, setExpanded] = useState(false);
   const tap = useTapGuard();
   const { store } = useRefreshRuntime();
+  useEffect(() => {
+    rolledBack.delete(key);
+  }, [key]);
   const changed = () => {
     store.invalidate(resourceKeyId(chatsResourceKey(view.project_id)));
     onChanged();
@@ -482,26 +473,38 @@ export function ProposalApprovalCard({
   const decide = async (decision: "approve" | "decline") => {
     const release = tap();
     if (!release) return;
-    setBusy(decision);
     setError(null);
+    onDecided();
     const result = await decideProposalCard(
       view.project_id,
       view.proposal.id,
       view.graph_target,
       decision === "approve" ? "approved" : "rejected",
     );
-    setBusy(null);
     release();
-    if (result.outcome === "decided") onDecided();
-    else if (result.outcome === "already") setQuiet(result.status);
-    else if (result.outcome === "gone") setQuiet("stale");
-    else if (result.outcome === "retry") setError("Try again");
-    else if (result.outcome === "refused") setError(result.reason);
+    const back =
+      result.outcome === "already"
+        ? { quiet: result.status }
+        : result.outcome === "gone"
+          ? { quiet: "stale" as const }
+          : result.outcome === "retry"
+            ? { error: "Try again" }
+            : result.outcome === "refused"
+              ? { error: result.reason }
+              : null;
+    if (back) {
+      rolledBack.set(key, back);
+      setQuiet(back.quiet ?? null);
+      setError(back.error ?? null);
+      unsettleAgentCard(key);
+    }
     changed();
   };
   const park = async () => {
     const release = tap();
     if (!release) return;
+    setParkedHere({ source: view, to: !parked });
+    setExpanded(false);
     setParking(true);
     setError(null);
     try {
@@ -512,8 +515,8 @@ export function ProposalApprovalCard({
         !parked,
       );
       setParkedHere({ source: view, to: result.parked });
-      setExpanded(false);
     } catch (failure) {
+      setParkedHere({ source: view, to: parked });
       setError(errorMessage(failure));
     }
     setParking(false);
@@ -524,7 +527,7 @@ export function ProposalApprovalCard({
     <button
       className="button secondary"
       type="button"
-      disabled={busy !== null || parking}
+      disabled={parking}
       aria-busy={parking || undefined}
       onClick={() => void park()}
     >
@@ -552,8 +555,7 @@ export function ProposalApprovalCard({
       details={folded ? undefined : <ProposalDetails view={view} />}
       actions={folded ? null : undefined}
       error={error}
-      busy={busy}
-      running={busy !== null || parking}
+      running={parking}
       onApprove={view.stale ? undefined : () => void decide("approve")}
       onDecline={() => void decide("decline")}
       extraAction={

@@ -126,6 +126,8 @@ export const RESOURCE_READ_TIMEOUT_MS = 30_000;
 export const RESOURCE_RETRY_BACKOFF_MS = [3000, 6000, 12_000, 30_000] as const;
 /** Retries that fail in a row before a failure is shown; a shorter wobble stays silent. */
 export const RESOURCE_STALE_AFTER_FAILURES = 3;
+/** Ownerless keys kept so a remounted view paints its last value at once. */
+export const RESOURCE_RELEASED_CACHE_LIMIT = 64;
 
 export function resourceKeyId(key: ResourceKey): string {
   return JSON.stringify([
@@ -163,8 +165,9 @@ const EMPTY_PRESENTATION: ResourcePresentation = {
 };
 
 export function presentedResource<T>(presentation: ResourcePresentation): ResourceView<T> {
+  const view = presentation.views[0];
   return (
-    (presentation.views[0] as ResourceView<T> | undefined) ?? {
+    (view && view !== EMPTY_VIEW ? (view as ResourceView<T>) : undefined) ?? {
       ...EMPTY_VIEW,
       loading: presentation.status !== "error",
       stale: presentation.status === "error",
@@ -175,6 +178,8 @@ export function presentedResource<T>(presentation: ResourcePresentation): Resour
 
 export class ResourceStore {
   private readonly states = new Map<string, ResourceState>();
+  /** Ownerless states in release order, oldest first. */
+  private readonly released = new Set<string>();
   private readonly listeners = new Set<() => void>();
   private readonly presentations = new Map<string, PresentationEntry>();
   private readonly retainedPresentations = new Map<string, string>();
@@ -248,6 +253,7 @@ export class ResourceStore {
     } else {
       // The newest profile owns fetch; its key is the same by construction.
       state.profile = profile as ResourceProfile<unknown>;
+      this.released.delete(id);
     }
     state.owners.set(owner, (state.owners.get(owner) ?? 0) + 1);
     if (!state.seen) this.requestWatermark?.();
@@ -258,7 +264,9 @@ export class ResourceStore {
 
   /**
    * Drops one of `owner`'s registrations of each id in `ids`, or every
-   * registration of `owner` when omitted (a closed tab).
+   * registration of `owner` when omitted (a closed tab). A key an unmounted
+   * view released keeps its value, unpolled, until it is registered again or
+   * evicted; a closed tab's keys are forgotten.
    */
   release(owner: string, ids?: Iterable<string>): void {
     const targets = ids ? [...ids] : [...this.states.keys()];
@@ -273,12 +281,35 @@ export class ResourceStore {
         state.dormant.delete(owner);
       }
       if (state.owners.size > 0) continue;
-      state.inFlight?.abort();
-      this.states.delete(id);
-      this.finishRefreshes(state, Infinity, new Error("Resource released"));
+      if (ids && state.hasValue) this.keepReleased(id, state);
+      else this.forget(id, state);
       removed = true;
     }
     if (removed) this.notify();
+  }
+
+  private keepReleased(id: string, state: ResourceState): void {
+    this.fence(state);
+    state.generation += 1;
+    state.seen = false;
+    if (!this.requestWatermark) state.owed = true;
+    state.retryAt = 0;
+    this.finishRefreshes(state, Infinity, new Error("Resource released"));
+    this.released.delete(id);
+    this.released.add(id);
+    for (const oldest of this.released) {
+      if (this.released.size <= RESOURCE_RELEASED_CACHE_LIMIT) break;
+      const evicted = this.states.get(oldest);
+      if (evicted) this.forget(oldest, evicted);
+      else this.released.delete(oldest);
+    }
+  }
+
+  private forget(id: string, state: ResourceState): void {
+    state.inFlight?.abort();
+    this.states.delete(id);
+    this.released.delete(id);
+    this.finishRefreshes(state, Infinity, new Error("Resource released"));
   }
 
   /**
@@ -300,6 +331,11 @@ export class ResourceStore {
     return state.owners.size > state.dormant.size;
   }
 
+  /** The backend epoch last observed; values from another epoch are not shown. */
+  currentEpoch(): string | null {
+    return this.epoch;
+  }
+
   isActiveProject(project: string): boolean {
     return this.activeProject === project;
   }
@@ -310,9 +346,7 @@ export class ResourceStore {
     let removed = false;
     for (const [id, state] of this.states) {
       if (state.profile.key.project !== project) continue;
-      state.inFlight?.abort();
-      this.states.delete(id);
-      this.finishRefreshes(state, Infinity, new Error("Resource released"));
+      this.forget(id, state);
       removed = true;
     }
     if (removed) this.notify();
@@ -325,6 +359,7 @@ export class ResourceStore {
       this.finishRefreshes(state, Infinity, new Error("Resource store reset"));
     }
     this.states.clear();
+    this.released.clear();
     this.presentations.clear();
     this.retainedPresentations.clear();
     this.epoch = null;
@@ -349,7 +384,7 @@ export class ResourceStore {
       if (entry.admitted) continue;
       for (const id of entry.ids) {
         const state = this.states.get(id);
-        if (state && !entry.proofs.has(id)) projects.add(state.profile.key.project);
+        if (state?.owners.size && !entry.proofs.has(id)) projects.add(state.profile.key.project);
       }
     }
     return projects;
@@ -789,7 +824,7 @@ export class ResourceStore {
   /** Invalidates and waits for a read started after this request. */
   refresh(id: string): Promise<void> {
     const state = this.states.get(id);
-    if (!state) return Promise.reject(new Error("Resource is not registered"));
+    if (!state?.owners.size) return Promise.reject(new Error("Resource is not registered"));
     return new Promise((resolve, reject) => {
       state.waiters.push({ invalidation: state.invalidations + 1, resolve, reject });
       this.invalidate(id);

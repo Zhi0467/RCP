@@ -26,7 +26,7 @@ type QuestionDraft = { text: string; choices: string[]; turns: string };
 const drafts = new Map<string, QuestionDraft>();
 
 export function QuestionCard({
-  question,
+  question: served,
   apiBase,
   onResolved,
   continueChat = false,
@@ -40,10 +40,14 @@ export function QuestionCard({
   origin?: ReactNode;
 }) {
   const labelId = useId();
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState<{ from: AgentQuestion; shown: Partial<AgentQuestion> } | null>(
+    null,
+  );
+  const question = sent && (busy || sent.from === served) ? { ...served, ...sent.shown } : served;
   const draft = drafts.get(question.question_id);
   const [text, setText] = useState(draft?.text ?? "");
   const [choices, setChoices] = useState<string[]>(draft?.choices ?? []);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [turns, setTurns] = useState(draft?.turns ?? "3");
   useEffect(() => {
@@ -69,6 +73,15 @@ export function QuestionCard({
       return;
     setBusy(true);
     setError(null);
+    setSent({
+      from: served,
+      shown:
+        action === "answer"
+          ? { state: "answered", answer: text || null, chosen_choices: selection }
+          : action === "dismiss"
+            ? { state: "dismissed" }
+            : { held_by: "parent" },
+    });
     try {
       if (action === "answer") {
         if (addsTurns && continuation.current?.turns !== parsedTurns)
@@ -88,6 +101,7 @@ export function QuestionCard({
       drafts.delete(question.question_id);
       onResolved();
     } catch (reason) {
+      setSent(null);
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
       setBusy(false);

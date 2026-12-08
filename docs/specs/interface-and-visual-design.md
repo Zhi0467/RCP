@@ -604,7 +604,9 @@ the Agents conversation list and remembers its fold per device. At phone width
 the rail is the list, and a chosen thread fills the screen.
 
 Inside a project, Agents opens the member's original project thread, which
-leads the conversation list and counts in its filters. Its mark leads its meta
+leads the conversation list and counts in its filters. A first entry shows that
+thread with the list folded; afterwards each project keeps the list's fold for
+the session. Its mark leads its meta
 line, where team rows show their provider, so every title starts in one column.
 The member's branch threads follow it, indented, each with a menu of Rename and
 Archive; an archived branch moves to the Archived filter, and archiving the open

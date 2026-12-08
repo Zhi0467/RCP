@@ -133,6 +133,28 @@ function unchanged<T>(previous: T | undefined, next: T): T {
     : next;
 }
 
+const VIEW_PARTS = ["messages", "origin", "questions", "latest", "queue", "finishedAt"] as const;
+
+/**
+ * A view with one reload's part laid over it; the same view when nothing changed.
+ * A part without the transcript waits until a view exists.
+ */
+function withPart(previous: LoadedThread | null, part: Partial<LoadedThread>): LoadedThread | null {
+  if (!previous && !part.messages) return previous;
+  const next: LoadedThread = previous
+    ? { ...previous }
+    : { messages: [], origin: null, questions: [], latest: null, queue: [], finishedAt: null };
+  let moved = !previous;
+  for (const key of VIEW_PARTS) {
+    if (!(key in part)) continue;
+    const value = unchanged(previous?.[key] ?? undefined, part[key]);
+    if (value === next[key]) continue;
+    (next as Record<(typeof VIEW_PARTS)[number], unknown>)[key] = value;
+    moved = true;
+  }
+  return moved ? next : previous;
+}
+
 /** A thread turn's request from the composer's submission; the thread stores its own session. */
 function threadTurnRequest(submission: ConversationTurnSubmission): AgentThreadTurnRequest {
   const { config } = submission;
@@ -307,46 +329,52 @@ export function useAgentThread({
     const owner = endpointsRef.current;
     if (!current || !owner) return;
     const mine = ++seq.current.started;
-    try {
-      const [transcript, asked, waiting] = await Promise.all([
-        loadThreadTranscript(current),
-        loadThreadQuestions(current),
-        loadThreadQueue(current),
-      ]);
-      const sent = sentTurn.current;
-      /** A running project turn writes its member message only when it settles. */
-      const turnId =
-        sent && sent.after === current.latest_operation_id
-          ? sent.operationId
-          : (current.latest_operation_id ?? latestTurnId(transcript.messages));
-      const latestTask = turnId ? await owner.loadTask(turnId) : null;
-      if (!alive.current || mine <= seq.current.shown) return;
+    const publish = (part: Partial<LoadedThread>, sameTurnOnly = false) => {
+      if (!alive.current || mine < seq.current.shown) return;
       seq.current.shown = mine;
       setView((previous) => {
-        const next = {
-          messages: unchanged(previous?.messages, transcript.messages),
-          origin: unchanged(previous?.origin ?? undefined, transcript.origin ?? null),
-          questions: unchanged(previous?.questions, asked),
-          latest: unchanged(previous?.latest ?? undefined, latestTask),
-          queue: unchanged(previous?.queue, waiting.items),
-          finishedAt: current.last_finished_at,
-        };
-        const same =
-          previous &&
-          next.messages === previous.messages &&
-          next.origin === previous.origin &&
-          next.questions === previous.questions &&
-          next.latest === previous.latest &&
-          next.queue === previous.queue &&
-          next.finishedAt === previous.finishedAt;
-        if (same) return previous;
-        lastViews.set(current.thread_id, next);
+        if (sameTurnOnly && previous?.latest?.operation_id !== part.latest?.operation_id)
+          return previous;
+        const next = withPart(previous, part);
+        if (next && next !== previous) lastViews.set(current.thread_id, next);
         return next;
+      });
+    };
+    const sent = sentTurn.current;
+    /** A running project turn writes its member message only when it settles. */
+    const knownTurn =
+      sent && sent.after === current.latest_operation_id
+        ? sent.operationId
+        : current.latest_operation_id;
+    try {
+      const transcriptRead = loadThreadTranscript(current);
+      const readTask = async (turnId: string | null) => {
+        const task = turnId ? await owner.loadTask(turnId) : null;
+        publish({ latest: task }, true);
+        return task;
+      };
+      const latestRead = knownTurn
+        ? readTask(knownTurn)
+        : transcriptRead.then((transcript) => readTask(latestTurnId(transcript.messages)));
+      const [transcript, asked, waiting, latestTask] = await Promise.all([
+        transcriptRead,
+        loadThreadQuestions(current),
+        loadThreadQueue(current),
+        latestRead,
+      ]);
+      if (!alive.current || mine < seq.current.shown) return;
+      publish({
+        messages: transcript.messages,
+        origin: transcript.origin ?? null,
+        questions: asked,
+        latest: latestTask,
+        queue: waiting.items,
+        finishedAt: current.last_finished_at,
       });
       setFresh(true);
       setLoadError(null);
     } catch (failure) {
-      if (alive.current && mine > seq.current.shown) setLoadError(errorMessage(failure));
+      if (alive.current && mine >= seq.current.shown) setLoadError(errorMessage(failure));
     }
   }, []);
   /** Watermark moves reload one at a time; a move during a reload runs it once more after. */
@@ -390,7 +418,7 @@ export function useAgentThread({
   const liveTaskId = latest?.active ? latest.operation_id : null;
   useEffect(() => {
     const owner = endpointsRef.current;
-    if (!liveTaskId || !owner) return;
+    if (!liveTaskId || !owner || !threadId) return;
     let stopped = false;
     let reading = false;
     let timer: number | undefined;
@@ -403,8 +431,9 @@ export function useAgentThread({
         if (stopped) return;
         setView((known) => {
           if (known?.latest?.operation_id !== liveTaskId) return known;
-          const next = unchanged(known.latest, task);
-          return next === known.latest ? known : { ...known, latest: next };
+          const next = withPart(known, { latest: task });
+          if (next && next !== known) lastViews.set(threadId, next);
+          return next;
         });
         if (!task.active) void refresh();
       } catch {
@@ -422,7 +451,7 @@ export function useAgentThread({
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [liveTaskId, refresh]);
+  }, [liveTaskId, refresh, threadId]);
 
   const tasks = useMemo(() => {
     const ids = new Set(messages?.map((message) => message.operation_id) ?? []);
@@ -554,6 +583,13 @@ export function useAgentThread({
         run_on: thread.agent.run_on || picker?.value.run_on || "",
       }
     : (picker?.value ?? null);
+  const showQueue = (edit: (items: AgentThreadQueueItem[]) => AgentThreadQueueItem[]) =>
+    setView((known) => {
+      if (!known) return known;
+      const next = { ...known, queue: edit(known.queue) };
+      lastViews.set(thread.thread_id, next);
+      return next;
+    });
   const after = async () => {
     if (alive.current) await refresh();
   };
@@ -603,11 +639,44 @@ export function useAgentThread({
     },
     start: async (submission, requestId, queue) => {
       const request = threadTurnRequest(submission);
-      const { operation_id } = queue
-        ? await queueThreadTurn(thread, request, requestId)
-        : await sendThreadTurn(thread, request, requestId);
-      if (operation_id)
-        sentTurn.current = { operationId: operation_id, after: thread.latest_operation_id };
+      const target = thread;
+      const at = new Date().toISOString();
+      const isMine = (item: AgentThreadQueueItem) =>
+        item.kind === "message" && item.queue_id === requestId;
+      if (queue) {
+        seq.current.shown = ++seq.current.started;
+        showQueue((items) => [
+          ...items,
+          {
+            kind: "message",
+            queue_id: requestId,
+            message: request.message,
+            created_at: at,
+            refusal_reason: null,
+          },
+        ]);
+      } else
+        changed.current?.({
+          ...target,
+          live_state: "queued",
+          chat_state: "working",
+          last_activity_at: at,
+        });
+      try {
+        const sent = queue
+          ? await queueThreadTurn(target, request, requestId)
+          : await sendThreadTurn(target, request, requestId);
+        if ("queue_id" in sent)
+          showQueue((items) =>
+            items.map((item) => (isMine(item) ? { ...item, queue_id: sent.queue_id } : item)),
+          );
+        if (sent.operation_id)
+          sentTurn.current = { operationId: sent.operation_id, after: target.latest_operation_id };
+      } catch (failure) {
+        if (queue) showQueue((items) => items.filter((item) => !isMine(item)));
+        else changed.current?.(target);
+        throw failure;
+      }
       await after();
     },
     control: async (action, task) => {
@@ -622,11 +691,24 @@ export function useAgentThread({
       void after();
     },
     rename: async (title) => {
-      changed.current?.(await renameThread(thread.thread_id, title));
+      const target = thread;
+      changed.current?.({ ...target, agent_name: title });
+      try {
+        changed.current?.(await renameThread(target.thread_id, title));
+      } catch (failure) {
+        changed.current?.(target);
+        throw failure;
+      }
     },
     setBrowser: async (requested) => {
-      const result = await setThreadBrowser(thread.thread_id, requested);
-      changed.current?.({ ...thread, ...result });
+      const target = thread;
+      changed.current?.({ ...target, browser_requested: requested });
+      try {
+        changed.current?.({ ...target, ...(await setThreadBrowser(target.thread_id, requested)) });
+      } catch (failure) {
+        changed.current?.(target);
+        throw failure;
+      }
     },
     stopWatcher: async (watcherId) => {
       await stopThreadWatcher(thread, watcherId);

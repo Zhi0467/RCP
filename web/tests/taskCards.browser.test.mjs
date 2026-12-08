@@ -412,6 +412,7 @@ test("an agent revision drops the member's draft, notes who changed it, and move
       await card.getByRole("button", { name: "Start", exact: true }).click();
       const moved = page.locator(`.agent-chat-view-line[data-task-id="turn-2"] ${CARD}`);
       await moved.waitFor();
+      assert.equal(await page.locator(".card-reveal[data-reveal]").count(), 0);
       await moved.locator("button.approval-head").click();
       await moved.getByText("The agent's revised handoff").waitFor();
       assert.equal(await moved.getByText("My own draft").count(), 0);
@@ -929,4 +930,148 @@ test("reduced motion parks with a fade and no flight", async () => {
     },
     { reducedMotion: "reduce" },
   );
+});
+
+test("the node chip opens the node in place, else in a new tab, and the chat stays", async () => {
+  await withPage(WIDE, async (page, url) => {
+    const state = { questions: [planQuestion()], graph: graphOf() };
+    await serveTaskCards(page, state);
+    await page.goto(`${url}?open`);
+    const chip = page.locator(`${CARD} .entity-chip`, { hasText: NODE_ID });
+    await chip.waitFor();
+    assert.equal(await page.locator(".card-reveal[data-reveal]").count(), 0);
+    await chip.click();
+    assert.deepEqual(await page.evaluate(() => window.openedNodes), [NODE_ID]);
+    assert.equal(await page.evaluate(() => location.hash), "");
+
+    await page.goto(url);
+    await chip.waitFor();
+    const before = page.url();
+    const [popup] = await Promise.all([page.waitForEvent("popup"), chip.click()]);
+    assert.ok(popup.url().includes(`#/projects/p/targets/main/node/`));
+    await popup.close();
+    assert.equal(page.url(), before);
+    assert.equal(await page.locator(CARD).count(), 1);
+  });
+});
+
+/** Records each `data-reveal` change on the reveal that holds the card. */
+const recordReveals = (page) =>
+  page.addInitScript((selector) => {
+    window.reveals = [];
+    new MutationObserver((records) => {
+      for (const record of records)
+        if (record.target.querySelector?.(selector))
+          window.reveals.push(record.target.dataset.reveal ?? "done");
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-reveal"] });
+  }, CARD);
+
+/**
+ * Samples how far `measure` has moved from its first value each time the
+ * transcript lays out, after the chat's own resize handling for that layout.
+ */
+const sampleDrift = (page, measure) =>
+  page.evaluate((source) => {
+    const read = new Function(`return (${source})()`);
+    const start = read();
+    window.drift = [];
+    const root = document.querySelector(".agent-chat-view-lines");
+    const observer = new ResizeObserver(() => window.drift.push(Math.abs(read() - start)));
+    for (const element of [root, ...root.children]) observer.observe(element);
+    window.stopSampling = () => {
+      observer.disconnect();
+      window.drift.push(Math.abs(read() - start));
+    };
+  }, measure.toString());
+
+const maxDrift = async (page) => {
+  await page.evaluate(() => window.stopSampling());
+  const drift = await page.evaluate(() => window.drift);
+  assert.ok(drift.length > 2);
+  return Math.max(...drift);
+};
+
+test("a card that arrives mid-turn opens out once while the chat keeps its bottom", async () => {
+  for (const viewport of [WIDE, PHONE])
+    await withPage(viewport, async (page, url) => {
+      const state = { questions: [], graph: graphOf() };
+      await serveTaskCards(page, state);
+      await recordReveals(page);
+      await page.goto(url);
+      await page.locator('.agent-chat-view-line[data-task-id="turn-2"]').first().waitFor();
+      await page.waitForTimeout(300);
+      await sampleDrift(page, () => {
+        const root = document.querySelector(".agent-chat-view-lines");
+        return root.scrollHeight - root.clientHeight - root.scrollTop;
+      });
+      state.questions = [planQuestion()];
+      await page.evaluate(() => window.refreshAll());
+      await page.locator(`.card-reveal:not([data-reveal]) ${CARD}`).waitFor();
+      await motionDone(page);
+      assert.deepEqual(await page.evaluate(() => window.reveals), ["in", "done"]);
+      const drift = await maxDrift(page);
+      assert.ok(drift < 2, `the chat left its bottom by ${drift}px`);
+    });
+});
+
+test("a card that arrives above the reader appears without moving their place", async () => {
+  await withPage(WIDE, async (page, url) => {
+    const state = { questions: [], graph: graphOf() };
+    await serveTaskCards(page, state);
+    await recordReveals(page);
+    await page.goto(`${url}?long`);
+    const lines = page.locator(".agent-chat-view-lines");
+    await page.locator('.agent-chat-view-line[data-task-id="later-8"]').first().waitFor();
+    await page.waitForTimeout(300);
+    await lines.evaluate((element) => {
+      const line = element.querySelector('.agent-chat-view-line[data-task-id="later-8"]');
+      element.scrollTop += line.getBoundingClientRect().top - element.getBoundingClientRect().top;
+    });
+    await page.waitForTimeout(100);
+    await sampleDrift(page, () => {
+      const root = document.querySelector(".agent-chat-view-lines");
+      const line = root.querySelector('.agent-chat-view-line[data-task-id="later-8"]');
+      return line.getBoundingClientRect().top - root.getBoundingClientRect().top;
+    });
+    state.questions = [planQuestion()];
+    await page.evaluate(() => window.refreshAll());
+    await page.locator(`.card-reveal:not([data-reveal]) ${CARD}`).waitFor({ state: "attached" });
+    await motionDone(page);
+    assert.deepEqual(await page.evaluate(() => window.reveals), ["done"]);
+    const drift = await maxDrift(page);
+    assert.ok(drift < 2, `the reader's line moved by ${drift}px`);
+  });
+});
+
+test("a plan for a node that already ran links that run under its chip, and a fresh node shows no line", async () => {
+  for (const viewport of [WIDE, PHONE])
+    await withPage(viewport, async (page, url) => {
+      const prior = dockRun("episode/prior", {
+        phase: "ended",
+        label: "Stopped",
+        tone: "stopped",
+        section: "ended",
+      }).episode;
+      const state = {
+        questions: [planQuestion()],
+        graph: graphOf(),
+        experimentControl: { [NODE_ID]: { episode: { ...prior, ended_at: prior.created_at } } },
+      };
+      await serveTaskCards(page, state);
+      await page.goto(url);
+      const card = page.locator(CARD);
+      const link = card.locator(".approval-sub a");
+      await link.waitFor();
+      assert.equal(
+        await link.getAttribute("href"),
+        "#/projects/p/targets/main/episode/episode%2Fprior",
+      );
+      await shot(page, "plan-prior-run");
+      await noSidewaysScroll(page);
+
+      state.experimentControl = {};
+      await page.reload();
+      await card.getByRole("button", { name: "Start", exact: true }).waitFor();
+      assert.equal(await card.locator(".approval-sub").count(), 0);
+    });
 });

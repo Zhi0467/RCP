@@ -270,3 +270,81 @@ test("a stopped or failed turn shows one banner in the scroll and leaves the hea
     await server.close();
   }
 });
+
+test("Agents rows archive, rename and pin before the answer and roll back a refusal", async () => {
+  const server = await createServer({
+    root: new URL("..", import.meta.url).pathname,
+    logLevel: "error",
+    server: { host: "127.0.0.1", port: 0 },
+  });
+  let browser;
+  try {
+    await server.listen();
+    browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage({ viewport: { width: 1100, height: 700 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.route("**/api/**", (route) =>
+      route.fulfill({ status: 404, json: { detail: "not in this fixture" } }),
+    );
+    await page.route("**/api/projects/project/chats/*/worktree**", (route) =>
+      route.fulfill({ json: { show_chooser: false, binding: null, integration_options: [] } }),
+    );
+    await page.route("**/api/projects/*/chats/*/questions", (route) => route.fulfill({ json: [] }));
+    let display = { archived: ["Archived chat"], titles: {}, pinned: [] };
+    await page.route("**/api/projects/*/chat-display", (route) => route.fulfill({ json: display }));
+    let answer;
+    const held = () => new Promise((resolve) => (answer = resolve));
+    const archiveHeld = held();
+    await page.route("**/api/agent-threads/*/archive?project_id=project", async (route) => {
+      await archiveHeld;
+      display = { ...display, archived: [...display.archived, "Codex chat"] };
+      return route.fulfill({ json: display });
+    });
+    let titleHeld;
+    await page.route("**/api/agent-threads/*/title?project_id=project", async (route) => {
+      await titleHeld;
+      return route.fulfill({ status: 500, json: { detail: "Rename refused" } });
+    });
+    await page.route("**/api/projects/*/chats/*/pin", async (route) => {
+      await held();
+      return route.fulfill({ status: 500, json: { detail: "Pin refused" } });
+    });
+    const port = server.httpServer.address().port;
+    await page.goto(`http://127.0.0.1:${port}/tests/fixtures/agentsList.html`);
+    const list = page.locator(".conversation-list");
+    const row = (title) => list.getByRole("option").filter({ hasText: title });
+    const menu = (title) => page.getByRole("button", { name: `More actions for ${title}` });
+    await row("Codex chat").waitFor();
+
+    await menu("Codex chat").click();
+    await page.getByRole("menuitem", { name: "Archive" }).click();
+    await row("Codex chat").waitFor({ state: "detached", timeout: 1000 });
+    const archived = page.waitForResponse(/\/archive/);
+    answer();
+    await archived;
+    assert.equal(await row("Codex chat").count(), 0);
+
+    titleHeld = held();
+    await menu("Claude chat").click();
+    await page.getByRole("menuitem", { name: "Rename" }).click();
+    await page.getByRole("textbox", { name: "Agent name" }).fill("Sweep lead");
+    await page.getByRole("textbox", { name: "Agent name" }).press("Enter");
+    await row("Sweep lead").waitFor({ timeout: 1000 });
+    answer();
+    await row("Claude chat").waitFor();
+    await page.getByRole("alert").filter({ hasText: "Rename refused" }).waitFor();
+
+    await menu("Claude chat").click();
+    await page.getByRole("menuitem", { name: "Pin" }).click();
+    await menu("Claude chat").click();
+    await page.getByRole("menuitem", { name: "Unpin" }).waitFor({ timeout: 1000 });
+    answer();
+    await page.getByRole("alert").filter({ hasText: "Pin refused" }).waitFor();
+    await page.getByRole("menuitem", { name: "Pin", exact: true }).waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});

@@ -28,10 +28,15 @@ createRoot(document.getElementById("root")!).render(
     schedule={null}
     needsRenewal={false}
     error={null}
-    writesDisabled
+    writesDisabled={!location.search.includes("writes")}
     onOpenReport={() => {}}
     onOpenTask={(id) => openedTasks.push(id)}
-    onResolve={async () => {}}
+    onResolve={(runId, action) =>
+      (window as { resolveRun?: (runId: string, action: string) => Promise<void> }).resolveRun?.(
+        runId,
+        action,
+      ) ?? Promise.resolve()
+    }
     onOpenSettings={() => {}}
   />,
 );
