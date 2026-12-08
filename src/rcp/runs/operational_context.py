@@ -178,6 +178,14 @@ def stage_episode_mail_pointer(
         lineage.append(link.parent_operation_id)
         link = execution.store.agent_task(link.parent_operation_id)
     records = execution.store.claim_episode_mail(recipient_kind, recipient_id, lineage)
+    runner = (
+        execution.store.live_experiment_episode_for_chat(task.project_id, recipient_id)
+        if not records and recipient_kind == "chat"
+        else None
+    )
+    if runner is not None:
+        recipient_kind, recipient_id = "episode", runner.episode_id
+        records = execution.store.claim_episode_mail(recipient_kind, recipient_id, lineage)
     if not records:
         return ""
     if remote_stage is None:

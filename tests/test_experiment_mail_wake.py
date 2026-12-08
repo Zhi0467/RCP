@@ -472,3 +472,30 @@ def test_startup_wakes_an_idle_episode_with_waiting_mail(tmp_path, monkeypatch):
 
     assert reconcile_pending_chat_mail(tasks)[episode_id] == "now"
     assert len(launches) == 1
+
+
+def test_a_members_own_turn_in_the_runner_chat_reads_its_waiting_mail(tmp_path):
+    from rcp.background import AgentTaskExecution
+    from rcp.runs.operational_context import stage_episode_mail_pointer
+    from rcp.storage import AgentTaskRecord
+
+    store, episode_id = _idle_episode(tmp_path)
+    message_id = _mail(store, episode_id)
+    now = store.now()
+    turn = store.create_agent_task(
+        AgentTaskRecord(
+            operation_id=str(uuid.uuid4()),
+            project_id="project",
+            kind="node_chat",
+            status="running",
+            request={"chat_id": "episode-chat", "message": "What is going on?"},
+            created_at=now,
+            updated_at=now,
+            status_message="",
+            authorized_by=_identity(store),
+        )
+    )
+    execution = AgentTaskExecution(turn.operation_id, store, AgentProcessControl())
+
+    assert stage_episode_mail_pointer(execution, tmp_path / "member-stage", None)
+    assert store.auto_research_message(message_id).delivery_operation_id == turn.operation_id

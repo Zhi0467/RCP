@@ -2,6 +2,7 @@ import { useAgentUpcoming } from "../agents/useAgentUpcoming";
 import {
   queueThreadTurn,
   removeQueuedTurn,
+  sendWaitingMail,
   setThreadArchived,
   threadPath,
 } from "../agents/agentThreadsApi";
@@ -1969,6 +1970,17 @@ export function AgentChatView({
   useEffect(() => {
     finishStop();
   }, [stop, latest, endpoints.scopeKey]);
+  const sendMail = async () => {
+    setSubmitError(null);
+    try {
+      const { read_at } = await sendWaitingMail({ thread_id: chatId });
+      await (feed ? feed.refreshUpcoming() : upcoming.refresh());
+      return read_at;
+    } catch (error) {
+      setSubmitError(errorMessage(error));
+      throw error;
+    }
+  };
   const removeQueued = async (item: QueuedMessage, dismissed: boolean) => {
     setSubmitError(null);
     try {
@@ -2377,7 +2389,7 @@ export function AgentChatView({
           covered={paneOpen && !paneLayout.beside}
         />
       </AgentWindowLines>
-      {queue && <ThreadQueue items={queue} onRemove={removeQueued} />}
+      {queue && <ThreadQueue items={queue} onRemove={removeQueued} onSendMail={sendMail} />}
       {isArchived ? (
         <div className="chat-composer" role="status">
           <button

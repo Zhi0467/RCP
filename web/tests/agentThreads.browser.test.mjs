@@ -3615,8 +3615,16 @@ test("mail waits in the strip, lands in the transcript, and leaves Steer and Sto
       for (const row of await rows.all()) {
         assert.equal(await row.locator(".chat-turn-trigger.mail").count(), 1);
         assert.ok((await row.textContent()).includes("Ada"));
-        assert.equal(await row.getByRole("button").count(), 0);
       }
+      assert.equal(await rows.nth(1).getByRole("button").count(), 0);
+      const sends = [];
+      await page.route("**/api/agent-threads/moss/mail/send", (route) => {
+        sends.push(route.request().method());
+        return route.fulfill({ json: { read_at: "next_turn" } });
+      });
+      await rows.nth(0).getByRole("button", { name: "Send now" }).click();
+      await rows.nth(0).getByRole("button", { name: "After this turn" }).waitFor();
+      assert.deepEqual(sends, ["POST"]);
       assert.equal(await rows.nth(0).getAttribute("data-refused"), null);
       assert.equal(await rows.nth(1).getAttribute("data-refused"), "");
       assert.equal(await rows.nth(1).locator(".thread-queue-mark").count(), 1);

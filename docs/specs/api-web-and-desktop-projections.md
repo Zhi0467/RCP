@@ -2845,6 +2845,10 @@ for undelivered human mail, where `refusal_reason` is `resume_to_deliver`,
 `add_turns_to_deliver`, or null. That chat's transcript adds each delivered mail
 as a `source: "mail"` user line with `sender_name`, before the turn that claimed
 it ([Experiment mail](conversations-episodes-and-watchers.md)).
+`POST /api/agent-threads/{thread_id}/mail/send` delivers the live Experiment's
+waiting mail now and returns `read_at`: `steered` into a turn that takes live
+input, `now` for a wake, or `next_turn` when the turn cannot take it. The strip
+offers it once, as Send now on the first unrefused mail row.
 
 Chat transcripts and the Space transcript stamp each message's `shown_at`
 (`stamp_shown_at` in `api/chats.py`). A member message shows its turn's first

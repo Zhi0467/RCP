@@ -1230,7 +1230,9 @@ Mail to an Experiment belongs to its chain. A message accepted during an
 episode's final invocation reaches the first invocation of its human-authorized
 continuation; a Stop-fenced episode claims no new mail. Mail that waits on a busy
 Experiment wakes it when that turn settles, and startup visits every live
-Experiment holding mail, so waiting mail never depends on its one send attempt.
+Experiment holding mail, so waiting mail never depends on its one send attempt. A
+member's own turn in a live Experiment's chat claims that Experiment's waiting
+mail when the chat has none of its own.
 
 A child started from a chat is told that `ask` reaches that chat first, and
 that the chat answers or asks the human; the rule renders only when the
