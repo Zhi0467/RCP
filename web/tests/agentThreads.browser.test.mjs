@@ -3613,13 +3613,13 @@ test("Enter steers a steerable text-only run and otherwise queues behind the tur
     await box.fill("Read this next");
     await box.press("Enter");
     await rows.first().waitFor();
+    await moss.locator(".chat-attachment-chip").waitFor({ state: "detached" });
     assert.equal(steers.length, 1);
     assert.equal(served.posted[0].body.message, "Read this next");
     assert.equal(served.posted[0].body.attachment_set_id, "set-1");
     assert.equal(typeof served.posted[0].body.attachment_client_id, "string");
     assert.equal(typeof served.posted[0].key, "string");
     assert.equal(await box.inputValue(), "");
-    assert.equal(await moss.locator(".chat-attachment-chip").count(), 0);
 
     task = { ...running, can_steer: false, steer_turn_id: null };
     await moveWatermark(page);
