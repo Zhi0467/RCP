@@ -1,4 +1,15 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  Fragment,
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import {
   ChevronRight,
   History,
@@ -36,7 +47,11 @@ import type {
 } from "../core/types";
 import type { GlossaryIndex } from "../graph/glossary";
 import { ReplyLinkButton } from "../core/ReplyLinkButton";
-import { CHAT_USER_MESSAGE_COLLAPSE_THRESHOLD, THREAD_TIME_GAP_MINUTES } from "../core/uiConstants";
+import {
+  CHAT_EAGER_ANSWERS,
+  CHAT_USER_MESSAGE_COLLAPSE_THRESHOLD,
+  THREAD_TIME_GAP_MINUTES,
+} from "../core/uiConstants";
 import { MarkdownAnswer } from "../core/chatMarkdown";
 import { LimitTaskRow } from "../agents/LimitTaskRow";
 import { BrowserTurnNotice } from "../core/BrowserControls";
@@ -57,7 +72,14 @@ import type { useAgentWindowArtifacts } from "./useAgentWindowArtifacts";
 import type { PendingAgentWindowTurn } from "./useAgentWindowLines";
 import { AgentWindowResend } from "./AgentWindowResend";
 import { TurnBranchButton } from "../chat/TurnBranchButton";
+import { deferAnswer } from "./deferredAnswers";
+import { savedReadingLine, useRequestedTurn } from "./useAgentWindowScroll";
 
+/**
+ * Rows render again only when their own inputs change. The per-line render props
+ * run on every render, so a line with nothing to add gets null rather than an empty
+ * fragment; `agentProgress` runs inside the row and keeps one identity.
+ */
 interface Props {
   transcript: TaskTranscriptLine[];
   tasks: AgentTask[];
@@ -174,18 +196,81 @@ export function AgentWindowTranscript({
     () => new Map(relatedTasks.map((task) => [task.operation_id, task])),
     [relatedTasks],
   );
-  const toggleHumanMessage = (messageId: string) =>
-    setExpandedHumanMessageIds((current) => {
-      const next = new Set(current);
-      if (next.has(messageId)) next.delete(messageId);
-      else next.add(messageId);
-      return next;
-    });
+  const handlers = {
+    onResend,
+    onResumeTask,
+    onRetryTask,
+    onDeclineLimitResume,
+    onInspectTask,
+    onBranchTurn,
+    onOpenInbox,
+    onRepairGraphUpdate,
+    onOpenNode,
+    artifacts,
+    endpoints,
+  };
+  const latest = useRef(handlers);
+  useLayoutEffect(() => {
+    latest.current = handlers;
+  });
+  const canRetry = Boolean(onRetryTask);
+  const canInspect = Boolean(onInspectTask);
+  const canBranch = Boolean(onBranchTurn);
+  const canOpenInbox = Boolean(onOpenInbox);
+  const canRepair = Boolean(onRepairGraphUpdate);
+  const canOpenNode = Boolean(onOpenNode);
+  const actions = useMemo<RowActions>(
+    () => ({
+      resend: () => latest.current.onResend?.(),
+      resume: (task) => latest.current.onResumeTask?.(task),
+      retry: canRetry ? (task) => latest.current.onRetryTask?.(task) : undefined,
+      declineLimit: (task) => latest.current.onDeclineLimitResume?.(task) ?? Promise.resolve(),
+      inspect: canInspect ? (taskId) => latest.current.onInspectTask?.(taskId) : undefined,
+      branch: canBranch
+        ? (operationId, requestId) =>
+            latest.current.onBranchTurn?.(operationId, requestId) ?? Promise.resolve()
+        : undefined,
+      openInbox: canOpenInbox ? () => latest.current.onOpenInbox?.() : undefined,
+      repair: canRepair
+        ? (taskId, action) =>
+            latest.current.onRepairGraphUpdate?.(taskId, action) ?? Promise.resolve()
+        : undefined,
+      openNode: canOpenNode ? (nodeId) => latest.current.onOpenNode?.(nodeId) : undefined,
+      openRepositoryFile: (messageId, taskId, href) =>
+        void latest.current.artifacts.openRepositoryFile(messageId, taskId, href),
+      openArtifactPanel: (artifactId) => latest.current.endpoints.openArtifactPanel?.(artifactId),
+      toggleHumanMessage: (messageId) =>
+        setExpandedHumanMessageIds((current) => {
+          const next = new Set(current);
+          if (next.has(messageId)) next.delete(messageId);
+          else next.add(messageId);
+          return next;
+        }),
+      toggleTime: (lineId, target) => {
+        if (!(target instanceof Element) || !lineTapShowsTime(target, window.getSelection()))
+          return;
+        setTimeShownIds((current) => {
+          const next = new Set(current);
+          if (next.has(lineId)) next.delete(lineId);
+          else next.add(lineId);
+          return next;
+        });
+      },
+    }),
+    [canRetry, canInspect, canBranch, canOpenInbox, canRepair, canOpenNode],
+  );
   useEffect(() => {
     if (!transcript.some((line) => line.attachments?.length)) return;
     const timer = window.setInterval(() => setExpiryClock(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, [transcript]);
+  const requestedTurn = useRequestedTurn();
+  const deferral = useRef(new Map<string, boolean>());
+  const arriving = transcript.filter((line) => !deferral.current.has(line.lineId));
+  if (arriving.length) {
+    const later = deferredAnswerIds(arriving, savedReadingLine(endpoints.scopeKey), requestedTurn);
+    for (const line of arriving) deferral.current.set(line.lineId, later.has(line.lineId));
+  }
   const plansByLine = renderPlanCard ? planCardPlacement(transcript, questions) : NO_PLANS;
   const liveRows = agentProgress
     ? []
@@ -223,15 +308,6 @@ export function AgentWindowTranscript({
   );
   const dividers = timeDividers(entries);
   const now = new Date();
-  const toggleTime = (lineId: string, target: EventTarget) => {
-    if (!(target instanceof Element) || !lineTapShowsTime(target, window.getSelection())) return;
-    setTimeShownIds((current) => {
-      const next = new Set(current);
-      if (next.has(lineId)) next.delete(lineId);
-      else next.add(lineId);
-      return next;
-    });
-  };
   return (
     <>
       {entries.map((entry) => {
@@ -250,18 +326,9 @@ export function AgentWindowTranscript({
             <Fragment key={entry.question.question_id}>{renderQuestion?.(entry.question)}</Fragment>
           );
         const line = entry.line;
-        const messageId = line.lineId;
         const task = taskById.get(line.taskId);
         const activeLineTask =
           task && !line.steering && !line.steerSending && isActiveTask(task) ? task : null;
-        // Only the newest turn's error row carries Retry; the header shows no second one.
-        const retryLineTask =
-          line.role === "error" &&
-          task?.can_retry &&
-          !task.can_resume &&
-          isNewestOfTurnClass(task, relatedTasks)
-            ? task
-            : null;
         const limitLineTask =
           line.role === "error" &&
           task?.limit_reset &&
@@ -269,281 +336,533 @@ export function AgentWindowTranscript({
           isNewestOfTurnClass(task, relatedTasks)
             ? task
             : null;
+        // Only the newest turn's error row carries Retry; the header shows no second one.
+        const retryLineTask =
+          line.role === "error" &&
+          task?.can_retry &&
+          !task.can_resume &&
+          !limitLineTask &&
+          isNewestOfTurnClass(task, relatedTasks)
+            ? task
+            : null;
         const pendingLine = line.role === "human" && pendingTurn?.clientId === line.taskId;
         const failedTurn = pendingLine && pendingTurn?.error ? pendingTurn : null;
-        const sentComments = line.sentComments;
-        const collapsible =
-          line.role === "human" &&
-          (sentComments?.message ?? line.text).length > CHAT_USER_MESSAGE_COLLAPSE_THRESHOLD;
-        const expanded = expandedHumanMessageIds.has(messageId);
-        const artifactComments = line.artifactComments;
-        const commentLead = artifactComments
-          ? artifactCommentLead(line.text, artifactComments)
-          : null;
-        const compaction = compactionByLine.get(line.lineId);
-        const ownBody = line.role === "agent" ? agentBody?.(line) : undefined;
-        const plans = plansByLine.get(line.lineId) ?? [];
+        const plans = plansByLine.get(line.lineId);
         const divider = dividers.get(line.lineId);
-        const shownAt = lineTime(line);
+        const ownBody = line.role === "agent" ? agentBody?.(line) : undefined;
         return (
-          <Fragment key={line.lineId}>
-            {compaction?.placement === "before" && (
-              <CompactionDivider compactions={compaction.compactions} />
-            )}
-            {divider && (
-              <div className="chat-time-divider">
-                <time dateTime={divider.toISOString()}>{timeDividerLabel(divider, now)}</time>
-              </div>
-            )}
-            <div
-              className={`agent-chat-view-line ${limitLineTask ? "limit" : (lineClassName?.(line) ?? line.role)}${failedTurn ? " unsent" : ""}`}
-              data-line-id={line.lineId}
-              data-source={line.source ?? undefined}
-              data-task-id={line.taskId}
-              data-time-shown={timeShownIds.has(line.lineId) ? "" : undefined}
-              onClick={
-                shownAt || turnEnds.has(line.lineId)
-                  ? (event) => toggleTime(line.lineId, event.target)
-                  : undefined
-              }
-            >
-              {lineLead?.(line, task)}
-              {browserNotices && (
-                <BrowserTurnNotice status={line.browserStatus} turnId={line.taskId} />
-              )}
-              {showModes && line.role === "human" && line.mode === "discuss" && (
-                <span className="chat-turn-mode discuss">Discuss</span>
-              )}
-              {failedTurn && (
-                <AgentWindowResend
-                  error={failedTurn.error!}
-                  disabled={submitting}
-                  onResend={() => onResend?.()}
-                />
-              )}
-              {triggerChip(line)}
-              {ownBody !== undefined ? (
-                ownBody
-              ) : line.role === "agent" ? (
-                line.running ? (
-                  agentProgress ? (
-                    agentProgress(line, activeLineTask ?? undefined)
-                  ) : (
-                    activeLineTask && (
-                      <InlineTaskProgress
-                        task={activeLineTask}
-                        control={activeLineTask === relatedTasks.at(-1) ? stopControl : null}
-                      />
-                    )
-                  )
-                ) : (
-                  (line.text || plans.length > 0) && (
-                    <>
-                      {agentProgress?.(line, task)}
-                      <div className="chat-markdown chat-annotatable-answer">
-                        {line.text && (
-                          <MarkdownAnswer
-                            text={line.text}
-                            nodes={nodes}
-                            glossaryIndex={glossaryIndex}
-                            onOpenNode={onOpenNode}
-                            onOpenRepositoryFileLink={(href) =>
-                              void artifacts.openRepositoryFile(messageId, line.taskId, href)
-                            }
-                            renderEmbed={(src, alt) =>
-                              artifacts.renderInlineArtifact(line.taskId, line.artifacts, src, alt)
-                            }
-                          />
-                        )}
-                        {plans.map((question) => (
-                          <Fragment key={question.question_id}>
-                            {renderPlanCard?.(question)}
-                          </Fragment>
-                        ))}
-                      </div>
-                      {/* Outside the annotatable wrapper: a selection clamp or the
-                        keyboard flow must never stage this diagnostic as answer text. */}
-                      {artifacts.repositoryFileErrors.get(messageId) && (
-                        <strong className="chat-repository-file-error" role="alert">
-                          {artifacts.repositoryFileErrors.get(messageId)}
-                        </strong>
-                      )}
-                    </>
-                  )
-                )
-              ) : line.role === "human" ? (
-                (humanBody?.(line) ?? (
-                  <>
-                    <div
-                      className={`chat-human-message${collapsible && !expanded ? " collapsed" : ""}`}
-                    >
-                      {humanLead?.(line)}
-                      {sentComments ? (
-                        <SentCommentQuotes comments={sentComments} />
-                      ) : artifactComments && commentLead !== null ? (
-                        <ArtifactCommentQuotes
-                          lead={commentLead}
-                          comments={artifactComments}
-                          onOpen={() => endpoints.openArtifactPanel?.(artifactComments.artifact_id)}
-                        />
-                      ) : (
-                        <span className="agent-chat-view-text">{line.text}</span>
-                      )}
-                    </div>
-                    {collapsible && (
-                      <button
-                        type="button"
-                        className="chat-message-toggle"
-                        aria-expanded={expanded}
-                        onClick={() => toggleHumanMessage(messageId)}
-                      >
-                        {expanded ? "See less" : "See more"}
-                      </button>
-                    )}
-                    {line.steering?.reason && (
-                      <div className="chat-steering-receipt" role="status">
-                        <strong>{line.steering.label}</strong>
-                        <span>{line.steering.reason}</span>
-                      </div>
-                    )}
-                    <SentAttachments
-                      attachments={line.attachments}
-                      projectId={endpoints.projectId!}
-                      now={expiryClock}
-                    />
-                    {agentProgress?.(line, task)}
-                  </>
-                ))
-              ) : limitLineTask?.limit_reset ? (
-                <LimitTaskRow
-                  task={limitLineTask}
-                  limit={limitLineTask.limit_reset}
-                  disabled={readOnly}
-                  onResume={() => onResumeTask?.(limitLineTask)}
-                  onRetry={() => onRetryTask?.(limitLineTask)}
-                  onDecline={() => onDeclineLimitResume?.(limitLineTask) ?? Promise.resolve()}
-                />
-              ) : (
-                <span className="agent-chat-view-text">{line.text}</span>
-              )}
-              {retryLineTask && !limitLineTask && onRetryTask && (
-                <button
-                  type="button"
-                  className="icon-button chat-error-retry"
-                  aria-label="Retry"
-                  title="Retry"
-                  disabled={readOnly}
-                  onClick={() => onRetryTask?.(retryLineTask)}
-                >
-                  <RotateCcw size={14} />
-                </button>
-              )}
-              {artifacts.renderArtifacts(line)}
-              {line.artifactOmissions && (
-                <p className="chat-artifact-omissions" role="status">
-                  {line.artifactOmissions.discovery_failed
-                    ? "Artifact discovery failed"
-                    : `Artifacts omitted: ${Object.entries(line.artifactOmissions)
-                        .filter(([, count]) => typeof count === "number" && count > 0)
-                        .map(([reason, count]) => `${reason.replaceAll("_", " ")}: ${count}`)
-                        .join("; ")}`}
-                </p>
-              )}
-              {/* A published version shows itself; every outcome still tells new from updated. */}
-              {line.artifactEditOutcomes
-                ?.filter((outcome) => outcome.status !== "published")
-                .map((outcome) => (
-                  <p key={outcome.artifact_id} className="chat-artifact-omissions" role="status">
-                    {artifactEditOutcomeText(
-                      outcome,
-                      line.artifactEditOutcomes ?? [],
-                      line.artifacts ?? [],
-                    )}
-                  </p>
-                ))}
-              {line.role === "agent" && (line.graphUpdate || turnOutcomeChip(line.turnOutcome)) && (
-                <div className="chat-turn-receipts">
-                  <TurnOutcomeChip outcome={line.turnOutcome} />
-                  {line.graphUpdate && (
-                    <GraphUpdateReceipt
-                      update={line.graphUpdate}
-                      taskId={line.taskId}
-                      repairBusy={repairingTaskId === line.taskId}
-                      repairDisabled={
-                        !onRepairGraphUpdate ||
-                        readOnly ||
-                        graphChangesDisabled ||
-                        relatedActive ||
-                        submitting ||
-                        reviewPending
-                      }
-                      repairContinued={continuedTaskIds.has(line.taskId)}
-                      latestReceipt={latestGraphReceiptLineIds.has(line.lineId)}
-                      canApplyAgain={taskById.get(line.taskId)?.can_apply_again === true}
-                      repairError={repairErrors.get(line.taskId) ?? null}
-                      onInspectTask={onInspectTask}
-                      onOpenInbox={onOpenInbox}
-                      onRepair={
-                        onRepairGraphUpdate
-                          ? () => void onRepairGraphUpdate(line.taskId)
-                          : undefined
-                      }
-                      onApplyAgain={
-                        onRepairGraphUpdate
-                          ? () => void onRepairGraphUpdate(line.taskId, "apply_again")
-                          : undefined
-                      }
-                    />
-                  )}
-                </div>
-              )}
-              {lineTrail?.(line)}
-              <div className="chat-answer-annotations">
-                {replyLinkGraphTarget &&
-                  endpoints.projectId &&
-                  line.role === "agent" &&
-                  !line.running &&
-                  line.text && (
-                    <ReplyLinkButton
-                      projectId={endpoints.projectId}
-                      graphTarget={replyLinkGraphTarget}
-                      operationId={line.taskId}
-                    />
-                  )}
-                {onBranchTurn && !readOnly && task?.can_branch && turnEnds.has(line.lineId) && (
-                  <TurnBranchButton operationId={task.operation_id} onBranch={onBranchTurn} />
-                )}
-                {onInspectTask && task && turnEnds.has(line.lineId) && (
-                  <button
-                    type="button"
-                    className="chat-answer-annotation-button chat-turn-details"
-                    aria-label="Turn details"
-                    title="Turn details"
-                    onClick={() => onInspectTask(line.taskId)}
-                  >
-                    <ScrollText size={12} aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-              {shownAt && line.trigger !== "schedule" && (
-                <time className="chat-line-time" dateTime={shownAt.toISOString()}>
-                  {localClock(shownAt)}
-                </time>
-              )}
-            </div>
-            {!agentProgress && pendingLine && !task && !failedTurn && (
-              <div className="agent-chat-view-line agent">
-                <InlineTaskProgress task={null} />
-              </div>
-            )}
-            {compaction?.placement === "after" && (
-              <CompactionDivider compactions={compaction.compactions} />
-            )}
-          </Fragment>
+          <TranscriptRow
+            key={line.lineId}
+            line={line}
+            task={task}
+            className={limitLineTask ? "limit" : (lineClassName?.(line) ?? line.role)}
+            lead={lineLead?.(line, task)}
+            chip={triggerChip(line)}
+            ownBody={ownBody}
+            humanBody={line.role === "human" ? humanBody?.(line) : undefined}
+            humanLead={line.role === "human" ? humanLead?.(line) : undefined}
+            trail={lineTrail?.(line)}
+            planCards={
+              plans?.length
+                ? plans.map((question) => (
+                    <Fragment key={question.question_id}>{renderPlanCard?.(question)}</Fragment>
+                  ))
+                : null
+            }
+            artifactList={artifacts.renderArtifacts(line)}
+            renderEmbed={
+              line.text.includes("![")
+                ? (src: string, alt: string) =>
+                    artifacts.renderInlineArtifact(line.taskId, line.artifacts, src, alt)
+                : undefined
+            }
+            repositoryFileError={
+              line.role === "agent" && !line.running
+                ? artifacts.repositoryFileErrors.get(line.lineId)
+                : undefined
+            }
+            compaction={compactionByLine.get(line.lineId)}
+            dividerAt={divider?.toISOString()}
+            dividerLabel={divider ? timeDividerLabel(divider, now) : undefined}
+            control={
+              line.running && !agentProgress && activeLineTask === relatedTasks.at(-1)
+                ? stopControl
+                : undefined
+            }
+            agentProgress={agentProgress}
+            limitTask={limitLineTask}
+            retryTask={retryLineTask}
+            failedTurn={failedTurn}
+            pendingProgress={!agentProgress && pendingLine && !task && !failedTurn}
+            expanded={expandedHumanMessageIds.has(line.lineId)}
+            timeShown={timeShownIds.has(line.lineId)}
+            turnEnd={turnEnds.has(line.lineId)}
+            eager={!deferral.current.get(line.lineId)}
+            expiryClock={line.attachments?.length ? expiryClock : 0}
+            browserNotices={browserNotices}
+            showModes={showModes}
+            projectId={endpoints.projectId}
+            replyLinkGraphTarget={replyLinkGraphTarget}
+            nodes={nodes}
+            glossaryIndex={glossaryIndex}
+            submitting={submitting}
+            readOnly={readOnly}
+            repairDisabled={
+              !onRepairGraphUpdate ||
+              readOnly ||
+              graphChangesDisabled ||
+              relatedActive ||
+              submitting ||
+              reviewPending
+            }
+            repairBusy={repairingTaskId === line.taskId}
+            repairContinued={continuedTaskIds.has(line.taskId)}
+            repairError={repairErrors.get(line.taskId) ?? null}
+            latestReceipt={latestGraphReceiptLineIds.has(line.lineId)}
+            canApplyAgain={task?.can_apply_again === true}
+            actions={actions}
+          />
         );
       })}
       {footer}
     </>
+  );
+}
+
+interface RowActions {
+  resend: () => void;
+  resume: (task: AgentTask) => void;
+  retry?: (task: AgentTask) => void;
+  declineLimit: (task: AgentTask) => Promise<void>;
+  inspect?: (taskId: string) => void;
+  branch?: (operationId: string, requestId: string) => Promise<void>;
+  openInbox?: () => void;
+  repair?: (taskId: string, action?: GraphUpdateRecovery) => Promise<void>;
+  openNode?: (nodeId: string) => void;
+  openRepositoryFile: (messageId: string, taskId: string, href: string) => void;
+  openArtifactPanel: (artifactId: string) => void;
+  toggleHumanMessage: (messageId: string) => void;
+  toggleTime: (lineId: string, target: EventTarget) => void;
+}
+
+interface RowProps {
+  line: TaskTranscriptLine;
+  task: AgentTask | undefined;
+  className: string;
+  lead: ReactNode;
+  chip: ReactNode;
+  ownBody: ReactNode | undefined;
+  humanBody: ReactNode | undefined;
+  humanLead: ReactNode;
+  trail: ReactNode;
+  planCards: ReactNode[] | null;
+  artifactList: ReactNode;
+  renderEmbed?: (src: string, alt: string) => ReactNode | null;
+  repositoryFileError: string | undefined;
+  compaction: ReturnType<ReturnType<typeof compactionAnchors>["get"]>;
+  dividerAt: string | undefined;
+  dividerLabel: string | undefined;
+  control: ReactNode;
+  agentProgress?: (line: TaskTranscriptLine, task: AgentTask | undefined) => ReactNode;
+  limitTask: AgentTask | null;
+  retryTask: AgentTask | null;
+  failedTurn: PendingAgentWindowTurn | null;
+  pendingProgress: boolean;
+  expanded: boolean;
+  timeShown: boolean;
+  turnEnd: boolean;
+  eager: boolean;
+  expiryClock: number;
+  browserNotices: boolean;
+  showModes: boolean;
+  projectId: string | null;
+  replyLinkGraphTarget: string | undefined;
+  nodes: Readonly<Record<string, GraphNode>>;
+  glossaryIndex: GlossaryIndex | undefined;
+  submitting: boolean;
+  readOnly: boolean;
+  repairDisabled: boolean;
+  repairBusy: boolean;
+  repairContinued: boolean;
+  repairError: string | null;
+  latestReceipt: boolean;
+  canApplyAgain: boolean;
+  actions: RowActions;
+}
+
+/** A row's records compare by value, so a refresh that changed nothing renders no row. */
+function sameData(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+  if (typeof left !== "object" || typeof right !== "object" || !left || !right) return false;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return (
+      Array.isArray(left) &&
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((item, index) => sameData(item, right[index]))
+    );
+  }
+  if (
+    Object.getPrototypeOf(left) !== Object.prototype ||
+    Object.getPrototypeOf(right) !== Object.prototype
+  )
+    return false;
+  const leftRecord = left as Record<string, unknown>;
+  const rightRecord = right as Record<string, unknown>;
+  const keys = Object.keys(leftRecord);
+  return (
+    keys.length === Object.keys(rightRecord).length &&
+    keys.every(
+      (key) => Object.hasOwn(rightRecord, key) && sameData(leftRecord[key], rightRecord[key]),
+    )
+  );
+}
+
+const ROW_DATA = new Set<keyof RowProps>([
+  "line",
+  "task",
+  "compaction",
+  "limitTask",
+  "retryTask",
+  "failedTurn",
+]);
+
+function sameRow(previous: RowProps, next: RowProps): boolean {
+  return (Object.keys(next) as (keyof RowProps)[]).every((key) =>
+    ROW_DATA.has(key) ? sameData(previous[key], next[key]) : Object.is(previous[key], next[key]),
+  );
+}
+
+const TranscriptRow = memo(function TranscriptRow({
+  line,
+  task,
+  className,
+  lead,
+  chip,
+  ownBody,
+  humanBody,
+  humanLead,
+  trail,
+  planCards,
+  artifactList,
+  renderEmbed,
+  repositoryFileError,
+  compaction,
+  dividerAt,
+  dividerLabel,
+  control,
+  agentProgress,
+  limitTask,
+  retryTask,
+  failedTurn,
+  pendingProgress,
+  expanded,
+  timeShown,
+  turnEnd,
+  eager,
+  expiryClock,
+  browserNotices,
+  showModes,
+  projectId,
+  replyLinkGraphTarget,
+  nodes,
+  glossaryIndex,
+  submitting,
+  readOnly,
+  repairDisabled,
+  repairBusy,
+  repairContinued,
+  repairError,
+  latestReceipt,
+  canApplyAgain,
+  actions,
+}: RowProps) {
+  const activeLineTask =
+    task && !line.steering && !line.steerSending && isActiveTask(task) ? task : null;
+  const sentComments = line.sentComments;
+  const collapsible =
+    line.role === "human" &&
+    (sentComments?.message ?? line.text).length > CHAT_USER_MESSAGE_COLLAPSE_THRESHOLD;
+  const artifactComments = line.artifactComments;
+  const commentLead = artifactComments ? artifactCommentLead(line.text, artifactComments) : null;
+  const shownAt = lineTime(line);
+  const { openRepositoryFile } = actions;
+  const openFileLink = useCallback(
+    (href: string) => openRepositoryFile(line.lineId, line.taskId, href),
+    [openRepositoryFile, line.lineId, line.taskId],
+  );
+  return (
+    <>
+      {compaction?.placement === "before" && (
+        <CompactionDivider compactions={compaction.compactions} />
+      )}
+      {dividerAt && (
+        <div className="chat-time-divider">
+          <time dateTime={dividerAt}>{dividerLabel}</time>
+        </div>
+      )}
+      <div
+        className={`agent-chat-view-line ${className}${failedTurn ? " unsent" : ""}`}
+        data-line-id={line.lineId}
+        data-source={line.source ?? undefined}
+        data-task-id={line.taskId}
+        data-time-shown={timeShown ? "" : undefined}
+        onClick={
+          shownAt || turnEnd ? (event) => actions.toggleTime(line.lineId, event.target) : undefined
+        }
+      >
+        {lead}
+        {browserNotices && <BrowserTurnNotice status={line.browserStatus} turnId={line.taskId} />}
+        {showModes && line.role === "human" && line.mode === "discuss" && (
+          <span className="chat-turn-mode discuss">Discuss</span>
+        )}
+        {failedTurn && (
+          <AgentWindowResend
+            error={failedTurn.error!}
+            disabled={submitting}
+            onResend={actions.resend}
+          />
+        )}
+        {chip}
+        {ownBody !== undefined ? (
+          ownBody
+        ) : line.role === "agent" ? (
+          line.running ? (
+            agentProgress ? (
+              agentProgress(line, activeLineTask ?? undefined)
+            ) : (
+              activeLineTask && <InlineTaskProgress task={activeLineTask} control={control} />
+            )
+          ) : (
+            (line.text || planCards) && (
+              <>
+                {agentProgress?.(line, task)}
+                <div className="chat-markdown chat-annotatable-answer">
+                  {line.text && (
+                    <AnswerMarkdown
+                      eager={eager}
+                      text={line.text}
+                      nodes={nodes}
+                      glossaryIndex={glossaryIndex}
+                      onOpenNode={actions.openNode}
+                      onOpenRepositoryFileLink={openFileLink}
+                      renderEmbed={renderEmbed}
+                    />
+                  )}
+                  {planCards}
+                </div>
+                {/* Outside the annotatable wrapper: a selection clamp or the
+                  keyboard flow must never stage this diagnostic as answer text. */}
+                {repositoryFileError && (
+                  <strong className="chat-repository-file-error" role="alert">
+                    {repositoryFileError}
+                  </strong>
+                )}
+              </>
+            )
+          )
+        ) : line.role === "human" ? (
+          (humanBody ?? (
+            <>
+              <div className={`chat-human-message${collapsible && !expanded ? " collapsed" : ""}`}>
+                {humanLead}
+                {sentComments ? (
+                  <SentCommentQuotes comments={sentComments} />
+                ) : artifactComments && commentLead !== null ? (
+                  <ArtifactCommentQuotes
+                    lead={commentLead}
+                    comments={artifactComments}
+                    onOpen={() => actions.openArtifactPanel(artifactComments.artifact_id)}
+                  />
+                ) : (
+                  <span className="agent-chat-view-text">{line.text}</span>
+                )}
+              </div>
+              {collapsible && (
+                <button
+                  type="button"
+                  className="chat-message-toggle"
+                  aria-expanded={expanded}
+                  onClick={() => actions.toggleHumanMessage(line.lineId)}
+                >
+                  {expanded ? "See less" : "See more"}
+                </button>
+              )}
+              {line.steering?.reason && (
+                <div className="chat-steering-receipt" role="status">
+                  <strong>{line.steering.label}</strong>
+                  <span>{line.steering.reason}</span>
+                </div>
+              )}
+              <SentAttachments
+                attachments={line.attachments}
+                projectId={projectId!}
+                now={expiryClock}
+              />
+              {agentProgress?.(line, task)}
+            </>
+          ))
+        ) : limitTask?.limit_reset ? (
+          <LimitTaskRow
+            task={limitTask}
+            limit={limitTask.limit_reset}
+            disabled={readOnly}
+            onResume={() => actions.resume(limitTask)}
+            onRetry={() => actions.retry?.(limitTask)}
+            onDecline={() => actions.declineLimit(limitTask)}
+          />
+        ) : (
+          <span className="agent-chat-view-text">{line.text}</span>
+        )}
+        {retryTask && actions.retry && (
+          <button
+            type="button"
+            className="icon-button chat-error-retry"
+            aria-label="Retry"
+            title="Retry"
+            disabled={readOnly}
+            onClick={() => actions.retry?.(retryTask)}
+          >
+            <RotateCcw size={14} />
+          </button>
+        )}{" "}
+        {artifactList}{" "}
+        {line.artifactOmissions && (
+          <p className="chat-artifact-omissions" role="status">
+            {line.artifactOmissions.discovery_failed
+              ? "Artifact discovery failed"
+              : `Artifacts omitted: ${Object.entries(line.artifactOmissions)
+                  .filter(([, count]) => typeof count === "number" && count > 0)
+                  .map(([reason, count]) => `${reason.replaceAll("_", " ")}: ${count}`)
+                  .join("; ")}`}
+          </p>
+        )}
+        {/* A published version shows itself; every outcome still tells new from updated. */}
+        {line.artifactEditOutcomes
+          ?.filter((outcome) => outcome.status !== "published")
+          .map((outcome) => (
+            <p key={outcome.artifact_id} className="chat-artifact-omissions" role="status">
+              {artifactEditOutcomeText(
+                outcome,
+                line.artifactEditOutcomes ?? [],
+                line.artifacts ?? [],
+              )}
+            </p>
+          ))}
+        {line.role === "agent" && (line.graphUpdate || turnOutcomeChip(line.turnOutcome)) && (
+          <div className="chat-turn-receipts">
+            <TurnOutcomeChip outcome={line.turnOutcome} />
+            {line.graphUpdate && (
+              <GraphUpdateReceipt
+                update={line.graphUpdate}
+                taskId={line.taskId}
+                repairBusy={repairBusy}
+                repairDisabled={repairDisabled}
+                repairContinued={repairContinued}
+                latestReceipt={latestReceipt}
+                canApplyAgain={canApplyAgain}
+                repairError={repairError}
+                onInspectTask={actions.inspect}
+                onOpenInbox={actions.openInbox}
+                onRepair={actions.repair ? () => void actions.repair?.(line.taskId) : undefined}
+                onApplyAgain={
+                  actions.repair
+                    ? () => void actions.repair?.(line.taskId, "apply_again")
+                    : undefined
+                }
+              />
+            )}
+          </div>
+        )}
+        {trail}
+        <div className="chat-answer-annotations">
+          {replyLinkGraphTarget &&
+            projectId &&
+            line.role === "agent" &&
+            !line.running &&
+            line.text && (
+              <ReplyLinkButton
+                projectId={projectId}
+                graphTarget={replyLinkGraphTarget}
+                operationId={line.taskId}
+              />
+            )}
+          {actions.branch && !readOnly && task?.can_branch && turnEnd && (
+            <TurnBranchButton operationId={task.operation_id} onBranch={actions.branch} />
+          )}
+          {actions.inspect && task && turnEnd && (
+            <button
+              type="button"
+              className="chat-answer-annotation-button chat-turn-details"
+              aria-label="Turn details"
+              title="Turn details"
+              onClick={() => actions.inspect?.(line.taskId)}
+            >
+              <ScrollText size={12} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        {shownAt && line.trigger !== "schedule" && (
+          <time className="chat-line-time" dateTime={shownAt.toISOString()}>
+            {localClock(shownAt)}
+          </time>
+        )}
+      </div>
+      {pendingProgress && (
+        <div className="agent-chat-view-line agent">
+          <InlineTaskProgress task={null} />
+        </div>
+      )}
+      {compaction?.placement === "after" && (
+        <CompactionDivider compactions={compaction.compactions} />
+      )}
+    </>
+  );
+}, sameRow);
+
+/** An answer shows its source text until it nears the view or the page is idle. */
+function AnswerMarkdown({
+  eager,
+  ...answer
+}: ComponentProps<typeof MarkdownAnswer> & { eager: boolean }) {
+  const [parsed, setParsed] = useState(eager);
+  const placeholder = useRef<HTMLParagraphElement>(null);
+  const shown = parsed || eager;
+  useEffect(() => {
+    if (shown || !placeholder.current) return;
+    return deferAnswer(placeholder.current, () => setParsed(true));
+  }, [shown]);
+  if (shown) return <MarkdownAnswer {...answer} />;
+  return (
+    <p ref={placeholder} className="chat-markdown-source">
+      {answer.text}
+    </p>
+  );
+}
+
+/**
+ * Of lines arriving together, the answers parsed after the transcript paints: all but
+ * the newest, those around the line the reader returns to, and those of a requested turn.
+ */
+export function deferredAnswerIds(
+  lines: readonly TaskTranscriptLine[],
+  readingLineId: string | null,
+  requestedTurn: string | null,
+): Set<string> {
+  const answers = lines.flatMap((line, index) =>
+    line.role === "agent" && line.text && !line.running ? [{ line, index }] : [],
+  );
+  const reading = readingLineId ? lines.findIndex((line) => line.lineId === readingLineId) : -1;
+  const readingAnswer = reading < 0 ? -1 : answers.findIndex((answer) => answer.index >= reading);
+  const firstEager = answers.length - CHAT_EAGER_ANSWERS;
+  return new Set(
+    answers.flatMap(({ line }, order) =>
+      order >= firstEager ||
+      line.taskId === requestedTurn ||
+      (readingAnswer >= 0 && Math.abs(order - readingAnswer) <= CHAT_EAGER_ANSWERS)
+        ? []
+        : [line.lineId],
+    ),
   );
 }
 

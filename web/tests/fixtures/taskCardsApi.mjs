@@ -262,7 +262,10 @@ export async function serveTaskCards(page, state) {
   );
   await page.route(/\/api\/projects\/p(\?.*)?$/, (route) => {
     log.order.push("read");
-    return json(route, taskSnapshot(state.graph));
+    return json(route, {
+      ...taskSnapshot(state.graph),
+      experiment_control: state.experimentControl ?? {},
+    });
   });
   await page.route("**/api/projects/p/sync", (route) => {
     const body = route.request().postDataJSON();

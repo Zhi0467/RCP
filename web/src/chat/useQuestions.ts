@@ -23,6 +23,7 @@ export function useQuestions(
   );
   return {
     questions: view.value ?? [],
+    loaded: view.value !== undefined,
     error: view.error
       ? view.error instanceof Error
         ? view.error.message

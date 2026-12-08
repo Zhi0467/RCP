@@ -800,6 +800,7 @@ def test_a_staged_card_edited_by_the_agent_is_revised_in_place(plan):
     staged = json.loads(staged_path.read_text(encoding="utf-8"))
     assert staged["version"] == card["card"]["pinned_sha256"]
     assert (staged["state"], staged["node"]) == ("waiting", EXPERIMENT_ID)
+    assert "last_episode" not in staged
     staged_path.write_text(json.dumps({**staged, "goal": "Edited by the agent."}), "utf-8")
     assert record_plan_folder(execution, plan.workspace, None) is None
     _land(plan, execution)
@@ -808,6 +809,23 @@ def test_a_staged_card_edited_by_the_agent_is_revised_in_place(plan):
     assert revised["question_id"] == card["question_id"]
     assert revised["card"]["action"]["goal"] == "Edited by the agent."
     assert revised["card"]["revised_operation_id"] == "turn-edit"
+
+
+def test_a_staged_plan_names_its_nodes_last_episode(plan):
+    card = _plan_card(plan, key="again")
+    first = _plan_card(plan, "node-chat", key="first", kind="node_chat")
+    assert _start(plan, first).json()["outcome"] == "approved"
+    episode_id = started_episode(plan, first)
+    execution, _call = _turn(plan, "turn-edit", chat_id="shared-chat")
+    from rcp.plan_folder import record_plan_folder, stage_plan_folder
+
+    stage_plan_folder(plan.store, "turn-edit", plan.project_id, "shared-chat", plan.workspace, None)
+    staged_path = plan.workspace / "plans" / f"{card['question_id']}.json"
+    staged = json.loads(staged_path.read_text(encoding="utf-8"))
+    episode = plan.store.episode(episode_id)
+    assert staged["last_episode"] == {"episode_id": episode_id, "status": episode.status}
+    assert record_plan_folder(execution, plan.workspace, None) is None
+    wait_for_task(plan.store, episode.root_operation_id or "")
 
 
 def test_an_agent_edit_never_overwrites_the_members_edit_from_the_same_turn(plan):

@@ -129,7 +129,7 @@ export function PaperCoach({
   );
   const turnTrail = (taskId: string) => {
     const task = tasks.find((item) => item.operation_id === taskId);
-    if (task && isActiveTask(task)) return null;
+    if (!task || isActiveTask(task)) return null;
     return (
       <PaperTurnChanges
         apiBase={apiBase}

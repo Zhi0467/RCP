@@ -24,9 +24,10 @@ from rcp.approval_actions import (
     TruthScopeAction,
 )
 from rcp.control import governing_links
-from rcp.core.attention import project_graph_attention
+from rcp.core.attention import project_graph_attention, proposal_action_lines
 from rcp.core.models import AuthorizedHuman, GraphState, Proposal
 from rcp.core.transition_models import GraphTargetRef, ProposalActionLine
+from rcp.core.validation.approval import proposal_decision_choice
 from rcp.core.validation.proposals import proposal_is_stale
 from rcp.history import HistoryManager, ReplayHalted
 from rcp.history.branches import BranchHistoryManager, BranchReadSnapshot
@@ -52,6 +53,18 @@ EXPERIMENT_START_USES_PLAN_FILE = "experiment_start_uses_plan_file"
 PLAN_CARD_KINDS = frozenset({"experiment_start", "auto_research"})
 
 
+class DecisionBallotView(BaseModel):
+    """The Decision a Proposal chooses, as it reads once approved."""
+
+    node_id: str
+    node_title: str
+    question: str
+    options: list[str]
+    selected_option: str | None
+    rationale: str | None
+    consequences: list[str]
+
+
 class ProposalCardView(BaseModel):
     """A pending Proposal, drawn live in the chat whose turn raised it and in the Inbox."""
 
@@ -69,6 +82,28 @@ class ProposalCardView(BaseModel):
     refreshable: bool
     refreshing_chat_id: str | None = None
     changes: list[ProposalActionLine]
+    decision: DecisionBallotView | None = None
+
+
+def _decision_ballot(
+    proposal: Proposal, state: GraphState
+) -> tuple[DecisionBallotView, Proposal] | None:
+    found = proposal_decision_choice(proposal, state)
+    if found is None:
+        return None
+    chosen, rest = found
+    return (
+        DecisionBallotView(
+            node_id=chosen.id,
+            node_title=chosen.title,
+            question=chosen.question,
+            options=chosen.options,
+            selected_option=chosen.selected_option,
+            rationale=chosen.rationale,
+            consequences=chosen.consequences,
+        ),
+        rest,
+    )
 
 
 @dataclass(frozen=True)
@@ -329,6 +364,11 @@ def _cards(
         seen = attention[key]
         proposal_id = item.proposal.id
         turn = turn_first_attempt(store, item.task) if item.task is not None else None
+        changes = seen.proposal_actions.get(proposal_id, [])
+        ballot = _decision_ballot(item.proposal, item.target.state)
+        if ballot is not None:
+            rest = ballot[1]
+            changes = proposal_action_lines(rest, item.target.state) if rest.ops else []
         stale = proposal_id in seen.stale_proposal_ids
         cards.append(
             ProposalCardView(
@@ -346,7 +386,8 @@ def _cards(
                 refreshing_chat_id=_refreshing_chat(store, project.project_id, item)
                 if stale
                 else None,
-                changes=seen.proposal_actions.get(proposal_id, []),
+                changes=changes,
+                decision=ballot[0] if ballot is not None else None,
             )
         )
     return cards

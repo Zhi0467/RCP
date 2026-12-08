@@ -4,6 +4,7 @@ import {
   Fragment,
   memo,
   useContext,
+  useMemo,
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent,
@@ -369,10 +370,17 @@ export function MarkdownAnswer({
   renderEmbed,
 }: MarkdownAnswerProps) {
   const linkedNodes = onOpenNode && nodes ? nodes : null;
-  const nodeIds = new Set(linkedNodes ? Object.keys(linkedNodes) : []);
+  const nodeIds = useMemo(
+    () => new Set(linkedNodes ? Object.keys(linkedNodes) : []),
+    [linkedNodes],
+  );
+  const value = useMemo(
+    () => ({ nodeIds, onOpenNode, onOpenRepositoryFileLink, renderEmbed }),
+    [nodeIds, onOpenNode, onOpenRepositoryFileLink, renderEmbed],
+  );
   return createElement(
     MarkdownLinkContext.Provider,
-    { value: { nodeIds, onOpenNode, onOpenRepositoryFileLink, renderEmbed } },
+    { value },
     createElement(MarkdownBody, { text, linkedNodes, glossaryIndex }),
   );
 }

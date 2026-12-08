@@ -404,100 +404,99 @@ export function useAgentWindowArtifacts({
     );
   };
 
-  const renderArtifacts = (line: TaskTranscriptLine) => (
-    <>
-      {" "}
-      {lineArtifacts(line)?.map((artifact) => {
-        // A reply that embeds an artifact shows it in place, with its actions.
-        if (
-          line.role === "agent" &&
-          line.text &&
-          canEmbedArtifact(artifact) &&
-          canOpenArtifact(artifact) &&
-          inlineArtifactIds(line.text, line.taskId, lineArtifacts(line) ?? []).has(
-            artifact.artifact_id,
-          )
+  const renderArtifacts = (line: TaskTranscriptLine) => {
+    const shown = lineArtifacts(line);
+    if (!shown?.length) return null;
+    return shown.map((artifact) => {
+      // A reply that embeds an artifact shows it in place, with its actions.
+      if (
+        line.role === "agent" &&
+        line.text &&
+        canEmbedArtifact(artifact) &&
+        canOpenArtifact(artifact) &&
+        inlineArtifactIds(line.text, line.taskId, lineArtifacts(line) ?? []).has(
+          artifact.artifact_id,
         )
-          return null;
-        if (artifact.view === "video" && artifact.available && artifact.can_open)
-          return renderArtifactPlayer(line.taskId, artifact.name, artifact, shownName(artifact));
-        const taskUpdatedAt = taskById.get(line.taskId)?.updated_at ?? "";
-        const previewFailed = failedArtifactPreviews.has(`${line.taskId}:${artifact.artifact_id}`);
-        const unavailable = !artifact.available;
-        const unavailableReason =
-          (!artifact.available && artifact.unavailable_reason) ||
-          (previewFailed ? "Preview unavailable" : null);
-        const shellError = artifactShellErrors.get(`${line.taskId}:${artifact.artifact_id}`);
-        return (
-          <div
-            className={`chat-artifact${unavailable ? " unavailable" : ""}`}
-            key={artifact.artifact_id}
-            id={`artifact-${line.taskId}-${artifact.artifact_id}`}
-            tabIndex={-1}
-          >
-            {artifact.view === "image" &&
-              artifact.size_bytes != null &&
-              artifact.size_bytes <= INLINE_ARTIFACT_MAX_BYTES &&
-              artifact.can_open &&
-              !unavailable &&
-              !previewFailed && (
-                <button
-                  className="chat-artifact-inline"
-                  type="button"
-                  aria-label={`Open ${artifact.name}`}
-                  onClick={() => void openArtifact(line.taskId, artifact)}
-                >
-                  <img
-                    src={`${endpoints.artifactUrl(line.taskId, artifact.artifact_id, "content")}?task_updated_at=${encodeURIComponent(taskUpdatedAt)}`}
-                    alt={artifact.name}
-                    onError={() => markArtifactPreviewFailed(line.taskId, artifact.artifact_id)}
-                  />
-                </button>
-              )}
-            <File size={14} />
-            <span title={artifact.name}>
-              {shownName(artifact)}
-              {artifact.size_bytes != null && ` · ${formatBytes(artifact.size_bytes)}`}
-              {(artifact.kept_at || artifact.kept_filename) && <em>Saved</em>}
-            </span>
-            {unavailableReason && <strong>{unavailableReason}</strong>}
-            <div className="chat-artifact-actions">
-              {canOpenArtifact(artifact) && (
-                <button type="button" onClick={() => void openArtifact(line.taskId, artifact)}>
-                  <ExternalLink size={12} /> Open
-                </button>
-              )}
-              {artifact.can_download && (
-                <ArtifactDownload
-                  name={artifact.name}
-                  fileName={artifact.name}
-                  href={endpoints.artifactUrl(line.taskId, artifact.artifact_id, "download")}
-                  save={desktopSave(line.taskId, artifact)}
-                >
-                  <Download size={12} /> Download
-                </ArtifactDownload>
-              )}
-              {endpoints.canKeep && artifact.can_keep && (
-                <button
-                  type="button"
-                  data-artifact-action="keep"
-                  disabled={keepingArtifacts.has(`${line.taskId}:${artifact.artifact_id}`)}
-                  onClick={() => void keepArtifact(line.taskId, artifact)}
-                >
-                  Save to Artifacts
-                </button>
-              )}
-            </div>
-            {shellError && (
-              <strong className="chat-artifact-shell-error" role="alert">
-                {shellError}
-              </strong>
+      )
+        return null;
+      if (artifact.view === "video" && artifact.available && artifact.can_open)
+        return renderArtifactPlayer(line.taskId, artifact.name, artifact, shownName(artifact));
+      const taskUpdatedAt = taskById.get(line.taskId)?.updated_at ?? "";
+      const previewFailed = failedArtifactPreviews.has(`${line.taskId}:${artifact.artifact_id}`);
+      const unavailable = !artifact.available;
+      const unavailableReason =
+        (!artifact.available && artifact.unavailable_reason) ||
+        (previewFailed ? "Preview unavailable" : null);
+      const shellError = artifactShellErrors.get(`${line.taskId}:${artifact.artifact_id}`);
+      return (
+        <div
+          className={`chat-artifact${unavailable ? " unavailable" : ""}`}
+          key={artifact.artifact_id}
+          id={`artifact-${line.taskId}-${artifact.artifact_id}`}
+          tabIndex={-1}
+        >
+          {artifact.view === "image" &&
+            artifact.size_bytes != null &&
+            artifact.size_bytes <= INLINE_ARTIFACT_MAX_BYTES &&
+            artifact.can_open &&
+            !unavailable &&
+            !previewFailed && (
+              <button
+                className="chat-artifact-inline"
+                type="button"
+                aria-label={`Open ${artifact.name}`}
+                onClick={() => void openArtifact(line.taskId, artifact)}
+              >
+                <img
+                  src={`${endpoints.artifactUrl(line.taskId, artifact.artifact_id, "content")}?task_updated_at=${encodeURIComponent(taskUpdatedAt)}`}
+                  alt={artifact.name}
+                  onError={() => markArtifactPreviewFailed(line.taskId, artifact.artifact_id)}
+                />
+              </button>
+            )}
+          <File size={14} />
+          <span title={artifact.name}>
+            {shownName(artifact)}
+            {artifact.size_bytes != null && ` · ${formatBytes(artifact.size_bytes)}`}
+            {(artifact.kept_at || artifact.kept_filename) && <em>Saved</em>}
+          </span>
+          {unavailableReason && <strong>{unavailableReason}</strong>}
+          <div className="chat-artifact-actions">
+            {canOpenArtifact(artifact) && (
+              <button type="button" onClick={() => void openArtifact(line.taskId, artifact)}>
+                <ExternalLink size={12} /> Open
+              </button>
+            )}
+            {artifact.can_download && (
+              <ArtifactDownload
+                name={artifact.name}
+                fileName={artifact.name}
+                href={endpoints.artifactUrl(line.taskId, artifact.artifact_id, "download")}
+                save={desktopSave(line.taskId, artifact)}
+              >
+                <Download size={12} /> Download
+              </ArtifactDownload>
+            )}
+            {endpoints.canKeep && artifact.can_keep && (
+              <button
+                type="button"
+                data-artifact-action="keep"
+                disabled={keepingArtifacts.has(`${line.taskId}:${artifact.artifact_id}`)}
+                onClick={() => void keepArtifact(line.taskId, artifact)}
+              >
+                Save to Artifacts
+              </button>
             )}
           </div>
-        );
-      })}{" "}
-    </>
-  );
+          {shellError && (
+            <strong className="chat-artifact-shell-error" role="alert">
+              {shellError}
+            </strong>
+          )}
+        </div>
+      );
+    });
+  };
   return { renderInlineArtifact, renderArtifacts, repositoryFileErrors, openRepositoryFile };
 }
 function withMapValue(map: Map<string, string>, key: string, value: string): Map<string, string> {

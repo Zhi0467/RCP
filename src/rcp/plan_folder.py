@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 PLANS = "plans"
 _BASELINE = "plan_folder"
-_RCP_OWNED = {"state", "version"}
+_RCP_OWNED = {"state", "version", "last_episode"}
 
 
 def plan_folder_contract() -> str:
@@ -44,13 +44,25 @@ def plan_folder_contract() -> str:
         "experiment's node id), goal (the handoff), invocation_limit, and optional provider, "
         "model, reasoning; an auto_research "
         "plan may add code_worktree, worktree_repository, "
-        "branch_name. state (waiting or parked) and version are RCP's. A new file proposes a "
+        "branch_name. state (waiting or parked) and version are RCP's, and so is "
+        "last_episode, the node's newest episode with its status when it has one: Start "
+        "begins a new worker on that node, never a continuation of that episode, which "
+        "takes more turns only through its own episode controls. A new file proposes a "
         "new card and edits to a card's file revise that card when this turn ends; deleting a "
         "file changes nothing. The human's edit made during this turn wins over yours. When "
         "the discussion settles on a study, raise its card in the same turn instead of asking "
         "whether to. When the talk changes an open card's plan, edit its file in the same "
         "turn. Nothing starts until the human presses Start; a parked card waits for the human."
     )
+
+
+class LastEpisode(BaseModel):
+    """The newest episode of a plan's Experiment node on the card's graph target."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    episode_id: str
+    status: str
 
 
 class PlanFile(BaseModel):
@@ -70,6 +82,7 @@ class PlanFile(BaseModel):
     branch_name: str | None = Field(default=None, min_length=1, max_length=200)
     state: Literal["waiting", "parked"] = "waiting"
     version: str | None = None
+    last_episode: LastEpisode | None = None
 
     @model_validator(mode="after")
     def fits_its_kind(self) -> Self:
@@ -97,7 +110,7 @@ class PlanFile(BaseModel):
         return self.model_dump(mode="json", exclude=_RCP_OWNED, exclude_none=True)
 
 
-def _plan(card: dict[str, Any]) -> PlanFile:
+def _plan(card: dict[str, Any], last_episode: LastEpisode | None = None) -> PlanFile:
     """The stored card as a file, unvalidated: the card's own write paths own its limits."""
 
     action: dict[str, Any] = card["action"]
@@ -115,7 +128,25 @@ def _plan(card: dict[str, Any]) -> PlanFile:
         branch_name=action.get("branch_name") if auto else None,
         state="parked" if card["state"] == "parked" else "waiting",
         version=str(card["pinned_sha256"]),
+        last_episode=last_episode,
     )
+
+
+def _last_episode(store: AppStore, project_id: str, action: dict[str, Any]) -> LastEpisode | None:
+    from rcp.core.transition_models import GraphTargetRef
+
+    if action["kind"] == "auto_research":
+        return None
+    branch_id = action.get("branch_id")
+    target = GraphTargetRef(kind="branch" if branch_id else "main", branch_id=branch_id)
+    node_id = str(action["node_id"])
+    snapshot = store.experiment_control_projection_snapshots(
+        project_id, [node_id], graph_target=target
+    ).get(node_id)
+    if snapshot is None or snapshot.episode is None:
+        return None
+    episode = snapshot.episode.episode
+    return LastEpisode(episode_id=episode.episode_id, status=episode.status)
 
 
 def open_plan_cards(
@@ -144,7 +175,9 @@ def plan_files(store: AppStore, project_id: str, chat_id: str) -> dict[str, str]
     """Every open or parked plan card of this chat, as the files to stage."""
 
     return {
-        f"{question_id}.json": _plan(card).model_dump_json(exclude_none=True, indent=2)
+        f"{question_id}.json": _plan(
+            card, _last_episode(store, project_id, card["action"])
+        ).model_dump_json(exclude_none=True, indent=2)
         for question_id, card in open_plan_cards(store, project_id, chat_id)
     }
 

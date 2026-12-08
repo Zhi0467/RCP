@@ -434,6 +434,59 @@ def test_root_wake_coalesces_notices_and_mail_with_lifecycle_grace(
     )
 
 
+def test_a_member_answer_wakes_the_root_without_the_lifecycle_grace(tmp_path, monkeypatch) -> None:
+    from rcp.storage import AutoResearchMessageRecord
+
+    store = _store(tmp_path)
+    clock = _required_timestamp(store.now())
+    monkeypatch.setattr(store, "now", lambda: clock.isoformat())
+    stage = tmp_path / "stage"
+    stage.mkdir()
+
+    async def stream(_project_id, _kind, request, execution):
+        if execution.continuation == "fresh":
+            execution.checkpoint_stage("backend", str(stage))
+        yield _sse(AgentEvent(event="session", session_id=request.session_id or "root-session"))
+        yield _sse(AgentEvent(event="done"))
+
+    tasks = BackgroundAgentTasks(store, stream)
+    episode, root = _start_auto_research(tasks)
+    notice = store.record_auto_research_lifecycle_notice(
+        AutoResearchLifecycleNoticeRecord(
+            notice_id="notice",
+            episode_id=episode.episode_id,
+            source_kind="worker",
+            source_id="worker",
+            source_event="succeeded",
+            payload={},
+            created_at=store.now(),
+        )
+    )
+    answer = store.record_auto_research_message(
+        AutoResearchMessageRecord(
+            message_id="question:asked:answer:1",
+            episode_id=episode.episode_id,
+            sender_role="human",
+            authorized_by=episode.authorized_by,
+            recipient_task_id=root.operation_id,
+            body="Use dataset A.",
+            created_at=store.now(),
+        )
+    )
+
+    wake_id = deliver_pending_auto_research_mail(
+        tasks, episode_id=episode.episode_id, recipient_task_id=root.operation_id
+    )
+
+    assert wake_id is not None
+    wait_for_task(store, wake_id, expect="succeeded")
+    assert [item.notice_id for item in store.auto_research_lifecycle_delivery(wake_id)] == [
+        notice.notice_id
+    ]
+    claimed = store.auto_research_message(answer.message_id)
+    assert claimed is not None and claimed.delivery_operation_id == wake_id
+
+
 @pytest.mark.parametrize("changed_input", ["notice", "mail", "newer-notice", "newer-mail"])
 def test_watcher_wake_prefix_race_rolls_back_allocation_and_claims(
     tmp_path, monkeypatch, changed_input

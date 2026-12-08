@@ -5,10 +5,16 @@ import type { AgentThread } from "../core/types";
 import { useRefreshRuntime } from "../core/useResource";
 import { loadAgentThreads } from "./agentThreadsApi";
 
+/** The last list any mount loaded, so a new mount shows it at once while it reloads. */
+let lastList: { threads: AgentThread[] | null; revision: string | null } = {
+  threads: null,
+  revision: null,
+};
+
 /**
  * The member's threads. The refresh scheduler reads the `agent_threads`
  * watermark, which moves on any turn, read, rename, schedule or question; each
- * move reloads the list, and `revision` tells the open thread to reload too.
+ * move reloads the list, and `revision` tells the open thread to reload alongside it.
  * A move of the open-card version reloads the list alone, since a card parked,
  * decided or raised changes a thread's Needs you without a thread change; a move
  * during a load reloads once that load ends. A failed list read backs off and
@@ -16,12 +22,14 @@ import { loadAgentThreads } from "./agentThreadsApi";
  */
 export function useAgentThreads(enabled = true) {
   const { scheduler } = useRefreshRuntime();
-  const [threads, setThreads] = useState<AgentThread[] | null>(null);
-  const [revision, setRevision] = useState<string | null>(null);
+  const [threads, setThreads] = useState<AgentThread[] | null>(() => lastList.threads);
+  const [revision, setRevision] = useState<string | null>(() => lastList.revision);
   const [error, setError] = useState<string | null>(null);
   const reload = useCallback(async () => {
     try {
-      setThreads((await loadAgentThreads()).threads);
+      const loaded = (await loadAgentThreads()).threads;
+      lastList = { ...lastList, threads: loaded };
+      setThreads(loaded);
       setError(null);
       return true;
     } catch (failure) {
@@ -45,6 +53,10 @@ export function useAgentThreads(enabled = true) {
       const version = latest;
       loading = true;
       cardsMoved = false;
+      if (threadsMoved) {
+        lastList = { ...lastList, revision: version ?? null };
+        setRevision(version ?? null);
+      }
       void reload().then((loaded) => {
         loading = false;
         if (stopped) return;
@@ -53,7 +65,6 @@ export function useAgentThreads(enabled = true) {
           failures = 0;
           retryAt = 0;
           seen = version;
-          setRevision(version ?? null);
         } else if (!loaded && threadsMoved) {
           failures += 1;
           retryAt = Date.now() + retryBackoffMs(failures);
@@ -78,12 +89,24 @@ export function useAgentThreads(enabled = true) {
     };
   }, [enabled, reload, scheduler]);
   const patch = useCallback((thread: AgentThread) => {
-    setThreads(
-      (current) =>
-        current?.map((item) => (item.thread_id === thread.thread_id ? thread : item)) ?? current,
-    );
+    setThreads((current) => {
+      const next =
+        current?.map((item) => (item.thread_id === thread.thread_id ? thread : item)) ?? current;
+      lastList = { ...lastList, threads: next };
+      return next;
+    });
   }, []);
-  return { threads, revision, error, reload, patch };
+  const upsert = useCallback((thread: AgentThread) => {
+    setThreads((current) => {
+      const list = current ?? [];
+      const next = list.some((item) => item.thread_id === thread.thread_id)
+        ? list.map((item) => (item.thread_id === thread.thread_id ? thread : item))
+        : [...list, thread];
+      lastList = { ...lastList, threads: next };
+      return next;
+    });
+  }, []);
+  return { threads, revision, error, reload, patch, upsert };
 }
 
 /** The member's open-card version from the refresh beat; null until known. */

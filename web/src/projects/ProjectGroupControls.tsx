@@ -4,17 +4,35 @@ import { api, ApiError } from "../core/api";
 import type { ProjectCard, ProjectGroup } from "../core/types";
 import { canDropProject, PROJECT_DRAG_TYPE } from "./projectGroups";
 
+interface GroupShelf {
+  projects: ProjectCard[];
+  groups: ProjectGroup[];
+}
+type GroupChange = (shelf: GroupShelf) => GroupShelf;
+
+export const movedProject =
+  (projectId: string, groupId: string | null): GroupChange =>
+  (shelf) => ({
+    ...shelf,
+    projects: shelf.projects.map((project) =>
+      project.id === projectId ? { ...project, group_id: groupId } : project,
+    ),
+  });
+
+/** Each change shows on the shelf until the index read after it lands, or until it fails. */
 export function useProjectGroupActions(onChanged: () => Promise<void>) {
   const [failure, setFailure] = useState<{ id: string; retry: () => void; message: string } | null>(
     null,
   );
   const [busy, setBusy] = useState(false);
+  const [change, setChange] = useState<GroupChange | null>(null);
   const locked = useRef(false);
-  const run = async (id: string, mutation: () => Promise<unknown>) => {
+  const run = async (id: string, mutation: () => Promise<unknown>, shown?: GroupChange) => {
     if (locked.current) return false;
     locked.current = true;
     setBusy(true);
     setFailure(null);
+    setChange(() => shown ?? null);
     let applied = false;
     try {
       await mutation();
@@ -32,21 +50,26 @@ export function useProjectGroupActions(onChanged: () => Promise<void>) {
       setFailure({
         id,
         message: String(error),
-        retry: () => void run(id, applied ? async () => {} : mutation),
+        retry: () => void run(id, applied ? async () => {} : mutation, shown),
       });
       return false;
     } finally {
+      setChange(null);
       locked.current = false;
       setBusy(false);
     }
   };
   const move = (projectId: string, groupId: string | null) =>
-    run(projectId, () =>
-      api(`/api/projects/${encodeURIComponent(projectId)}/group`, {
-        method: "PUT",
-        body: JSON.stringify({ group_id: groupId }),
-      }),
+    run(
+      projectId,
+      () =>
+        api(`/api/projects/${encodeURIComponent(projectId)}/group`, {
+          method: "PUT",
+          body: JSON.stringify({ group_id: groupId }),
+        }),
+      movedProject(projectId, groupId),
     );
+  const shelf = (current: GroupShelf) => (change ? change(current) : current);
   const retry = (id: string) =>
     failure?.id === id ? (
       <button
@@ -59,7 +82,7 @@ export function useProjectGroupActions(onChanged: () => Promise<void>) {
         <RotateCw size={16} />
       </button>
     ) : null;
-  return { run, move, busy, failure, retry };
+  return { run, move, busy, failure, retry, shelf };
 }
 
 export function GroupNameDialog({
@@ -69,53 +92,31 @@ export function GroupNameDialog({
 }: {
   name: string;
   onClose: () => void;
-  onSave: (name: string) => Promise<void>;
+  onSave: (name: string) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [value, setValue] = useState(name);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     ref.current?.showModal();
   }, []);
-  const save = async () => {
-    if (!value.trim() || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await onSave(value.trim());
-      onClose();
-    } catch (error) {
-      setError(String(error));
-    } finally {
-      setBusy(false);
-    }
-  };
   return (
     <dialog
       ref={ref}
-      className={`group-name-dialog${error ? " group-failed" : ""}`}
+      className="group-name-dialog"
       aria-labelledby="group-name-title"
-      onCancel={(event) => {
-        if (busy) event.preventDefault();
-        else onClose();
-      }}
+      onCancel={onClose}
     >
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          void save();
+          if (!value.trim()) return;
+          onSave(value.trim());
+          onClose();
         }}
       >
         <header>
           <h2 id="group-name-title">{name ? "Rename group" : "New group"}</h2>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Close"
-            disabled={busy}
-            onClick={onClose}
-          >
+          <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>
             <X size={18} />
           </button>
         </header>
@@ -124,28 +125,12 @@ export function GroupNameDialog({
           id="group-name"
           autoFocus
           value={value}
-          disabled={busy}
-          onChange={(event) => {
-            setValue(event.target.value);
-            setError(null);
-          }}
+          onChange={(event) => setValue(event.target.value)}
         />
         <footer>
-          {error ? (
-            <button
-              type="submit"
-              className="icon-button"
-              aria-label="Retry saving group"
-              title={error}
-              disabled={busy}
-            >
-              <RotateCw size={16} />
-            </button>
-          ) : (
-            <button className="button primary" disabled={busy || !value.trim()}>
-              Save
-            </button>
-          )}
+          <button className="button primary" disabled={!value.trim()}>
+            Save
+          </button>
         </footer>
       </form>
     </dialog>

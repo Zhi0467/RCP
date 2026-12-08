@@ -118,6 +118,8 @@ from rcp.turn_outcomes import TurnOutcome
 if TYPE_CHECKING:
     from rcp.runs.auto_research import AutoResearchRunRequest
 
+CHAT_PATCH_FILE = "patch.json"
+
 _CHAT_PROMPT_STATE_ROLE = "chat_prompt_state"
 
 
@@ -190,7 +192,7 @@ def _stage_chat_patch_inputs(
         f"chat-patch-schema-{schema_digest}.json",
         schema,
     )
-    patch_path = str(workspace / "patch.json")
+    patch_path = str(workspace / CHAT_PATCH_FILE)
     validator_staged = stage_patch_validation_mailbox(
         local_stage=workspace if remote_stage is None else None,
         remote_stage=remote_stage,
@@ -1305,10 +1307,10 @@ def _read_chat_patch(workspace: Path, remote_stage: RemoteRunStage | None) -> st
     that silently reads as "no patch" is the one outcome nobody can see.
     """
     if remote_stage is not None:
-        if "patch.json" not in remote_stage.list_workspace_files():
+        if CHAT_PATCH_FILE not in remote_stage.list_workspace_files():
             return None
-        return remote_stage.read_text(remote_stage.workspace / "patch.json")
-    return _read_local_workspace_file(workspace / "patch.json")
+        return remote_stage.read_text(remote_stage.workspace / CHAT_PATCH_FILE)
+    return _read_local_workspace_file(workspace / CHAT_PATCH_FILE)
 
 
 def _read_turn_outcome(workspace: Path, remote_stage: RemoteRunStage | None) -> str | None:

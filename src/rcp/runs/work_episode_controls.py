@@ -39,6 +39,7 @@ from rcp.agents.staged_command_client import (
     QUESTION_OPTION,
     episode_control_usage,
 )
+from rcp.core.project_types import project_type_of
 from rcp.limits import AUTO_RESEARCH_PROMPT_FILE_MAX_BYTES
 from rcp.runs.experiment_admission import CONTINUATION_BLOCKED
 
@@ -50,18 +51,25 @@ if TYPE_CHECKING:
 
 _AUTO_RESEARCH_RECEIPT = "work_auto_research_kickoff"
 _TURN_CONTROL_RECEIPT = "work_episode_turn_control"
-ESCALATION_REASONS = (
-    "it would spend more turns, compute or money than the approved plan",
-    "it would change an existing protected belief, or the approved goal, hypothesis or success measure",
-    "it cannot be undone or leaves the project: deleting results, merging to main, publishing, sending anything outside",
-    "it is a preference only the human holds, and the chat, the handoff, memory and the graph do not answer it",
-)
+
+
+def escalation_reasons() -> tuple[str, ...]:
+    chooser = project_type_of().label_list(project_type_of().chooser_types)
+    return (
+        "it would spend more turns, compute or money than the approved plan",
+        f"the answer would contradict an existing protected belief, a recorded {chooser}, or the approved goal, hypothesis or success measure; choosing among options those already allow is not a change",
+        "it cannot be undone or leaves the project: deleting results, merging to main, publishing, sending anything outside",
+        "it is a preference only the human holds, and the chat, the handoff, memory and the graph do not answer it",
+    )
 
 
 def escalation_rule() -> str:
+    chooser = project_type_of().label_list(project_type_of().chooser_types)
     return (
-        "Answer by default. Escalate only when "
-        + "; or ".join(ESCALATION_REASONS)
+        f"Answer by default. Before escalating, look the question up in each recorded {chooser} "
+        "and belief in the graph, the approved plan, memory, the handoff and the chat. If they "
+        "settle it, answer from them and cite where. Escalate only when "
+        + "; or ".join(escalation_reasons())
         + ". Anything else is yours to decide, with one line of why. Your answer is your own decision. Never present it as the human's. A sent-back question is yours to answer."
     )
 

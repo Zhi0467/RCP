@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { ResourceStore } from "../core/resourceStore";
+import { resourceKeyId, type ResourceStore } from "../core/resourceStore";
 import { runArtifactsProfile } from "./artifactResources";
 import { graphTargetFromHash } from "../core/graphTarget";
 import { parseProjectHash } from "../experiments/experimentBoardModel";
@@ -114,6 +114,27 @@ export function bindArtifactResourceStore(store: ResourceStore): () => void {
   };
 }
 
+function storedRead(
+  store: ResourceStore,
+  projectId: string,
+  id: string,
+): Promise<RunArtifactEntry[]> {
+  return new Promise<RunArtifactEntry[]>((resolve, reject) => {
+    const read = () => {
+      const view = store.view<RunArtifactEntry[]>(id);
+      if (view.value !== undefined) {
+        unsubscribe();
+        resolve(view.value);
+      } else if (view.error || resourceStore !== store || store.requests(projectId).length === 0) {
+        unsubscribe();
+        reject(view.error ?? new Error("Artifact refresh target was closed."));
+      }
+    };
+    const unsubscribe = store.subscribe(read);
+    read();
+  });
+}
+
 export async function openEpisodeReport(input: {
   projectId: string;
   episodeId: string;
@@ -121,26 +142,15 @@ export async function openEpisodeReport(input: {
   const generation = ++requestGeneration;
   const store = resourceStore;
   if (!store) throw new Error("Artifact refresh runtime is unavailable.");
-  const id = store.register(input.projectId, runArtifactsProfile(input.projectId, input.episodeId));
+  const profile = runArtifactsProfile(input.projectId, input.episodeId);
+  const unheld = !store.isHeld(resourceKeyId(profile.key));
+  const id = store.register(input.projectId, profile);
   // A one-shot lookup: its registration ends with the lookup.
-  const artifacts = await new Promise<RunArtifactEntry[]>((resolve, reject) => {
-    const read = () => {
-      const view = store.view<RunArtifactEntry[]>(id);
-      if (view.value !== undefined) {
-        unsubscribe();
-        resolve(view.value);
-      } else if (
-        view.error ||
-        resourceStore !== store ||
-        store.requests(input.projectId).length === 0
-      ) {
-        unsubscribe();
-        reject(view.error ?? new Error("Artifact refresh target was closed."));
-      }
-    };
-    const unsubscribe = store.subscribe(read);
-    read();
-  }).finally(() => store.release(input.projectId, [id]));
+  const lookup =
+    unheld && store.view(id).value !== undefined ? store.refresh(id) : Promise.resolve();
+  const artifacts = await lookup
+    .then(() => storedRead(store, input.projectId, id))
+    .finally(() => store.release(input.projectId, [id]));
   if (generation !== requestGeneration || resourceStore !== store) return;
   const report = artifacts.find((artifact) => artifact.supplier === "episode_ending");
   if (!report) throw new Error("The episode report is unavailable.");

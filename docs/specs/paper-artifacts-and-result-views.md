@@ -840,7 +840,8 @@ count is the running runs, parked cards and artifacts, it is pressed while the
 pane is open, and it has "Tasks and artifacts" as its hover name. In a dock at
 least 640px wide the pane is a 340px right column beside the chat; in a narrower
 dock it covers the chat at full width, and opening an artifact or going to a
-card closes it. Close and the button close it, and the open state is not kept.
+card closes it. Close and the button close it. Each chat keeps its open state for
+the session, so a project tab or view switch reopens it as left.
 
 The pane has up to four sections in this order: Running, Parked, Ended and
 Artifacts. An empty section is hidden, and an empty pane shows only its header.

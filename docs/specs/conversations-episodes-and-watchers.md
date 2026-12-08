@@ -1198,19 +1198,26 @@ The mailbox reuses the Auto-research mail table, addressed to an orchestrator
 actor, a chat or an Experiment chain, so it keeps one id space and claim rule.
 Project transfer refuses while any mail is undelivered and imports it delivered.
 
-The parent decides by default. `ESCALATION_REASONS` in
+The parent decides by default and first looks the question up in the graph's
+Decisions and beliefs, the approved plan, memory, the handoff and the chat; a
+recorded answer is used and cited, not escalated. `ESCALATION_REASONS` in
 `runs/work_episode_controls.py` owns the shared Work and orchestrator rule:
-escalate when the decision exceeds approved turns, compute or money; changes an
-existing protected belief or approved goal, hypothesis or success measure; is
+escalate when the decision exceeds approved turns, compute or money; contradicts
+an existing protected belief, a recorded Decision, or the approved goal,
+hypothesis or success measure (choosing among options they allow is not); is
 irreversible or leaves the project; or depends on a human preference absent from
 the chat, handoff, memory and graph. Its answer is its own decision, never
 presented as the human's. Protected changes still require a Proposal.
 
 An idle parent receives one ordinary Work wake for a bounded mail batch. Storage
 atomically selects the latest settled usable chat session and stage, inserts the
-wake and claims the items. An occupied chat claims pending mail during its next
-turn's staging. Wakes use a deterministic operation id, a cooldown and a per-chain cap
-equal to the chain root's invocation ceiling. An item never wakes the chat
+wake and claims the items. A parent whose turn is running gets its next mail batch
+as live input into that turn, the way Experiment mail steers: RCP claims the batch
+for the running turn, then sends it naming each item's kind, reference and
+episode. A refused or unsupported steer returns the batch, and the chat claims it
+during its next turn's staging. Wakes use a deterministic operation id, a cooldown
+and a per-chain cap equal to the chain root's invocation ceiling. A batch holding a
+question or an ending skips the cooldown. An item never wakes the chat
 when its question is not pending with the parent, when a wake-caused turn
 wrote it (except a pending parent-held question), or when any turn of the
 recipient chat sent it, such as an ending whose sender is the parent turn that
@@ -1224,7 +1231,8 @@ commits, so a child's question, pause or ending wakes the idle parent at once.
 Task settlement reconciles only the settled turn's chat. Startup preserves
 admitted wakes proven not started, launches them, and visits every chat with
 pending mail, longest-waiting first. A cooldown refusal arms one later pass for
-that chat, and a busy chat claims its mail at its next settlement. The chain cap
+that chat when the cooldown ends, measured from its last wake, and a busy chat
+that took no steer claims its mail at its next settlement. The chain cap
 and any other refusal or launch failure stay on the held-back items as a
 structured code, and the parent's child status lists it as `undelivered_mail`
 (code and item count) while the items wait.
@@ -1271,12 +1279,18 @@ holder; the parent cannot allocate continuation turns.
 the human, an open unarchived parent chat and no required continuation turns.
 It hides the card, sends fresh question mail from the asking turn and permanently refuses further
 parent escalation with `question_sent_back`. Display wording survives Send back.
-Every hold lasts at most `PARENT_QUESTION_HOLD_SECONDS` (600), then RCP hands it
-to the human as not reviewed by the agent. Busy, closed or unavailable parents
-still wait for this bound. Reconciliation runs after creation, Send back,
+Every hold lasts at most `PARENT_QUESTION_HOLD_SECONDS` (60), then RCP hands it
+to the human as not reviewed by the agent. A busy parent reads the question in its
+running turn, so the bound is short. Closed or unavailable parents, and parents
+whose provider takes no live input, still wait for this bound. Reconciliation runs after creation, Send back,
 continuation and at startup, and arms the earliest durable deadline. Restored
 expired holds hand over before continuation returns. Each holder transition is
 a compare-and-set against pending, non-withdrawn state and the previous holder.
+
+A member's answer to a child question also sends the parent chat one `answer`
+item from that member, keyed by the answer revision, with the question, answer and
+chosen choices. It never wakes the chat: a running turn receives it as live input,
+otherwise the next turn claims it.
 
 Every answer delivery reports `answered_by` and, when reworded,
 `answered_question`. Parent answers send no member notification; their transcript

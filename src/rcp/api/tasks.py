@@ -82,6 +82,7 @@ from rcp.runs.chat import (
     artifact_omissions,
 )
 from rcp.runs.chat_admission import admit_fresh_chat_turn
+from rcp.runs.pending_change import pending_change
 from rcp.runs.session_artifacts import artifact_edit_outcomes
 from rcp.runs.space_chat import SpaceThreadOwner
 from rcp.runs.steering import (
@@ -366,6 +367,8 @@ def _agent_task_response(
         degradation=(degradations or {}).get(record.operation_id),
         can_apply_again=not consolidation and _can_apply_again(store, record),
     )
+    pending = pending_change(store, record)
+    response["pending_change"] = pending.model_dump(mode="json") if pending else None
     result = response.get("result")
     stored_artifacts = record.result.get("artifacts") if record.result else None
     if not isinstance(result, dict):

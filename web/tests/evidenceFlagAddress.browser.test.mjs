@@ -24,15 +24,23 @@ test("Address starts the flag's chat without opening it", async () => {
       kind: "overclaim",
       finding: "",
     };
-    await page.route("**/evidence-flags/flag-1/address", (route) =>
-      route.fulfill({
+    let answer;
+    const held = new Promise((resolve) => (answer = resolve));
+    await page.route("**/evidence-flags/flag-1/address", async (route) => {
+      await held;
+      return route.fulfill({
         json: { flag: { ...flag, state: "addressing", chat_id: "chat-1" }, chat_id: "chat-1" },
-      }),
-    );
+      });
+    });
     await page.goto(`http://127.0.0.1:${address.port}/tests/fixtures/evidenceFlagAddress.html`);
     await page.getByRole("button", { name: "Address" }).click();
+    await page.locator(".evidence-flag-row.addressing").waitFor();
     const openChat = page.getByRole("button", { name: "Open chat" });
-    await openChat.waitFor();
+    assert.equal(await openChat.isDisabled(), true);
+    answer();
+    await page.waitForFunction(
+      () => !document.querySelector('[aria-label="Open chat"]')?.hasAttribute("disabled"),
+    );
     assert.deepEqual(await page.evaluate(() => window.opened), []);
     await openChat.click();
     assert.deepEqual(await page.evaluate(() => window.opened), ["chat-1"]);
@@ -117,6 +125,37 @@ test("Address all uses one capped request, retries the same batch, and fits at 3
     assert.deepEqual(await page.evaluate(() => window.opened), ["shared-chat", "shared-chat"]);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390));
     assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
+test("Dismiss hides the flag at the tap and a refused dismissal restores it with Retry", async () => {
+  const server = await createServer({
+    root: new URL("..", import.meta.url).pathname,
+    logLevel: "silent",
+    server: { host: "127.0.0.1", port: 0, strictPort: false },
+  });
+  let browser;
+  try {
+    await server.listen();
+    const address = server.httpServer?.address();
+    browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage();
+    let answer;
+    const held = new Promise((resolve) => (answer = resolve));
+    await page.route("**/evidence-flags/flag-1/dismiss", async (route) => {
+      await held;
+      return route.fulfill({ status: 409, json: { detail: "Flag changed" } });
+    });
+    await page.goto(`http://127.0.0.1:${address.port}/tests/fixtures/evidenceFlagAddress.html`);
+    const row = page.locator(".evidence-flag-row");
+    await page.getByRole("button", { name: "Dismiss" }).click();
+    assert.equal(await row.count(), 0);
+    answer();
+    await page.getByRole("button", { name: "Retry action" }).waitFor();
+    assert.equal(await row.count(), 1);
   } finally {
     await browser?.close();
     await server.close();

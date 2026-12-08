@@ -46,6 +46,11 @@ def _answer_mail_id(question_id: str, revision: int) -> str:
     return f"question:{question_id}:answer:{revision}"
 
 
+def is_question_answer_mail(message_id: str) -> bool:
+    prefix, _, rest = message_id.partition(":")
+    return prefix == "question" and ":answer:" in rest
+
+
 def question_answer_mail(
     question: QuestionRecord, *, episode_id: str, recipient_task_id: str, created_at: str
 ) -> AutoResearchMessageRecord:

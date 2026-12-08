@@ -23,6 +23,7 @@ import { projectAgentWindowEndpoints } from "../agentWindow/agentWindowEndpoints
 import { ProviderSwitchHint } from "./ProviderSwitchHint";
 import { ChatOriginLink } from "./ChatOriginLink";
 import { OpenCardsPill } from "./OpenCardsPill";
+import { PendingChangeLine } from "./PendingChangeLine";
 import { ChatComposer, ComposerField } from "./ChatComposer";
 import { AgentPane, useAgentPaneLayout, useChatArtifacts } from "./AgentPane";
 import { ChatHeaderMenu, type ChatHeaderAction } from "./ChatHeaderMenu";
@@ -32,7 +33,8 @@ import { LimitResumeToggle } from "./LimitResumeToggle";
 import { AgentHeader, AgentPickRow } from "./AgentHeader";
 import type { ChatAgentSetup, ChatOrigin, Episode } from "../core/types";
 import { MAIN_GRAPH, projectViewHash, sameGraphTarget } from "../core/graphTarget";
-import { EpisodePlanDraftProvider } from "../agents/EpisodePlanCard";
+import { EpisodePlanDraftProvider, nodeLink } from "../agents/EpisodePlanCard";
+import { CardReveal, type CardReveals } from "./CardReveal";
 import { isPlanCardQuestion, planCardAction, planGraphTarget } from "../agents/experimentPlanModel";
 import { TaskCard, TaskCardRow } from "../agents/TaskCard";
 import {
@@ -315,6 +317,7 @@ interface NetworkDictation {
 const EMPTY_WATCHERS: WatcherRecord[] = [];
 /** A turn whose start failed after its view closed, kept for that view's Resend. */
 const unsentTurns = new Map<string, PendingChatTurn>();
+const openPaneChatIds = new Set<string>();
 const EMPTY_HISTORY: ChatMessage[] = [];
 const transcriptLoads = new WeakMap<readonly ChatMessage[], number>();
 let transcriptLoadCount = 0;
@@ -418,10 +421,14 @@ export function AgentChatView({
   const readOnly = isArchived || requestedReadOnly;
   const allowArtifactComments = !isArchived && requestedArtifactComments;
   const surface = node ? "node_chat" : "project_chat";
-  const relatedTasks = useMemo(
-    () => feed?.tasks ?? relatedChatTasks(tasks, surface, node?.id, chatId),
-    [feed?.tasks, chatId, node?.id, surface, tasks],
-  );
+  const [admitted, setAdmitted] = useState<{ chatId: string; task: AgentTask } | null>(null);
+  const relatedTasks = useMemo(() => {
+    const listed = feed?.tasks ?? relatedChatTasks(tasks, surface, node?.id, chatId);
+    return admitted?.chatId === chatId &&
+      !listed.some((task) => task.operation_id === admitted.task.operation_id)
+      ? [...listed, admitted.task]
+      : listed;
+  }, [feed?.tasks, chatId, node?.id, surface, tasks, admitted]);
   const upcoming = useAgentUpcoming(
     !feed && (relatedTasks.length > 0 || historyMessages?.length) ? chatId : null,
     `${transcriptLoad(historyMessages)}:${revision ?? relatedTasks.at(-1)?.updated_at ?? ""}`,
@@ -438,7 +445,12 @@ export function AgentChatView({
     projectId,
     revision ?? relatedTasks.at(-1)?.updated_at ?? null,
   );
-  const [paneOpen, setPaneOpen] = useState(false);
+  const [paneOpen, setPaneOpenState] = useState(() => openPaneChatIds.has(chatId));
+  const setPaneOpen = (open: boolean) => {
+    if (open) openPaneChatIds.add(chatId);
+    else openPaneChatIds.delete(chatId);
+    setPaneOpenState(open);
+  };
   const paneButtonRef = useRef<HTMLButtonElement>(null);
   const questionApiBase = endpoints.questionsApiBase;
   const chatQuestions = useQuestions(
@@ -479,11 +491,12 @@ export function AgentChatView({
   const [pendingTurn, setPendingTurn] = useState<PendingChatTurn | null>(
     () => unsentTurns.get(endpoints.scopeKey) ?? null,
   );
+  const startingTurn = pendingTurn ? null : (feed?.startingTurn ?? null);
   const { transcript, statusTasks, compactionByLine, continuedTaskIds, latestGraphReceiptLineIds } =
     useAgentWindowLines({
       messages: displayedMessages,
       tasks: relatedTasks,
-      pendingTurn,
+      pendingTurn: pendingTurn ?? startingTurn,
       pendingSteers,
       parents: feed?.parents,
     });
@@ -659,10 +672,34 @@ export function AgentChatView({
     feed ? feed.cardSource : questionEpisodeId ? null : { projectId: project!.id, chatId },
     feed ? revision : null,
   );
+  const [cardReveals] = useState<CardReveals>(() => ({ armed: false, seen: new Set() }));
+  const cardsShown =
+    !cards.unread && (feed ? feed.messages !== null : !questionApiBase || chatQuestions.loaded);
+  useEffect(() => {
+    if (cardsShown) cardReveals.armed = true;
+  }, [cardsShown, cardReveals]);
   const cardsChanged = async () => {
-    await cards.refetch();
-    await questionState.refresh();
+    await Promise.all([cards.refetch(), questionState.refresh()]);
   };
+  /** An own question answered to continue shows its follow-up turn starting until a turn appears. */
+  const [followUp, setFollowUp] = useState<{
+    chatId: string;
+    known: ReadonlySet<string>;
+  } | null>(null);
+  const followUpStarted =
+    followUp !== null &&
+    (followUp.chatId !== chatId ||
+      relatedTasks.some((task) => !followUp.known.has(task.operation_id)));
+  useEffect(() => {
+    if (followUpStarted) setFollowUp(null);
+  }, [followUpStarted]);
+  const awaitingFollowUp = followUp !== null && !followUpStarted;
+  const continuesChat = (question: AgentQuestion) =>
+    !readOnly &&
+    !questionEpisodeId &&
+    question.owner_kind === "chat" &&
+    question.state === "parked" &&
+    !relatedActive;
   const ownQuestionIds = new Set(questionState.questions.map((question) => question.question_id));
   const relayedPlans = cards.plans.filter(
     (question) => !ownQuestionIds.has(question.question_id) && question.owner_id !== chatId,
@@ -711,26 +748,33 @@ export function AgentChatView({
   };
   const showTaskCard = (id: string | undefined) =>
     Boolean(id) && scrollToCard(`[data-task-card="${CSS.escape(id!)}"]`);
+  const nodeOpener = (projectId: string, target: GraphTargetRef) => (nodeId: string) => {
+    if (
+      onOpenNode &&
+      project?.id === projectId &&
+      sameGraphTarget(target, graphTarget) &&
+      nodes[nodeId]
+    )
+      onOpenNode(nodeId);
+    else window.open(nodeLink(projectId, target, nodeId), "_blank", "noopener");
+  };
   const renderPlanCard = (question: AgentQuestion) => {
     if (cardAwaitsRun(question.card, cards.unread)) return null;
     const action = planCardAction(question.card)!;
-    const here =
-      action.kind === "experiment_start" &&
-      onOpenNode &&
-      sameGraphTarget(planGraphTarget(action), graphTarget) &&
-      Boolean(nodes[action.node_id]);
     return (
-      <TaskCard
-        question={question}
-        run={cardRun(question.card, cards.episodes)}
-        actorId={actorId}
-        glossaryIndex={glossaryIndex}
-        onOpenNode={here ? onOpenNode : undefined}
-        onOpenTurn={(operationId) =>
-          void scrollToCard(`[data-task-id="${CSS.escape(operationId)}"]`)
-        }
-        onChanged={cardsChanged}
-      />
+      <CardReveal id={question.question_id} reveals={cardReveals}>
+        <TaskCard
+          question={question}
+          run={cardRun(question.card, cards.episodes)}
+          actorId={actorId}
+          glossaryIndex={glossaryIndex}
+          onOpenNode={nodeOpener(action.project_id, planGraphTarget(action))}
+          onOpenTurn={(operationId) =>
+            void scrollToCard(`[data-task-id="${CSS.escape(operationId)}"]`)
+          }
+          onChanged={cardsChanged}
+        />
+      </CardReveal>
     );
   };
   const steeringTask = [...relatedTasks]
@@ -1525,7 +1569,14 @@ export function AgentChatView({
     setSubmitError(null);
     setSubmitting(true);
     try {
-      await startTurn(turn.submission, turn.requestId, Boolean(turn.queue));
+      const started = await startTurn(turn.submission, turn.requestId, Boolean(turn.queue));
+      if (
+        started &&
+        typeof started === "object" &&
+        "operation_id" in started &&
+        "request" in started
+      )
+        setAdmitted({ chatId, task: started });
       // The admitted turn now carries the pick, so the chat follows its history
       // again; a newer pick made while submitting stays.
       unsentTurns.delete(endpoints.scopeKey);
@@ -1759,7 +1810,13 @@ export function AgentChatView({
           onChanged={() => void (feed ? feed.refreshUpcoming() : upcoming.refresh())}
         />
       )}
-      {ownRun && <RunChip episode={ownRun} nodes={nodes} onOpenNode={onOpenNode} />}
+      {ownRun && (
+        <RunChip
+          episode={ownRun}
+          nodes={nodes}
+          onOpenNode={nodeOpener(ownRun.project_id, ownRun.graph_target)}
+        />
+      )}
       <AgentStatusStrip tasks={statusTasks} />
       {watcherToggle}
       {replyComments.headerButton}
@@ -1770,7 +1827,7 @@ export function AgentChatView({
         aria-expanded={paneOpen}
         aria-label="Tasks and artifacts"
         title="Tasks and artifacts"
-        onClick={() => setPaneOpen((open) => !open)}
+        onClick={() => setPaneOpen(!paneOpen)}
       >
         <PanelRight size={12} /> {agentPaneCount(pane)}
       </button>
@@ -2211,42 +2268,51 @@ export function AgentChatView({
           continuedTaskIds={continuedTaskIds}
           bannerTaskId={bannerTask?.operation_id ?? null}
           latestGraphReceiptLineIds={latestGraphReceiptLineIds}
-          renderQuestion={(question) =>
-            question.card ? (
-              <AskedApprovalCard
-                question={question}
-                card={question.card}
-                projectName={feed?.thread.project_name ?? null}
-                onResolved={cardsChanged}
-              />
-            ) : questionApiBase ? (
-              <QuestionCard
-                question={question}
-                apiBase={questionApiBase}
-                continueChat={
-                  !readOnly &&
-                  !questionEpisodeId &&
-                  question.owner_kind === "chat" &&
-                  question.state === "parked" &&
-                  !relatedActive
-                }
-                onResolved={() => void cardsChanged()}
-              />
-            ) : null
-          }
+          renderQuestion={(question) => (
+            <CardReveal id={question.question_id} reveals={cardReveals}>
+              {question.card ? (
+                <AskedApprovalCard
+                  question={question}
+                  card={question.card}
+                  projectName={feed?.thread.project_name ?? null}
+                  onResolved={cardsChanged}
+                />
+              ) : questionApiBase ? (
+                <QuestionCard
+                  question={question}
+                  apiBase={questionApiBase}
+                  continueChat={continuesChat(question)}
+                  onSettle={(action) => {
+                    if (action === "answer" && continuesChat(question))
+                      setFollowUp({
+                        chatId,
+                        known: new Set(relatedTasks.map((task) => task.operation_id)),
+                      });
+                  }}
+                  onRollback={() => setFollowUp(null)}
+                  onResolved={() => void cardsChanged()}
+                />
+              ) : null}
+            </CardReveal>
+          )}
           renderPlanCard={renderPlanCard}
           cards={chatCards.map((card) => ({
             key: card.key,
             turnId: card.turnId,
             at: card.at,
-            node: (
-              <ChatCardView
-                card={card}
-                onSettled={cards.settle}
-                onChanged={cardsChanged}
-                renderPlanCard={renderPlanCard}
-              />
-            ),
+            node:
+              card.kind === "plan" ? (
+                renderPlanCard(card.question)
+              ) : (
+                <CardReveal id={card.key} reveals={cardReveals}>
+                  <ChatCardView
+                    card={card}
+                    onSettled={cards.settle}
+                    onChanged={cardsChanged}
+                    nodeOpener={nodeOpener}
+                  />
+                </CardReveal>
+              ),
           }))}
           lineClassName={(line) =>
             line.trigger === "schedule" && line.role === "human" ? "agent schedule-wake" : line.role
@@ -2263,47 +2329,42 @@ export function AgentChatView({
             );
           }}
           triggerChip={watcherTrigger}
-          lineLead={(line) => (
-            <>
-              {firstLineOfTurn.get(line.taskId) === line.lineId && (
-                <FreshSessionMarker
-                  task={relatedTasks.find((task) => task.operation_id === line.taskId)}
-                  hasEarlierTurn={line.taskId !== firstTurnId}
-                />
-              )}
-              {line.trigger === "schedule" && line.role === "human" && (
-                <span className="chat-turn-trigger schedule" title={line.text}>
-                  <CalendarClock size={11} aria-hidden="true" />
-                  {localClock(new Date(line.timestamp))}
-                </span>
-              )}
-            </>
-          )}
-          humanLead={(line) => (
-            <>
-              {line.source === "voice" && (
-                <Mic className="chat-message-source" size={12} aria-label="Said by voice" />
-              )}
-              {line.source === "mail" && (
-                <span className="chat-mail-lead">
-                  <span className="chat-turn-trigger mail">Message</span>
-                  <strong>{line.senderName}</strong>
-                </span>
-              )}
-              {line.source === "handoff" && (
-                <GitPullRequestArrow
-                  className="chat-message-source"
-                  size={12}
-                  aria-label="Handed over from your Space thread"
-                />
-              )}
-            </>
-          )}
-          agentProgress={(line, task) =>
-            task && line.role === "agent" && line.source !== "voice" && !task.active ? (
-              <TurnProgress task={task} />
+          lineLead={(line, task) => {
+            const fresh =
+              firstLineOfTurn.get(line.taskId) === line.lineId &&
+              line.taskId !== firstTurnId &&
+              task?.chat_session_resolution?.outcome === "fresh";
+            const scheduled = line.trigger === "schedule" && line.role === "human";
+            if (!fresh && !scheduled) return null;
+            return (
+              <>
+                {fresh && <FreshSessionMarker task={task} hasEarlierTurn />}
+                {scheduled && (
+                  <span className="chat-turn-trigger schedule" title={line.text}>
+                    <CalendarClock size={11} aria-hidden="true" />
+                    {localClock(new Date(line.timestamp))}
+                  </span>
+                )}
+              </>
+            );
+          }}
+          humanLead={(line) =>
+            line.source === "voice" ? (
+              <Mic className="chat-message-source" size={12} aria-label="Said by voice" />
+            ) : line.source === "mail" ? (
+              <span className="chat-mail-lead">
+                <span className="chat-turn-trigger mail">Message</span>
+                <strong>{line.senderName}</strong>
+              </span>
+            ) : line.source === "handoff" ? (
+              <GitPullRequestArrow
+                className="chat-message-source"
+                size={12}
+                aria-label="Handed over from your Space thread"
+              />
             ) : null
           }
+          agentProgress={finishedTurnProgress}
           nodes={nodes}
           glossaryIndex={glossaryIndex}
           onOpenNode={onOpenNode}
@@ -2323,6 +2384,14 @@ export function AgentChatView({
           onOpenInbox={onOpenInbox ?? openInboxHere}
           onRepairGraphUpdate={repairGraphUpdate}
         />
+        {!liveTask &&
+          ((pendingTurn && !pendingTurn.error && !pendingTurn.queue) ||
+            startingTurn ||
+            awaitingFollowUp) && (
+            <div className="agent-chat-view-line agent">
+              <InlineTaskProgress task={null} />
+            </div>
+          )}
         {liveTask && (
           <div className="agent-chat-view-line agent">
             {!feed && liveLine && watcherTrigger(liveLine)}
@@ -2342,6 +2411,7 @@ export function AgentChatView({
                 )
               }
             />
+            <PendingChangeLine task={liveTask} />
           </div>
         )}
         {limitTask?.limit_reset ? (
@@ -2730,4 +2800,10 @@ function withoutMapKey(map: Map<string, string>, key: string): Map<string, strin
   const next = new Map(map);
   next.delete(key);
   return next;
+}
+
+function finishedTurnProgress(line: TaskTranscriptLine, task: AgentTask | undefined) {
+  return task && line.role === "agent" && line.source !== "voice" && !task.active ? (
+    <TurnProgress task={task} />
+  ) : null;
 }

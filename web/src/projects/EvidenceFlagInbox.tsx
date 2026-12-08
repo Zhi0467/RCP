@@ -1,5 +1,5 @@
 import { ExternalLink, LoaderCircle, MessageSquare, RotateCw, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { EvidenceFlag, GraphNode } from "../core/types";
 import {
   ApiError,
@@ -32,18 +32,53 @@ const KIND_LABELS: Record<EvidenceFlag["kind"], string> = {
   consolidation_added: "Added by consolidation",
 };
 
+type Shown = "addressing" | "dismissed";
+
+/** Flags a tap moved before the server answered, by flag id. */
+type MarkFlags = (flagIds: readonly string[], state: Shown | null) => void;
+
+/** A tap shows its flag addressing or gone at once; a failed request restores it. */
 export function EvidenceFlagInbox(props: Props) {
+  const [shown, setShown] = useState<ReadonlyMap<string, Shown>>(new Map());
+  const mark: MarkFlags = useCallback(
+    (flagIds, state) =>
+      setShown((known) => {
+        const next = new Map(known);
+        for (const id of flagIds) {
+          if (state) next.set(id, state);
+          else next.delete(id);
+        }
+        return next;
+      }),
+    [],
+  );
   if (!props.rows.length) return null;
-  const addressable = evidenceFlagsToAddress(props.rows);
+  const rows = props.rows.map((row) =>
+    shown.get(row.flag.flag_id) === "addressing"
+      ? { ...row, flag: { ...row.flag, state: "addressing" as const } }
+      : row,
+  );
+  const visible = rows.filter((row) => shown.get(row.flag.flag_id) !== "dismissed");
+  const addressable = evidenceFlagsToAddress(visible);
   return (
-    <section className="consolidation-inbox" aria-label="Evidence to check">
+    <section
+      className="consolidation-inbox"
+      aria-label="Evidence to check"
+      hidden={visible.length === 0}
+    >
       <header className="rail-heading proposal-section-heading evidence-flag-heading">
         <h2>Evidence to check</h2>
-        <span className="count-badge">{props.rows.length}</span>
-        {addressable.length > 1 && <AddressAll {...props} flags={addressable} />}
+        <span className="count-badge">{visible.length}</span>
+        {addressable.length > 1 && <AddressAll {...props} flags={addressable} mark={mark} />}
       </header>
-      {props.rows.map((row) => (
-        <FlagRow key={row.flag.flag_id} {...props} row={row} />
+      {rows.map((row) => (
+        <FlagRow
+          key={row.flag.flag_id}
+          {...props}
+          row={row}
+          dismissed={shown.get(row.flag.flag_id) === "dismissed"}
+          mark={mark}
+        />
       ))}
     </section>
   );
@@ -55,7 +90,8 @@ function AddressAll({
   flags,
   writesDisabled,
   onChanged,
-}: Props & { flags: EvidenceFlag[] }) {
+  mark,
+}: Props & { flags: EvidenceFlag[]; mark: MarkFlags }) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const pending = useRef<{ id: string; flagIds: string[] } | null>(null);
@@ -66,6 +102,8 @@ function AddressAll({
     setBusy(true);
     setFailure(null);
     pending.current ??= { id: crypto.randomUUID(), flagIds: flags.map((flag) => flag.flag_id) };
+    const flagIds = pending.current.flagIds;
+    mark(flagIds, "addressing");
     try {
       const result = await addressEvidenceFlags(
         apiBase,
@@ -74,7 +112,9 @@ function AddressAll({
       );
       result.flags.forEach(onChanged);
       pending.current = null;
+      mark(flagIds, null);
     } catch (error) {
+      mark(flagIds, null);
       // A refusal started nothing, so Retry picks a fresh batch; only an ambiguous failure replays.
       if (error instanceof ApiError && error.status < 500) pending.current = null;
       setFailure(error instanceof Error ? error.message : String(error));
@@ -117,7 +157,9 @@ function FlagRow({
   onChanged,
   onOpenNode,
   onOpenChat,
-}: Props & { row: EvidenceFlagRow }) {
+  dismissed,
+  mark,
+}: Props & { row: EvidenceFlagRow; dismissed: boolean; mark: MarkFlags }) {
   const { flag, node, title, source, actions } = row;
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ action: EvidenceFlagAction; message: string } | null>(
@@ -131,6 +173,8 @@ function FlagRow({
     inFlight.current = true;
     setBusy(true);
     setFailure(null);
+    const moved = action === "address" ? "addressing" : action === "dismiss" ? "dismissed" : null;
+    if (moved) mark([flag.flag_id], moved);
     try {
       if (action === "address") {
         requestId.current ??= crypto.randomUUID();
@@ -147,13 +191,16 @@ function FlagRow({
       } else if (action === "open_source" && source?.kind === "file") {
         openRepositoryFile({ projectId, ...source.target });
       }
+      if (moved) mark([flag.flag_id], null);
     } catch (error) {
+      if (moved) mark([flag.flag_id], null);
       setFailure({ action, message: error instanceof Error ? error.message : String(error) });
     } finally {
       inFlight.current = false;
       setBusy(false);
     }
   };
+  if (dismissed) return null;
   if (flag.state === "addressing")
     return (
       <article
@@ -171,7 +218,7 @@ function FlagRow({
           data-action="open_chat"
           aria-label="Open chat"
           title="Open chat"
-          disabled={busy}
+          disabled={busy || !flag.chat_id}
           onClick={() => void run("open_chat")}
         >
           <MessageSquare size={16} />

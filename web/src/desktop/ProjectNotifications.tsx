@@ -55,6 +55,7 @@ export function ProjectNotifications({ projectId, api }: Props) {
 
   const toggle = async (kind: NotificationKind, enabled: boolean) => {
     setError(null);
+    setPreferences((current) => current && { ...current, [kind]: enabled });
     try {
       setPreferences(
         await api<NotificationPreferences>(path, {
@@ -63,6 +64,7 @@ export function ProjectNotifications({ projectId, api }: Props) {
         }),
       );
     } catch (failure) {
+      setPreferences((current) => current && { ...current, [kind]: !enabled });
       setError(failure instanceof Error ? failure.message : String(failure));
     }
   };

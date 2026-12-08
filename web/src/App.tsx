@@ -51,7 +51,7 @@ import {
   refsProfile,
   historyProfile,
 } from "./graph/graphResources";
-import { chatsResourceProfile } from "./chat/chatResources";
+import { chatsResourceKey, chatsResourceProfile, type ChatsResource } from "./chat/chatResources";
 import {
   watchersProfile,
   watcherResourceKey,
@@ -308,6 +308,7 @@ import type {
   AgentTaskRequest,
   AppView,
   Episode,
+  ExperimentLoopIndex,
   ProjectArtifact,
   EpisodeIsolationChoice,
   MergeDiffPath,
@@ -822,7 +823,7 @@ function MemberApp({
   } | null>(null);
   const [notice, setNotice] = useState<{ kind: "info" | "error"; text: string } | null>(null);
   const [panelReadAttempt, setPanelReadAttempt] = useState(0);
-  const [visiblePanelKey, setVisiblePanelKey] = useState<string | null>(null);
+  const [shownPanelKeys, setShownPanelKeys] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => {
     if (notice?.kind === "error") reportClientEvent("notice", notice.text);
   }, [notice]);
@@ -1916,7 +1917,15 @@ function MemberApp({
       setProjectReloading(false);
     }
   };
-  const panelAdmission = useResourcePresentation("project-panel", panelKey, panelRequiredIds);
+  const panelShownBefore = Boolean(
+    projectId && project?.id === projectId && shownPanelKeys.has(panelKey),
+  );
+  const panelAdmission = useResourcePresentation(
+    "project-panel",
+    panelKey,
+    panelRequiredIds,
+    panelShownBefore,
+  );
   const admittedGraph = panelAdmission.views[0]?.value as ProjectSnapshot | undefined;
   const graphAtAdmittedHead = Boolean(
     project &&
@@ -1924,12 +1933,19 @@ function MemberApp({
     project.id === admittedGraph.id &&
     JSON.stringify(project.graph_head) === JSON.stringify(admittedGraph.graph_head),
   );
+  const panelCached =
+    panelAdmission.status === "loading" &&
+    panelShownBefore &&
+    panelAdmission.views.length === panelRequiredIds.length &&
+    panelAdmission.views.every((view) => view.value !== undefined);
   const panelReady =
-    panelAdmission.status === "ready" && (visiblePanelKey === panelKey || graphAtAdmittedHead);
+    (panelAdmission.status === "ready" && (panelShownBefore || graphAtAdmittedHead)) || panelCached;
   useLayoutEffect(() => {
-    if (panelAdmission.status !== "ready" || !graphAtAdmittedHead) return;
-    if (projectId) store.showPresentation(projectId, panelKey);
-    setVisiblePanelKey(panelKey);
+    if (panelAdmission.status !== "ready" || !graphAtAdmittedHead || !projectId) return;
+    store.showPresentation(projectId, panelKey);
+    setShownPanelKeys((current) =>
+      current.has(panelKey) ? current : new Set(current).add(panelKey),
+    );
     setProjectReconciliation("authoritative");
     setLoading(false);
   }, [panelAdmission.status, graphAtAdmittedHead, panelKey, projectId, store]);
@@ -2095,7 +2111,7 @@ function MemberApp({
   }, [desktop]);
 
   const mutationsDisabled =
-    !panelReady || (project ? projectGraphMutationsDisabled(project) : false);
+    !panelReady || panelCached || (project ? projectGraphMutationsDisabled(project) : false);
   const {
     consolidation,
     error: consolidationError,
@@ -2723,7 +2739,7 @@ function MemberApp({
 
   // The member's own thread for this project: Agents opens it, full width.
   const agentThreads = useAgentThreads(Boolean(projectId) && view === "chats");
-  const pendingOwnThreadProject = useRef<string | null>(null);
+  const pendingAgentsEntry = useRef<{ projectId: string; chatId: string | null } | null>(null);
   const ownThreads = useMemo(
     () =>
       agentThreads.threads?.filter(
@@ -2744,26 +2760,32 @@ function MemberApp({
   /** Returning to Agents reopens the chat left open there; otherwise the member's own thread. */
   const reopenAgents = () => {
     const chatId = view !== "chats" && project ? rememberedChat(project.id) : null;
-    const nextChatId =
-      chatId &&
-      (conversations.some((item) => item.chatId === chatId) || chatId === ownThread?.thread_id)
-        ? chatId
-        : (ownThread?.thread_id ?? null);
-    pendingOwnThreadProject.current = nextChatId ? null : projectId;
+    const listed = chatId
+      ? inventoryConversations.find((item) => item.chatId === chatId)
+      : undefined;
+    if (project && listed && !listedConversations.some((item) => item.chatId === listed.chatId)) {
+      window.location.hash = conversationHref(project.id, listed);
+      return;
+    }
+    const ownListed = ownThreads.some((thread) => thread.thread_id === chatId);
+    const nextChatId = listed || ownListed ? chatId : (ownThread?.thread_id ?? null);
+    pendingAgentsEntry.current = nextChatId || !projectId ? null : { projectId, chatId };
     openChats(nextChatId);
   };
 
-  // First entry loads threads lazily, then opens the member's thread.
+  // First entry loads threads lazily, then opens the remembered thread or the member's own.
   useEffect(() => {
-    if (view !== "chats" || pendingOwnThreadProject.current !== projectId) {
-      pendingOwnThreadProject.current = null;
+    const pending = pendingAgentsEntry.current;
+    if (view !== "chats" || pending?.projectId !== projectId) {
+      pendingAgentsEntry.current = null;
       return;
     }
     if (!ownThread) return;
-    pendingOwnThreadProject.current = null;
-    selectChat(ownThread.thread_id);
+    pendingAgentsEntry.current = null;
+    const remembered = ownThreads.some((thread) => thread.thread_id === pending.chatId);
+    selectChat(remembered ? pending.chatId : ownThread.thread_id);
     setAgentsBoard(false);
-  }, [view, projectId, ownThread, selectChat]);
+  }, [view, projectId, ownThread, ownThreads, selectChat]);
 
   // Leaving Agents resets it to the board; the tab and a link that names a chat skip it.
   useEffect(() => {
@@ -2783,7 +2805,8 @@ function MemberApp({
     const params = new URLSearchParams(query);
     if (openChatId) params.set("chat", openChatId);
     else params.delete("chat");
-    window.history.replaceState(window.history.state, "", `${path}?${params}`);
+    if (route.chatId && openChatId) window.history.pushState(null, "", `${path}?${params}`);
+    else window.history.replaceState(window.history.state, "", `${path}?${params}`);
   }, [view, project?.id, openChatId, pendingChatId]);
 
   // The request's own answer selects a chat, which changes the merged summaries;
@@ -3254,10 +3277,33 @@ function MemberApp({
     [loadWebMcpEpisode, loadWebMcpTask, loadWebMcpSavedArtifacts],
   );
   const restoreConversation = async (chatId: string) => {
+    const mutation = store.beginMutation(
+      crypto.randomUUID(),
+      new Map(
+        projectId
+          ? [
+              [
+                resourceKeyId(chatsResourceKey(projectId)),
+                (value: unknown) => {
+                  const current = value as ChatsResource;
+                  return {
+                    ...current,
+                    reads: {
+                      ...current.reads,
+                      archived: current.reads.archived.filter((id) => id !== chatId),
+                    },
+                  };
+                },
+              ],
+            ]
+          : [],
+      ),
+    );
     try {
       await setChatArchived(apiBase, chatId, false);
-      await refreshChatReads();
+      mutation.settle();
     } catch (error) {
+      mutation.fail();
       reportErrorNotice(errorMessage(error));
     }
   };
@@ -3279,15 +3325,40 @@ function MemberApp({
 
   const stopWatcher = async (watcherId: string) => {
     if (!apiBase) return;
+    const mutation = store.beginMutation(
+      crypto.randomUUID(),
+      new Map(
+        projectId
+          ? [
+              [
+                resourceKeyId(watcherResourceKey(projectId, graphTarget)),
+                (value: unknown) =>
+                  (value as WatcherRecord[]).map((watcher) =>
+                    watcher.watcher_id === watcherId
+                      ? {
+                          ...watcher,
+                          status: "stopped" as const,
+                          stopped_by: "human" as const,
+                          stopped_at: new Date().toISOString(),
+                          can_stop_watching: false,
+                        }
+                      : watcher,
+                  ),
+              ],
+            ]
+          : [],
+      ),
+    );
     try {
       await api<WatcherRecord>(`${apiBase}/watchers/${encodeURIComponent(watcherId)}/stop`, {
         method: "POST",
       });
-      if (projectId) store.invalidate(resourceKeyId(watcherResourceKey(projectId, graphTarget)));
+      mutation.settle();
       // Retiring an observer can release an Experiment that was held shut by it,
       // so the control projection is re-read here rather than waiting for a poll.
       await reload();
     } catch (error) {
+      mutation.fail();
       setNotice({ kind: "error", text: error instanceof Error ? error.message : String(error) });
     }
   };
@@ -3672,14 +3743,52 @@ function MemberApp({
   ) => {
     const finishEpisodeAction = beginEpisodeAction(`archive:${episodeId}`);
     if (!finishEpisodeAction) throw new Error("Wait for the current episode action to finish.");
+    const episodesId = resourceKeyId(episodesProfile(requestedProjectId).key);
+    const indexId = resourceKeyId(experimentIndexProfile(requestedProjectId).key);
+    const marked = <T extends Episode | null>(episode: T): T =>
+      episode && episode.episode_id === episodeId ? { ...episode, archived } : episode;
+    const shown =
+      store.view<Episode[]>(episodesId).value?.find((item) => item.episode_id === episodeId) ??
+      store
+        .view<ExperimentLoopIndex>(indexId)
+        .value?.entries.find((entry) => entry.episode.episode_id === episodeId)?.episode;
+    const mutation = store.beginMutation(
+      crypto.randomUUID(),
+      new Map<string, (value: unknown) => unknown>([
+        [episodesId, (value: unknown) => (value as Episode[]).map(marked)],
+        [
+          indexId,
+          (value: unknown) => {
+            const index = value as ExperimentLoopIndex;
+            return {
+              ...index,
+              entries: index.entries.map((entry) => ({
+                ...entry,
+                episode: marked(entry.episode),
+                control: { ...entry.control, episode: marked(entry.control.episode) },
+              })),
+            };
+          },
+        ],
+      ]),
+    );
+    if (shown) replaceEpisodeRunArchive(marked(shown));
     try {
-      const nextEpisode = await archiveEpisode(
-        `/api/projects/${encodeURIComponent(requestedProjectId)}`,
-        episodeId,
-        archived,
-      );
+      let nextEpisode: Episode;
+      try {
+        nextEpisode = await archiveEpisode(
+          `/api/projects/${encodeURIComponent(requestedProjectId)}`,
+          episodeId,
+          archived,
+        );
+      } catch (error) {
+        mutation.fail();
+        if (shown) replaceEpisodeRunArchive(shown);
+        throw error;
+      }
       replaceEpisode(nextEpisode);
       replaceEpisodeRunArchive(nextEpisode);
+      mutation.settle();
       try {
         if (isActiveProject(requestedProjectId)) {
           await Promise.all([refreshEpisodes(), refreshProjectExperimentLoops(requestedProjectId)]);
@@ -5837,7 +5946,7 @@ function MemberApp({
                   selectedChatId={selectedChatId}
                   board={agentsBoard}
                   onBoardChange={(board) => {
-                    pendingOwnThreadProject.current = null;
+                    pendingAgentsEntry.current = null;
                     setAgentsBoard(board);
                   }}
                   nodes={presentedGraph.nodes}
@@ -5849,7 +5958,7 @@ function MemberApp({
                   unreadChatIds={unreadChatIds}
                   chatTranscripts={chatTranscripts}
                   onSelect={(chatId) => {
-                    pendingOwnThreadProject.current = null;
+                    pendingAgentsEntry.current = null;
                     const conversation = inventoryConversations.find(
                       (item) => item.chatId === chatId,
                     );

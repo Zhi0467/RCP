@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
@@ -13,12 +14,13 @@ const server = await createServer({
   optimizeDeps: { noDiscovery: true },
 });
 const { MarkdownAnswer } = await server.ssrLoadModule("/src/core/chatMarkdown.ts");
+const answer = (props) => React.createElement(MarkdownAnswer, props);
 
 after(() => server.close());
 
 test("chat Markdown renders formatting and unknown fenced languages as inert code", () => {
   const rendered = renderToStaticMarkup(
-    MarkdownAnswer({
+    answer({
       text: '**Result**\n\n```made-up-language\n<widget onclick="run()">\n```',
     }),
   );
@@ -30,7 +32,7 @@ test("chat Markdown renders formatting and unknown fenced languages as inert cod
 
 test("fenced Markdown blocks carry an icon-only copy control and inline code does not", () => {
   const rendered = renderToStaticMarkup(
-    MarkdownAnswer({ text: "Run `ls` or:\n\n```sh\nls -la outputs/\n```" }),
+    answer({ text: "Run `ls` or:\n\n```sh\nls -la outputs/\n```" }),
   );
 
   assert.equal(rendered.match(/aria-label="Copy code block"/g)?.length, 1);
@@ -44,7 +46,7 @@ test("fenced Markdown blocks carry an icon-only copy control and inline code doe
 
 test("chat Markdown does not execute raw HTML", () => {
   const rendered = renderToStaticMarkup(
-    MarkdownAnswer({
+    answer({
       text: "<script>globalThis.compromised = true</script>",
     }),
   );
@@ -55,7 +57,7 @@ test("chat Markdown does not execute raw HTML", () => {
 
 test("chat Markdown links exact graph node ids in prose and inline code", () => {
   const rendered = renderToStaticMarkup(
-    MarkdownAnswer({
+    answer({
       text: [
         "See exp/known alongside exp/not-in-the-graph.",
         "",
@@ -94,7 +96,7 @@ test("chat Markdown marks glossary terms only in prose and preserves node links"
     },
   });
   const rendered = renderToStaticMarkup(
-    MarkdownAnswer({
+    answer({
       text: [
         "MOPD and **mopd** appear in prose beside exp/known.",
         "",
@@ -134,7 +136,7 @@ test("chat Markdown marks glossary terms only in prose and preserves node links"
 
 test("project chat Markdown identifies repository file links without changing other links", () => {
   const rendered = renderToStaticMarkup(
-    MarkdownAnswer({
+    answer({
       text: [
         "[Source](/Users/example/repo/src/main.py:17:4)",
         "[Web](https://example.test/docs)",
@@ -156,14 +158,14 @@ test("project chat Markdown identifies repository file links without changing ot
   assert.match(rendered, /class="chat-node-reference"/);
 
   const unchanged = renderToStaticMarkup(
-    MarkdownAnswer({ text: "[Source](/Users/example/repo/src/main.py:17)" }),
+    answer({ text: "[Source](/Users/example/repo/src/main.py:17)" }),
   );
   assert.doesNotMatch(unchanged, /chat-repository-file-reference/);
 });
 
 test("chat Markdown renders dollar and TeX bracket math with KaTeX", () => {
   const rendered = renderToStaticMarkup(
-    MarkdownAnswer({
+    answer({
       text: [
         "Inline dollar: $z_{pg}$.",
         "Inline bracket: \\(w_{pg}\\).",
@@ -189,7 +191,7 @@ test("chat Markdown renders dollar and TeX bracket math with KaTeX", () => {
 
 test("chat math delimiters remain literal inside code spans and fences", () => {
   const rendered = renderToStaticMarkup(
-    MarkdownAnswer({
+    answer({
       text: ["`$x$` and `\\(y\\)`", "", "```text", "$$ z $$", "\\[w\\]", "```"].join("\n"),
     }),
   );
@@ -205,13 +207,11 @@ test("chat math delimiters remain literal inside code spans and fences", () => {
 
 test("chat Markdown leaves unmatched math and a lone currency marker readable", () => {
   const unmatchedOpen = renderToStaticMarkup(
-    MarkdownAnswer({
+    answer({
       text: "Price: $5. Unmatched: \\(x and \\[y.",
     }),
   );
-  const unmatchedClose = renderToStaticMarkup(
-    MarkdownAnswer({ text: "Closing only: \\) and \\]." }),
-  );
+  const unmatchedClose = renderToStaticMarkup(answer({ text: "Closing only: \\) and \\]." }));
 
   assert.doesNotMatch(unmatchedOpen, /class="katex/);
   assert.doesNotMatch(unmatchedClose, /class="katex/);
@@ -227,7 +227,7 @@ test("chat math is isolated from node and glossary transforms", () => {
     },
   });
   const rendered = renderToStaticMarkup(
-    MarkdownAnswer({
+    answer({
       text: "Outside MOPD and exp/known. Inside $\\text{MOPD and exp/known}$.",
       nodes: { "exp/known": { id: "exp/known" } },
       onOpenNode() {},
@@ -245,9 +245,9 @@ test("chat math is isolated from node and glossary transforms", () => {
 });
 
 test("malformed or untrusted TeX remains visible without breaking the reply", () => {
-  const malformed = renderToStaticMarkup(MarkdownAnswer({ text: "Before $\\frac{1}{2$ after." }));
+  const malformed = renderToStaticMarkup(answer({ text: "Before $\\frac{1}{2$ after." }));
   const untrusted = renderToStaticMarkup(
-    MarkdownAnswer({ text: "Unsafe $\\href{javascript:alert(1)}{x}$ stays inert." }),
+    answer({ text: "Unsafe $\\href{javascript:alert(1)}{x}$ stays inert." }),
   );
 
   assert.match(malformed, /<p>Before <span class="katex-error"/);
@@ -259,7 +259,7 @@ test("malformed or untrusted TeX remains visible without breaking the reply", ()
 test("a long run of letters without a slash renders in linear time", () => {
   const started = performance.now();
   const rendered = renderToStaticMarkup(
-    MarkdownAnswer({
+    answer({
       text: `${"x".repeat(200_000)} exp/known`,
       nodes: { "exp/known": { id: "exp/known" } },
       onOpenNode() {},
@@ -271,7 +271,7 @@ test("a long run of letters without a slash renders in linear time", () => {
 });
 
 test("each emoji, sequences whole, gets its own spaced box outside code", () => {
-  const rendered = renderToStaticMarkup(MarkdownAnswer({ text: "🎮 It's 23:47 👨‍👩‍👧 🇺🇸 © `🎮`" }));
+  const rendered = renderToStaticMarkup(answer({ text: "🎮 It's 23:47 👨‍👩‍👧 🇺🇸 © `🎮`" }));
   assert.deepEqual(
     [...rendered.matchAll(/<span class="chat-emoji">([^<]*)<\/span>/g)].map((match) => match[1]),
     ["🎮", "👨‍👩‍👧", "🇺🇸"],

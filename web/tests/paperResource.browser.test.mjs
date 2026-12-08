@@ -196,6 +196,47 @@ test("cancelling failed delete and rename removes their retry authority", async 
   }
 });
 
+test("rename and delete show in the tree at once and roll back when refused", async (t) => {
+  const { page } = await openPaper(t);
+  const refusals = [];
+  await page.route(
+    (url) => /\/paper\/files\/[^/]+(\/rename)?$/.test(url.pathname),
+    async (route) => {
+      if (route.request().method() === "GET") return route.fallback();
+      const refused = Promise.withResolvers();
+      refusals.push(refused.resolve);
+      await refused.promise;
+      await route.fulfill({ status: 500, json: { detail: "Refused by the fixture" } });
+    },
+  );
+  const row = (path) => page.getByRole("button", { name: `Actions for ${path}`, exact: true });
+  const menu = async (action) => {
+    await row("intro.md").click();
+    await page.getByRole("menuitem", { name: action }).click();
+  };
+  const refuse = async (count) => {
+    while (refusals.length < count) await page.waitForTimeout(20);
+    refusals[count - 1]();
+  };
+  await menu("Rename");
+  const path = page.getByRole("textbox", { name: "File path" });
+  await path.fill("renamed.md");
+  await page.getByRole("button", { name: "Save file path" }).click();
+  await row("renamed.md").waitFor();
+  assert.equal(await path.count(), 0);
+  await refuse(1);
+  await row("intro.md").waitFor();
+  assert.equal(await path.inputValue(), "renamed.md");
+  await page.getByRole("button", { name: "Cancel file path" }).click();
+
+  await menu("Delete");
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await row("intro.md").waitFor({ state: "detached" });
+  await refuse(2);
+  await row("intro.md").waitFor();
+  await page.getByRole("button", { name: "Retry delete" }).waitFor();
+});
+
 test("superseded LaTeX compilation keeps the existing PDF and offers Retry", async (t) => {
   let currentTree;
   const { page, context, room } = await openPaper(t, {
