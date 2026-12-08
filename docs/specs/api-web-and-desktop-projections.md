@@ -2705,7 +2705,9 @@ asked, while open and unarchived.
 `proposal_cards` are `ProposalCardView`s (project, `graph_target`, `branch_name`
 (null on main), raising thread, `chat_title`,
 `parked`, the raising turn's first attempt and its creation time, the Proposal,
-`stale`, `refreshable`, and attention's change lines), newest turn first.
+`stale`, `refreshable`, attention's change lines, and `decision`), newest turn first.
+`decision` is set when the Proposal records a Decision choice: that Decision as it
+reads once approved, and its node. Its change lines then cover only the other changes.
 `asked_cards` are the threads' pending card questions the member can answer,
 including claimed and parked ones, with `project_name`, newest first. The member-wide read's `asked_cards` also include the cards the
 member's open default Space thread asked; a Space branch's cards never relay. State comes from each project's local display snapshot, so no

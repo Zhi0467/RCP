@@ -101,6 +101,31 @@ def migrate_questions(connection: sqlite3.Connection) -> None:
     )
 
 
+def _notify_parent_of_member_answer(
+    connection: sqlite3.Connection, question: QuestionRecord, now: str
+) -> None:
+    """Tell the child's parent chat a member answered; the notice never wakes it."""
+    from rcp.storage.episodes import append_episode_parent_mail
+
+    assert question.resolved_by is not None
+    lines = [question.display_question]
+    if question.answer:
+        lines.append(f"Answer: {question.answer}")
+    if question.chosen_choices:
+        lines.append(f"Chosen: {', '.join(question.chosen_choices)}")
+    append_episode_parent_mail(
+        connection,
+        question.origin.owner_id,
+        "answer",
+        question.question_id,
+        "\n".join(lines),
+        now,
+        None,
+        message_suffix=str(question.answer_revision),
+        human=question.resolved_by,
+    )
+
+
 def migrate_parent_mail_senders(connection: sqlite3.Connection) -> None:
     """Sent-back questions once reached the parent without their asking turn."""
     connection.execute(
@@ -434,7 +459,10 @@ class QuestionStoreMixin(StoreMixinBase):
                 "SELECT * FROM questions WHERE question_id=?", (question_id,)
             ).fetchone()
             append_question_attention(connection, updated, self.now())
-            return _question_record(updated)
+            answered = _question_record(updated)
+            if state == "answered" and via == "human" and answered.origin.owner_kind == "episode":
+                _notify_parent_of_member_answer(connection, answered, self.now())
+            return answered
 
     def _question_holder_changed(
         self, connection: sqlite3.Connection, row: sqlite3.Row

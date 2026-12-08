@@ -54,9 +54,23 @@ function setChatScroll(scrollKey: string, saved: SavedChatScroll) {
   }, CHAT_SCROLL_STORE_DELAY_MS);
 }
 
+/** The line a reopened chat returns to, or null when it opens at its bottom. */
+export function savedReadingLine(scrollKey: string): string | null {
+  return chatScrollRestore(chatScrollPositions.get(scrollKey), false).place?.lineId ?? null;
+}
+
 function subscribeHash(listener: () => void): () => void {
   window.addEventListener("hashchange", listener);
   return () => window.removeEventListener("hashchange", listener);
+}
+
+/** The turn the location asks to show, from its `turn` parameter. */
+export function useRequestedTurn(): string | null {
+  return useSyncExternalStore(
+    subscribeHash,
+    () => turnFromHash(window.location.hash),
+    () => null,
+  );
 }
 
 function chatScrollObservation(element: HTMLElement, previousTop: number) {
@@ -91,12 +105,18 @@ function readingAnchor(root: HTMLElement): ReadingAnchor | null {
   return { element, top: element.getBoundingClientRect().top - edge };
 }
 
-/** The transcript line at the top edge of the view. */
+/** The transcript line at the top edge of the view; lines run top to bottom. */
 function topLine(root: HTMLElement): ChatTopLine | null {
   const edge = root.getBoundingClientRect().top;
-  const line = [...root.querySelectorAll<HTMLElement>("[data-line-id]")].find(
-    (element) => element.getBoundingClientRect().bottom > edge,
-  );
+  const lines = root.querySelectorAll<HTMLElement>("[data-line-id]");
+  let low = 0;
+  let high = lines.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (lines[middle].getBoundingClientRect().bottom > edge) high = middle;
+    else low = middle + 1;
+  }
+  const line = lines[low];
   if (!line?.dataset.lineId) return null;
   return { lineId: line.dataset.lineId, offset: line.getBoundingClientRect().top - edge };
 }
@@ -149,11 +169,7 @@ export function useAgentWindowScroll(
   const lastChatIdRef = useRef(scrollKey);
   const readingAnchorRef = useRef<ReadingAnchor | null>(null);
   const [farFromBottom, setFarFromBottom] = useState(false);
-  const requestedTurn = useSyncExternalStore(
-    subscribeHash,
-    () => turnFromHash(window.location.hash),
-    () => null,
-  );
+  const requestedTurn = useRequestedTurn();
   const pendingTurnRef = useRef<string | null>(null);
   const flashTimerRef = useRef<number | undefined>(undefined);
   useEffect(() => {
@@ -274,13 +290,13 @@ export function useAgentWindowScroll(
       observer.disconnect();
     };
   }, [chatLinesRef]);
-  const handleChatScroll = (event: React.UIEvent<HTMLDivElement>) => {
-    const element = event.currentTarget;
-    // A restore the transcript was still too short to reach is not the reader's move.
-    if (restoreRef.current !== null) {
-      if (element.scrollTop === lastScrollTopRef.current) return;
-      restoreRef.current = null;
-    }
+  const frameRef = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(frameRef.current), []);
+  const observeScroll = (element: HTMLElement, key: string) => {
+    if (lastChatIdRef.current !== key) return;
+    // A position this view set itself, to restore or hold the reader's line, is not their move.
+    if (element.scrollTop === lastScrollTopRef.current) return;
+    restoreRef.current = null;
     const observation = chatScrollObservation(element, lastScrollTopRef.current);
     if (chatReaderMovedUp(observation)) shouldStickToBottomRef.current = false;
     else if (chatFollowsBottom(observation, CHAT_SCROLL_BOTTOM_TOLERANCE_PX))
@@ -288,7 +304,16 @@ export function useAgentWindowScroll(
     lastScrollTopRef.current = element.scrollTop;
     readingAnchorRef.current = readingAnchor(element);
     setFarFromBottom(chatFarFromBottom(chatScrollObservation(element, 0)));
-    rememberChatScroll(scrollKey, element);
+    rememberChatScroll(key, element);
+  };
+  const handleChatScroll = (event: React.UIEvent<HTMLDivElement>) => {
+    if (frameRef.current) return;
+    const element = event.currentTarget;
+    const key = scrollKey;
+    frameRef.current = requestAnimationFrame(() => {
+      frameRef.current = 0;
+      observeScroll(element, key);
+    });
   };
 
   const follow = () => {

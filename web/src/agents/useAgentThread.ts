@@ -34,6 +34,7 @@ import type {
   ProviderReadiness,
   WatcherRecord,
 } from "../core/types";
+import type { PendingAgentWindowTurn } from "../agentWindow/useAgentWindowLines";
 import type { CardSource } from "./useAgentCards";
 import { browserTimezone, latestTurnId } from "./agentThreadModel";
 import {
@@ -96,6 +97,8 @@ export interface AgentThreadFeed {
   loadError: string | null;
   /** Waiting sends, when the thread queues them; null when it does not. */
   queue: AgentThreadQueueItem[] | null;
+  /** The queued message predicted to start now that the turn before it ended. */
+  startingTurn: PendingAgentWindowTurn | null;
   schedules: AgentSchedule[];
   watchers: WatcherRecord[];
   config: AgentRunConfig | null;
@@ -303,6 +306,16 @@ export function useAgentThread({
   const [lineage, setLineage] = useState<ReadonlyMap<string, string | null>>(() => new Map());
   const [spaceSkills, setSpaceSkills] = useState<SkillSource | null>(null);
   const { picker, reload: reloadPicker } = useThreadPicker(thread);
+  const { scheduler } = useRefreshRuntime();
+  const [starting, setStarting] = useState<{
+    item: QueuedMessage;
+    after: string;
+    revision: string | null;
+  } | null>(null);
+  /** The revision current when the shown transcript's read began. */
+  const [readRevision, setReadRevision] = useState<string | null | undefined>(undefined);
+  const revisionRef = useRef(revision);
+  revisionRef.current = revision;
   const endpoints = useMemo(
     () => (thread ? threadAgentWindowEndpoints(thread) : null),
     /** The routes follow the thread's identity, not its changing row. */
@@ -319,6 +332,8 @@ export function useAgentThread({
 
   const messages = view?.messages ?? null;
   const latest = view?.latest ?? null;
+  const viewRef = useRef(view);
+  viewRef.current = view;
 
   /** Every answer older than one already shown is dropped. */
   const seq = useRef({ started: 0, shown: 0 });
@@ -329,6 +344,7 @@ export function useAgentThread({
     const owner = endpointsRef.current;
     if (!current || !owner) return;
     const mine = ++seq.current.started;
+    const readingRevision = revisionRef.current;
     const publish = (part: Partial<LoadedThread>, sameTurnOnly = false) => {
       if (!alive.current || mine < seq.current.shown) return;
       seq.current.shown = mine;
@@ -372,6 +388,7 @@ export function useAgentThread({
         finishedAt: current.last_finished_at,
       });
       setFresh(true);
+      setReadRevision(readingRevision);
       setLoadError(null);
     } catch (failure) {
       if (alive.current && mine >= seq.current.shown) setLoadError(errorMessage(failure));
@@ -411,11 +428,27 @@ export function useAgentThread({
     void refreshUpcoming();
   }, [reloadOnce, refreshUpcoming, threadId, revision]);
 
+  /** The view reads start with the watermark move; the list's newer row reads the view again. */
+  const rowLatest = thread?.latest_operation_id ?? null;
+  const rowFinishedAt = thread?.last_finished_at ?? null;
+  const shownRow = useRef({ threadId, rowLatest, rowFinishedAt });
+  useEffect(() => {
+    const before = shownRow.current;
+    shownRow.current = { threadId, rowLatest, rowFinishedAt };
+    if (
+      threadId &&
+      before.threadId === threadId &&
+      (before.rowLatest !== rowLatest || before.rowFinishedAt !== rowFinishedAt)
+    )
+      void reloadOnce();
+  }, [reloadOnce, threadId, rowLatest, rowFinishedAt]);
+
   /**
    * While a turn runs, only its task is read, one read at a time and never while the
    * page is hidden; its settling reloads the thread for the outcome.
    */
   const liveTaskId = latest?.active ? latest.operation_id : null;
+  useEffect(() => (liveTaskId ? scheduler.quicken() : undefined), [liveTaskId, scheduler]);
   useEffect(() => {
     const owner = endpointsRef.current;
     if (!liveTaskId || !owner || !threadId) return;
@@ -435,7 +468,18 @@ export function useAgentThread({
           if (next && next !== known) lastViews.set(threadId, next);
           return next;
         });
-        if (!task.active) void refresh();
+        if (!task.active) {
+          const next = viewRef.current?.queue[0];
+          if (
+            next?.kind === "message" &&
+            !next.refusal_reason &&
+            !task.paused &&
+            !task.failed &&
+            !task.limit_reset
+          )
+            setStarting({ item: next, after: liveTaskId, revision: revisionRef.current });
+          void refresh();
+        }
       } catch {
         /** The next beat reads it again. */
       } finally {
@@ -445,13 +489,40 @@ export function useAgentThread({
     };
     const onVisibility = () => void beat();
     document.addEventListener("visibilitychange", onVisibility);
-    timer = window.setTimeout(() => void beat(), LIVE_POLL_MS);
+    void beat();
     return () => {
       stopped = true;
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [liveTaskId, refresh, threadId]);
+
+  const queued = starting
+    ? view?.queue.find(
+        (item) => item.kind === "message" && item.queue_id === starting.item.queue_id,
+      )
+    : undefined;
+  const startEnded =
+    starting !== null &&
+    ((latest?.operation_id ?? null) !== starting.after ||
+      (queued?.kind === "message" &&
+        (Boolean(queued.refusal_reason) ||
+          (readRevision !== undefined && readRevision !== starting.revision))));
+  useEffect(() => {
+    if (startEnded) setStarting(null);
+  }, [startEnded]);
+  const startingItem = starting && !startEnded ? starting.item : null;
+  const startingTurn = useMemo<PendingAgentWindowTurn | null>(
+    () =>
+      startingItem && {
+        clientId: `queued:${startingItem.queue_id}`,
+        text: startingItem.message,
+        timestamp: startingItem.created_at,
+        mode: "work",
+        attachments: [],
+      },
+    [startingItem],
+  );
 
   const tasks = useMemo(() => {
     const ids = new Set(messages?.map((message) => message.operation_id) ?? []);
@@ -491,37 +562,42 @@ export function useAgentThread({
     () => new Set(messages?.flatMap((message) => message.operation_id ?? []) ?? []),
     [messages],
   );
-  const [nearTurns, setNearTurns] = useState<ReadonlySet<string>>(() => new Set());
-  useEffect(() => {
-    const root = linesRef.current;
-    if (!root || !threadId) return;
-    const observer = new IntersectionObserver(
-      (entries) =>
-        setNearTurns((known) => {
-          const next = new Set(known);
-          for (const entry of entries) {
-            const id = (entry.target as HTMLElement).dataset.taskId!;
-            if (entry.isIntersecting) next.add(id);
-            else next.delete(id);
-          }
-          return next.size === known.size && [...next].every((id) => known.has(id)) ? known : next;
-        }),
-      { root, rootMargin: TURN_DETAIL_MARGIN },
-    );
-    for (const row of root.querySelectorAll<HTMLElement>(".agent-chat-view-line[data-task-id]"))
-      observer.observe(row);
-    return () => observer.disconnect();
-  }, [linesRef, threadId, messages, tasks]);
+  const nearTurns = useRef(new Set<string>());
+  const [nearTurnArrived, setNearTurnArrived] = useState(0);
   /** A newer turn can end an older turn's branchability, so each read names the latest it saw. */
   const readAtLatest = useRef(new Map<string, string | null>());
   useEffect(() => {
     readAtLatest.current.clear();
   }, [revision]);
   const latestId = latest?.operation_id ?? null;
+  const latestIdRef = useRef(latestId);
+  latestIdRef.current = latestId;
+  useEffect(() => {
+    const root = linesRef.current;
+    if (!root || !threadId) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        let unread = false;
+        for (const entry of entries) {
+          const id = (entry.target as HTMLElement).dataset.taskId!;
+          if (!entry.isIntersecting) nearTurns.current.delete(id);
+          else if (!nearTurns.current.has(id)) {
+            nearTurns.current.add(id);
+            unread ||= readAtLatest.current.get(id) !== latestIdRef.current;
+          }
+        }
+        if (unread) setNearTurnArrived((count) => count + 1);
+      },
+      { root, rootMargin: TURN_DETAIL_MARGIN },
+    );
+    for (const row of root.querySelectorAll<HTMLElement>(".agent-chat-view-line[data-task-id]"))
+      observer.observe(row);
+    return () => observer.disconnect();
+  }, [linesRef, threadId, messages, tasks]);
   useEffect(() => {
     const owner = endpointsRef.current;
     if (!owner) return;
-    const wanted = [...nearTurns].filter(
+    const wanted = [...nearTurns.current].filter(
       (id) =>
         historyTurnIds.has(id) && id !== latestId && readAtLatest.current.get(id) !== latestId,
     );
@@ -536,7 +612,7 @@ export function useAgentThread({
         return next;
       });
     });
-  }, [nearTurns, historyTurnIds, turnTasks, latestId]);
+  }, [nearTurnArrived, historyTurnIds, turnTasks, latestId]);
 
   /** Reading marks the thread read through the turn its reloaded transcript shows. */
   const newest = view?.finishedAt ?? null;
@@ -604,7 +680,12 @@ export function useAgentThread({
     latest,
     parents: lineage,
     loadError,
-    queue: view?.queue ?? NO_QUEUE,
+    queue: startingItem
+      ? (view?.queue ?? NO_QUEUE).filter(
+          (item) => item.kind !== "message" || item.queue_id !== startingItem.queue_id,
+        )
+      : (view?.queue ?? NO_QUEUE),
+    startingTurn,
     schedules,
     watchers,
     config,

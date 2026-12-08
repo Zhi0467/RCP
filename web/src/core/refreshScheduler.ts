@@ -17,6 +17,8 @@ import {
 } from "./resourceStore";
 
 export const REFRESH_BEAT_MS = 1000;
+/** The beat while the open chat has a live turn or a tapped run awaits its read, so settling shows sooner. */
+export const LIVE_REFRESH_BEAT_MS = 300;
 export const HIDDEN_PROJECT_BEAT_EVERY = 3;
 // A browser-side attempt budget, like IDEMPOTENT_TASK_START_TIMEOUT_MS; the
 // server answers from counters and never approaches it.
@@ -120,6 +122,7 @@ export class RefreshScheduler {
     (version: string | null) => void,
     string | null | undefined
   >();
+  private liveHolds = 0;
   private timer: unknown = null;
   private retryTimer: unknown = null;
   private inFlight: AbortController | null = null;
@@ -191,6 +194,20 @@ export class RefreshScheduler {
     return () => this.agentCardWatchers.delete(watcher);
   };
 
+  /** Beats at the live pace until the returned release; holds from several owners stack. */
+  quicken = (): (() => void) => {
+    this.liveHolds += 1;
+    let held = true;
+    return () => {
+      if (held) this.liveHolds -= 1;
+      held = false;
+    };
+  };
+
+  private beatMs(): number {
+    return this.liveHolds > 0 ? LIVE_REFRESH_BEAT_MS : REFRESH_BEAT_MS;
+  }
+
   // Subscribers re-render the whole app shell, so an unchanged beat publishes nothing.
   private setHealth(next: RefreshHealth): void {
     if (next.failing === this.health.failing && sameSync(next.sync, this.health.sync)) return;
@@ -235,7 +252,7 @@ export class RefreshScheduler {
     const agentThreads = this.agentThreadWatchers.size > 0;
     const agentCards = this.agentCardWatchers.size > 0;
     if (open.length === 0 && !agentThreads && !agentCards) {
-      this.schedule(REFRESH_BEAT_MS);
+      this.schedule(this.beatMs());
       return;
     }
     const active = this.options.activeProjectId();
@@ -331,7 +348,7 @@ export class RefreshScheduler {
             : retryBackoffMs(this.failures)
           : this.activated || this.newlyAwaiting(open)
             ? 0
-            : REFRESH_BEAT_MS;
+            : this.beatMs();
         const untilRetry = retry === null ? null : Math.max(0, retry - this.clock.now());
         if (this.retryTimer !== null) this.clock.clearTimeout(this.retryTimer);
         this.retryTimer = null;

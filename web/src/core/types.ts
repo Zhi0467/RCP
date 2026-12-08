@@ -2688,6 +2688,14 @@ export interface AgentTask {
   events?: AgentTaskEvent[];
   debug_receipts?: AgentTaskReceipt[];
   contracts?: AgentTaskContract[];
+  /** What a running Work turn has staged so far; display only. */
+  pending_change?: PendingChange | null;
+}
+
+export interface PendingChange {
+  nodes: { type: string; title: string; action: "create" | "change" }[];
+  decisions: number;
+  proposals: number;
 }
 
 export interface ProviderLimitWindow {
@@ -4559,7 +4567,20 @@ export interface ProposalCardView {
   proposal: Proposal;
   stale: boolean;
   refreshable: boolean;
+  /** The lines for every change other than `decision`. */
   changes: ProposalActionLine[];
+  /** The Decision choice the Proposal records, as it reads once approved. */
+  decision?: DecisionBallotView | null;
+}
+
+export interface DecisionBallotView {
+  node_id: string;
+  node_title: string;
+  question: string;
+  options: string[];
+  selected_option: string | null;
+  rationale: string | null;
+  consequences: string[];
 }
 
 export type AskedApprovalCardView = AgentQuestion & {

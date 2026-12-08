@@ -857,6 +857,9 @@
   overflow-wrap: anywhere;
   white-space: normal;
 }
+.chat-markdown > .chat-markdown-source {
+  white-space: pre-wrap;
+}
 .chat-emoji {
   margin-inline-end: 0.2em;
 }

@@ -19,6 +19,7 @@ import {
   mockApi,
   withFixture,
 } from "./fixtures/agentThreadsApi.mjs";
+import { assertPaintedAtTap, sampleFrames } from "./fixtures/frames.mjs";
 import { planQuestion } from "./fixtures/taskCardsApi.mjs";
 
 const shots = process.env.RCP_AGENT_SHOTS;
@@ -2307,6 +2308,52 @@ test("a live turn polls only its task, pauses while hidden, and reloads on a wat
   });
 });
 
+test("a live turn shows its staged change on one line until the turn ends", async () => {
+  await withFixture(async (browser, base) => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await mockApi(page, []);
+    await page.route("**/api/agent-threads/moss/transcript", (route) =>
+      route.fulfill({
+        json: transcript("moss", [message("n1", "user", "Record Adam", "op-live")]),
+      }),
+    );
+    let task = {
+      ...settled("op-live"),
+      active: true,
+      settled: false,
+      finished: false,
+      pending_change: {
+        nodes: [{ type: "decision", title: "Use Adam", action: "change" }],
+        decisions: 1,
+        proposals: 0,
+      },
+    };
+    await page.route("**/api/agent-threads/moss/tasks/op-live", (route) =>
+      route.fulfill({ json: task }),
+    );
+
+    await page.goto(`${base}#/agent/moss`);
+    const moss = page.getByRole("region", { name: "Moss" });
+    const pending = moss.locator(".agent-chat-view-line.agent .agent-turn-pending");
+    await pending.waitFor();
+    assert.equal(await pending.getAttribute("title"), "Use Adam");
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const box = await pending.boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= width);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      await shoot(page, `thread-pending-change-${width}`);
+    }
+
+    task = settled("op-live");
+    await pending.waitFor({ state: "detached" });
+    assert.equal(await moss.locator(".agent-turn-live").count(), 0);
+    assert.deepEqual(errors, []);
+  });
+});
+
 /** The cards route as the backend answers it: each thread's own cards, or all for Pip. */
 async function serveCards(page, served) {
   await page.route(/\/api\/agent-threads\/cards(?:\?.*)?$/, (route) => {
@@ -2431,6 +2478,65 @@ test("a project thread shows its Proposal cards in their turn, and a decided car
       );
       assert.equal(await proposal("H2 standing").getAttribute("data-state"), "pending");
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  });
+});
+
+test("a Proposal that records a Decision choice reads as its ballot, and its node chip keeps the page", async () => {
+  await withFixture(async (browser, base) => {
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage({
+        viewport: { width, height: width === 390 ? 844 : 900 },
+      });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.addInitScript(() => (window.open = () => null));
+      await mockApi(page, []);
+      await page.route("**/api/projects/p1/chats/moss/questions", (route) =>
+        route.fulfill({ json: [] }),
+      );
+      const options = [
+        "Prefill only: build v from short replies with and without the instruction",
+        "Synthetic traces from the teacher and the unprompted model, filtered",
+      ];
+      const decision = {
+        node_id: "dec/vector",
+        node_title: "How P2's steering vector is built",
+        question: "How should P2's steering vector v be built?",
+        options,
+        selected_option: options[0],
+        rationale: "Prefill needs no generation and the teacher check guards it.",
+        consequences: ["No generation is needed for v.", "A failed check rebuilds v."],
+      };
+      await serveCards(page, {
+        proposals: [
+          proposalCard("proposal/choose", "Record the choice", { changes: [], decision }),
+        ],
+        asked: [],
+      });
+      await page.goto(`${base}#/agent/moss`);
+      const card = page.locator(".approval-card.ballot");
+      await card.waitFor();
+      const rows = card.locator(".decision-choice-option");
+      assert.equal(await rows.count(), 2);
+      assert.equal(await rows.nth(0).getAttribute("aria-current"), "true");
+      assert.equal(await rows.nth(1).getAttribute("aria-current"), null);
+      assert.equal(await card.locator(".selected .proposal-ballot-mark svg").count(), 1);
+      assert.equal(await card.locator(".proposal-ballot-consequences li").count(), 2);
+      assert.equal(
+        await card.locator(".approval-prose, .approval-see, .approval-changes").count(),
+        0,
+      );
+      for (const name of ["Decline", "Park for later", "Approve"])
+        assert.equal(await card.getByRole("button", { name }).count(), 1);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      if (shots) await card.screenshot({ path: `${shots}/built-${width}.png` });
+      const before = page.url();
+      await card.locator(".approval-title button.entity-chip").click();
+      await page.waitForTimeout(200);
+      assert.equal(page.url(), before);
       assert.deepEqual(errors, []);
       await page.close();
     }
@@ -2839,11 +2945,16 @@ test("Pip's scroll relays a project question with its origin and time, and answe
       await shoot(page, `pip-question-${width}`);
 
       await question.getByRole("button", { name: "3e-4" }).click();
-      await dock.locator(".question-card[data-question-state='answered']").waitFor();
+      await question.waitFor({ state: "detached", timeout: 1000 });
       refuse();
-      await question.getByRole("alert").filter({ hasText: "Question moved" }).waitFor();
+      await question.getByRole("alert").waitFor();
+      await sampleFrames(page, () => ({
+        question: Boolean(document.querySelector(".question-card[data-question-id='q-relay']")),
+      }));
       await question.getByRole("button", { name: "3e-4" }).click();
       await question.waitFor({ state: "detached" });
+      await page.waitForTimeout(500);
+      await assertPaintedAtTap(page, (shown) => !shown.question);
       assert.deepEqual(writes.at(-1), {
         path: "/api/projects/p2/questions/q-relay/answer",
         answer: "",
@@ -4258,5 +4369,93 @@ test("a queued send lists at once and leaves the queue when the backend refuses 
     answer();
     await rows.waitFor({ state: "detached" });
     await page.close();
+  });
+});
+
+test("a queued message shows as the starting turn once the turn before it ends, and returns when refused", async () => {
+  await withFixture(async (browser, base) => {
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage({
+        viewport: { width, height: width === 390 ? 844 : 900 },
+      });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await mockApi(page, []);
+      const text = "Then plot the loss";
+      const served = { items: [queuedMessage("q1", text)], posted: [], deleted: [] };
+      await serveQueue(page, served);
+      const live = (id) => ({
+        ...settled(id),
+        active: true,
+        settled: false,
+        finished: false,
+        status_message: "Working",
+      });
+      const tasks = { "op-moss": live("op-moss"), "op-q1": live("op-q1") };
+      await page.route(/\/api\/agent-threads\/moss\/tasks\/(op-moss|op-q1)$/, (route) =>
+        route.fulfill({ json: tasks[new URL(route.request().url()).pathname.split("/").at(-1)] }),
+      );
+      let mossLatest = "op-moss";
+      const threadRows = () =>
+        threads.map((thread) => ({
+          ...thread,
+          ...(thread.thread_id === "moss" ? { latest_operation_id: mossLatest } : {}),
+          agent: null,
+          capabilities: capabilities[thread.kind],
+          archived: false,
+        }));
+      await page.route(/\/api\/agent-threads$/, (route) =>
+        route.fulfill({ json: { threads: threadRows() } }),
+      );
+      await page.route("**/api/agent-threads/moss/read", (route) =>
+        route.fulfill({ json: threadRows().find((thread) => thread.thread_id === "moss") }),
+      );
+      await page.goto(`${base}#/agent/moss`);
+      const moss = page.getByRole("region", { name: "Moss" });
+      const rows = moss.locator(".thread-queue-row");
+      const lines = moss.locator(".agent-chat-view-lines");
+      await rows.filter({ hasText: text }).waitFor();
+      await lines.locator(".agent-turn-live").waitFor();
+
+      await sampleFrames(page, () => {
+        const region = document
+          .querySelector(".agent-chat-view-lines")
+          .closest("section, [role=region]");
+        return {
+          queued: Boolean(region.querySelector(".thread-queue-row")),
+          live: region.querySelectorAll(".agent-turn-live").length,
+        };
+      });
+      tasks["op-moss"] = settled("op-moss");
+      await rows.waitFor({ state: "detached", timeout: 3000 });
+      await lines.locator(".agent-chat-view-line").filter({ hasText: text }).waitFor();
+      served.items = [];
+      mossLatest = "op-q1";
+      await moveWatermark(page);
+      await page.waitForTimeout(1500);
+      const { samples } = await page.evaluate(() => {
+        cancelAnimationFrame(window.frameLoop);
+        return { samples: window.frameSamples };
+      });
+      const started = samples.findIndex((sample) => !sample.state.queued);
+      assert.ok(started > 0);
+      assert.deepEqual(
+        samples.slice(started).filter((sample) => sample.state.queued || sample.state.live !== 1),
+        [],
+      );
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+
+      served.items = [queuedMessage("q2", text)];
+      await moveWatermark(page);
+      await rows.filter({ hasText: text }).waitFor();
+      tasks["op-q1"] = settled("op-q1");
+      await rows.waitFor({ state: "detached", timeout: 3000 });
+      served.items = [queuedMessage("q2", text, { refusal_reason: "provider_unavailable" })];
+      await moveWatermark(page);
+      await rows.filter({ hasText: text }).waitFor();
+      assert.equal(await lines.locator(".agent-turn-live").count(), 0);
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
   });
 });

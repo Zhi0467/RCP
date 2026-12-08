@@ -68,7 +68,7 @@ def project_graph_attention(state: GraphState) -> GraphAttentionProjection:
             and node.standing == Standing.ASSERTED
         ),
         proposal_actions={
-            proposal_id: _proposal_action(state.proposals[proposal_id], state)
+            proposal_id: proposal_action_lines(state.proposals[proposal_id], state)
             for proposal_id in pending_proposal_ids
         },
         stale_proposal_ids=stale_ids,
@@ -141,7 +141,7 @@ def project_graph_mutation_availability(state: GraphState) -> GraphMutationAvail
     return GraphMutationAvailability(available=False, reason=reason)
 
 
-def _proposal_action(proposal: Proposal, state: GraphState) -> list[ProposalActionLine]:
+def proposal_action_lines(proposal: Proposal, state: GraphState) -> list[ProposalActionLine]:
     fallback = [
         ProposalActionLine(
             text=proposal.card.decision_needed or "Review the stored proposal action."
@@ -170,7 +170,7 @@ def _proposal_action(proposal: Proposal, state: GraphState) -> list[ProposalActi
                 node_id = operation.nodes[0].id if operation.nodes else None
             else:
                 node_id = None
-            single = _proposal_action(proposal.model_copy(update={"ops": [operation]}), state)
+            single = proposal_action_lines(proposal.model_copy(update={"ops": [operation]}), state)
             if node_id in named and single[0].label == "Node":
                 single = single[1:]
             if node_id is not None:
@@ -308,4 +308,5 @@ __all__ = [
     "project_graph_attention",
     "project_graph_mutation_availability",
     "project_primary_question",
+    "proposal_action_lines",
 ]

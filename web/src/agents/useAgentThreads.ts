@@ -14,7 +14,7 @@ let lastList: { threads: AgentThread[] | null; revision: string | null } = {
 /**
  * The member's threads. The refresh scheduler reads the `agent_threads`
  * watermark, which moves on any turn, read, rename, schedule or question; each
- * move reloads the list, and `revision` tells the open thread to reload too.
+ * move reloads the list, and `revision` tells the open thread to reload alongside it.
  * A move of the open-card version reloads the list alone, since a card parked,
  * decided or raised changes a thread's Needs you without a thread change; a move
  * during a load reloads once that load ends. A failed list read backs off and
@@ -53,6 +53,10 @@ export function useAgentThreads(enabled = true) {
       const version = latest;
       loading = true;
       cardsMoved = false;
+      if (threadsMoved) {
+        lastList = { ...lastList, revision: version ?? null };
+        setRevision(version ?? null);
+      }
       void reload().then((loaded) => {
         loading = false;
         if (stopped) return;
@@ -61,8 +65,6 @@ export function useAgentThreads(enabled = true) {
           failures = 0;
           retryAt = 0;
           seen = version;
-          lastList = { ...lastList, revision: version ?? null };
-          setRevision(version ?? null);
         } else if (!loaded && threadsMoved) {
           failures += 1;
           retryAt = Date.now() + retryBackoffMs(failures);

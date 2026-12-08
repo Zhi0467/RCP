@@ -10,6 +10,7 @@ import pytest
 
 from rcp.agents.command_mailbox import CommandTurnIdentity
 from rcp.agents.command_protocol import AskCommandRequest
+from rcp.limits import PARENT_QUESTION_HOLD_SECONDS
 from rcp.machine_cards import BACKEND_MACHINE_ID
 from rcp.runs.questions import work_command_handler
 from rcp.storage import AutoResearchMessageRecord, EpisodeNotRunning, EpisodeRecord
@@ -342,8 +343,8 @@ def test_parent_hold_uses_the_production_deferred_pass(manifest, tmp_path, monke
     timers = member.background._deferred_pass_timers
     [key] = [key for key in timers if key.startswith("parent_question_holds:")]
     timer = timers[key]
-    assert timer.interval == 600
-    clock += timedelta(seconds=600)
+    assert timer.interval == PARENT_QUESTION_HOLD_SECONDS
+    clock += timedelta(seconds=PARENT_QUESTION_HOLD_SECONDS)
     timer.function()
     question = store.get_question(question_id)
     assert (question.held_by, question.handed_by) == ("human", "rcp")
@@ -352,7 +353,9 @@ def test_parent_hold_uses_the_production_deferred_pass(manifest, tmp_path, monke
     assert not any(key.startswith("parent_question_holds:") for key in timers)
 
 
-@pytest.mark.parametrize("elapsed", [30, 601])
+@pytest.mark.parametrize(
+    "elapsed", [PARENT_QUESTION_HOLD_SECONDS // 2, PARENT_QUESTION_HOLD_SECONDS + 1]
+)
 def test_continuation_rearms_a_restored_parent_hold(manifest, tmp_path, monkeypatch, elapsed):
     from datetime import datetime, timedelta
     from threading import Timer
@@ -391,7 +394,7 @@ def test_continuation_rearms_a_restored_parent_hold(manifest, tmp_path, monkeypa
     restored = store.get_question(question.question_id)
     assert not restored.withdrawn_readonly
     timers = member.background._deferred_pass_timers
-    if elapsed > 600:
+    if elapsed > PARENT_QUESTION_HOLD_SECONDS:
         assert (restored.held_by, restored.handed_by) == ("human", "rcp")
         assert not any(key.startswith("parent_question_holds:") for key in timers)
     else:
@@ -399,8 +402,8 @@ def test_continuation_rearms_a_restored_parent_hold(manifest, tmp_path, monkeypa
         [timer] = [
             timer for key, timer in timers.items() if key.startswith("parent_question_holds:")
         ]
-        assert timer.interval == 600 - elapsed
-        clock += timedelta(seconds=600 - elapsed)
+        assert timer.interval == PARENT_QUESTION_HOLD_SECONDS - elapsed
+        clock += timedelta(seconds=PARENT_QUESTION_HOLD_SECONDS - elapsed)
         timer.function()
         assert store.get_question(question.question_id).held_by == "human"
 
@@ -430,7 +433,8 @@ def test_restart_and_earlier_restored_hold_arm_distinct_deadlines(manifest, tmp_
             "UPDATE questions SET withdrawn_readonly=1 WHERE question_id=?", (earlier.question_id,)
         )
     member.background._deferred_pass_timers.clear()
-    clock += timedelta(seconds=60)
+    gap = PARENT_QUESTION_HOLD_SECONDS // 10
+    clock += timedelta(seconds=gap)
     later = _orchestrator_question(member, episode_id, root_id, "later")
     store.mark_auto_research_messages_delivered(
         [item.message_id for item in store.pending_episode_mail("chat", THREAD_CHAT)],
@@ -455,10 +459,10 @@ def test_restart_and_earlier_restored_hold_arm_distinct_deadlines(manifest, tmp_
     assert len(keys) == 2
     earlier_key = min(keys)
     assert earlier_key != later_key
-    clock += timedelta(seconds=540)
+    clock += timedelta(seconds=PARENT_QUESTION_HOLD_SECONDS - gap)
     timers[earlier_key].function()
     assert store.get_question(earlier.question_id).held_by == "human"
     assert store.get_question(later.question_id).held_by == "parent"
-    clock += timedelta(seconds=60)
+    clock += timedelta(seconds=gap)
     timers[later_key].function()
     assert store.get_question(later.question_id).held_by == "human"

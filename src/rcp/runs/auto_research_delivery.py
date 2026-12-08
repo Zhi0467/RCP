@@ -23,6 +23,7 @@ from rcp.runs.auto_research_admission import (
 )
 from rcp.runs.auto_research_lifecycle import auto_research_lifecycle_delivery
 from rcp.runs.auto_research_mail import auto_research_mail_claim_prefix
+from rcp.runs.auto_research_questions import is_question_answer_mail
 from rcp.runs.provider_login import AdmissionRefused
 from rcp.storage import (
     AgentTaskRecord,
@@ -291,12 +292,19 @@ def deliver_pending_auto_research_lifecycle(
     )
     if not notices:
         return None
+    pending_mail = pending_auto_research_mail(
+        background,
+        episode_id=episode_id,
+        recipient_task_id=root_operation_id,
+    )
     # Measured from the oldest pending notice, so a steady stream of arrivals
     # cannot push the wake out indefinitely; the wait is at most one grace window.
     oldest_notice_at = min(_required_timestamp(notice.created_at) for notice in notices)
     if (
-        _required_timestamp(store.now()) - oldest_notice_at
-    ).total_seconds() < AUTO_RESEARCH_LIFECYCLE_WAKE_GRACE_SECONDS:
+        not any(is_question_answer_mail(message.message_id) for message in pending_mail.messages)
+        and (_required_timestamp(store.now()) - oldest_notice_at).total_seconds()
+        < AUTO_RESEARCH_LIFECYCLE_WAKE_GRACE_SECONDS
+    ):
         return None
     binding = store.auto_research_actor_binding(root_operation_id)
     if (
@@ -311,11 +319,6 @@ def deliver_pending_auto_research_lifecycle(
     current = store.agent_task(binding.current_operation_id)
     if current is None:
         return None
-    pending_mail = pending_auto_research_mail(
-        background,
-        episode_id=episode_id,
-        recipient_task_id=root_operation_id,
-    )
     request = AutoResearchRunRequest.model_validate(current.request).model_copy(
         update={
             "actor_operation_id": root_operation_id,
@@ -513,7 +516,9 @@ def deliver_pending_auto_research_mail(
         and background.store.pending_auto_research_lifecycle_notices(episode_id, limit=1)
     ):
         # The lifecycle wake claims root mail with its notices, so a separate mail
-        # wake here would spend a second allocation while a notice waits out its grace.
+        # wake here would spend a second allocation; an answer skips the grace.
+        if any(is_question_answer_mail(message.message_id) for message in eligible_messages):
+            return deliver_pending_auto_research_lifecycle(background, episode_id=episode_id)
         return None
     current = background.store.agent_task(binding.current_operation_id)
     if current is None:

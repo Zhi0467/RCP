@@ -2,9 +2,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { graphTargetKey } from "../core/graphTarget";
 import { retryBackoffMs, type ResourceStore } from "../core/resourceStore";
 import { useRefreshRuntime } from "../core/useResource";
-import type { AgentCardList, AgentQuestion, ProposalCardView } from "../core/types";
+import type {
+  AgentCardList,
+  AgentQuestion,
+  DockEpisode,
+  Episode,
+  ProposalCardView,
+  RunPhase,
+  RunPresentation,
+} from "../core/types";
 import { readAgentCards, readChatCards, readProjectCards } from "./agentThreadsApi";
 import { isParkedPlan, isPlanCardQuestion } from "./planCards";
+import { predictedRunPresentation } from "./taskCardModel";
 import { useAgentCardsVersion } from "./useAgentThreads";
 
 export function proposalCardKey(view: ProposalCardView): string {
@@ -84,6 +93,35 @@ export function unsettleAgentCard(key: string): void {
   for (const listener of unsettleListeners) listener(key);
 }
 
+/** A run's display as a tap predicts it; `base` is the phase the tap saw, `cause` what rolls it back. */
+type RunPrediction = { base: RunPhase; presentation: RunPresentation; cause: string };
+
+const predictionListeners = new Set<(episodeId: string, next: RunPrediction | null) => void>();
+
+function publishRunPrediction(episodeId: string, next: RunPrediction | null): void {
+  for (const listener of predictionListeners) listener(episodeId, next);
+}
+
+/**
+ * Shows a run tapped here with `presentation` in every list at once, until a read shows
+ * its phase moved from the one the tap saw. Null takes the prediction back.
+ */
+export function predictAgentRun(episode: Episode, presentation: RunPresentation | null): void {
+  publishRunPrediction(
+    episode.episode_id,
+    presentation && {
+      base: episode.presentation.phase,
+      presentation,
+      cause: `run:${episode.episode_id}`,
+    },
+  );
+}
+
+function withPrediction(episode: Episode, predicted: ReadonlyMap<string, RunPrediction>): Episode {
+  const prediction = predicted.get(episode.episode_id);
+  return prediction ? { ...episode, presentation: prediction.presentation } : episode;
+}
+
 async function readInboxCards(projectId: string): Promise<AgentCardList | null> {
   const list = await readProjectCards(projectId);
   return list && { ...list, next_expiry_at: null };
@@ -95,10 +133,12 @@ async function readInboxCards(projectId: string): Promise<AgentCardList | null> 
  * open-card version or the revision moves, and after each tap. Only the newest fetch's
  * answer counts. A failed read hides the cards and backs off before reading again. A card
  * decided or answered here leaves at once and stays gone until a read no longer lists it,
- * unless `unsettleAgentCard` brings it back after its decision failed.
+ * unless `unsettleAgentCard` brings it back after its decision failed. A run's predicted
+ * display stays until a read shows its phase moved; the beat runs at the live pace while
+ * a run is running.
  */
 export function useAgentCards(source: CardSource, revision: string | null) {
-  const { store } = useRefreshRuntime();
+  const { store, scheduler } = useRefreshRuntime();
   const version = useAgentCardsVersion();
   const threadId = source && "threadId" in source ? source.threadId : null;
   const chatProject = source && "chatId" in source ? source.projectId : null;
@@ -118,6 +158,7 @@ export function useAgentCards(source: CardSource, revision: string | null) {
   } | null>(null);
   const [readScope, setReadScope] = useState<string | null>(null);
   const [settled, setSettled] = useState<ReadonlySet<string>>(() => new Set());
+  const [predicted, setPredicted] = useState<ReadonlyMap<string, RunPrediction>>(() => new Map());
   const latest = useRef(0);
   const failures = useRef(0);
   const retry = useRef<number | undefined>(undefined);
@@ -156,17 +197,36 @@ export function useAgentCards(source: CardSource, revision: string | null) {
         const next = new Set([...known].filter((id) => listed.has(id)));
         return next.size === known.size ? known : next;
       });
+      const phases = new Map(
+        [...(list.episodes ?? []).map((run) => run.episode), ...(list.run ? [list.run] : [])].map(
+          (episode) => [episode.episode_id, episode.presentation.phase],
+        ),
+      );
+      setPredicted((known) => {
+        const next = new Map(
+          [...known].filter(([id, prediction]) => phases.get(id) === prediction.base),
+        );
+        return next.size === known.size ? known : next;
+      });
     }
   }, [chatId, chatProject, inboxProject, scope, store, threadId]);
-  const shownVersion = useRef(version);
+  const shown = useRef<{
+    refetch: typeof refetch;
+    revision: string | null;
+    retryTick: number;
+    version: string | null;
+  } | null>(null);
   useEffect(() => {
-    const moved = shownVersion.current !== null && shownVersion.current !== version;
-    shownVersion.current = version;
-    if (moved) void refetch();
-  }, [refetch, version]);
-  useEffect(() => {
-    void refetch();
-  }, [refetch, revision, retryTick]);
+    const before = shown.current;
+    shown.current = { refetch, revision, retryTick, version };
+    const versionFirstKnown =
+      before !== null &&
+      before.version === null &&
+      before.refetch === refetch &&
+      before.revision === revision &&
+      before.retryTick === retryTick;
+    if (!versionFirstKnown) void refetch();
+  }, [refetch, revision, retryTick, version]);
   useEffect(() => () => window.clearTimeout(retry.current), []);
   useEffect(() => {
     const unsettle = (key: string) =>
@@ -176,9 +236,31 @@ export function useAgentCards(source: CardSource, revision: string | null) {
         next.delete(key);
         return next;
       });
-    unsettleListeners.add(unsettle);
+    const unpredict = (key: string) =>
+      setPredicted((known) => {
+        const next = new Map([...known].filter(([, prediction]) => prediction.cause !== key));
+        return next.size === known.size ? known : next;
+      });
+    const predict = (episodeId: string, prediction: RunPrediction | null) =>
+      setPredicted((known) => {
+        const next = new Map(known);
+        if (prediction)
+          next.set(episodeId, {
+            ...prediction,
+            base: known.get(episodeId)?.base ?? prediction.base,
+          });
+        else next.delete(episodeId);
+        return next;
+      });
+    const both = (key: string) => {
+      unsettle(key);
+      unpredict(key);
+    };
+    unsettleListeners.add(both);
+    predictionListeners.add(predict);
     return () => {
-      unsettleListeners.delete(unsettle);
+      unsettleListeners.delete(both);
+      predictionListeners.delete(predict);
     };
   }, []);
   const cached = scope === null ? null : cachedAgentCards(store, scope);
@@ -193,19 +275,37 @@ export function useAgentCards(source: CardSource, revision: string | null) {
   const questions = (list?.questions ?? []).filter(
     (question) => !settled.has(questionCardKey(question)),
   );
-  const episodes = (list?.episodes ?? []).map((run) => ({
+  const episodes: DockEpisode[] = (list?.episodes ?? []).map((run) => ({
     ...run,
+    episode: withPrediction(run.episode, predicted),
     questions: run.questions.filter((question) => !settled.has(questionCardKey(question))),
   }));
-  const settle = useCallback((card: { key: string }) => {
+  const run = list?.run ? withPrediction(list.run, predicted) : null;
+  const shownEpisodes = useRef(episodes);
+  shownEpisodes.current = episodes;
+  /** A child's last open question answered here predicts the child resuming. */
+  const settle = useCallback((card: { key: string }, resumes = false) => {
     setSettled((known) => new Set(known).add(card.key));
+    const asker = resumes
+      ? shownEpisodes.current.find((item) =>
+          item.questions.some((question) => questionCardKey(question) === card.key),
+        )
+      : undefined;
+    if (asker && asker.questions.every((question) => questionCardKey(question) === card.key))
+      publishRunPrediction(asker.episode.episode_id, {
+        base: asker.episode.presentation.phase,
+        presentation: predictedRunPresentation(asker.episode.presentation, "running"),
+        cause: card.key,
+      });
   }, []);
+  const awaitingRun = predicted.size > 0;
+  useEffect(() => (awaitingRun ? scheduler.quicken() : undefined), [awaitingRun, scheduler]);
   return {
     proposals,
     asked,
     plans,
     episodes,
-    run: list?.run ?? null,
+    run,
     questions,
     /** No read for this source has succeeded yet. */
     unread: scope !== null && readScope !== scope && !cached,

@@ -194,3 +194,27 @@ export function rememberPaneSectionFolded(section: PaneSection, folded: boolean)
     return;
   }
 }
+
+/**
+ * A run's display as a member's tap predicts it until a read publishes the real one:
+ * `running` after an answer, Resume, Retry or Continue, `stopping` after Stop.
+ */
+export function predictedRunPresentation(
+  presentation: RunPresentation,
+  state: "running" | "stopping",
+): RunPresentation {
+  const label = state === "running" ? "Running" : "Stopping gracefully";
+  return {
+    ...presentation,
+    phase: "running",
+    section: "running",
+    needs_you: false,
+    tone: state,
+    label,
+    state_line: presentation.state_line.startsWith(presentation.label)
+      ? label + presentation.state_line.slice(presentation.label.length)
+      : label,
+    recommendation: "wait",
+    actions: state === "running" ? presentation.actions.filter((a) => a.kind === "stop") : [],
+  };
+}

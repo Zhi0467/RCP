@@ -281,3 +281,73 @@ def test_a_queued_auto_refresh_whose_proposal_was_parked_or_declined_never_start
     assert store.agent_thread_queue(chat_id) == store.agent_thread_queue(declined_chat) == []
     _park(client, project_id, "prop/shared", False)
     assert queue_stale_proposal_refreshes(store, catalog, project_id) == []
+
+
+def test_a_proposal_that_records_a_decision_choice_carries_its_ballot(questions_api):
+    app, client, store, project_id = questions_api
+    service, _chat_id = _shared_chat_proposal(questions_api)
+    options = ["Prefill pairs", "Synthetic traces"]
+    append_agent_patch(
+        service,
+        [
+            {
+                "op": "create_nodes",
+                "nodes": [
+                    {
+                        "id": "dec/vector",
+                        "type": "decision",
+                        "title": "How v is built",
+                        "question": "How should v be built?",
+                        "options": options,
+                        "rationale": "Prefill needs no generation.",
+                        "consequences": ["No generation."],
+                        "status": "ready",
+                    }
+                ],
+            },
+            {
+                "op": "create_proposals",
+                "proposals": [
+                    {
+                        "id": "prop/choose",
+                        "title": "Record the choice",
+                        "card": {
+                            "situation_cold": "s",
+                            "why_human_now": "w",
+                            "consequences": "c",
+                            "decision_needed": "d",
+                        },
+                        "ops": [
+                            {
+                                "op": "update_nodes",
+                                "intent": "status_change",
+                                "nodes": [
+                                    {
+                                        "id": "dec/vector",
+                                        "changes": {
+                                            "selected_option": options[0],
+                                            "status": "decided",
+                                        },
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ],
+            },
+        ],
+    )
+
+    cards = {
+        card["proposal"]["id"]: card
+        for card in client.get(f"/api/projects/{project_id}/cards").json()["proposal_cards"]
+    }
+
+    ballot = cards["prop/choose"]["decision"]
+    assert ballot["node_id"] == "dec/vector"
+    assert ballot["options"] == options
+    assert ballot["selected_option"] == options[0]
+    assert ballot["consequences"] and ballot["rationale"]
+    assert cards["prop/choose"]["changes"] == []
+    assert cards["prop/shared"]["decision"] is None
+    assert cards["prop/shared"]["changes"]

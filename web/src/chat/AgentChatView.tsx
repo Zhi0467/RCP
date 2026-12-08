@@ -22,6 +22,7 @@ import { projectAgentWindowEndpoints } from "../agentWindow/agentWindowEndpoints
 import { ProviderSwitchHint } from "./ProviderSwitchHint";
 import { ChatOriginLink } from "./ChatOriginLink";
 import { OpenCardsPill } from "./OpenCardsPill";
+import { PendingChangeLine } from "./PendingChangeLine";
 import { ChatComposer, ComposerField } from "./ChatComposer";
 import { AgentPane, useAgentPaneLayout, useChatArtifacts } from "./AgentPane";
 import { ChatHeaderMenu, type ChatHeaderAction } from "./ChatHeaderMenu";
@@ -489,11 +490,12 @@ export function AgentChatView({
   const [pendingTurn, setPendingTurn] = useState<PendingChatTurn | null>(
     () => unsentTurns.get(endpoints.scopeKey) ?? null,
   );
+  const startingTurn = pendingTurn ? null : (feed?.startingTurn ?? null);
   const { transcript, statusTasks, compactionByLine, continuedTaskIds, latestGraphReceiptLineIds } =
     useAgentWindowLines({
       messages: displayedMessages,
       tasks: relatedTasks,
-      pendingTurn,
+      pendingTurn: pendingTurn ?? startingTurn,
       pendingSteers,
       parents: feed?.parents,
     });
@@ -676,9 +678,27 @@ export function AgentChatView({
     if (cardsShown) cardReveals.armed = true;
   }, [cardsShown, cardReveals]);
   const cardsChanged = async () => {
-    await cards.refetch();
-    await questionState.refresh();
+    await Promise.all([cards.refetch(), questionState.refresh()]);
   };
+  /** An own question answered to continue shows its follow-up turn starting until a turn appears. */
+  const [followUp, setFollowUp] = useState<{
+    chatId: string;
+    known: ReadonlySet<string>;
+  } | null>(null);
+  const followUpStarted =
+    followUp !== null &&
+    (followUp.chatId !== chatId ||
+      relatedTasks.some((task) => !followUp.known.has(task.operation_id)));
+  useEffect(() => {
+    if (followUpStarted) setFollowUp(null);
+  }, [followUpStarted]);
+  const awaitingFollowUp = followUp !== null && !followUpStarted;
+  const continuesChat = (question: AgentQuestion) =>
+    !readOnly &&
+    !questionEpisodeId &&
+    question.owner_kind === "chat" &&
+    question.state === "parked" &&
+    !relatedActive;
   const ownQuestionIds = new Set(questionState.questions.map((question) => question.question_id));
   const relayedPlans = cards.plans.filter(
     (question) => !ownQuestionIds.has(question.question_id) && question.owner_id !== chatId,
@@ -2244,13 +2264,15 @@ export function AgentChatView({
                 <QuestionCard
                   question={question}
                   apiBase={questionApiBase}
-                  continueChat={
-                    !readOnly &&
-                    !questionEpisodeId &&
-                    question.owner_kind === "chat" &&
-                    question.state === "parked" &&
-                    !relatedActive
-                  }
+                  continueChat={continuesChat(question)}
+                  onSettle={(action) => {
+                    if (action === "answer" && continuesChat(question))
+                      setFollowUp({
+                        chatId,
+                        known: new Set(relatedTasks.map((task) => task.operation_id)),
+                      });
+                  }}
+                  onRollback={() => setFollowUp(null)}
                   onResolved={() => void cardsChanged()}
                 />
               ) : null}
@@ -2266,7 +2288,12 @@ export function AgentChatView({
                 renderPlanCard(card.question)
               ) : (
                 <CardReveal id={card.key} reveals={cardReveals}>
-                  <ChatCardView card={card} onSettled={cards.settle} onChanged={cardsChanged} />
+                  <ChatCardView
+                    card={card}
+                    onSettled={cards.settle}
+                    onChanged={cardsChanged}
+                    nodeOpener={nodeOpener}
+                  />
                 </CardReveal>
               ),
           }))}
@@ -2285,47 +2312,42 @@ export function AgentChatView({
             );
           }}
           triggerChip={watcherTrigger}
-          lineLead={(line) => (
-            <>
-              {firstLineOfTurn.get(line.taskId) === line.lineId && (
-                <FreshSessionMarker
-                  task={relatedTasks.find((task) => task.operation_id === line.taskId)}
-                  hasEarlierTurn={line.taskId !== firstTurnId}
-                />
-              )}
-              {line.trigger === "schedule" && line.role === "human" && (
-                <span className="chat-turn-trigger schedule" title={line.text}>
-                  <CalendarClock size={11} aria-hidden="true" />
-                  {localClock(new Date(line.timestamp))}
-                </span>
-              )}
-            </>
-          )}
-          humanLead={(line) => (
-            <>
-              {line.source === "voice" && (
-                <Mic className="chat-message-source" size={12} aria-label="Said by voice" />
-              )}
-              {line.source === "mail" && (
-                <span className="chat-mail-lead">
-                  <span className="chat-turn-trigger mail">Message</span>
-                  <strong>{line.senderName}</strong>
-                </span>
-              )}
-              {line.source === "handoff" && (
-                <GitPullRequestArrow
-                  className="chat-message-source"
-                  size={12}
-                  aria-label="Handed over from your Space thread"
-                />
-              )}
-            </>
-          )}
-          agentProgress={(line, task) =>
-            task && line.role === "agent" && line.source !== "voice" && !task.active ? (
-              <TurnProgress task={task} />
+          lineLead={(line, task) => {
+            const fresh =
+              firstLineOfTurn.get(line.taskId) === line.lineId &&
+              line.taskId !== firstTurnId &&
+              task?.chat_session_resolution?.outcome === "fresh";
+            const scheduled = line.trigger === "schedule" && line.role === "human";
+            if (!fresh && !scheduled) return null;
+            return (
+              <>
+                {fresh && <FreshSessionMarker task={task} hasEarlierTurn />}
+                {scheduled && (
+                  <span className="chat-turn-trigger schedule" title={line.text}>
+                    <CalendarClock size={11} aria-hidden="true" />
+                    {localClock(new Date(line.timestamp))}
+                  </span>
+                )}
+              </>
+            );
+          }}
+          humanLead={(line) =>
+            line.source === "voice" ? (
+              <Mic className="chat-message-source" size={12} aria-label="Said by voice" />
+            ) : line.source === "mail" ? (
+              <span className="chat-mail-lead">
+                <span className="chat-turn-trigger mail">Message</span>
+                <strong>{line.senderName}</strong>
+              </span>
+            ) : line.source === "handoff" ? (
+              <GitPullRequestArrow
+                className="chat-message-source"
+                size={12}
+                aria-label="Handed over from your Space thread"
+              />
             ) : null
           }
+          agentProgress={finishedTurnProgress}
           nodes={nodes}
           glossaryIndex={glossaryIndex}
           onOpenNode={onOpenNode}
@@ -2345,11 +2367,14 @@ export function AgentChatView({
           onOpenInbox={onOpenInbox ?? openInboxHere}
           onRepairGraphUpdate={repairGraphUpdate}
         />
-        {!liveTask && pendingTurn && !pendingTurn.error && !pendingTurn.queue && (
-          <div className="agent-chat-view-line agent">
-            <InlineTaskProgress task={null} />
-          </div>
-        )}
+        {!liveTask &&
+          ((pendingTurn && !pendingTurn.error && !pendingTurn.queue) ||
+            startingTurn ||
+            awaitingFollowUp) && (
+            <div className="agent-chat-view-line agent">
+              <InlineTaskProgress task={null} />
+            </div>
+          )}
         {liveTask && (
           <div className="agent-chat-view-line agent">
             {!feed && liveLine && watcherTrigger(liveLine)}
@@ -2369,6 +2394,7 @@ export function AgentChatView({
                 )
               }
             />
+            <PendingChangeLine task={liveTask} />
           </div>
         )}
         {limitTask?.limit_reset ? (
@@ -2757,4 +2783,10 @@ function withoutMapKey(map: Map<string, string>, key: string): Map<string, strin
   const next = new Map(map);
   next.delete(key);
   return next;
+}
+
+function finishedTurnProgress(line: TaskTranscriptLine, task: AgentTask | undefined) {
+  return task && line.role === "agent" && line.source !== "voice" && !task.active ? (
+    <TurnProgress task={task} />
+  ) : null;
 }

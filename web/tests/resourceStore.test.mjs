@@ -399,6 +399,36 @@ test("hidden projects are due every third beat and failures back off", async () 
   scheduler.stop();
 });
 
+test("a live hold quickens the beat until its release", async () => {
+  const time = fakeClock();
+  const beats = [];
+  const scheduler = new RefreshScheduler({
+    store: new ResourceStore(() => time.clock.now()),
+    clientId: "c",
+    openProjects: () => [{ projectId: "active", currentRef: "main" }],
+    activeProjectId: () => "active",
+    send: async () => {
+      beats.push(time.clock.now());
+      return { epoch: "e", as_of: "", projects: [], unavailable: [] };
+    },
+    onLostAccess: () => {},
+    clock: time.clock,
+    visibility: { isHidden: () => false, listen: () => () => {} },
+  });
+  scheduler.start();
+  await time.advance(2500);
+  const idle = beats.length;
+  const release = scheduler.quicken();
+  await time.advance(3000);
+  const live = beats.length - idle;
+  release();
+  release();
+  const before = beats.length;
+  await time.advance(3000);
+  assert.ok(live > (beats.length - before) * 2, `live ${live}, idle ${beats.length - before}`);
+  scheduler.stop();
+});
+
 test("health is published only when it changes, not on every beat", async () => {
   const time = fakeClock();
   let sync = { last_completed_at: null, status: "ok", error: null };

@@ -8,7 +8,7 @@ import {
   relayedChatCards,
   type ChatCard,
 } from "../agents/ApprovalCardStack";
-import { needsYouCardCount, type useAgentCards } from "../agents/useAgentCards";
+import { needsYouCardCount, unsettleAgentCard, type useAgentCards } from "../agents/useAgentCards";
 import { EpisodePlanDraftProvider } from "../agents/EpisodePlanCard";
 import { isParkedPlan } from "../agents/planCards";
 import { TaskCard } from "../agents/TaskCard";
@@ -157,10 +157,9 @@ export function ProjectCardInbox({
         <QuestionCard
           question={item.card.question}
           apiBase={`/api/projects/${encodeURIComponent(item.card.question.project_id)}`}
-          onResolved={() => {
-            cards.settle(item.card);
-            void changed();
-          }}
+          onSettle={(action) => cards.settle(item.card, action === "answer")}
+          onRollback={() => unsettleAgentCard(item.card.key)}
+          onResolved={() => void changed()}
         />
       ) : (
         <ChatCardView

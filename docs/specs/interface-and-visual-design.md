@@ -362,9 +362,12 @@ when no eligible chat remains, it creates a fresh one. Revisits retain
 loaded rows until refresh.
 Switching from one shown transcript to another chat in the same panel paints
 its cached copy at once and replaces it in place when the fresh read lands.
+A newly shown transcript formats its newest answers, those around the reader's
+place and a requested turn first; the rest show their text until they near the
+view or the page is idle, while the reader's line holds still.
 Otherwise the view waits for the fresh read, and the open and floating chats
-appear together. The most recently opened transcripts
-(`CHAT_WARM_TRANSCRIPTS`) keep refreshing in the background, and listed chats
+appear together. A transcript no longer shown keeps its cache without
+refreshing until it is opened again, and listed chats
 on the current graph whose message count or update time changes after the list
 first loads (`CHAT_PREFETCH_TRANSCRIPTS`) are read before they are opened. A new backend epoch hides cached transcripts until they are reread.
 Display ownership and admission follow
@@ -681,6 +684,10 @@ same key. Without a queue the composer keeps steer-or-wait. A provider pick
 moves to that provider's first model; a provider that declares its models lists
 them before any probe. A send whose start failed keeps its Resend line when the
 member leaves and comes back.
+While a Work turn on a backend-local stage runs, one quiet line under its running
+status counts the changes its staged Patch holds so far, with their titles on hover;
+an unreadable or invalid file shows nothing. The line only reads the stage: RCP
+still collects the Patch at turn end (invariant 4b), and the real card replaces it.
 Switching threads shows each thread's last loaded view while it reloads. Each
 schedule row shows its note (in full on hover), its time and zone, the next run
 of a recurring one, and since when a due wake waits. The reason a waiting wake
@@ -785,7 +792,10 @@ keeps its failure line. No view keeps its own label or tone table.
 Every card sits in the transcript scroll.
 Approval cards stay where the agent raised them, before later transcript lines,
 and show the action with See details on the left and Decline and Approve on
-the right. Their outcome replaces the need for a separate member answer
+the right. A Proposal card that records a Decision choice shows that Decision as a
+ballot instead: its question as the title, a node chip that opens the node without
+leaving the chat, every option with the chosen one marked, then the rationale and
+consequences. Their outcome replaces the need for a separate member answer
 bubble. A card or question the chat's own turn asked sits after that turn's
 last line while it waits for the member, then in that turn, before the answer
 that followed it; a derived Proposal card sits after its raising turn's lines.

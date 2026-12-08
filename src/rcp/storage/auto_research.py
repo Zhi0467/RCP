@@ -2549,16 +2549,18 @@ class AutoResearchStoreMixin(StoreMixinBase):
         return [self._auto_research_message_record(row) for row in rows]
 
     def claim_steered_episode_mail(
-        self, episode_id: str, operation_id: str
+        self, recipient_kind: str, recipient_id: str, operation_id: str
     ) -> list[AutoResearchMessageRecord]:
-        """Claim the episode's next mail batch for a steer into its running invocation."""
+        """Claim the recipient's next mail batch for a steer into its running turn."""
         with self.connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            scope, params, claimable = self._episode_mail_scope(connection, "episode", episode_id)
+            scope, params, claimable = self._episode_mail_scope(
+                connection, recipient_kind, recipient_id
+            )
             if not claimable:
                 return []
             message_ids = self._claim_next_episode_mail(
-                connection, "episode", episode_id, scope, params, operation_id
+                connection, recipient_kind, recipient_id, scope, params, operation_id
             )
             rows = connection.execute(
                 f"SELECT * FROM auto_research_messages WHERE message_id IN "
@@ -2568,7 +2570,7 @@ class AutoResearchStoreMixin(StoreMixinBase):
         return [self._auto_research_message_record(row) for row in rows]
 
     def release_steered_episode_mail(self, message_ids: Sequence[str], operation_id: str) -> None:
-        """Return mail a refused steer claimed to the episode's next invocation."""
+        """Return mail a refused steer claimed to the recipient's next turn."""
         with self.connection() as connection:
             connection.executemany(
                 "UPDATE auto_research_messages SET delivered_at=NULL,delivery_operation_id=NULL "

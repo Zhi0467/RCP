@@ -1,4 +1,5 @@
 import {
+  Check,
   ChevronRight,
   Files,
   FlaskConical,
@@ -8,6 +9,7 @@ import {
   LockKeyhole,
   Rocket,
   RotateCw,
+  Split,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -24,9 +26,12 @@ import type {
   ApprovalCard,
   ApprovalCardKind,
   ApprovalCardResult,
+  DecisionBallotView,
+  GraphTargetRef,
   ProposalCardView,
 } from "../core/types";
 import { approvalCardDetails, approvalCardTitle, askedCardOpen } from "./agentThreadModel";
+import { nodeLink } from "./EpisodePlanCard";
 import { taskCardView } from "./taskCardModel";
 import { decideProposalCard, parkProposal, resolveApprovalCard } from "./agentThreadsApi";
 import { proposalCardKey, unsettleAgentCard } from "./useAgentCards";
@@ -382,23 +387,72 @@ function ProposalDetails({ view }: { view: ProposalCardView }) {
           ) : null,
         )}
       </dl>
-      {view.changes.length > 0 && (
-        <ul className="approval-changes">
-          {view.changes.map((change, index) => (
-            <li key={`${index}:${change.text}`}>
-              {change.label && <strong>{change.label}</strong>}
-              {change.before != null && <span>{change.before} → </span>}
-              <span>{change.text}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      {view.changes.length > 0 && <ProposalChanges changes={view.changes} />}
     </>
   );
 }
 
+function ProposalChanges({ changes }: { changes: ProposalCardView["changes"] }) {
+  return (
+    <ul className="approval-changes">
+      {changes.map((change, index) => (
+        <li key={`${index}:${change.text}`}>
+          {change.label && <strong>{change.label}</strong>}
+          {change.before != null && <span>{change.before} → </span>}
+          <span>{change.text}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function DecisionBallot({
+  ballot,
+  changes,
+}: {
+  ballot: DecisionBallotView;
+  changes: ProposalCardView["changes"];
+}) {
+  return (
+    <div className="approval-details proposal-ballot">
+      <div className="decision-choice-options">
+        {ballot.options.map((option) => {
+          const selected = option === ballot.selected_option;
+          return (
+            <div
+              key={option}
+              className={`decision-choice-option${selected ? " selected" : ""}`}
+              aria-current={selected || undefined}
+            >
+              <span className="proposal-ballot-mark" aria-hidden="true">
+                {selected && <Check size={12} strokeWidth={3} />}
+              </span>
+              <span className="decision-choice-option-label">{option}</span>
+            </div>
+          );
+        })}
+      </div>
+      {ballot.rationale && <p className="proposal-ballot-rationale">{ballot.rationale}</p>}
+      {ballot.consequences.length > 0 && (
+        <ul className="proposal-ballot-consequences" title="Consequences">
+          {ballot.consequences.map((consequence) => (
+            <li key={consequence}>{consequence}</li>
+          ))}
+        </ul>
+      )}
+      {changes.length > 0 && <ProposalChanges changes={changes} />}
+    </div>
+  );
+}
+
+/** Opens one node of a card's graph: in place where the view shows that graph, else in a new tab. */
+export type NodeOpener = (projectId: string, target: GraphTargetRef) => (nodeId: string) => void;
+
+const newTabNodeOpener: NodeOpener = (projectId, target) => (nodeId) =>
+  void window.open(nodeLink(projectId, target, nodeId), "_blank", "noopener");
+
 function proposalCardTitle(view: ProposalCardView): string {
-  return `Approve Proposal: ${view.proposal.title}?`;
+  return view.decision?.question ?? `Approve Proposal: ${view.proposal.title}?`;
 }
 
 /** A parked Proposal's row in the chat's pane; a tap shows its card. */
@@ -430,6 +484,7 @@ export function ProposalApprovalCard({
   showBranch,
   onDecided,
   onChanged,
+  nodeOpener = newTabNodeOpener,
 }: {
   view: ProposalCardView;
   showProject: boolean;
@@ -437,6 +492,7 @@ export function ProposalApprovalCard({
   showBranch: boolean;
   onDecided: () => void;
   onChanged: () => void;
+  nodeOpener?: NodeOpener;
 }) {
   const key = proposalCardKey(view);
   const [parking, setParking] = useState(false);
@@ -534,11 +590,41 @@ export function ProposalApprovalCard({
       {parked ? "Unpark" : "Park for later"}
     </button>
   );
+  const ballot = view.decision;
+  const chip = ballot && !parked && (
+    <>
+      {showProject && (
+        <a
+          className="entity-chip project"
+          href={`#/projects/${encodeURIComponent(view.project_id)}`}
+        >
+          <Files size={11} aria-hidden="true" />
+          {view.project_name}
+        </a>
+      )}
+      <button
+        type="button"
+        className="entity-chip"
+        onClick={() => nodeOpener(view.project_id, view.graph_target)(ballot.node_id)}
+      >
+        <Split size={11} aria-hidden="true" />
+        {ballot.node_title}
+      </button>
+    </>
+  );
   return (
     <ApprovalCardShell
       icon={Lightbulb}
       title={title}
-      className={parked ? `parked${folded ? " folded" : ""}` : view.stale ? "stale" : undefined}
+      chip={chip || undefined}
+      className={
+        [
+          parked ? `parked${folded ? " folded" : ""}` : view.stale ? "stale" : "",
+          ballot ? "ballot" : "",
+        ]
+          .filter(Boolean)
+          .join(" ") || undefined
+      }
       cardId={proposalCardKey(view)}
       onReveal={parked ? () => setExpanded(true) : undefined}
       state="pending"
@@ -552,7 +638,10 @@ export function ProposalApprovalCard({
       }
       askedAt={view.turn_created_at}
       onOpen={parked ? () => setExpanded(!expanded) : undefined}
-      details={folded ? undefined : <ProposalDetails view={view} />}
+      details={folded || ballot ? undefined : <ProposalDetails view={view} />}
+      body={
+        ballot && !folded ? <DecisionBallot ballot={ballot} changes={view.changes} /> : undefined
+      }
       actions={folded ? null : undefined}
       error={error}
       running={parking}

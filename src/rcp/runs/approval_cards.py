@@ -24,9 +24,15 @@ from rcp.approval_actions import (
     TruthScopeAction,
 )
 from rcp.control import governing_links
-from rcp.core.attention import project_graph_attention
-from rcp.core.models import AuthorizedHuman, GraphState, Proposal
+from rcp.core.attention import project_graph_attention, proposal_action_lines
+from rcp.core.models import AuthorizedHuman, Decision, GraphState, Proposal
+from rcp.core.operations import (
+    ProposalContentChangeOperation,
+    ProposalOperation,
+    ProposalStatusChangeOperation,
+)
 from rcp.core.transition_models import GraphTargetRef, ProposalActionLine
+from rcp.core.validation.approval import is_decision_choice
 from rcp.core.validation.proposals import proposal_is_stale
 from rcp.history import HistoryManager, ReplayHalted
 from rcp.history.branches import BranchHistoryManager, BranchReadSnapshot
@@ -51,6 +57,18 @@ EXPERIMENT_START_USES_PLAN_FILE = "experiment_start_uses_plan_file"
 PLAN_CARD_KINDS = frozenset({"experiment_start", "auto_research"})
 
 
+class DecisionBallotView(BaseModel):
+    """The Decision a Proposal chooses, as it reads once approved."""
+
+    node_id: str
+    node_title: str
+    question: str
+    options: list[str]
+    selected_option: str | None
+    rationale: str | None
+    consequences: list[str]
+
+
 class ProposalCardView(BaseModel):
     """A pending Proposal, drawn live in the chat whose turn raised it and in the Inbox."""
 
@@ -67,6 +85,41 @@ class ProposalCardView(BaseModel):
     stale: bool
     refreshable: bool
     changes: list[ProposalActionLine]
+    decision: DecisionBallotView | None = None
+
+
+def _decision_ballot(
+    proposal: Proposal, state: GraphState
+) -> tuple[DecisionBallotView, list[ProposalOperation]] | None:
+    """The first Decision choice a Proposal records, and its other operations."""
+
+    for index, operation in enumerate(proposal.ops):
+        if not isinstance(
+            operation, (ProposalContentChangeOperation, ProposalStatusChangeOperation)
+        ):
+            continue
+        for update in operation.nodes:
+            node = state.nodes.get(update.id)
+            if not isinstance(node, Decision) or not is_decision_choice(update.changes):
+                continue
+            chosen = node.model_copy(update=update.changes)
+            others = [other for other in operation.nodes if other is not update]
+            rest = [
+                *proposal.ops[:index],
+                *([operation.model_copy(update={"nodes": others})] if others else []),
+                *proposal.ops[index + 1 :],
+            ]
+            ballot = DecisionBallotView(
+                node_id=node.id,
+                node_title=node.title,
+                question=chosen.question,
+                options=chosen.options,
+                selected_option=chosen.selected_option,
+                rationale=chosen.rationale,
+                consequences=chosen.consequences,
+            )
+            return ballot, rest
+    return None
 
 
 @dataclass(frozen=True)
@@ -327,6 +380,11 @@ def _cards(
         seen = attention[key]
         proposal_id = item.proposal.id
         turn = turn_first_attempt(store, item.task) if item.task is not None else None
+        changes = seen.proposal_actions.get(proposal_id, [])
+        ballot = _decision_ballot(item.proposal, item.target.state)
+        if ballot is not None:
+            rest = item.proposal.model_copy(update={"ops": ballot[1]})
+            changes = proposal_action_lines(rest, item.target.state) if rest.ops else []
         cards.append(
             ProposalCardView(
                 project_id=project.project_id,
@@ -340,7 +398,8 @@ def _cards(
                 proposal=item.proposal.model_dump(mode="json"),
                 stale=proposal_id in seen.stale_proposal_ids,
                 refreshable=proposal_id in seen.refreshable_proposal_ids,
-                changes=seen.proposal_actions.get(proposal_id, []),
+                changes=changes,
+                decision=ballot[0] if ballot is not None else None,
             )
         )
     return cards

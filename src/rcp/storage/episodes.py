@@ -3819,6 +3819,7 @@ def append_episode_parent_mail(
     sender_task_id: str | None,
     *,
     message_suffix: str | None = None,
+    human: AuthorizedHuman | None = None,
 ) -> bool:
     parent = EpisodeStoreMixin._episode_started_from_chats(connection, [episode_id]).get(episode_id)
     if parent is None:
@@ -3828,15 +3829,19 @@ def append_episode_parent_mail(
     ).fetchone()
     inserted = connection.execute(
         """INSERT OR IGNORE INTO auto_research_messages
-        (message_id,episode_id,sender_role,sender_task_id,recipient_kind,recipient_chat_id,
+        (message_id,episode_id,sender_role,sender_task_id,authorized_space_id,
+         authorized_user_id,authorized_display_name,recipient_kind,recipient_chat_id,
          item_kind,source_ref,body,created_at)
-        VALUES (?,?,?,?, 'chat',?,?,?,?,?)""",
+        VALUES (?,?,?,?,?,?,?, 'chat',?,?,?,?,?)""",
         (
             f"episode:{episode_id}:{item_kind}:{source_ref}"
             + (f":{message_suffix}" if message_suffix else ""),
             episode_id,
-            "orchestrator" if mode == "auto_research" else "worker",
+            "human" if human else "orchestrator" if mode == "auto_research" else "worker",
             sender_task_id,
+            human.space_id if human else None,
+            human.user_id if human else None,
+            human.display_name if human else None,
             parent.chat_id,
             item_kind,
             source_ref,

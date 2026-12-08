@@ -52,7 +52,7 @@ _AUTO_RESEARCH_RECEIPT = "work_auto_research_kickoff"
 _TURN_CONTROL_RECEIPT = "work_episode_turn_control"
 ESCALATION_REASONS = (
     "it would spend more turns, compute or money than the approved plan",
-    "it would change an existing protected belief, or the approved goal, hypothesis or success measure",
+    "the answer would contradict an existing protected belief, a recorded Decision, or the approved goal, hypothesis or success measure; choosing among options those already allow is not a change",
     "it cannot be undone or leaves the project: deleting results, merging to main, publishing, sending anything outside",
     "it is a preference only the human holds, and the chat, the handoff, memory and the graph do not answer it",
 )
@@ -60,7 +60,9 @@ ESCALATION_REASONS = (
 
 def escalation_rule() -> str:
     return (
-        "Answer by default. Escalate only when "
+        "Answer by default. Before escalating, look the question up in the graph's Decisions and "
+        "beliefs, the approved plan, memory, the handoff and the chat. If they settle it, answer "
+        "from them and cite where. Escalate only when "
         + "; or ".join(ESCALATION_REASONS)
         + ". Anything else is yours to decide, with one line of why. Your answer is your own decision. Never present it as the human's. A sent-back question is yours to answer."
     )
