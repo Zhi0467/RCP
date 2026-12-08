@@ -1,10 +1,9 @@
-import { useEffect, useState } from "react";
-import { api } from "../core/api";
 import { MAIN_GRAPH } from "../core/graphTarget";
 import { setReferenceDrag } from "../core/projectReferences";
-import type { GraphTargetRef, RunArtifactEntry } from "../core/types";
+import type { GraphTargetRef } from "../core/types";
 import type { AnchorHTMLAttributes, MouseEvent, ReactNode } from "react";
 import { openEpisodeReport } from "../artifacts/artifactViewerModel";
+import { useEpisodeReport } from "../artifacts/UnsavedReport";
 
 interface Props extends Omit<
   AnchorHTMLAttributes<HTMLAnchorElement>,
@@ -27,30 +26,7 @@ export function EpisodeReportLink({
   onOpenError,
   ...anchorProps
 }: Props) {
-  const [report, setReport] = useState<{
-    projectId: string;
-    episodeId: string;
-    artifactId: string;
-  } | null>(null);
-  const artifactId =
-    report?.projectId === projectId && report.episodeId === episodeId ? report.artifactId : null;
-  useEffect(() => {
-    const controller = new AbortController();
-    void api<RunArtifactEntry[]>(
-      `/api/projects/${encodeURIComponent(projectId)}/episodes/${encodeURIComponent(episodeId)}/artifacts`,
-      { signal: controller.signal },
-    )
-      .then((artifacts) => {
-        const entry = artifacts.find((artifact) => artifact.supplier === "episode_ending");
-        if (!controller.signal.aborted && entry)
-          setReport({ projectId, episodeId, artifactId: entry.artifact_id });
-      })
-      .catch((error) => {
-        if (!controller.signal.aborted)
-          console.warn("Could not load episode report reference", error);
-      });
-    return () => controller.abort();
-  }, [projectId, episodeId]);
+  const artifactId = useEpisodeReport(projectId, episodeId).entry?.artifact_id ?? null;
 
   const openReport = async (event: MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();

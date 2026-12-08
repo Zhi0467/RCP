@@ -188,6 +188,7 @@ class AppStoreBase:
         (107, "proposal_refresh_baselines_v2"),
         (108, "watcher_names_v1"),
         (109, "parent_mail_senders_v1"),
+        (110, "saved_episode_reports_v1"),
     )
     _SCHEMA_NORMALIZED_TABLES: ClassVar[frozenset[str]] = frozenset(
         {
@@ -1343,6 +1344,14 @@ class AppStoreBase:
             version=109,
             name="parent_mail_senders_v1",
             migration=migrate_parent_mail_senders,
+        )
+        from rcp.storage.artifacts import migrate_saved_episode_reports
+
+        self._run_storage_schema_migration(
+            connection,
+            version=110,
+            name="saved_episode_reports_v1",
+            migration=migrate_saved_episode_reports,
         )
         if schema_capture is not None:
             schema_capture.extend(self._storage_schema(connection))

@@ -5,6 +5,7 @@ import { RotateCw } from "lucide-react";
 import { artifactDownloadOnly, openArtifact } from "../artifacts/artifactViewerModel";
 import type { RunArtifactEntry } from "../core/types";
 import { ArtifactDownload, storedArtifactSave } from "../artifacts/ArtifactDownload";
+import { SaveReportButton, unsavedReport } from "../artifacts/UnsavedReport";
 import "../styles/runArtifacts.css";
 
 export function RunArtifacts({
@@ -14,6 +15,7 @@ export function RunArtifacts({
   error,
   loading,
   onRetry,
+  reload,
 }: {
   projectId: string;
   graphTarget?: GraphTargetRef;
@@ -21,6 +23,8 @@ export function RunArtifacts({
   error?: string | null;
   loading?: boolean;
   onRetry?: () => void;
+  /** Rereads the run's artifacts; with it, an unsaved report offers its Save. */
+  reload?: () => void;
 }) {
   if (!artifacts.length && !error && !loading) return null;
   return (
@@ -43,57 +47,69 @@ export function RunArtifacts({
       ) : null}
       {artifacts.length > 0 && (
         <ul aria-label="Run artifacts">
-          {artifacts.map((artifact) => (
-            <li
-              key={artifact.artifact_id}
-              draggable
-              onDragStart={(event) =>
-                setReferenceDrag(event.dataTransfer, projectId, graphTarget, {
-                  kind: "artifact",
-                  artifact_id: artifact.artifact_id,
-                })
-              }
-            >
-              {artifactDownloadOnly(artifact.view) ? (
-                <>
-                  <span>{artifact.name}</span>
-                  <ArtifactDownload
-                    save={storedArtifactSave(
-                      projectId,
-                      artifact.artifact_id,
-                      artifact.download_name,
-                    )}
-                    name={artifact.name}
-                    fileName={artifact.download_name}
-                    className="button compact secondary"
-                    href={`/api/projects/${encodeURIComponent(projectId)}/artifacts/${encodeURIComponent(artifact.artifact_id)}/download`}
+          {artifacts.map((artifact) => {
+            const unsaved = reload !== undefined && unsavedReport(artifact);
+            return (
+              <li
+                key={artifact.artifact_id}
+                className={unsaved ? "report-unsaved" : undefined}
+                draggable
+                onDragStart={(event) =>
+                  setReferenceDrag(event.dataTransfer, projectId, graphTarget, {
+                    kind: "artifact",
+                    artifact_id: artifact.artifact_id,
+                  })
+                }
+              >
+                {artifactDownloadOnly(artifact.view) ? (
+                  <>
+                    <span>{artifact.name}</span>
+                    <ArtifactDownload
+                      save={storedArtifactSave(
+                        projectId,
+                        artifact.artifact_id,
+                        artifact.download_name,
+                      )}
+                      name={artifact.name}
+                      fileName={artifact.download_name}
+                      className="button compact secondary"
+                      href={`/api/projects/${encodeURIComponent(projectId)}/artifacts/${encodeURIComponent(artifact.artifact_id)}/download`}
+                    >
+                      Download
+                    </ArtifactDownload>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="run-artifact-open"
+                    onClick={() => {
+                      openArtifact({ projectId, artifactId: artifact.artifact_id });
+                    }}
                   >
-                    Download
-                  </ArtifactDownload>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  className="run-artifact-open"
-                  onClick={() => {
-                    openArtifact({ projectId, artifactId: artifact.artifact_id });
-                  }}
-                >
-                  {artifact.name}
-                </button>
-              )}
-              <span>{artifact.supplier === "episode_ending" ? "Report" : artifact.view}</span>
-              {artifact.worker_label && <span>{artifact.worker_label}</span>}
-              <time dateTime={artifact.created_at}>
-                {new Date(artifact.created_at).toLocaleString(undefined, {
-                  month: "short",
-                  day: "numeric",
-                  hour: "numeric",
-                  minute: "2-digit",
-                })}
-              </time>
-            </li>
-          ))}
+                    {artifact.name}
+                  </button>
+                )}
+                <span>{artifact.supplier === "episode_ending" ? "Report" : artifact.view}</span>
+                {artifact.worker_label && <span>{artifact.worker_label}</span>}
+                <time dateTime={artifact.created_at}>
+                  {new Date(artifact.created_at).toLocaleString(undefined, {
+                    month: "short",
+                    day: "numeric",
+                    hour: "numeric",
+                    minute: "2-digit",
+                  })}
+                </time>
+                {unsaved && (
+                  <SaveReportButton
+                    projectId={projectId}
+                    artifactId={artifact.artifact_id}
+                    onSaved={reload}
+                    compact
+                  />
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

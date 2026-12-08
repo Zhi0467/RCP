@@ -85,7 +85,11 @@ from rcp.storage.agents import (
     rekey_project_sessions,
 )
 from rcp.storage.artifact_imports import ArtifactImportStoreMixin
-from rcp.storage.artifacts import ArtifactStoreMixin, insert_artifact
+from rcp.storage.artifacts import (
+    ArtifactStoreMixin,
+    insert_artifact,
+    migrate_saved_episode_reports,
+)
 from rcp.storage.auto_research import AutoResearchStoreMixin, migrate_legacy_auto_research
 from rcp.storage.auto_research_children import AutoResearchChildrenStoreMixin
 from rcp.storage.base import AppStoreBase
@@ -798,6 +802,7 @@ ARTIFACT = Entry(
         ConsolidationStoreMixin.resolve_consolidation_run,
         ConsolidationStoreMixin.settle_consolidation_run,
         AppStoreBase._migrate_artifact_live_policy,
+        migrate_saved_episode_reports,
         fold_chain_report,
         ProjectTransferStoreMixin._insert_transfer_episodes,
         ProjectStoreMixin.delete_project_records,

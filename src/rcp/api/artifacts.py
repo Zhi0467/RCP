@@ -266,19 +266,12 @@ def _artifact_source_hrefs(
     return destinations
 
 
-def _temporary(store: AppStore, artifact: Artifact) -> bool:
+def _temporary(artifact: Artifact) -> bool:
     """Unkept output the Artifacts page leaves out until a human keeps it.
 
-    That is a turn's file or an Auto-research child Experiment's report, so a chain's
-    many children do not crowd the page; its own report and an ordinary Experiment's
-    are saved as they end.
+    That is a turn's file or any episode's report; each waits in its chat for Save.
     """
-    if artifact.kept_at is not None:
-        return False
-    return artifact.supplier == "turn" or (
-        artifact.episode_id is not None
-        and store.auto_research_child_experiment(artifact.episode_id) is not None
-    )
+    return artifact.kept_at is None
 
 
 @router.get("/api/projects/{project_id}/artifacts", response_model=list[SavedArtifactResponse])
@@ -376,7 +369,7 @@ def saved_artifacts(
         if stored_report is None:
             continue
         stored = stored_by_id.get(stored_report.artifact_id)
-        if stored is not None and _temporary(store, stored):
+        if stored is not None and _temporary(stored):
             continue
         report_file = stored or store.artifact(stored_report.artifact_id)
         artifact_url = f"{base}/artifacts/{quote(stored_report.artifact_id, safe='')}"
@@ -410,7 +403,7 @@ def saved_artifacts(
         if (report := store.episode_report(summary.episode_id)) is not None
     )
     for artifact in stored_artifacts:
-        if artifact.artifact_id in represented or _temporary(store, artifact):
+        if artifact.artifact_id in represented or _temporary(artifact):
             continue
         view = artifact_view(artifact.media_type)
         artifact_url = f"{base}/artifacts/{quote(artifact.artifact_id, safe='')}"
@@ -540,6 +533,7 @@ class RunArtifactEntry(BaseModel):
     worker_label: str | None
     created_at: str
     can_delete: bool = False
+    can_keep: bool = False
 
 
 @router.get(
@@ -612,7 +606,7 @@ def stored_artifact_state(
         viewer_url=f"{base}/viewer" if artifact_view(artifact.media_type) != "file" else None,
         download_url=f"{base}/download",
         download_name=artifact.source_name,
-        can_keep=_temporary(store, artifact),
+        can_keep=_temporary(artifact),
         can_delete=store.artifact_delete_refusal(artifact, store.artifact_deletion_holds()) is None,
         expires_at=artifact.expires_at,
     )
@@ -718,6 +712,7 @@ def _run_artifact_entry(
         worker_label=label,
         created_at=artifact.created_at,
         can_delete=can_delete,
+        can_keep=_temporary(artifact),
     )
 
 
@@ -826,7 +821,7 @@ def stored_artifact_viewer(
             descriptor,
             content_url=f"{base}/content?{urlencode({'version_id': shown})}",
             live_url=f"{base}/versions/{quote(shown, safe='')}/live",
-            state="temporary" if _temporary(store, artifact) else "kept",
+            state="temporary" if _temporary(artifact) else "kept",
             presentation=presentation,
             selectable=artifact.media_type in COMMENT_MEDIA_TYPES["whole"],
             panel=comment_panel(

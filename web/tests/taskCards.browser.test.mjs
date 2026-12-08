@@ -715,6 +715,56 @@ test("a started card shows its live run and then its outcome, through a reload, 
     });
 });
 
+test("an unsaved report warms its card and pane row until Save to Artifacts", async () => {
+  for (const viewport of [WIDE, PHONE])
+    await withPage(viewport, async (page, url) => {
+      const state = fullPane();
+      state.questions = [started("episode/done")];
+      state.episodes = [state.episodes[2]];
+      const report = {
+        ...state.artifacts[0],
+        supplier: "episode_ending",
+        can_keep: true,
+      };
+      state.artifacts = [report, state.artifacts[1]];
+      const keeps = [];
+      await serveTaskCards(page, state);
+      await page.route("**/api/projects/p/episodes/*/artifacts", (route) =>
+        route.fulfill({ json: [report] }),
+      );
+      await page.route("**/api/projects/p/artifacts/report/keep", (route) => {
+        keeps.push(route.request().method());
+        report.can_keep = false;
+        return route.fulfill({ json: {} });
+      });
+      await page.goto(url);
+      const card = page.locator(CARD);
+      await page.locator(`${CARD}.report-unsaved`).waitFor();
+      await noSidewaysScroll(page);
+      await paneButton(page).click();
+      const pane = page.getByRole("complementary");
+      const row = pane.locator(".artifact-report-card");
+      await row.getByRole("button", { name: "Save to Artifacts" }).waitFor();
+      await noSidewaysScroll(page);
+      await shot(page, "11-unsaved-report");
+
+      if (viewport === WIDE) await card.getByRole("button", { name: "Save to Artifacts" }).click();
+      else await row.getByRole("button", { name: "Save to Artifacts" }).click();
+      await (
+        viewport === WIDE
+          ? page.locator(`${CARD}:not(.report-unsaved)`)
+          : pane.locator("li.artifact-entry", { hasText: report.name })
+      ).waitFor();
+      await page.reload();
+      await card.waitFor();
+      await paneButton(page).click();
+      await pane.locator("li.artifact-entry", { hasText: report.name }).waitFor();
+      assert.equal(await page.locator(".report-unsaved").count(), 0);
+      assert.equal(await page.getByRole("button", { name: "Save to Artifacts" }).count(), 0);
+      assert.deepEqual(keeps, ["POST"]);
+    });
+});
+
 test("a started card's first paint is its run, and the chat stays at its bottom while runs load", async () => {
   for (const viewport of [WIDE, PHONE])
     await withPage(viewport, async (page, url) => {

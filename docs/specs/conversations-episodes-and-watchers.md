@@ -1685,7 +1685,8 @@ older RCP requeued in place launches as it is, under its dispatch-reset fence.
 Old attempts remain history.
 
 Valid `episode-report.html` becomes an Artifact whose lifecycle binds its
-original version in the opaque sandbox. A continuation chain keeps one report:
+original version in the opaque sandbox. It waits in its chat for the member's
+[Save to Artifacts](paper-artifacts-and-result-views.md#episode-reports). A continuation chain keeps one report:
 a continuation's report becomes the next version of the newest surviving report
 of the episodes it continues, and binds that version. Its report turn also reads
 that report's current version as a staged input and rewrites it to cover the

@@ -46,6 +46,18 @@ _LOCKS_GUARD = threading.Lock()
 _CAPTURE_GUARDS: dict[str, _CaptureGuard] = {}
 
 
+def migrate_saved_episode_reports(connection: sqlite3.Connection) -> None:
+    """Reports outside an Auto-research chain were saved as they ended; they stay saved."""
+    connection.execute(
+        """UPDATE artifacts SET metadata=json_set(
+               metadata,'$.kept_at',json_extract(metadata,'$.created_at'))
+           WHERE json_extract(metadata,'$.supplier')='episode_ending'
+             AND json_extract(metadata,'$.kept_at') IS NULL
+             AND COALESCE(json_extract(metadata,'$.episode_id'),'') NOT IN (
+                 SELECT child_episode_id FROM auto_research_child_experiments)"""
+    )
+
+
 class ArtifactByteLimitError(ValueError):
     """The retained artifact versions cannot fit within their storage byte cap."""
 
