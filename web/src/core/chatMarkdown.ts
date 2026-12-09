@@ -8,6 +8,7 @@ import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent,
+  type ReactElement,
   type ReactNode,
 } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
@@ -19,6 +20,7 @@ import { segmentGlossaryText, type GlossaryIndex } from "../graph/glossary";
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock";
 import { artifactReferenceId, isReferenceHrefCandidate } from "./repositoryFileLinks";
 import type { GraphNode } from "./types";
+import { LINK_SCOPE_MEMORY, PARSED_ANSWER_MEMORY } from "./uiConstants";
 
 export { ANSWER_SYNTAX_PLUGINS } from "./markdownSyntax";
 
@@ -385,6 +387,98 @@ export function MarkdownAnswer({
   );
 }
 
+const fingerprintIds = new Map<string, number>();
+const linkScopeIds = new WeakMap<object, number>();
+let nextFingerprintId = 0;
+
+function fingerprintId(fingerprint: string): number {
+  const id = fingerprintIds.get(fingerprint) ?? nextFingerprintId++;
+  fingerprintIds.delete(fingerprint);
+  fingerprintIds.set(fingerprint, id);
+  for (const stale of fingerprintIds.keys()) {
+    if (fingerprintIds.size <= LINK_SCOPE_MEMORY) break;
+    fingerprintIds.delete(stale);
+  }
+  return id;
+}
+
+function nodeScope(linkedNodes: Readonly<Record<string, GraphNode>> | null): number {
+  if (!linkedNodes) return -1;
+  let id = linkScopeIds.get(linkedNodes);
+  if (id === undefined) {
+    id = fingerprintId(`nodes\n${Object.keys(linkedNodes).sort().join("\n")}`);
+    linkScopeIds.set(linkedNodes, id);
+  }
+  return id;
+}
+
+function glossaryScope(glossaryIndex: GlossaryIndex | undefined): number {
+  if (!glossaryIndex) return -1;
+  let id = linkScopeIds.get(glossaryIndex);
+  if (id === undefined) {
+    id = fingerprintId(
+      `glossary\n${[...glossaryIndex.entriesByInitial.values()]
+        .flat()
+        .map((entry) => `${entry.normalizedTerm}\t${entry.plainDefinition}`)
+        .join("\n")}`,
+    );
+    linkScopeIds.set(glossaryIndex, id);
+  }
+  return id;
+}
+
+const parsedBodies = new Map<string, ReactElement>();
+
+function parsedBodyKey(
+  text: string,
+  linkedNodes: Readonly<Record<string, GraphNode>> | null,
+  glossaryIndex: GlossaryIndex | undefined,
+): string {
+  return `${nodeScope(linkedNodes)}\0${glossaryScope(glossaryIndex)}\0${text}`;
+}
+
+function parsedBody(
+  text: string,
+  linkedNodes: Readonly<Record<string, GraphNode>> | null,
+  glossaryIndex: GlossaryIndex | undefined,
+): ReactElement {
+  const key = parsedBodyKey(text, linkedNodes, glossaryIndex);
+  let body = parsedBodies.get(key);
+  if (body) {
+    parsedBodies.delete(key);
+  } else {
+    body = ReactMarkdown({
+      children: text,
+      remarkPlugins: [
+        ...ANSWER_SYNTAX_PLUGINS,
+        nodeReferencePlugin(new Set(linkedNodes ? Object.keys(linkedNodes) : [])),
+        glossaryDefinitionPlugin(glossaryIndex),
+        emojiPlugin,
+      ],
+      rehypePlugins: [[rehypeKatex, KATEX_OPTIONS]],
+      components: MARKDOWN_COMPONENTS,
+      urlTransform: keepReferenceUrls,
+    });
+  }
+  parsedBodies.set(key, body);
+  for (const stale of parsedBodies.keys()) {
+    if (parsedBodies.size <= PARSED_ANSWER_MEMORY) break;
+    parsedBodies.delete(stale);
+  }
+  return body;
+}
+
+/** Whether `MarkdownAnswer` with these props draws a body parsed before, at no cost. */
+export function markdownAnswerParsed({
+  text,
+  nodes,
+  onOpenNode,
+  glossaryIndex,
+}: Pick<MarkdownAnswerProps, "text" | "nodes" | "onOpenNode" | "glossaryIndex">): boolean {
+  const linkedNodes = onOpenNode && nodes ? nodes : null;
+  return parsedBodies.has(parsedBodyKey(text, linkedNodes, glossaryIndex));
+}
+
 // Parsing is the costly part, and callers pass fresh callbacks on every render
 // (each keystroke in a composer). The parse depends only on these props; the
 // callbacks reach links and images through the context above.
@@ -397,16 +491,5 @@ const MarkdownBody = memo(function MarkdownBody({
   linkedNodes: Readonly<Record<string, GraphNode>> | null;
   glossaryIndex?: GlossaryIndex;
 }) {
-  return createElement(ReactMarkdown, {
-    children: text,
-    remarkPlugins: [
-      ...ANSWER_SYNTAX_PLUGINS,
-      nodeReferencePlugin(new Set(linkedNodes ? Object.keys(linkedNodes) : [])),
-      glossaryDefinitionPlugin(glossaryIndex),
-      emojiPlugin,
-    ],
-    rehypePlugins: [[rehypeKatex, KATEX_OPTIONS]],
-    components: MARKDOWN_COMPONENTS,
-    urlTransform: keepReferenceUrls,
-  });
+  return parsedBody(text, linkedNodes, glossaryIndex);
 });

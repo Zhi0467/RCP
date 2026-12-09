@@ -1752,3 +1752,49 @@ button.approval-head {
     transition: none;
   }
 }
+
+/* ---------- Unsaved report: warm until the member saves it to Artifacts ---------- */
+.report-unsaved,
+:root:is([data-theme="aqua"], [data-theme="snowbound"]) .approval-card.report-unsaved {
+  background: linear-gradient(
+    color-mix(in srgb, var(--amber-soft) 35%, var(--sheet)),
+    color-mix(in srgb, var(--amber-soft) 70%, var(--sheet))
+  );
+  border: 1px solid var(--amber);
+  border-radius: 12px;
+  box-shadow:
+    inset 4px 0 0 var(--amber),
+    0 6px 18px color-mix(in srgb, var(--amber) 14%, transparent);
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+.report-save-failure {
+  color: var(--red);
+  font-size: var(--type-sm);
+  margin: 0;
+}
+.agent-pane .artifact-report-card {
+  display: grid;
+  gap: 8px;
+  padding: 10px 10px 10px 14px;
+}
+.agent-pane .artifact-report-card > .artifact-entry,
+.agent-pane .artifact-report-card > .artifact-entry:hover,
+.agent-pane .artifact-report-card > .artifact-entry:focus-within {
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.agent-pane .artifact-report-card > .report-save {
+  width: 100%;
+}
+.run-artifacts li.report-unsaved {
+  align-items: center;
+  border-radius: 9px;
+  padding: 8px 10px 8px 14px;
+}
+.run-artifacts li.report-unsaved > .report-save {
+  margin-left: auto;
+}

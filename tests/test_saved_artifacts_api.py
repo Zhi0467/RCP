@@ -249,6 +249,7 @@ def _create_chat_report(
         created_at=store.now(),
     )
     store.finish_episode_report_ready(attempt.attempt_id, report)
+    store.keep_artifact(report.artifact_id)
     return task, report
 
 
@@ -269,6 +270,7 @@ def test_inventory_reopens_old_saved_output_and_archived_episode_report(manifest
         ),
     )
     assert report is not None
+    store.keep_artifact(report.artifact_id)
     old = (datetime.now(UTC) - timedelta(days=100)).isoformat()
     with store.connection() as connection:
         connection.execute(
@@ -359,13 +361,15 @@ def test_legacy_project_url_lists_saved_outputs_with_canonical_viewer_urls(manif
     project_id = app.state.default_project_id
     store = app.state.background_tasks.store
     create_saved_artifact(app, project_id)
-    create_terminal_auto_episode(
+    _, _, report = create_terminal_auto_episode(
         store,
         app.state.catalog.open(project_id).history,
         project_id,
         episode_id="aliased-report",
         report_html="<!doctype html><h1>Retained report</h1>",
     )
+    assert report is not None
+    store.keep_artifact(report.artifact_id)
     alias = "legacy-project-url"
     with store.connection() as connection:
         connection.execute(
@@ -443,8 +447,6 @@ def test_report_links_to_its_concluding_chat_on_exact_target(
     task, report = _create_chat_report(app, tmp_path, parent=parent, parent_root=parent_root)
     project_id = app.state.default_project_id
     store = app.state.background_tasks.store
-    if branch_owned:
-        store.keep_artifact(report.artifact_id)
     client = signed_in_client(app)
     with monkeypatch.context() as patch:
         patch.setattr(
@@ -601,7 +603,6 @@ def test_child_experiment_report_on_an_owned_fork_links_its_fork_chat(manifest, 
     task, report = _create_chat_report(
         app, tmp_path, parent=parent, parent_root=parent_root, target=fork
     )
-    store.keep_artifact(report.artifact_id)
     entries = signed_in_client(app).get(f"/api/projects/{project_id}/artifacts").json()
     entry = next(entry for entry in entries if entry["id"] == f"report:{report.report_id}")
     query = parse_qs(urlsplit(entry["source_chat_href"].removeprefix("#")).query)
@@ -656,6 +657,8 @@ def test_report_provenance_cannot_link_to_another_projects_chat(manifest, tmp_pa
         episode_id="foreign-origin",
         report_html="<!doctype html><h1>Retained report</h1>",
     )
+    assert report is not None
+    store.keep_artifact(report.artifact_id)
     with store.connection() as connection:
         connection.execute(
             "UPDATE episode_wrapups SET concluding_operation_id = ? WHERE episode_id = ?",
@@ -664,7 +667,6 @@ def test_report_provenance_cannot_link_to_another_projects_chat(manifest, tmp_pa
     entries = client.get(f"/api/projects/{first}/artifacts").json()
     assert len(entries) == 1
     assert entries[0]["source_chat_href"] is None
-    assert report is not None
     state = client.get(f"/api/projects/{first}/artifacts/{report.artifact_id}/state")
     assert state.json()["thread_href"] is None
     assert entries[0]["can_open"] is True
@@ -676,7 +678,7 @@ def test_report_without_a_subject_uses_a_plain_title_instead_of_its_episode_hash
     app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
     project_id = app.state.default_project_id
     store = app.state.background_tasks.store
-    episode, _, _ = create_terminal_auto_episode(
+    episode, _, report = create_terminal_auto_episode(
         store,
         app.state.catalog.open(project_id).history,
         project_id,
@@ -684,6 +686,8 @@ def test_report_without_a_subject_uses_a_plain_title_instead_of_its_episode_hash
         starting_instruction=None,
         report_html="<!doctype html><h1>Retained report</h1>",
     )
+    assert report is not None
+    store.keep_artifact(report.artifact_id)
     entry = signed_in_client(app).get(f"/api/projects/{project_id}/artifacts").json()[0]
     assert entry["name"] == "Report"
     assert entry["episode_mode"] == "auto_research"

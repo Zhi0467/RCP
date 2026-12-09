@@ -1255,6 +1255,7 @@ def test_a_deleted_episode_report_keeps_its_lineage_row(
         report_html="<h1>Report</h1>",
     )
     assert report is not None
+    store.keep_artifact(report.artifact_id)
     from rcp.api.history import _history_episode_decoration
 
     with store.connection() as connection:

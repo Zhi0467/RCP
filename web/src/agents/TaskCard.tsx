@@ -21,6 +21,7 @@ import { relativeTime } from "../projects/commentMentions";
 import { useResource } from "../core/useResource";
 import type { OverflowMenuItem } from "../ui/OverflowMenu";
 import { SmoothHeight } from "../ui/SmoothHeight";
+import { SaveReportButton, unsavedReport, useEpisodeReport } from "../artifacts/UnsavedReport";
 import { ApprovalCardShell } from "./ApprovalCard";
 import { approvalCardTitle, planCardTitle } from "./agentThreadModel";
 import { EpisodePlanCard, HandoffText, PlanNodeChip } from "./EpisodePlanCard";
@@ -50,6 +51,7 @@ function useRunControls(run: DockEpisode | null, onChanged: () => void | Promise
   };
   const report = episode?.presentation.actions.find((action) => action.kind === "open_report");
   const reportEpisodeId = report?.report_episode_id;
+  const reportEntry = useEpisodeReport(episode?.project_id ?? null, reportEpisodeId ?? null);
   const controls: ComponentProps<typeof EpisodeControls> = {
     presentation: episode?.presentation ?? null,
     episode,
@@ -71,9 +73,18 @@ function useRunControls(run: DockEpisode | null, onChanged: () => void | Promise
     },
     onError: setError,
   };
+  const unsaved = reportEntry.entry && unsavedReport(reportEntry.entry) ? reportEntry.entry : null;
   return {
     controls,
     error,
+    saveReport:
+      episode && unsaved ? (
+        <SaveReportButton
+          projectId={episode.project_id}
+          artifactId={unsaved.artifact_id}
+          onSaved={reportEntry.saved}
+        />
+      ) : null,
     archive:
       episode && (episode.archived || episode.presentation.needs_you)
         ? () => {
@@ -197,6 +208,7 @@ function StartedTaskCard({
             Open report
           </button>
         )}
+        {menu.saveReport}
         {run && !episode?.ended_at && (
           <a className="button secondary" href={run.link}>
             Open agent
@@ -213,7 +225,7 @@ function StartedTaskCard({
     <ApprovalCardShell
       icon={cardIcon(card, run)}
       title={card ? approvalCardTitle(card) : (run?.title ?? "")}
-      className={`plan task${handoffShown ? " open" : ""}`}
+      className={`plan task${handoffShown ? " open" : ""}${menu.saveReport ? " report-unsaved" : ""}`}
       cardId={question?.question_id ?? episode?.episode_id}
       state={view.state}
       needsYou={view.phase === "needs_you"}

@@ -279,6 +279,8 @@ export function useAgentWindowScroll(
     // position wins over a follow decided before they moved.
     if (readerMoved(chatScrollObservation(element, lastScrollTopRef.current)))
       shouldStickToBottomRef.current = false;
+    if (element.scrollTop !== lastScrollTopRef.current)
+      readingAnchorRef.current = readingAnchor(element);
     const anchor = readingAnchorRef.current;
     if (shouldStickToBottomRef.current) {
       element.scrollTop = element.scrollHeight;
@@ -293,7 +295,8 @@ export function useAgentWindowScroll(
         observed(element);
       }
     }
-    readingAnchorRef.current = readingAnchor(element);
+    if (shouldStickToBottomRef.current || !anchor?.element.isConnected)
+      readingAnchorRef.current = readingAnchor(element);
     lastScrollHeightRef.current = element.scrollHeight;
     rememberChatScroll(lastChatIdRef.current, element);
     settle();

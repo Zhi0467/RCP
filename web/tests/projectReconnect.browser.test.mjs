@@ -1821,7 +1821,20 @@ const sampleEntryFrames = (page) =>
 
 for (const viewport of [undefined, { width: 390, height: 844 }]) {
   test(`a project tab returns to its agent chat at once at the same line${viewport ? " at 390px" : ""}`, async (t) => {
-    const lines = Array.from({ length: 60 }, (_, index) => transcriptMessage(`Line ${index}`));
+    const lines = Array.from({ length: 60 }, (_, index) => [
+      { ...transcriptMessage(`Question ${index}`), role: "user", operation_id: `turn-${index}` },
+      {
+        ...transcriptMessage(
+          [
+            `Line ${index}`,
+            "| seed | loss |\n|---|---|\n| 1 | 0.1 |\n| 2 | 0.2 |",
+            `\`\`\`py\n${"train(seed)\n".repeat(8)}\`\`\``,
+            "1. A step that wraps over more than one line of the transcript column\n".repeat(6),
+          ].join("\n\n"),
+        ),
+        operation_id: `turn-${index}`,
+      },
+    ]).flat();
     const { page, errors, state } = await openedShell(t, {
       viewport,
       chats: [{ ...chat, message_count: lines.length }],
@@ -1830,11 +1843,20 @@ for (const viewport of [undefined, { width: 390, height: 844 }]) {
     await page.evaluate(() => (location.hash = "#/projects/demo?view=chats&chat=held-chat"));
     await page.getByText("Line 59", { exact: true }).waitFor();
     const transcript = page.locator(".agent-chat-view-lines");
-    const scrolledTo = await transcript.evaluate((root) => {
+    const reading = () =>
+      transcript.evaluate((root) => {
+        const edge = root.getBoundingClientRect().top;
+        const line = [...root.querySelectorAll("[data-line-id]")].find(
+          (candidate) => candidate.getBoundingClientRect().bottom > edge,
+        );
+        return [line.dataset.lineId, Math.round(line.getBoundingClientRect().top - edge)];
+      });
+    await transcript.evaluate((root) => {
       root.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
       root.scrollTop = Math.floor((root.scrollHeight - root.clientHeight) / 2);
-      return root.scrollTop;
     });
+    await page.waitForTimeout(1500);
+    const scrolledTo = await reading();
     await page.evaluate(() => (location.hash = "#/projects/second"));
     await transcript.waitFor({ state: "detached" });
     await page.locator('.project-panel[aria-busy="false"]').waitFor();
@@ -1854,13 +1876,18 @@ for (const viewport of [undefined, { width: 390, height: 844 }]) {
     await page.locator(".project-dock-select").filter({ hasText: "(demo)" }).click();
     await page.evaluate(() => new Promise(requestAnimationFrame));
     assert.equal(await page.getByText("Line 30", { exact: true }).count(), 1);
-    assert.equal(await transcript.evaluate((root) => root.scrollTop), scrolledTo);
+    const returned = await reading();
+    assert.equal(returned[0], scrolledTo[0]);
+    assert.ok(Math.abs(returned[1] - scrolledTo[1]) <= 1);
     state.watermarkGate.resolve();
     state.watermarkGate = null;
     payload.resolve();
     state.payloadGates.clear();
     await page.getByText("Line 60", { exact: true }).waitFor({ state: "attached" });
-    assert.equal(await transcript.evaluate((root) => root.scrollTop), scrolledTo);
+    await page.waitForTimeout(1500);
+    const settled = await reading();
+    assert.equal(settled[0], returned[0]);
+    assert.ok(Math.abs(settled[1] - returned[1]) <= 1);
     assert.deepEqual(await page.evaluate(() => window.__returnFrames), []);
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),

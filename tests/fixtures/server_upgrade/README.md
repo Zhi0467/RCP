@@ -307,3 +307,8 @@ watcher files gain per-agent names (migration 108). Exact source
 asking turn as sender (migration 109). Exact source
 `b6de8864afb1e0394b2ebdab2b2b42f8160c9368` upgrades a copy of
 `pre-branch-cards-v59-efda2b5` through the existing fixture builder.
+
+`pre-saved-reports-v61-97d61b8` freezes migration 109 before episode reports that
+ended outside an Auto-research chain are marked saved (migration 110). Exact source
+`97d61b8d92ff47ff825682c1bbc09bda62193364` upgrades a copy of
+`pre-parent-mail-senders-v60-b6de886` through the existing fixture builder.

@@ -687,6 +687,12 @@ Reports have no mutation, watcher, command, or approval channel. They cannot dec
 verdicts. Generation failure is visible and nonblocking. The viewer shows the
 current version and Download without repository copies.
 
+Every report waits for the member's Save to Artifacts and never expires. Until
+then its chat card, its agent pane row, and its Runs entry turn warm and carry the
+Save button; saving clears the warmth everywhere.
+**Why:** the member decides which reports earn a place in Artifacts, and the
+warmth shows which ones still wait for that choice.
+
 ### Report reader
 
 Any HTML report is a long-form article, whoever writes it. The official
@@ -710,9 +716,11 @@ display time keeps the agent's bytes as evidence and updates older reports.
 
 ## Artifacts panel
 
-Artifacts inventories kept outputs and undeleted reports across all history,
-including archives, listing a chain's report once. Temporary outputs remain in chats until kept. Auto-research
-child Experiment reports also need Keep. Chain reports summarize them. Revisits
+Artifacts inventories kept outputs across all history, including archives,
+listing a chain's report once. A turn's outputs and every episode report stay in
+their chat until the member saves them. An upgrade marked reports that had ended
+outside an Auto-research chain as saved, since they were listed before this rule.
+Chain reports summarize child reports. Revisits
 paint the cache first. Rows group by branch, with the branch having the newest
 output first. Device folds are shared with From RCP. Archived branches sit in a
 closed Archived fold. A single branch omits its header but retains row tags.

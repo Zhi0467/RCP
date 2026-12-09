@@ -45,3 +45,18 @@ test("desktop stored files with no producing task expose a native download butto
     else globalThis.window = previous;
   }
 });
+
+test("an unsaved report offers Save only where its run list can reread", () => {
+  const report = { ...artifact, supplier: "episode_ending", view: "html", can_keep: true };
+  const withReload = (entry) =>
+    renderToStaticMarkup(
+      React.createElement(RunArtifacts, {
+        projectId: "project",
+        artifacts: [entry],
+        reload: () => undefined,
+      }),
+    );
+  assert.match(withReload(report), /class="report-unsaved"[\s\S]*Save to Artifacts/);
+  assert.doesNotMatch(withReload({ ...report, can_keep: false }), /report-unsaved|Save to/);
+  assert.doesNotMatch(render(report), /report-unsaved|Save to/);
+});

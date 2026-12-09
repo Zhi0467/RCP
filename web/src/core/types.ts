@@ -2506,6 +2506,8 @@ export interface ArtifactViewerState {
 export interface RunArtifactEntry {
   /** Whether this member may delete it now; a hold or a live edit refuses. */
   can_delete?: boolean;
+  /** Not yet saved to Artifacts: a turn's file or a report waiting for Save. */
+  can_keep?: boolean;
   artifact_id: string;
   name: string;
   /** The saved file name with its extension. */

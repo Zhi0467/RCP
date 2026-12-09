@@ -2431,7 +2431,8 @@ artifacts have no viewer URL. Download and retention information are independent
 `GET /api/projects/{project_id}/episodes/{episode_id}/artifacts` returns
 `RunArtifactEntry[]` for the episode, including its Auto-research workers and
 child Experiment episodes. It includes unexpired or kept artifacts and undeleted
-reports, with the queried episode's report first, then creation order. Worker and
+reports, with the queried episode's report first, then creation order. An entry's
+`can_keep` marks output not yet saved to Artifacts. Worker and
 orchestrator labels follow the [canonical agent-name rule](conversations-episodes-and-watchers.md#agent-names).
 Missing worker names use the instruction heading, or Worker. Both routes enforce project
 membership, and the inventory rejects an episode from another project.

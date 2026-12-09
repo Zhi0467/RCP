@@ -2169,7 +2169,7 @@ export function AgentChatView({
           onOpened={() => {
             if (!paneLayout.beside) setPaneOpen(false);
           }}
-          onDeleted={refreshChatArtifacts}
+          onArtifactsChanged={refreshChatArtifacts}
         />
       )}
       {watcherRows.length > 0 && watchersOpen && (

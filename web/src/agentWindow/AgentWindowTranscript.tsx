@@ -52,7 +52,7 @@ import {
   CHAT_USER_MESSAGE_COLLAPSE_THRESHOLD,
   THREAD_TIME_GAP_MINUTES,
 } from "../core/uiConstants";
-import { MarkdownAnswer } from "../core/chatMarkdown";
+import { MarkdownAnswer, markdownAnswerParsed } from "../core/chatMarkdown";
 import { LimitTaskRow } from "../agents/LimitTaskRow";
 import { BrowserTurnNotice } from "../core/BrowserControls";
 import {
@@ -825,7 +825,7 @@ function AnswerMarkdown({
   eager,
   ...answer
 }: ComponentProps<typeof MarkdownAnswer> & { eager: boolean }) {
-  const [parsed, setParsed] = useState(eager);
+  const [parsed, setParsed] = useState(() => eager || markdownAnswerParsed(answer));
   const placeholder = useRef<HTMLParagraphElement>(null);
   const shown = parsed || eager;
   useEffect(() => {

@@ -323,7 +323,8 @@ def test_run_artifacts_includes_workers_child_experiments_and_retained_reports(v
         child_report.artifact_id,
         kept.artifact_id,
     ]
-    assert not _state(client, report)["can_keep"]
+    assert _state(client, report)["can_keep"]
+    assert entries[0]["can_keep"] and not entries[-1]["can_keep"]
     assert _state(client, child_artifact)["can_keep"]
     assert _state(client, child_report)["can_keep"]
 
@@ -332,6 +333,12 @@ def test_run_artifacts_includes_workers_child_experiments_and_retained_reports(v
             e["artifact_id"] for e in client.get(f"/api/projects/{project_id}/artifacts").json()
         }
 
+    assert report.artifact_id not in saved()
+    assert child_report.artifact_id not in saved()
+    from rcp.storage.artifacts import migrate_saved_episode_reports
+
+    with store.connection() as connection:
+        migrate_saved_episode_reports(connection)
     assert report.artifact_id in saved()
     assert child_report.artifact_id not in saved()
     kept_url = f"/api/projects/{project_id}/artifacts/{child_report.artifact_id}/keep"

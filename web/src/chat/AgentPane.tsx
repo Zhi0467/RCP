@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type DragEvent,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -25,6 +26,7 @@ import {
 } from "../artifacts/artifactViewerModel";
 import { ArtifactDownload, storedArtifactSave } from "../artifacts/ArtifactDownload";
 import { DeleteArtifactButton } from "../artifacts/DeleteArtifactButton";
+import { SaveReportButton, unsavedReport } from "../artifacts/UnsavedReport";
 import { CopyReferenceButton } from "../core/CopyReferenceButton";
 import { setReferenceDrag } from "../core/projectReferences";
 import type { GraphTargetRef, RunArtifactEntry } from "../core/types";
@@ -135,7 +137,7 @@ export function AgentPane({
   top,
   renderTask,
   onOpened,
-  onDeleted,
+  onArtifactsChanged,
 }: {
   title: string;
   endpoints: AgentWindowEndpoints;
@@ -145,7 +147,7 @@ export function AgentPane({
   /** Draws one compact task card for a section's run or parked plan. */
   renderTask: (section: PaneSection, index: number) => ReactNode;
   onOpened: () => void;
-  onDeleted: () => void;
+  onArtifactsChanged: () => void;
 }) {
   const artifacts = content.artifacts;
   const projectId = endpoints.projectId;
@@ -180,19 +182,9 @@ export function AgentPane({
           {artifacts.map((artifact) => {
             const downloadOnly = artifactDownloadOnly(artifact.view, projectId !== null);
             const kind = artifact.supplier === "episode_ending" ? "Report" : artifact.view;
-            return (
-              <li
-                key={artifact.artifact_id}
-                className="artifact-entry"
-                draggable={projectId !== null}
-                onDragStart={(event) => {
-                  if (projectId)
-                    setReferenceDrag(event.dataTransfer, projectId, graphTarget, {
-                      kind: "artifact",
-                      artifact_id: artifact.artifact_id,
-                    });
-                }}
-              >
+            const unsaved = projectId !== null && unsavedReport(artifact);
+            const row = (
+              <>
                 <span className="chat-artifact-icon">
                   <TypeIcon mediaType={artifact.media_type} />
                 </span>
@@ -245,7 +237,7 @@ export function AgentPane({
                     label={`Delete ${artifact.name}`}
                     className="icon-button artifact-entry-action"
                     iconSize={15}
-                    onDeleted={onDeleted}
+                    onDeleted={onArtifactsChanged}
                   />
                 )}
                 {!downloadOnly && (
@@ -256,6 +248,34 @@ export function AgentPane({
                     onClick={() => open(artifact)}
                   />
                 )}
+              </>
+            );
+            const drag = {
+              draggable: projectId !== null,
+              onDragStart: (event: DragEvent<HTMLLIElement>) => {
+                if (projectId)
+                  setReferenceDrag(event.dataTransfer, projectId, graphTarget, {
+                    kind: "artifact",
+                    artifact_id: artifact.artifact_id,
+                  });
+              },
+            };
+            return unsaved && projectId !== null ? (
+              <li
+                key={artifact.artifact_id}
+                className="report-unsaved artifact-report-card"
+                {...drag}
+              >
+                <div className="artifact-entry">{row}</div>
+                <SaveReportButton
+                  projectId={projectId}
+                  artifactId={artifact.artifact_id}
+                  onSaved={onArtifactsChanged}
+                />
+              </li>
+            ) : (
+              <li key={artifact.artifact_id} className="artifact-entry" {...drag}>
+                {row}
               </li>
             );
           })}
