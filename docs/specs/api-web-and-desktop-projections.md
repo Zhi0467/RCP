@@ -1734,8 +1734,8 @@ counts. A compaction also leaves a divider with its before and
 after tokens in the turn where it happened. A runtime that reports no context
 shows no ring.
 
-The backend keeps each provider sign-in's latest usage-limit reading in memory,
-keyed by machine, provider, and login, so after a restart none shows until the next reading. A rate-limit event during a turn writes it. A turn that ends without one runs the
+The backend stores each provider sign-in's latest usage-limit reading, keyed by
+machine, provider, and login, so it survives a restart. A rate-limit event during a turn writes it. A turn that ends without one runs the
 provider's limit probe, so every provider with a probe shows the same rows; a
 failed probe only logs a warning. An Antigravity sign-in verification also writes
 it, because its request is the usage probe. The provider profile normalizes its snapshot

@@ -80,3 +80,17 @@ test("the limits section has one row per window with its bar, percent and reset"
   );
   assert.equal(unknownReset.match(/<dd/g).length, 2);
 });
+
+test("a reset on another day names that day, even within 24 hours", async () => {
+  const { formatLimitReset } = await server.ssrLoadModule("/src/chat/agentStatusModel.ts");
+  const now = new Date(2026, 11, 8, 20, 30).getTime();
+  const tomorrow = new Date(2026, 11, 9, 19, 0);
+  const later = new Date(2026, 11, 8, 23, 0);
+  const weekday = tomorrow.toLocaleDateString([], { weekday: "short" });
+  assert.ok(formatLimitReset(tomorrow.toISOString(), now).startsWith(weekday));
+  assert.ok(!formatLimitReset(later.toISOString(), now).includes(weekday));
+  assert.notEqual(
+    formatLimitReset(new Date(2026, 11, 15, 19, 0).toISOString(), now),
+    formatLimitReset(new Date(2026, 11, 8, 19, 0).toISOString(), now),
+  );
+});

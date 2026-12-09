@@ -95,6 +95,7 @@ TRANSFER_GLOBAL_TABLES = frozenset(
         "provider_login_states",
         "provider_login_assignments",
         "provider_login_settings",
+        "provider_limit_readings",
         "provider_readiness_snapshots",
         "provider_session_sweeps",
         "provider_session_sweep_state",

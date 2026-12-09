@@ -231,6 +231,8 @@ export function compactionAnchors(
 
 /** A window this far used turns the context chip amber. */
 export const NEAR_LIMIT = 0.9;
+/** Within this many days a reset names its weekday; later ones name the date. */
+const LIMIT_RESET_WEEKDAY_DAYS = 6;
 
 /** The most-used window past NEAR_LIMIT, or null. */
 export function nearLimitWindow(view: AgentStatusView): ProviderLimitWindow | null {
@@ -244,9 +246,11 @@ export function nearLimitWindow(view: AgentStatusView): ProviderLimitWindow | nu
 /** "2:10 PM" within a day, else the weekday. */
 export function formatLimitReset(resetsAt: string, now = Date.now()): string {
   const at = new Date(resetsAt);
-  return at.getTime() - now < 24 * 60 * 60 * 1000
-    ? at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
-    : at.toLocaleDateString([], { weekday: "short" });
+  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (at.toDateString() === new Date(now).toDateString()) return time;
+  if (at.getTime() - now < LIMIT_RESET_WEEKDAY_DAYS * 24 * 60 * 60 * 1000)
+    return `${at.toLocaleDateString([], { weekday: "short" })} ${time}`;
+  return at.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
 export function limitTitle(window: ProviderLimitWindow, now = Date.now()): string {

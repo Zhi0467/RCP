@@ -1236,6 +1236,7 @@ NOT_LIFECYCLE: dict[str, str] = {
     "paper_versions": "named version manifests",
     "project_aliases": "identity alias map",
     "project_groups": "group identity rows",
+    "provider_limit_readings": "latest usage-limit reading per sign-in",
     "provider_login_settings": "per-member preference",
     "provider_readiness_snapshots": "probe result cache",
     "provider_skill_inventories": "skill listing cache; status is the last refresh outcome",
