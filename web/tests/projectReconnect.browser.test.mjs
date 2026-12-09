@@ -104,6 +104,7 @@ async function openDemoProject(t, initialFreshness, options = {}) {
     transcripts: options.transcripts ?? {},
     artifacts: [],
     ownThreads: options.ownThreads ?? [],
+    threadTasks: options.threadTasks ?? {},
   };
   const project = (id = "demo", target = mainTarget) => ({
     id,
@@ -304,6 +305,8 @@ async function openDemoProject(t, initialFreshness, options = {}) {
         json: { detail: "Task list unavailable" },
       });
     } else if (path.endsWith("/tasks")) json = state.tasks;
+    else if (/^\/api\/agent-threads\/[^/]+\/tasks\/[^/]+$/.test(path))
+      json = state.threadTasks[path.split("/").at(-1)] ?? null;
     else if (/\/tasks\/[^/]+$/.test(path) && route.request().method() === "GET")
       json = state.tasks.find((task) => task.operation_id === path.split("/").at(-1)) ?? null;
     else if (/^\/api\/agent-threads\/[^/]+\/turns$/.test(path)) {
@@ -1858,7 +1861,7 @@ for (const viewport of [undefined, { width: 390, height: 844 }]) {
     await page.waitForTimeout(1500);
     const scrolledTo = await reading();
     await page.evaluate(() => (location.hash = "#/projects/second"));
-    await transcript.waitFor({ state: "detached" });
+    await transcript.waitFor({ state: "hidden" });
     await page.locator('.project-panel[aria-busy="false"]').waitFor();
     state.watermarkGate = Promise.withResolvers();
     const payload = Promise.withResolvers();
@@ -1942,7 +1945,7 @@ test("returning Agents shows the retained transcript at once and replaces it wit
   await page.evaluate(() => (location.hash = "#/projects/demo?view=chats&chat=held-chat"));
   await page.getByText("Retained transcript", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Overview", exact: true }).click();
-  await page.locator(".agent-chat-view-lines").waitFor({ state: "detached" });
+  await page.locator(".agent-chat-view-lines").waitFor({ state: "hidden" });
   await page.locator('.project-panel[aria-busy="false"]').waitFor();
   const gate = Promise.withResolvers();
   state.watermarkGate = gate;
@@ -2552,7 +2555,7 @@ async function activateDockTab(page, id) {
 
 test("a project tab returns at once to its thread with the list and pane as left", async (t) => {
   const { page, errors } = await openedShell(t, ownThreadsOptions());
-  const list = page.locator("#conversation-list-panel");
+  const list = page.getByRole("complementary", { name: "Project conversations" });
   await page.evaluate(() => (location.hash = "#/projects/demo?view=chats&chat=demo-branch"));
   await paneButton(page).waitFor();
   await page.getByRole("button", { name: "Expand conversation list" }).first().click();
@@ -2574,6 +2577,182 @@ test("a project tab returns at once to its thread with the list and pane as left
   assert.equal(await paneButton(page).getAttribute("aria-expanded"), "true");
   assert.equal(await list.isVisible(), true);
   assert.equal(await page.evaluate(() => window.__panelLoading), false);
+  assert.deepEqual(
+    errors.filter((message) => !message.includes("Failed to load resource")),
+    [],
+  );
+});
+
+const stepEvent = (operationId, second, phase) => ({
+  event_id: second,
+  operation_id: operationId,
+  created_at: new Date(Date.UTC(2026, 9, 10, 12, 0, second)).toISOString(),
+  level: "info",
+  message: "make check",
+  event_kind: "command",
+  command_id: "check",
+  command_phase: phase,
+});
+
+async function openKeptThread(t, viewport) {
+  const lines = Array.from({ length: 30 }, (_, index) => [
+    message(`q${index}`, "user", `Question ${index}`, `turn-${index}`),
+    message(
+      `a${index}`,
+      "assistant",
+      [
+        `Line ${index}`,
+        "1. A step that wraps over more than one line of the column\n".repeat(6),
+      ].join("\n\n"),
+      `turn-${index}`,
+    ),
+  ]).flat();
+  const opened = await openedShell(t, {
+    viewport,
+    ...ownThreadsOptions(),
+    transcripts: { "demo-own": lines },
+    threadTasks: {
+      "turn-29": settled("turn-29", [
+        stepEvent("turn-29", 0, "start"),
+        stepEvent("turn-29", 3, "exit"),
+      ]),
+    },
+  });
+  await opened.page.evaluate(() => (location.hash = "#/projects/demo?view=chats&chat=demo-own"));
+  await opened.page.getByText("Line 29", { exact: true }).waitFor();
+  return opened;
+}
+
+const shownTranscript = (page) => page.locator(".agent-chat-view-lines:visible");
+
+const topReadingLine = (page) =>
+  shownTranscript(page).evaluate((root) => {
+    const edge = root.getBoundingClientRect().top;
+    const line = [...root.querySelectorAll("[data-line-id]")].find(
+      (candidate) => candidate.getBoundingClientRect().bottom > edge,
+    );
+    return [line.dataset.lineId, Math.round(line.getBoundingClientRect().top - edge)];
+  });
+
+const transcriptReads = (state) =>
+  state.requests.filter((path) => path.startsWith("/api/agent-threads/demo-own/")).length;
+
+for (const viewport of [undefined, { width: 390, height: 844 }]) {
+  test(`a project tab return shows the Agents view it left, unchanged${viewport ? " at 390px" : ""}`, async (t) => {
+    const { page, errors, state } = await openKeptThread(t, viewport);
+    const steps = page.locator(".chat-progress").last();
+    await steps.locator("summary").click();
+    assert.equal(await steps.evaluate((details) => details.open), true);
+    if (!viewport) {
+      await page.getByRole("button", { name: "Expand conversation list" }).first().click();
+      await page.getByRole("searchbox", { name: "Search agents" }).fill("Moss");
+    }
+    await shownTranscript(page).evaluate((root) => {
+      root.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+      root.scrollTop = Math.floor((root.scrollHeight - root.clientHeight) / 2);
+      window.__keptTranscript = root;
+    });
+    await page.waitForTimeout(1000);
+    const left = await topReadingLine(page);
+    await page.evaluate(() => (location.hash = "#/projects/second"));
+    await page.getByText("Project for human (second)").first().waitFor();
+    await page.locator('.project-panel[aria-busy="false"]').waitFor();
+    assert.equal(await page.evaluate(() => window.__keptTranscript.isConnected), true);
+    assert.equal(await shownTranscript(page).count(), 0);
+    const readsBefore = transcriptReads(state);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.waitForTimeout(1000);
+    assert.equal(transcriptReads(state), readsBefore);
+    await page.evaluate(() => {
+      window.__returnFrames = [];
+      window.__leftPanel = document.querySelector(".project-panel");
+      new MutationObserver(() => {
+        if (document.querySelector(".project-panel .project-view-loading"))
+          window.__returnFrames.push("loading");
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    if (viewport) await page.locator(".phone-bar-name").click();
+    await page.locator(".project-dock-select").filter({ hasText: "(demo)" }).click();
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    assert.equal(
+      await shownTranscript(page).evaluate((root) => root === window.__keptTranscript),
+      true,
+    );
+    assert.equal(
+      await page.evaluate(() => document.querySelector(".project-panel") === window.__leftPanel),
+      true,
+    );
+    const returned = await topReadingLine(page);
+    assert.equal(returned[0], left[0]);
+    assert.ok(Math.abs(returned[1] - left[1]) <= 1);
+    assert.equal(await steps.evaluate((details) => details.open), true);
+    if (!viewport)
+      assert.equal(
+        await page.getByRole("searchbox", { name: "Search agents" }).inputValue(),
+        "Moss",
+      );
+    assert.deepEqual(await page.evaluate(() => window.__returnFrames), []);
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      true,
+    );
+    assert.deepEqual(
+      errors.filter((message) => !message.includes("Failed to load resource")),
+      [],
+    );
+  });
+}
+
+const keptViewCount = (page) =>
+  page.evaluate(() => document.querySelectorAll(".kept-agent-views > *").length);
+
+async function openAgentsOf(page, id) {
+  await page.evaluate((next) => (location.hash = `#/projects/${next}?view=chats`), id);
+  await page.getByText(`Project for human (${id})`).first().waitFor();
+  await page.locator(".agents-board-view:visible, .chats-workspace:visible").waitFor();
+  await page.evaluate(
+    (next) =>
+      ((window.__keptViews ??= {})[next] = document.querySelector(
+        ".kept-agent-views > :not([style*='display: none'])",
+      )),
+    id,
+  );
+}
+
+test("a fifth project's Agents view drops the least recently shown one", async (t) => {
+  const { page, errors } = await openedShell(t);
+  for (const id of ["demo", "second", "third", "fourth"]) await openAgentsOf(page, id);
+  await openAgentsOf(page, "demo");
+  assert.equal(await keptViewCount(page), 4);
+  await openAgentsOf(page, "fifth");
+  assert.equal(await keptViewCount(page), 4);
+  const kept = await page.evaluate(() =>
+    Object.fromEntries(
+      Object.entries(window.__keptViews).map(([id, view]) => [id, view.isConnected]),
+    ),
+  );
+  assert.deepEqual(kept, { demo: true, second: false, third: true, fourth: true, fifth: true });
+  assert.deepEqual(
+    errors.filter((message) => !message.includes("Failed to load resource")),
+    [],
+  );
+});
+
+test("a hidden Agents view cannot change the shown project", async (t) => {
+  const { page, errors } = await openedShell(t, { chats: [chat] });
+  await openAgentsOf(page, "demo");
+  await page.getByRole("button", { name: "Open Loaded conversation" }).waitFor();
+  await openAgentsOf(page, "second");
+  const shown = await page.evaluate(() => location.hash);
+  await page.evaluate(() =>
+    window.__keptViews.demo.querySelector('[aria-label="Open Loaded conversation"]').click(),
+  );
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  assert.equal(await page.evaluate(() => location.hash), shown);
+  assert.equal(
+    await page.evaluate(() => window.__keptViews.second.matches(":not([style*='display: none'])")),
+    true,
+  );
   assert.deepEqual(
     errors.filter((message) => !message.includes("Failed to load resource")),
     [],

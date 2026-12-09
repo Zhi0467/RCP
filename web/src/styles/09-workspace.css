@@ -153,7 +153,9 @@
     overflow: visible;
   }
   /* Chats keep the screen-height shell, so the composer stays at the bottom. */
-  .app-shell:has(> .project-panel > .chats-workspace) {
+  .app-shell:has(
+    > .project-panel > .kept-agent-views > .chats-workspace:not([style*="display: none"])
+  ) {
     height: 100dvh;
     min-height: 0;
     overflow: hidden;
@@ -860,6 +862,9 @@
 }
 .project-panel.paper {
   overflow: hidden;
+}
+.kept-agent-views {
+  display: contents;
 }
 .artifacts-shell {
   display: flex;
