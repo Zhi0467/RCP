@@ -183,6 +183,11 @@ export class ResourceStore {
   private readonly listeners = new Set<() => void>();
   private readonly presentations = new Map<string, PresentationEntry>();
   private readonly retainedPresentations = new Map<string, string>();
+  /** The last admitted frame of each ended presentation under a retained entry. */
+  private readonly heldPresentations = new Map<
+    string,
+    { activationKey: string; tabKey: string; ids: readonly string[]; view: ResourcePresentation }
+  >();
   private presentationSerial = 0;
   private observationSerial = 0;
   private activeProject: string | null = null;
@@ -297,8 +302,12 @@ export class ResourceStore {
     this.finishRefreshes(state, Infinity, new Error("Resource released"));
     this.released.delete(id);
     this.released.add(id);
+    const held = new Set([...this.heldPresentations.values()].flatMap((entry) => entry.ids));
+    const limit =
+      RESOURCE_RELEASED_CACHE_LIMIT + [...this.released].filter((key) => held.has(key)).length;
     for (const oldest of this.released) {
-      if (this.released.size <= RESOURCE_RELEASED_CACHE_LIMIT) break;
+      if (this.released.size <= limit) break;
+      if (held.has(oldest)) continue;
       const evicted = this.states.get(oldest);
       if (evicted) this.forget(oldest, evicted);
       else this.released.delete(oldest);
@@ -342,7 +351,7 @@ export class ResourceStore {
 
   /** Every resource of a project the member can no longer read. */
   dropProject(project: string): void {
-    this.retainedPresentations.delete(project);
+    this.releasePresentation(project);
     let removed = false;
     for (const [id, state] of this.states) {
       if (state.profile.key.project !== project) continue;
@@ -362,6 +371,7 @@ export class ResourceStore {
     this.released.clear();
     this.presentations.clear();
     this.retainedPresentations.clear();
+    this.heldPresentations.clear();
     this.epoch = null;
     this.notify();
   }
@@ -416,6 +426,7 @@ export class ResourceStore {
     showCached = false,
   ): PresentationTicket {
     const ticket = { owner, serial: ++this.presentationSerial };
+    this.heldPresentations.delete(owner);
     this.presentations.set(owner, {
       ticket,
       activationKey,
@@ -440,36 +451,66 @@ export class ResourceStore {
   }
 
   /**
-   * The entry a project tab showed when the member left it. Returning to it
-   * shows its retained values at once while the usual reads revalidate them.
+   * The entry `holder` (a project tab left by the member, or a kept view) shows
+   * on return. Returning to it shows its retained values at once while the
+   * usual reads revalidate them. Each holder retains one entry.
    */
-  retainPresentation(project: string, activationKey: string): void {
-    this.retainedPresentations.set(project, activationKey);
+  retainPresentation(holder: string, activationKey: string): void {
+    this.retainedPresentations.set(holder, activationKey);
+  }
+
+  /** Ends `holder`'s retained entry, e.g. when a kept view is dropped. */
+  releasePresentation(holder: string): void {
+    if (!this.retainedPresentations.delete(holder)) return;
+    for (const [owner, held] of this.heldPresentations)
+      if (!this.retained(held.tabKey)) this.heldPresentations.delete(owner);
   }
 
   /** Showing any other entry of the project ends its retained one. */
   showPresentation(project: string, activationKey: string): void {
     if (this.retainedPresentations.get(project) !== activationKey)
-      this.retainedPresentations.delete(project);
+      this.releasePresentation(project);
+  }
+
+  private retained(tabKey: string): boolean {
+    return [...this.retainedPresentations.values()].includes(tabKey);
   }
 
   private retainedEntry(entry: PresentationEntry, states: (ResourceState | undefined)[]): boolean {
     return (
-      [...this.retainedPresentations.values()].includes(entry.tabKey) &&
+      this.retained(entry.tabKey) &&
       states.every((state) => state?.hasValue && state.valueEpoch === this.epoch)
     );
   }
 
+  /**
+   * A retained entry's admitted frame outlives its presentation, so a hidden
+   * view that renders again keeps what it showed until it is shown and admitted.
+   */
   endPresentation(ticket: PresentationTicket): void {
-    if (this.presentations.get(ticket.owner)?.ticket !== ticket) return;
+    const entry = this.presentations.get(ticket.owner);
+    if (entry?.ticket !== ticket) return;
     this.presentations.delete(ticket.owner);
+    if (entry.admitted && entry.view && this.retained(entry.tabKey))
+      this.heldPresentations.set(ticket.owner, {
+        activationKey: entry.activationKey,
+        tabKey: entry.tabKey,
+        ids: entry.ids,
+        view: entry.view,
+      });
     this.notify();
   }
 
   /** A render for a new entry cannot see a previous entry's retained frame. */
   presentationView(owner: string, activationKey: string): ResourcePresentation {
     const entry = this.presentations.get(owner);
-    if (!entry || entry.activationKey !== activationKey) return EMPTY_PRESENTATION;
+    if (!entry) {
+      const held = this.heldPresentations.get(owner);
+      return held?.activationKey === activationKey && this.retained(held.tabKey)
+        ? held.view
+        : EMPTY_PRESENTATION;
+    }
+    if (entry.activationKey !== activationKey) return EMPTY_PRESENTATION;
     const states = entry.ids.map((id) => this.states.get(id));
     if (!entry.admitted) {
       entry.admitted =

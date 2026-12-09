@@ -11,6 +11,8 @@ import { reportClientEvent } from "./core/clientEvents";
 import { PinnedView, PinnedViewTab } from "./graph/PinnedView";
 import { pinRequest, pinScopeKey, researchViewsProfile } from "./graph/researchViewResources";
 import { useProjectTabResources } from "./projects/projectTabResources";
+import { KeptAgentViews, type AgentsViewProps } from "./projects/KeptAgentViews";
+import { createPortal } from "react-dom";
 import { beginTaskMutation, beginTaskPublication } from "./agents/taskActions";
 import { beginChatSend } from "./agents/chatSendMutation";
 import { ArtifactViewer } from "./artifacts/ArtifactViewer";
@@ -488,9 +490,6 @@ const PaperWorkspace = lazy(() =>
 );
 const ProjectSettings = lazy(() =>
   import("./projects/ProjectSettings").then((module) => ({ default: module.ProjectSettings })),
-);
-const ChatsWorkspace = lazy(() =>
-  import("./chat/ChatsWorkspace").then((module) => ({ default: module.ChatsWorkspace })),
 );
 const AgentChatView = lazy(() =>
   import("./chat/AgentChatView").then((module) => ({ default: module.AgentChatView })),
@@ -1177,6 +1176,25 @@ function MemberApp({
   const panelKey = JSON.stringify([backendKey, projectId, graphTarget, view, panelReadAttempt]);
   const panelKeyRef = useRef(panelKey);
   panelKeyRef.current = panelKey;
+  const [keptAgentsContainer, setKeptAgentsContainer] = useState<HTMLElement | null>(null);
+  const attachProjectPanel = useCallback(
+    (element: HTMLElement | null) => {
+      panelRef.current = element;
+      if (!element) return;
+      setKeptAgentsContainer((container) => {
+        const kept = container ?? element.ownerDocument.createElement("div");
+        kept.className = "kept-agent-views";
+        if (kept.parentElement !== element) element.append(kept);
+        return kept;
+      });
+    },
+    [panelRef],
+  );
+  const renderedShell = useRef<ReactNode>(null);
+  const committedShell = useRef<ReactNode>(null);
+  useLayoutEffect(() => {
+    committedShell.current = renderedShell.current;
+  });
   // Pins are fetched only where their tabs are shown.
   const pinsProfile =
     backendSessionReady && projectId && (view === "artifacts" || view === "paper")
@@ -4637,16 +4655,44 @@ function MemberApp({
     ? parseProjectSetupRoute(window.location.hash)
     : { kind: "none" };
 
+  renderedShell.current = null;
+  let agentsShown: { panelKey: string; props: AgentsViewProps } | null = null;
+  let agentsVisible = false;
+  const withKeptAgentViews = (screen: ReactNode) => (
+    <>
+      {screen}
+      {keptAgentsContainer &&
+        createPortal(
+          <OpenMachineSettingsContext.Provider value={openMachineSettings}>
+            <KeptAgentViews
+              store={store}
+              backendKey={backendKey}
+              projectId={projectId}
+              openProjectIds={openProjectIds}
+              shown={agentsShown}
+              visible={agentsVisible}
+              fallback={
+                <div className="project-view-loading" aria-label="Loading view">
+                  <LoaderCircle className="spin" />
+                </div>
+              }
+            />
+          </OpenMachineSettingsContext.Provider>,
+          keptAgentsContainer,
+        )}
+    </>
+  );
+
   if (!identityReady && !holdRenderedTree)
-    return (
+    return withKeptAgentViews(
       <div className="app-loading">
         <LoaderCircle className="spin" />
         <span>Verifying the RCP backend</span>
         {acceptanceAgentSurface}
-      </div>
+      </div>,
     );
   if (identityIssue && !holdRenderedTree)
-    return (
+    return withKeptAgentViews(
       <div className="fatal-state reconnect-state">
         <TriangleAlert />
         <h1>Reconnect to RCP</h1>
@@ -4661,22 +4707,22 @@ function MemberApp({
         </button>
         {updateSurface}
         {acceptanceAgentSurface}
-      </div>
+      </div>,
     );
   if (!actorIdentityChecked && !holdRenderedTree)
-    return (
+    return withKeptAgentViews(
       <div className="app-loading">
         <LoaderCircle className="spin" />
         <span>Verifying your identity</span>
         {acceptanceAgentSurface}
-      </div>
+      </div>,
     );
   if (
     shareLink &&
     !shareLink.inPlace &&
     !(shareLink.openHere && (teamSessionRequired || ownerSessionRequired))
   )
-    return (
+    return withKeptAgentViews(
       <>
         <OpenLinkPage
           token={shareLink.token}
@@ -4694,22 +4740,22 @@ function MemberApp({
         />
         {updateSurface}
         {acceptanceAgentSurface}
-      </>
+      </>,
     );
   if (ownerSessionRequired)
-    return (
+    return withKeptAgentViews(
       <TeamLoginBoundary
         personal
         spaceName={null}
         initialCode={initialOwnerCode}
         onAuthenticate={authenticateOwnerSession}
         onPair={async () => {}}
-      />
+      />,
     );
   // A successful sign-in keeps the pending route; the project open that follows
   // still checks access.
   if (teamSessionRequired)
-    return (
+    return withKeptAgentViews(
       <>
         <TeamLoginBoundary
           spaceName={
@@ -4719,19 +4765,31 @@ function MemberApp({
           onPair={pairTeamDevice}
         />
         {acceptanceAgentSurface}
-      </>
+      </>,
     );
   if (actorIdentity && new URLSearchParams(window.location.search).has("project-locator")) {
-    return (
+    return withKeptAgentViews(
       <>
         <ProjectLocatorBoundary />
         {actorNameSurface}
         {reverificationSurface}
-      </>
+      </>,
     );
   }
+  if (
+    backendSessionReady &&
+    projectId &&
+    !setupOpen &&
+    !spaceSettings &&
+    project?.id !== projectId &&
+    lastProjectOpen.current?.projectId !== projectId &&
+    committedShell.current
+  ) {
+    renderedShell.current = committedShell.current;
+    return committedShell.current;
+  }
   if (loading && !project && !setupOpen)
-    return (
+    return withKeptAgentViews(
       <div className="app-loading">
         <LoaderCircle className="spin" />
         <span>{projectId ? "Opening project" : "Reading the project index"}</span>
@@ -4741,10 +4799,10 @@ function MemberApp({
         {reverificationSurface}
         {acceptanceAgentSurface}
         {voiceSurface}
-      </div>
+      </div>,
     );
   if (setupOpen)
-    return (
+    return withKeptAgentViews(
       <>
         <ProjectSetup
           key={projectSetupRouteKey(setupRoute)}
@@ -4776,10 +4834,10 @@ function MemberApp({
         {reverificationSurface}
         {acceptanceAgentSurface}
         {voiceSurface}
-      </>
+      </>,
     );
   if (spaceSettings)
-    return (
+    return withKeptAgentViews(
       <>
         <SpaceSettings
           key={spaceSettings.opened}
@@ -4819,10 +4877,10 @@ function MemberApp({
         {reverificationSurface}
         {acceptanceAgentSurface}
         {voiceSurface}
-      </>
+      </>,
     );
   if (!projectId)
-    return (
+    return withKeptAgentViews(
       <>
         <ProjectLanding
           palette={appearance.palette}
@@ -4870,10 +4928,10 @@ function MemberApp({
         {reverificationSurface}
         {acceptanceAgentSurface}
         {voiceSurface}
-      </>
+      </>,
     );
   if (project?.id && project.id !== projectId)
-    return (
+    return withKeptAgentViews(
       <div className="app-loading">
         <LoaderCircle className="spin" />
         <span>Opening project</span>
@@ -4883,10 +4941,10 @@ function MemberApp({
         {reverificationSurface}
         {acceptanceAgentSurface}
         {voiceSurface}
-      </div>
+      </div>,
     );
   if (!project)
-    return (
+    return withKeptAgentViews(
       <div className="fatal-state">
         <TriangleAlert />
         <h1>Project could not be opened</h1>
@@ -4900,7 +4958,7 @@ function MemberApp({
         {reverificationSurface}
         {acceptanceAgentSurface}
         {voiceSurface}
-      </div>
+      </div>,
     );
 
   const openConsolidation = openConsolidationItems(consolidation);
@@ -4991,6 +5049,86 @@ function MemberApp({
         />
       </Suspense>
     ) : undefined;
+
+  const agentsViewProps: AgentsViewProps = {
+    project,
+    actorId: draftActorId,
+    conversations: inventoryConversations,
+    selectedChatId,
+    board: agentsBoard,
+    onBoardChange: (board) => {
+      pendingAgentsEntry.current = null;
+      setAgentsBoard(board);
+    },
+    nodes: presentedGraph.nodes,
+    graphTarget,
+    glossaryIndex,
+    tasks,
+    watchers,
+    graphChangesDisabled: mutationsDisabled,
+    unreadChatIds,
+    chatTranscripts,
+    onSelect: (chatId) => {
+      pendingAgentsEntry.current = null;
+      const conversation = inventoryConversations.find((item) => item.chatId === chatId);
+      // An orchestrator opens in place from main; other chats open on their own graph.
+      if (
+        conversation &&
+        conversation.conversationKind !== "auto_research" &&
+        !sameGraphTarget(conversation.graphTarget, graphTarget)
+      ) {
+        window.location.hash = conversationHref(project.id, conversation);
+        return;
+      }
+      selectListedConversation(chatId, conversation?.graphTarget);
+    },
+    onOpenNode: openNodeById,
+    onStartTask: startAgentTask,
+    onResumeTask: (task) => void operateTask(task, "resume"),
+    onRetryTask: requestRetry,
+    composerRetry,
+    onComposerRetryTaken: () => setComposerRetry(null),
+    onRefreshTask: refreshAgentTask,
+    onInspectTask: selectTaskInspector,
+    onOpenInbox: () => changeView("attention"),
+    onRepairGraphUpdate: repairGraphUpdate,
+    onStopWatcher: (watcherId) => void stopWatcher(watcherId),
+    onRemoveDraft: discardDraft,
+    orchestratorEpisodes,
+    episodes,
+    episodeAction,
+    ownThread: ownThread
+      ? {
+          thread: ownThread,
+          branches: ownBranches,
+          revision: agentThreads.revision,
+          voice,
+          onThreadChanged: agentThreads.patch,
+          reload: agentThreads.reload,
+        }
+      : null,
+    onSendOrchestratorMessage: messageEpisodeOrchestrator,
+    archivedRevision: chatReads?.archived.join("\n"),
+    onArchiveChange: () =>
+      void refreshChatReads().catch((error) =>
+        reportErrorNotice(
+          `Unread chats could not be refreshed: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+      ),
+    onNewSession: (conversation) => {
+      const node = conversation.nodeId ? (presentedGraph.nodes[conversation.nodeId] ?? null) : null;
+      selectChat(
+        pickOrCreateConversation(
+          conversations,
+          chatReads?.archived ?? [],
+          conversation.kind,
+          conversation.nodeId,
+          () => startConversation(conversation.kind, node, project.name),
+          { reuse: "draft", graphTarget },
+        ),
+      );
+    },
+  };
 
   const restoreDraftHistory = (direction: "undo" | "redo") => {
     if (!projectId || mutationsDisabled) return;
@@ -5347,7 +5485,9 @@ function MemberApp({
       )}
     </>
   );
-  return createElement(
+  agentsVisible = panelReady && view === "chats";
+  agentsShown = agentsVisible ? { panelKey, props: agentsViewProps } : null;
+  const shell = createElement(
     GraphMarkProviders,
     {
       openMachineSettings,
@@ -5569,7 +5709,7 @@ function MemberApp({
 
       <main
         className={view === "paper" ? "project-panel paper" : "project-panel"}
-        ref={panelRef}
+        ref={attachProjectPanel}
         aria-busy={!panelReady}
       >
         {!panelReady ? (
@@ -5938,94 +6078,6 @@ function MemberApp({
                   }}
                 />
               )}
-              {view === "chats" && (
-                <ChatsWorkspace
-                  project={project}
-                  actorId={draftActorId}
-                  conversations={inventoryConversations}
-                  selectedChatId={selectedChatId}
-                  board={agentsBoard}
-                  onBoardChange={(board) => {
-                    pendingAgentsEntry.current = null;
-                    setAgentsBoard(board);
-                  }}
-                  nodes={presentedGraph.nodes}
-                  graphTarget={graphTarget}
-                  glossaryIndex={glossaryIndex}
-                  tasks={tasks}
-                  watchers={watchers}
-                  graphChangesDisabled={mutationsDisabled}
-                  unreadChatIds={unreadChatIds}
-                  chatTranscripts={chatTranscripts}
-                  onSelect={(chatId) => {
-                    pendingAgentsEntry.current = null;
-                    const conversation = inventoryConversations.find(
-                      (item) => item.chatId === chatId,
-                    );
-                    // An orchestrator opens in place from main; other chats open on their own graph.
-                    if (
-                      conversation &&
-                      conversation.conversationKind !== "auto_research" &&
-                      !sameGraphTarget(conversation.graphTarget, graphTarget)
-                    ) {
-                      window.location.hash = conversationHref(project.id, conversation);
-                      return;
-                    }
-                    selectListedConversation(chatId, conversation?.graphTarget);
-                  }}
-                  onOpenNode={openNodeById}
-                  onStartTask={startAgentTask}
-                  onResumeTask={(task) => void operateTask(task, "resume")}
-                  onRetryTask={requestRetry}
-                  composerRetry={composerRetry}
-                  onComposerRetryTaken={() => setComposerRetry(null)}
-                  onRefreshTask={refreshAgentTask}
-                  onInspectTask={selectTaskInspector}
-                  onOpenInbox={() => changeView("attention")}
-                  onRepairGraphUpdate={repairGraphUpdate}
-                  onStopWatcher={(watcherId) => void stopWatcher(watcherId)}
-                  onRemoveDraft={discardDraft}
-                  orchestratorEpisodes={orchestratorEpisodes}
-                  episodes={episodes}
-                  episodeAction={episodeAction}
-                  ownThread={
-                    ownThread
-                      ? {
-                          thread: ownThread,
-                          branches: ownBranches,
-                          revision: agentThreads.revision,
-                          voice,
-                          onThreadChanged: agentThreads.patch,
-                          reload: agentThreads.reload,
-                        }
-                      : null
-                  }
-                  onSendOrchestratorMessage={messageEpisodeOrchestrator}
-                  archivedRevision={chatReads?.archived.join("\n")}
-                  onArchiveChange={() =>
-                    void refreshChatReads().catch((error) =>
-                      reportErrorNotice(
-                        `Unread chats could not be refreshed: ${error instanceof Error ? error.message : String(error)}`,
-                      ),
-                    )
-                  }
-                  onNewSession={(conversation) => {
-                    const node = conversation.nodeId
-                      ? (presentedGraph.nodes[conversation.nodeId] ?? null)
-                      : null;
-                    selectChat(
-                      pickOrCreateConversation(
-                        conversations,
-                        chatReads?.archived ?? [],
-                        conversation.kind,
-                        conversation.nodeId,
-                        () => startConversation(conversation.kind, node, project.name),
-                        { reuse: "draft", graphTarget },
-                      ),
-                    );
-                  }}
-                />
-              )}
             </Suspense>
           </ResourcePresentationContext.Provider>
         )}
@@ -6363,6 +6415,8 @@ function MemberApp({
       {reverificationSurface}
     </div>,
   );
+  renderedShell.current = withKeptAgentViews(shell);
+  return renderedShell.current;
 }
 
 /** What every surface reads from the root: open Evidence flags, stale assessments,

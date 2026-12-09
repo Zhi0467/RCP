@@ -75,6 +75,8 @@ Errors, conflicts, required warnings, and accessibility labels stay explicit.
 A failure recoverable with one action uses a visual mark and one icon-only action.
 It does not use a stacked box or caption. An unsent turn has a red edge and
 Resend at the top right.
+A sent message shows at once and stays in place until the transcript shows that
+turn's own line, so a read that has not caught up never removes it.
 More detail belongs in an explicit read-only inspector.
 Chat and coaching have no sample prompts, slogans, instructional empty states,
 or textarea placeholders. Empty conversations are empty, except the empty agent
@@ -370,7 +372,19 @@ touch on the transcript stops it following the bottom at once, before the scroll
 lands, so a refresh in between cannot pull the reader back down. Every message has
 a copy button, shown on hover or with the message's time on touch.
 Otherwise the view waits for the fresh read, and the open and floating chats
-appear together. A transcript no longer shown keeps its cache without
+appear together.
+The Agents views of the last `KEPT_AGENT_VIEWS` shown projects stay mounted
+across project tab switches, hidden inside React `Activity`, so a return shows
+the same transcript, reading line, open details, list search and filter, and
+composer in its first frame; fresh data then updates it in place. Rebuilding
+each piece from caches would still reload frames and reset any state no cache
+covers. At most one Agents view is visible. A hidden view starts no requests,
+timers, or listeners; a read already in flight completes into it. Each kept view
+retains its own presentation, so its resources admit at once when it shows
+again. A view is dropped when its project tab closes, when the backend changes,
+or when it is the least recently shown past the limit. A hidden view's actions
+never change the shown project. Other project views still unmount on a switch,
+and leaving or closing a project still saves its route and draft. A transcript no longer shown keeps its cache without
 refreshing until it is opened again, and listed chats
 on the current graph whose message count or update time changes after the list
 first loads (`CHAT_PREFETCH_TRANSCRIPTS`) are read before they are opened. A new backend epoch hides cached transcripts until they are reread.

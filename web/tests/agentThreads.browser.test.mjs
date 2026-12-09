@@ -507,6 +507,61 @@ test("a sent turn stays live when an older reload answers late", async () => {
   }
 });
 
+test("a sent message stays on screen until its own turn line replaces it", async () => {
+  const server = await createServer({
+    root: new URL("..", import.meta.url).pathname,
+    logLevel: "error",
+    server: { host: "127.0.0.1", port: 0 },
+  });
+  let browser;
+  try {
+    await server.listen();
+    browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await mockApi(page, []);
+    const running = { ...settled("op-new"), active: true, settled: false, finished: false };
+    await page.route("**/api/agent-threads/moss/turns", (route) =>
+      route.fulfill({ status: 202, json: { operation_id: "op-new" } }),
+    );
+    await page.route("**/api/agent-threads/moss/tasks/op-new", (route) =>
+      route.fulfill({ json: running }),
+    );
+    await page.goto(
+      `http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/agentThreads.html#/agent/moss`,
+    );
+    const moss = page.getByRole("region", { name: "Moss" });
+    await moss.getByRole("textbox", { name: "Message" }).fill("Start the 128k run");
+    await page.evaluate(() => {
+      window.bubbleFrames = [];
+      const started = performance.now();
+      const sample = () => {
+        window.bubbleFrames.push(
+          [...document.querySelectorAll(".agent-chat-view-line.human")].some((line) =>
+            line.textContent.includes("Start the 128k run"),
+          ),
+        );
+        if (performance.now() - started < 2500) requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    });
+    await moss.getByRole("button", { name: "Send", exact: true }).click();
+    await page.waitForTimeout(2700);
+    const frames = await page.evaluate(() => window.bubbleFrames);
+    const first = frames.indexOf(true);
+    assert.ok(first >= 0);
+    assert.deepEqual(
+      frames.slice(first).filter((shown) => !shown),
+      [],
+    );
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test("thread windows share artifact rendering, comments, uploads, and in-place card outcomes", async () => {
   const server = await createServer({
     root: new URL("..", import.meta.url).pathname,

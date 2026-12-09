@@ -736,6 +736,25 @@ test("a project tab's retained entry shows its cache at once until another entry
   assert.equal(store.presentationView("panel", "epoch").status, "loading");
 });
 
+test("kept views retain their own entries and a hidden one keeps its frame until released", async () => {
+  const { store, id } = await retainedPresentation();
+  store.retainPresentation("kept-a", "agents-a");
+  store.retainPresentation("kept-b", "agents-b");
+  const shown = store.beginPresentation("transcript", "a", [id], "agents-a");
+  const frame = store.presentationView("transcript", "a");
+  assert.equal(frame.status, "ready");
+  store.showPresentation("p", "overview");
+  store.endPresentation(shown);
+  assert.equal(store.presentationView("transcript", "a"), frame);
+  assert.equal(store.presentationView("transcript", "other").status, "loading");
+  store.beginPresentation("other", "b", [id], "agents-b");
+  assert.equal(store.presentationView("other", "b").status, "ready");
+  store.releasePresentation("kept-a");
+  assert.equal(store.presentationView("transcript", "a").status, "loading");
+  store.beginPresentation("again", "a", [id], "agents-a");
+  assert.equal(store.presentationView("again", "a").status, "loading");
+});
+
 test("changed entry data waits for its matching accepted read while active owners stay visible", async () => {
   const { store, reads, id } = await retainedPresentation();
   const active = store.beginPresentation("active", "first", [id]);
@@ -1152,6 +1171,29 @@ test("a released key's value never shows after an epoch change or a reset", asyn
   store.release("remount", [id]);
   store.reset();
   assert.equal(store.view(id).value, undefined);
+});
+
+test("a hidden kept view's released keys outlast the released-key bound", async () => {
+  const store = new ResourceStore();
+  store.retainPresentation("kept", "agents");
+  const kept = store.register("view", { key: key("kept"), fetch: async () => "kept" });
+  await settle();
+  const ticket = store.beginPresentation("transcript", "entry", [kept], "agents");
+  assert.equal(store.presentationView("transcript", "entry").status, "ready");
+  store.endPresentation(ticket);
+  store.release("view", [kept]);
+  const ids = [];
+  for (let index = 0; index <= RESOURCE_RELEASED_CACHE_LIMIT; index++)
+    ids.push(store.register("view", { key: key(`r${index}`), fetch: async () => index }));
+  await settle();
+  for (const id of ids) store.release("view", [id]);
+  assert.equal(store.view(kept).value, "kept");
+  assert.equal(store.view(ids[0]).value, undefined);
+  store.releasePresentation("kept");
+  const next = store.register("view", { key: key("next"), fetch: async () => 0 });
+  await settle();
+  store.release("view", [next]);
+  assert.equal(store.view(kept).value, undefined);
 });
 
 test("released keys are bounded, oldest first, and a closed tab forgets its keys", async () => {
