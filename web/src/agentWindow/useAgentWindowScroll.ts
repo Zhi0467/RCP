@@ -279,6 +279,8 @@ export function useAgentWindowScroll(
     // position wins over a follow decided before they moved.
     if (readerMoved(chatScrollObservation(element, lastScrollTopRef.current)))
       shouldStickToBottomRef.current = false;
+    if (element.scrollTop !== lastScrollTopRef.current)
+      readingAnchorRef.current = readingAnchor(element);
     const anchor = readingAnchorRef.current;
     if (shouldStickToBottomRef.current) {
       element.scrollTop = element.scrollHeight;
