@@ -364,7 +364,9 @@ Switching from one shown transcript to another chat in the same panel paints
 its cached copy at once and replaces it in place when the fresh read lands.
 A newly shown transcript formats its newest answers, those around the reader's
 place and a requested turn first; the rest show their text until they near the
-view or the page is idle, while the reader's line holds still.
+view or the page is idle, while the reader's line holds still. An answer formatted
+once draws formatted when its view remounts, as after a project tab switch
+(`PARSED_ANSWER_MEMORY`), so a returning view does not move.
 Otherwise the view waits for the fresh read, and the open and floating chats
 appear together. A transcript no longer shown keeps its cache without
 refreshing until it is opened again, and listed chats

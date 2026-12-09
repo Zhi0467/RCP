@@ -8,6 +8,7 @@ import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent,
+  type ReactElement,
   type ReactNode,
 } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
@@ -19,6 +20,7 @@ import { segmentGlossaryText, type GlossaryIndex } from "../graph/glossary";
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock";
 import { artifactReferenceId, isReferenceHrefCandidate } from "./repositoryFileLinks";
 import type { GraphNode } from "./types";
+import { PARSED_ANSWER_MEMORY } from "./uiConstants";
 
 export { ANSWER_SYNTAX_PLUGINS } from "./markdownSyntax";
 
@@ -385,6 +387,84 @@ export function MarkdownAnswer({
   );
 }
 
+const nodeFingerprints = new WeakMap<object, string>();
+const glossaryFingerprints = new WeakMap<GlossaryIndex, string>();
+
+function nodeFingerprint(linkedNodes: Readonly<Record<string, GraphNode>> | null): string {
+  if (!linkedNodes) return "";
+  let fingerprint = nodeFingerprints.get(linkedNodes);
+  if (fingerprint === undefined) {
+    fingerprint = Object.keys(linkedNodes).sort().join("\n");
+    nodeFingerprints.set(linkedNodes, fingerprint);
+  }
+  return fingerprint;
+}
+
+function glossaryFingerprint(glossaryIndex: GlossaryIndex | undefined): string {
+  if (!glossaryIndex) return "";
+  let fingerprint = glossaryFingerprints.get(glossaryIndex);
+  if (fingerprint === undefined) {
+    fingerprint = [...glossaryIndex.entriesByInitial.values()]
+      .flat()
+      .map((entry) => `${entry.normalizedTerm}\t${entry.plainDefinition}`)
+      .join("\n");
+    glossaryFingerprints.set(glossaryIndex, fingerprint);
+  }
+  return fingerprint;
+}
+
+const parsedBodies = new Map<string, ReactElement>();
+
+function parsedBodyKey(
+  text: string,
+  linkedNodes: Readonly<Record<string, GraphNode>> | null,
+  glossaryIndex: GlossaryIndex | undefined,
+): string {
+  return `${nodeFingerprint(linkedNodes)}\0${glossaryFingerprint(glossaryIndex)}\0${text}`;
+}
+
+function parsedBody(
+  text: string,
+  linkedNodes: Readonly<Record<string, GraphNode>> | null,
+  glossaryIndex: GlossaryIndex | undefined,
+): ReactElement {
+  const key = parsedBodyKey(text, linkedNodes, glossaryIndex);
+  let body = parsedBodies.get(key);
+  if (body) {
+    parsedBodies.delete(key);
+  } else {
+    body = ReactMarkdown({
+      children: text,
+      remarkPlugins: [
+        ...ANSWER_SYNTAX_PLUGINS,
+        nodeReferencePlugin(new Set(linkedNodes ? Object.keys(linkedNodes) : [])),
+        glossaryDefinitionPlugin(glossaryIndex),
+        emojiPlugin,
+      ],
+      rehypePlugins: [[rehypeKatex, KATEX_OPTIONS]],
+      components: MARKDOWN_COMPONENTS,
+      urlTransform: keepReferenceUrls,
+    });
+  }
+  parsedBodies.set(key, body);
+  for (const stale of parsedBodies.keys()) {
+    if (parsedBodies.size <= PARSED_ANSWER_MEMORY) break;
+    parsedBodies.delete(stale);
+  }
+  return body;
+}
+
+/** Whether `MarkdownAnswer` with these props draws a body parsed before, at no cost. */
+export function markdownAnswerParsed({
+  text,
+  nodes,
+  onOpenNode,
+  glossaryIndex,
+}: Pick<MarkdownAnswerProps, "text" | "nodes" | "onOpenNode" | "glossaryIndex">): boolean {
+  const linkedNodes = onOpenNode && nodes ? nodes : null;
+  return parsedBodies.has(parsedBodyKey(text, linkedNodes, glossaryIndex));
+}
+
 // Parsing is the costly part, and callers pass fresh callbacks on every render
 // (each keystroke in a composer). The parse depends only on these props; the
 // callbacks reach links and images through the context above.
@@ -397,16 +477,5 @@ const MarkdownBody = memo(function MarkdownBody({
   linkedNodes: Readonly<Record<string, GraphNode>> | null;
   glossaryIndex?: GlossaryIndex;
 }) {
-  return createElement(ReactMarkdown, {
-    children: text,
-    remarkPlugins: [
-      ...ANSWER_SYNTAX_PLUGINS,
-      nodeReferencePlugin(new Set(linkedNodes ? Object.keys(linkedNodes) : [])),
-      glossaryDefinitionPlugin(glossaryIndex),
-      emojiPlugin,
-    ],
-    rehypePlugins: [[rehypeKatex, KATEX_OPTIONS]],
-    components: MARKDOWN_COMPONENTS,
-    urlTransform: keepReferenceUrls,
-  });
+  return parsedBody(text, linkedNodes, glossaryIndex);
 });

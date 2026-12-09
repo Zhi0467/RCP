@@ -293,7 +293,8 @@ export function useAgentWindowScroll(
         observed(element);
       }
     }
-    readingAnchorRef.current = readingAnchor(element);
+    if (shouldStickToBottomRef.current || !anchor?.element.isConnected)
+      readingAnchorRef.current = readingAnchor(element);
     lastScrollHeightRef.current = element.scrollHeight;
     rememberChatScroll(lastChatIdRef.current, element);
     settle();
