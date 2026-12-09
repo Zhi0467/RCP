@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import {
   chatTasksMissingFromHistory,
   orderTranscriptLines,
@@ -61,37 +61,49 @@ export function useAgentWindowLines({
   /** Retry and Resume links of attempts not among `tasks`. */
   parents?: ReadonlyMap<string, string | null>;
 }) {
+  const humanLinesAtSend = useRef<{ clientId: string; count: number } | null>(null);
   const transcript = useMemo(() => {
     const sending = new Set(pendingSteers.map((steer) => steer.messageId));
     const shown = sending.size
       ? messages.filter((message) => !sending.has(message.message_id))
       : messages;
-    return [
-      ...orderTranscriptLines(
-        withoutRepeatedTurnPrompts(
-          [
-            ...reconcileChatHistoryArtifacts(shown, tasks),
-            ...reconstructTaskTranscript(chatTasksMissingFromHistory(tasks, shown)),
-            ...pendingSteers.map((steer): TaskTranscriptLine => ({
-              lineId: `message:${steer.messageId}`,
-              role: "human",
-              text: steer.text,
-              taskId: steer.taskId,
-              timestamp: steer.timestamp,
-              trigger: "human",
-              sentComments: steer.sentComments,
-              steerSending: true,
-            })),
-          ],
-          new Map([
-            ...parents,
-            ...tasks.map((task) => [task.operation_id, task.parent_operation_id ?? null] as const),
-          ]),
-        ),
+    const lines = orderTranscriptLines(
+      withoutRepeatedTurnPrompts(
+        [
+          ...reconcileChatHistoryArtifacts(shown, tasks),
+          ...reconstructTaskTranscript(chatTasksMissingFromHistory(tasks, shown)),
+          ...pendingSteers.map((steer): TaskTranscriptLine => ({
+            lineId: `message:${steer.messageId}`,
+            role: "human",
+            text: steer.text,
+            taskId: steer.taskId,
+            timestamp: steer.timestamp,
+            trigger: "human",
+            sentComments: steer.sentComments,
+            steerSending: true,
+          })),
+        ],
+        new Map([
+          ...parents,
+          ...tasks.map((task) => [task.operation_id, task.parent_operation_id ?? null] as const),
+        ]),
       ),
-      ...(pendingTurn &&
-      !pendingTurnShownByHistory(pendingTurn.clientId, messages) &&
-      !tasks.some((task) => task.operation_id === pendingTurn.clientId)
+    );
+    if (!pendingTurn) return lines;
+    const humanLines = lines.filter(
+      (line) => line.role === "human" && !line.steering && !line.steerSending,
+    ).length;
+    if (humanLinesAtSend.current?.clientId !== pendingTurn.clientId)
+      humanLinesAtSend.current = { clientId: pendingTurn.clientId, count: humanLines };
+    const onScreen =
+      pendingTurnShownByHistory(pendingTurn.clientId, messages) ||
+      tasks.some(
+        (task) => task.operation_id === pendingTurn.clientId && Boolean(task.request.message),
+      ) ||
+      humanLines > humanLinesAtSend.current.count;
+    return [
+      ...lines,
+      ...(!onScreen
         ? [
             {
               lineId: `pending:${pendingTurn.clientId}`,

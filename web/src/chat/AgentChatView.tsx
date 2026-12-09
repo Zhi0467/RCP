@@ -297,6 +297,8 @@ interface PendingChatTurn extends PendingAgentWindowTurn {
   queue?: true;
   /** The queued request's content, which a retry after a refusal sends under the same key. */
   queued?: string;
+  /** Admitted; its line stays until the transcript shows the turn's own line. */
+  sent?: true;
 }
 
 /** What a Send addresses: the exact running attempt it steers, a new turn with
@@ -491,15 +493,40 @@ export function AgentChatView({
   const [pendingTurn, setPendingTurn] = useState<PendingChatTurn | null>(
     () => unsentTurns.get(endpoints.scopeKey) ?? null,
   );
-  const startingTurn = pendingTurn ? null : (feed?.startingTurn ?? null);
+  const [heldStart, setHeldStart] = useState<{
+    chatId: string;
+    turn: PendingAgentWindowTurn;
+  } | null>(null);
+  const feedStart = feed?.startingTurn ?? null;
+  if (feedStart && heldStart?.turn !== feedStart) setHeldStart({ chatId, turn: feedStart });
+  const startRequeued =
+    heldStart !== null &&
+    !feedStart &&
+    Boolean(
+      feed?.queue?.some(
+        (item) => item.kind === "message" && `queued:${item.queue_id}` === heldStart.turn.clientId,
+      ),
+    );
+  if (startRequeued) setHeldStart(null);
+  const startingTurn =
+    pendingTurn || heldStart?.chatId !== chatId ? null : (feedStart ?? heldStart.turn);
+  const shownPending = pendingTurn ?? startingTurn;
   const { transcript, statusTasks, compactionByLine, continuedTaskIds, latestGraphReceiptLineIds } =
     useAgentWindowLines({
       messages: displayedMessages,
       tasks: relatedTasks,
-      pendingTurn: pendingTurn ?? startingTurn,
+      pendingTurn: shownPending,
       pendingSteers,
       parents: feed?.parents,
     });
+  const pendingShown =
+    shownPending !== null &&
+    transcript.some((line) => line.lineId === `pending:${shownPending.clientId}`);
+  useEffect(() => {
+    if (!shownPending || pendingShown) return;
+    if (shownPending === startingTurn) setHeldStart(null);
+    else if (pendingTurn?.sent) setPendingTurn(null);
+  }, [shownPending, pendingShown, startingTurn, pendingTurn]);
   const shownLines = useMemo(() => transcript.filter((line) => !line.running), [transcript]);
   const liveLine = transcript.find((line) => line.running);
   const watcherTrigger = (line: TaskTranscriptLine) =>
@@ -1583,7 +1610,9 @@ export function AgentChatView({
       setQueueFailure(null);
       setConfigOverride((current) => (current === turn.submittedOverride ? null : current));
       worktree.refresh();
-      setPendingTurn((current) => (current?.clientId === turn.clientId ? null : current));
+      setPendingTurn((current) =>
+        current?.clientId === turn.clientId ? { ...current, sent: true } : current,
+      );
       draft.set((current) => (current === turn.draft ? "" : current));
       skills.reset();
       composer.clear();

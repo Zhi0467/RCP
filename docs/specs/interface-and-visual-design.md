@@ -75,6 +75,8 @@ Errors, conflicts, required warnings, and accessibility labels stay explicit.
 A failure recoverable with one action uses a visual mark and one icon-only action.
 It does not use a stacked box or caption. An unsent turn has a red edge and
 Resend at the top right.
+A sent message shows at once and stays in place until the transcript shows that
+turn's own line, so a read that has not caught up never removes it.
 More detail belongs in an explicit read-only inspector.
 Chat and coaching have no sample prompts, slogans, instructional empty states,
 or textarea placeholders. Empty conversations are empty, except the empty agent
