@@ -189,6 +189,7 @@ class AppStoreBase:
         (108, "watcher_names_v1"),
         (109, "parent_mail_senders_v1"),
         (110, "saved_episode_reports_v1"),
+        (111, "provider_limit_readings_v1"),
     )
     _SCHEMA_NORMALIZED_TABLES: ClassVar[frozenset[str]] = frozenset(
         {
@@ -238,7 +239,7 @@ class AppStoreBase:
         self.path = path
         self._read_only_snapshot = False
         self._immutable_read_only = False
-        self.limit_readings: dict[LoginKey, LimitReading] = {}
+        self.limit_readings: dict[LoginKey, LimitReading] | None = None
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._initialize(space_kind)
 
@@ -1352,6 +1353,14 @@ class AppStoreBase:
             version=110,
             name="saved_episode_reports_v1",
             migration=migrate_saved_episode_reports,
+        )
+        from rcp.storage.provider_logins import migrate_provider_limit_readings
+
+        self._run_storage_schema_migration(
+            connection,
+            version=111,
+            name="provider_limit_readings_v1",
+            migration=migrate_provider_limit_readings,
         )
         if schema_capture is not None:
             schema_capture.extend(self._storage_schema(connection))

@@ -11,8 +11,10 @@ from rcp.api.tasks import _agent_task_response
 from rcp.background import AgentTaskExecution, BackgroundAgentTasks
 from rcp.machine_cards import BACKEND_MACHINE_ID, LoginKey
 from rcp.providers import ProviderUsage
+from rcp.providers.usage_limits import LimitWindow
 from rcp.runs.shared import _sse as encode_sse
 from rcp.service import RunRequest
+from rcp.storage import AppStore
 from tests.test_background import _store
 from tests.test_storage import _task_record
 
@@ -123,3 +125,16 @@ def test_rate_snapshot_becomes_the_sign_ins_limit_reading(tmp_path, provider, sn
     assert [window["used"] for window in limits["windows"]] == pytest.approx(used, abs=0.001)
     assert all(window["label"] and window["resets_at"] for window in limits["windows"])
     assert store.provider_limit_reading(LoginKey(provider, BACKEND_MACHINE_ID, "other")) is None
+
+
+def test_limit_reading_survives_a_store_reopen(tmp_path):
+    store = _store(tmp_path)
+    login = LoginKey("claude", BACKEND_MACHINE_ID, "")
+    store.record_provider_limit_reading(login, [LimitWindow(label="5h", used=0.2)])
+    store.record_provider_limit_reading(login, [LimitWindow(label="5h", used=0.4)])
+
+    reopened = AppStore(store.path)
+    reading = reopened.provider_limit_reading(login)
+    assert reading is not None
+    assert reading.windows == [LimitWindow(label="5h", used=0.4)]
+    assert reopened.provider_limit_reading(login._replace(login_id="other")) is None

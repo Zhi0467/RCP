@@ -1731,16 +1731,19 @@ Antigravity, is measured against the machine's auto-compact threshold instead.
 The chat route joins each assistant turn's status
 into the transcript, so an older turn outside the bounded task list still
 counts. A compaction also leaves a divider with its before and
-after tokens in the turn where it happened. A runtime that reports no context
-shows no ring.
+after tokens in the turn where it happened. A turn that has not reported context
+yet, or never will, shows the chat's last known context, so the ring stays put while
+a turn is queued, running, or finished.
 
-The backend keeps each provider sign-in's latest usage-limit reading in memory,
-keyed by machine, provider, and login, so after a restart none shows until the next reading. A rate-limit event during a turn writes it. A turn that ends without one runs the
+The backend stores each provider sign-in's latest usage-limit reading, keyed by
+machine, provider, and login, so it survives a restart. A rate-limit event during a turn writes it. A turn that ends without one runs the
 provider's limit probe, so every provider with a probe shows the same rows; a
 failed probe only logs a warning. An Antigravity sign-in verification also writes
 it, because its request is the usage probe. The provider profile normalizes its snapshot
 into windows of label, used fraction, and reset time when known. A task carries
-the reading of the sign-in it ran on as `provider_limits`. The popover then adds
+the reading of the sign-in it ran on as `provider_limits`; a turn without one, such as
+a queued turn, shows the chat's last reading for the same provider. A chat with limits
+but no context shows its most-used window in the chip. The popover then adds
 one limits row per window under Context, each showing the percent used. While any window is above 90% used, the
 context chip turns amber and names that window and its reset on hover. Without a
 reading nothing changes.

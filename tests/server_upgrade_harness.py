@@ -285,6 +285,10 @@ EXPECTED_BOUNDARIES: dict[str, tuple[str, str]] = {
         "97d61b8d92ff47ff825682c1bbc09bda62193364",
         "5e5bbc4114bf8bca2b500c9b7ff9a73db0989c11491f6e8368db9aadd3d21f99",
     ),
+    "pre-limit-readings-v62-57396f7": (
+        "57396f7282d8a3d9f9b376ce27d2c6d02592a755",
+        "03eaf2045df36521eb0f6c2ed144f9d747f3e810760713db60397f57ab6d5191",
+    ),
 }
 
 

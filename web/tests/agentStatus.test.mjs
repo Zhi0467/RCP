@@ -69,27 +69,35 @@ test("a window falls back to an earlier turn of the same provider and model only
   assert.equal(agentContextWindow(own, [learned, own]), 400_000);
 });
 
-test("a resumed turn shows its session's last context until it reports one", () => {
-  const previous = task("a", {
-    native_session_id: "s1",
-    agent_status: status({ context_tokens: 36_000 }),
-  });
-  const resumed = task("b", { active: true, finished: false, request: { session_id: "s1" } });
-  const fallback = task("e", {
-    active: true,
-    finished: false,
-    runtime_id: "codex.exec-json.v1",
-    request: { session_id: "s1" },
-  });
-  assert.equal(agentContextTokens(fallback, [previous, fallback]), null);
-  const fresh = task("c", { active: true, finished: false, request: {} });
-  assert.equal(agentContextTokens(resumed, [previous, resumed]), 36_000);
-  assert.equal(agentContextTokens(fresh, [previous, fresh]), null);
-  const reported = task("d", {
-    request: { session_id: "s1" },
-    agent_status: status({ context_tokens: 38_000 }),
-  });
+test("a turn shows the chat's last known context until it reports its own", () => {
+  const previous = task("a", { agent_status: status({ context_tokens: 36_000 }) });
+  for (const waiting of [
+    task("b", { active: true, finished: false, request: { session_id: "s1" } }),
+    task("c", { active: true, finished: false, request: {} }),
+    task("e", { finished: true, runtime_id: "codex.exec-json.v1", request: {} }),
+  ])
+    assert.equal(agentContextTokens(waiting, [previous, waiting]), 36_000);
+  const reported = task("d", { agent_status: status({ context_tokens: 38_000 }) });
   assert.equal(agentContextTokens(reported, [previous, reported]), 38_000);
+  assert.equal(agentContextTokens(previous, [previous, reported]), 36_000);
+});
+
+test("a turn without a sign-in reading shows the last one for its provider", () => {
+  const reading = (used) => ({
+    provider_label: "Claude",
+    observed_at: "t",
+    windows: [{ label: "5h", used }],
+  });
+  const earlier = task("a", { provider_limits: reading(0.3) });
+  const otherProvider = task("b", {
+    request: { provider: "codex" },
+    provider_limits: reading(0.9),
+  });
+  const queued = task("c", { active: true, finished: false, provider_limits: null });
+  assert.equal(agentStatusView([earlier, otherProvider, queued]).limits.windows[0].used, 0.3);
+  const own = task("d", { provider_limits: reading(0.5) });
+  assert.equal(agentStatusView([earlier, own]).limits.windows[0].used, 0.5);
+  assert.equal(agentStatusView([otherProvider, queued]).limits, null);
 });
 
 test("older turns outside the task list come from the transcript, in time order", () => {
