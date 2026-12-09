@@ -20,7 +20,7 @@ import { segmentGlossaryText, type GlossaryIndex } from "../graph/glossary";
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock";
 import { artifactReferenceId, isReferenceHrefCandidate } from "./repositoryFileLinks";
 import type { GraphNode } from "./types";
-import { PARSED_ANSWER_MEMORY } from "./uiConstants";
+import { LINK_SCOPE_MEMORY, PARSED_ANSWER_MEMORY } from "./uiConstants";
 
 export { ANSWER_SYNTAX_PLUGINS } from "./markdownSyntax";
 
@@ -387,30 +387,44 @@ export function MarkdownAnswer({
   );
 }
 
-const nodeFingerprints = new WeakMap<object, string>();
-const glossaryFingerprints = new WeakMap<GlossaryIndex, string>();
+const fingerprintIds = new Map<string, number>();
+const linkScopeIds = new WeakMap<object, number>();
+let nextFingerprintId = 0;
 
-function nodeFingerprint(linkedNodes: Readonly<Record<string, GraphNode>> | null): string {
-  if (!linkedNodes) return "";
-  let fingerprint = nodeFingerprints.get(linkedNodes);
-  if (fingerprint === undefined) {
-    fingerprint = Object.keys(linkedNodes).sort().join("\n");
-    nodeFingerprints.set(linkedNodes, fingerprint);
+function fingerprintId(fingerprint: string): number {
+  const id = fingerprintIds.get(fingerprint) ?? nextFingerprintId++;
+  fingerprintIds.delete(fingerprint);
+  fingerprintIds.set(fingerprint, id);
+  for (const stale of fingerprintIds.keys()) {
+    if (fingerprintIds.size <= LINK_SCOPE_MEMORY) break;
+    fingerprintIds.delete(stale);
   }
-  return fingerprint;
+  return id;
 }
 
-function glossaryFingerprint(glossaryIndex: GlossaryIndex | undefined): string {
-  if (!glossaryIndex) return "";
-  let fingerprint = glossaryFingerprints.get(glossaryIndex);
-  if (fingerprint === undefined) {
-    fingerprint = [...glossaryIndex.entriesByInitial.values()]
-      .flat()
-      .map((entry) => `${entry.normalizedTerm}\t${entry.plainDefinition}`)
-      .join("\n");
-    glossaryFingerprints.set(glossaryIndex, fingerprint);
+function nodeScope(linkedNodes: Readonly<Record<string, GraphNode>> | null): number {
+  if (!linkedNodes) return -1;
+  let id = linkScopeIds.get(linkedNodes);
+  if (id === undefined) {
+    id = fingerprintId(`nodes\n${Object.keys(linkedNodes).sort().join("\n")}`);
+    linkScopeIds.set(linkedNodes, id);
   }
-  return fingerprint;
+  return id;
+}
+
+function glossaryScope(glossaryIndex: GlossaryIndex | undefined): number {
+  if (!glossaryIndex) return -1;
+  let id = linkScopeIds.get(glossaryIndex);
+  if (id === undefined) {
+    id = fingerprintId(
+      `glossary\n${[...glossaryIndex.entriesByInitial.values()]
+        .flat()
+        .map((entry) => `${entry.normalizedTerm}\t${entry.plainDefinition}`)
+        .join("\n")}`,
+    );
+    linkScopeIds.set(glossaryIndex, id);
+  }
+  return id;
 }
 
 const parsedBodies = new Map<string, ReactElement>();
@@ -420,7 +434,7 @@ function parsedBodyKey(
   linkedNodes: Readonly<Record<string, GraphNode>> | null,
   glossaryIndex: GlossaryIndex | undefined,
 ): string {
-  return `${nodeFingerprint(linkedNodes)}\0${glossaryFingerprint(glossaryIndex)}\0${text}`;
+  return `${nodeScope(linkedNodes)}\0${glossaryScope(glossaryIndex)}\0${text}`;
 }
 
 function parsedBody(
