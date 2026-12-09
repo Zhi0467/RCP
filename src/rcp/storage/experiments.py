@@ -54,6 +54,22 @@ if TYPE_CHECKING:
 _STOP_LOOP_CANCEL_REASON = "Stop loop ended this Experiment episode."
 
 
+def _loop_pick_request(
+    binding_key: tuple[str, int],
+    binding_request: dict[str, object],
+    member: tuple[tuple[str, int], dict[str, object]] | None,
+    provider: object,
+) -> dict[str, object]:
+    """The request whose model and effort a loop's automatic turns run with.
+
+    A member's later turn in the loop's own session and provider overrides the binding turn.
+    """
+
+    if member is not None and member[0] > binding_key and member[1].get("provider") == provider:
+        return member[1]
+    return binding_request
+
+
 @dataclass(frozen=True)
 class _ExperimentResumeBinding:
     native_session_id: str
@@ -1231,6 +1247,57 @@ class ExperimentStoreMixin(StoreMixinBase):
             ExperimentStoreMixin._validate_experiment_wake_binding(connection, record)
 
     @staticmethod
+    def _episode_pick_request(
+        connection: sqlite3.Connection, episode: sqlite3.Row
+    ) -> dict[str, object] | None:
+        """The request whose model and effort the episode's next automatic turn runs with."""
+
+        binding_task = connection.execute(
+            "SELECT request_json, created_at, rowid AS storage_rowid FROM graph_runs "
+            "WHERE operation_id = ?",
+            (episode["last_turn_operation_id"],),
+        ).fetchone()
+        if binding_task is None:
+            return None
+        member = connection.execute(
+            "SELECT request_json, created_at, rowid AS storage_rowid FROM graph_runs "
+            "WHERE project_id = ? AND json_extract(request_json, '$.trigger') = 'human' "
+            "AND json_extract(request_json, '$.chat_id') = ? "
+            "AND json_extract(request_json, '$.session_id') = ? "
+            "ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            (episode["project_id"], episode["chat_id"], episode["native_session_id"]),
+        ).fetchone()
+        return _loop_pick_request(
+            (str(binding_task["created_at"]), int(binding_task["storage_rowid"])),
+            json.loads(binding_task["request_json"]),
+            (
+                (str(member["created_at"]), int(member["storage_rowid"])),
+                json.loads(member["request_json"]),
+            )
+            if member is not None
+            else None,
+            episode["provider"],
+        )
+
+    def experiment_episode_pick(self, episode_id: str) -> dict[str, object]:
+        """The model, effort and fast mode the episode's next automatic turn runs with."""
+
+        with self.connection() as connection:
+            episode = ExperimentStoreMixin._experiment_episode_row(connection, episode_id)
+            pick = (
+                ExperimentStoreMixin._episode_pick_request(connection, episode)
+                if episode is not None
+                else None
+            )
+        if pick is None:
+            return {}
+        return {
+            "model": pick.get("model"),
+            "reasoning": _optional_str(pick.get("reasoning")),
+            "fast": pick.get("fast", False),
+        }
+
+    @staticmethod
     def _validate_experiment_wake_binding(
         connection: sqlite3.Connection,
         record: AgentTaskRecord,
@@ -1249,13 +1316,9 @@ class ExperimentStoreMixin(StoreMixinBase):
         episode = ExperimentStoreMixin._experiment_episode_row(connection, str(episode_id))
         if episode is None or episode["stop_requested_at"] is not None:
             raise ValueError("The automatic Experiment wake has no active episode binding.")
-        binding_task = connection.execute(
-            "SELECT request_json FROM graph_runs WHERE operation_id = ?",
-            (episode["last_turn_operation_id"],),
-        ).fetchone()
-        if binding_task is None:
+        pick_request = ExperimentStoreMixin._episode_pick_request(connection, episode)
+        if pick_request is None:
             raise ValueError("The automatic Experiment wake has no active binding task.")
-        binding_request = json.loads(binding_task["request_json"])
         expected = {
             "project_id": record.project_id,
             "control_node_id": request.get("control_node_id"),
@@ -1278,9 +1341,9 @@ class ExperimentStoreMixin(StoreMixinBase):
             "stage_machine_id": episode["stage_machine_id"] or "",
             "stage_root": episode["stage_root"],
             "chat_id": episode["chat_id"],
-            "model": binding_request.get("model"),
-            "reasoning": _optional_str(binding_request.get("reasoning")),
-            "fast": binding_request.get("fast", False),
+            "model": pick_request.get("model"),
+            "reasoning": _optional_str(pick_request.get("reasoning")),
+            "fast": pick_request.get("fast", False),
         }
         mismatched = sorted(key for key, value in expected.items() if actual[key] != value)
         if mismatched:
@@ -2879,19 +2942,16 @@ class ExperimentStoreMixin(StoreMixinBase):
             ),
             (root_row, root_request),
         )
-        pick_request = binding_request
-        member = (
-            member_turns.get((agent_id, episode.native_session_id))
+        pick_request = (
+            _loop_pick_request(
+                (binding_row["created_at"], binding_row["storage_rowid"]),
+                binding_request,
+                member_turns.get((agent_id, episode.native_session_id)),
+                episode.provider,
+            )
             if isinstance(agent_id, str) and episode is not None and episode.native_session_id
-            else None
+            else binding_request
         )
-        if (
-            member is not None
-            and episode is not None
-            and member[0] > (binding_row["created_at"], binding_row["storage_rowid"])
-            and member[1].get("provider") == episode.provider
-        ):
-            pick_request = member[1]
         picked_model = pick_request.get("model")
         current_invocation = current_request.get("control_invocation")
         return ExperimentLoopRuntime(

@@ -96,6 +96,7 @@ def reconcile_experiment_question_answers(
                             if key in bound.request
                         }
                     )
+            request = request.model_copy(update=store.experiment_episode_pick(episode.episode_id))
             now = store.now()
             record = AgentTaskRecord(
                 operation_id=question_followup_operation_id(
