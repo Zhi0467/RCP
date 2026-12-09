@@ -7,7 +7,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ComponentProps,
   type ReactNode,
 } from "react";
 import {
@@ -47,12 +46,8 @@ import type {
 } from "../core/types";
 import type { GlossaryIndex } from "../graph/glossary";
 import { ReplyLinkButton } from "../core/ReplyLinkButton";
-import {
-  CHAT_EAGER_ANSWERS,
-  CHAT_USER_MESSAGE_COLLAPSE_THRESHOLD,
-  THREAD_TIME_GAP_MINUTES,
-} from "../core/uiConstants";
-import { MarkdownAnswer, markdownAnswerParsed } from "../core/chatMarkdown";
+import { CHAT_USER_MESSAGE_COLLAPSE_THRESHOLD, THREAD_TIME_GAP_MINUTES } from "../core/uiConstants";
+import { MarkdownAnswer } from "../core/chatMarkdown";
 import { LimitTaskRow } from "../agents/LimitTaskRow";
 import { BrowserTurnNotice } from "../core/BrowserControls";
 import {
@@ -72,8 +67,7 @@ import type { useAgentWindowArtifacts } from "./useAgentWindowArtifacts";
 import type { PendingAgentWindowTurn } from "./useAgentWindowLines";
 import { AgentWindowResend } from "./AgentWindowResend";
 import { TurnBranchButton } from "../chat/TurnBranchButton";
-import { deferAnswer } from "./deferredAnswers";
-import { savedReadingLine, useRequestedTurn } from "./useAgentWindowScroll";
+import { CopyButton } from "../core/CopyButton";
 
 /**
  * Rows render again only when their own inputs change. The per-line render props
@@ -264,13 +258,6 @@ export function AgentWindowTranscript({
     const timer = window.setInterval(() => setExpiryClock(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, [transcript]);
-  const requestedTurn = useRequestedTurn();
-  const deferral = useRef(new Map<string, boolean>());
-  const arriving = transcript.filter((line) => !deferral.current.has(line.lineId));
-  if (arriving.length) {
-    const later = deferredAnswerIds(arriving, savedReadingLine(endpoints.scopeKey), requestedTurn);
-    for (const line of arriving) deferral.current.set(line.lineId, later.has(line.lineId));
-  }
   const plansByLine = renderPlanCard ? planCardPlacement(transcript, questions) : NO_PLANS;
   const liveRows = agentProgress
     ? []
@@ -397,7 +384,6 @@ export function AgentWindowTranscript({
             expanded={expandedHumanMessageIds.has(line.lineId)}
             timeShown={timeShownIds.has(line.lineId)}
             turnEnd={turnEnds.has(line.lineId)}
-            eager={!deferral.current.get(line.lineId)}
             expiryClock={line.attachments?.length ? expiryClock : 0}
             browserNotices={browserNotices}
             showModes={showModes}
@@ -471,7 +457,6 @@ interface RowProps {
   expanded: boolean;
   timeShown: boolean;
   turnEnd: boolean;
-  eager: boolean;
   expiryClock: number;
   browserNotices: boolean;
   showModes: boolean;
@@ -559,7 +544,6 @@ const TranscriptRow = memo(function TranscriptRow({
   expanded,
   timeShown,
   turnEnd,
-  eager,
   expiryClock,
   browserNotices,
   showModes,
@@ -586,6 +570,12 @@ const TranscriptRow = memo(function TranscriptRow({
   const artifactComments = line.artifactComments;
   const commentLead = artifactComments ? artifactCommentLead(line.text, artifactComments) : null;
   const shownAt = lineTime(line);
+  const copyable =
+    line.running || (line.role !== "agent" && line.role !== "human")
+      ? ""
+      : line.role === "human"
+        ? (sentComments?.message ?? line.text)
+        : line.text;
   const { openRepositoryFile } = actions;
   const openFileLink = useCallback(
     (href: string) => openRepositoryFile(line.lineId, line.taskId, href),
@@ -639,8 +629,7 @@ const TranscriptRow = memo(function TranscriptRow({
                 {agentProgress?.(line, task)}
                 <div className="chat-markdown chat-annotatable-answer">
                   {line.text && (
-                    <AnswerMarkdown
-                      eager={eager}
+                    <MarkdownAnswer
                       text={line.text}
                       nodes={nodes}
                       glossaryIndex={glossaryIndex}
@@ -776,6 +765,16 @@ const TranscriptRow = memo(function TranscriptRow({
         )}
         {trail}
         <div className="chat-answer-annotations">
+          {copyable && (
+            <span className="chat-line-copy-anchor" onClick={(event) => event.stopPropagation()}>
+              <CopyButton
+                className="chat-answer-annotation-button chat-line-copy"
+                text={copyable}
+                label="Copy message"
+                iconSize={12}
+              />
+            </span>
+          )}
           {replyLinkGraphTarget &&
             projectId &&
             line.role === "agent" &&
@@ -819,52 +818,6 @@ const TranscriptRow = memo(function TranscriptRow({
     </>
   );
 }, sameRow);
-
-/** An answer shows its source text until it nears the view or the page is idle. */
-function AnswerMarkdown({
-  eager,
-  ...answer
-}: ComponentProps<typeof MarkdownAnswer> & { eager: boolean }) {
-  const [parsed, setParsed] = useState(() => eager || markdownAnswerParsed(answer));
-  const placeholder = useRef<HTMLParagraphElement>(null);
-  const shown = parsed || eager;
-  useEffect(() => {
-    if (shown || !placeholder.current) return;
-    return deferAnswer(placeholder.current, () => setParsed(true));
-  }, [shown]);
-  if (shown) return <MarkdownAnswer {...answer} />;
-  return (
-    <p ref={placeholder} className="chat-markdown-source">
-      {answer.text}
-    </p>
-  );
-}
-
-/**
- * Of lines arriving together, the answers parsed after the transcript paints: all but
- * the newest, those around the line the reader returns to, and those of a requested turn.
- */
-export function deferredAnswerIds(
-  lines: readonly TaskTranscriptLine[],
-  readingLineId: string | null,
-  requestedTurn: string | null,
-): Set<string> {
-  const answers = lines.flatMap((line, index) =>
-    line.role === "agent" && line.text && !line.running ? [{ line, index }] : [],
-  );
-  const reading = readingLineId ? lines.findIndex((line) => line.lineId === readingLineId) : -1;
-  const readingAnswer = reading < 0 ? -1 : answers.findIndex((answer) => answer.index >= reading);
-  const firstEager = answers.length - CHAT_EAGER_ANSWERS;
-  return new Set(
-    answers.flatMap(({ line }, order) =>
-      order >= firstEager ||
-      line.taskId === requestedTurn ||
-      (readingAnswer >= 0 && Math.abs(order - readingAnswer) <= CHAT_EAGER_ANSWERS)
-        ? []
-        : [line.lineId],
-    ),
-  );
-}
 
 function watcherChip(line: TaskTranscriptLine): ReactNode {
   return line.trigger === "watcher" ? (

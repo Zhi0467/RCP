@@ -11,13 +11,8 @@ const server = await createServer({
   optimizeDeps: { noDiscovery: true },
 });
 after(() => server.close());
-const {
-  agentWindowEntries,
-  AgentWindowTranscript,
-  deferredAnswerIds,
-  lineTapShowsTime,
-  timeDividers,
-} = await server.ssrLoadModule("/src/agentWindow/AgentWindowTranscript.tsx");
+const { agentWindowEntries, AgentWindowTranscript, lineTapShowsTime, timeDividers } =
+  await server.ssrLoadModule("/src/agentWindow/AgentWindowTranscript.tsx");
 const { localClock, timeDividerLabel } = await server.ssrLoadModule(
   "/src/agents/agentThreadModel.ts",
 );
@@ -331,23 +326,6 @@ const timed = (id, shownAt, extra = {}) => ({
 const dividerIds = (lines, questions = []) => [
   ...timeDividers(agentWindowEntries(lines, questions)).keys(),
 ];
-
-test("a shown transcript parses its newest answers, the reader's place and a requested turn first", () => {
-  const lines = Array.from({ length: 20 }, (_, index) => [
-    line(`h${index}`, "human", `t${index}`, "01"),
-    line(`a${index}`, "agent", `t${index}`, "02"),
-  ]).flat();
-  const deferred = (reading, turn) =>
-    Array.from({ length: 20 }, (_, index) => index).filter((index) =>
-      deferredAnswerIds(lines, reading, turn).has(`a${index}`),
-    );
-  const all = Array.from({ length: 20 }, (_, index) => index);
-  assert.deepEqual(deferred(null, null), all.slice(0, 17));
-  assert.deepEqual(
-    deferred("h8", "t1"),
-    all.filter((index) => index !== 1 && (index < 5 || index > 11) && index < 17),
-  );
-});
 
 test("a divider opens the thread, then marks a 30 minute gap but not 29", () => {
   const lines = [

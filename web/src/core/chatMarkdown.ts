@@ -468,17 +468,6 @@ function parsedBody(
   return body;
 }
 
-/** Whether `MarkdownAnswer` with these props draws a body parsed before, at no cost. */
-export function markdownAnswerParsed({
-  text,
-  nodes,
-  onOpenNode,
-  glossaryIndex,
-}: Pick<MarkdownAnswerProps, "text" | "nodes" | "onOpenNode" | "glossaryIndex">): boolean {
-  const linkedNodes = onOpenNode && nodes ? nodes : null;
-  return parsedBodies.has(parsedBodyKey(text, linkedNodes, glossaryIndex));
-}
-
 // Parsing is the costly part, and callers pass fresh callbacks on every render
 // (each keystroke in a composer). The parse depends only on these props; the
 // callbacks reach links and images through the context above.

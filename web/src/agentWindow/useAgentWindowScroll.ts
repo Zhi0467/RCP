@@ -24,6 +24,8 @@ import { CHAT_SCROLL_BOTTOM_TOLERANCE_PX, READER_SCROLL_GRACE_MS } from "../core
 const CHAT_SCROLL_STORAGE_KEY = "rcp:chat-scroll";
 const CHAT_SCROLL_STORE_DELAY_MS = 250;
 const TURN_FLASH_DELAY_MS = 350;
+/** Keys that scroll a focused transcript toward older lines. */
+const READER_UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
 
 function storedChatScrolls(): Map<string, SavedChatScroll> {
   try {
@@ -53,11 +55,6 @@ function setChatScroll(scrollKey: string, saved: SavedChatScroll) {
       return;
     }
   }, CHAT_SCROLL_STORE_DELAY_MS);
-}
-
-/** The line a reopened chat returns to, or null when it opens at its bottom. */
-export function savedReadingLine(scrollKey: string): string | null {
-  return chatScrollRestore(chatScrollPositions.get(scrollKey), false).place?.lineId ?? null;
 }
 
 function subscribeHash(listener: () => void): () => void {
@@ -351,9 +348,26 @@ export function useAgentWindowScroll(
       }
     });
     lines.observe(element, { childList: true });
+    const leaveBottom = () => {
+      shouldStickToBottomRef.current = false;
+      restoreRef.current = null;
+    };
+    const wheel = (event: WheelEvent) => {
+      if (event.deltaY < 0) leaveBottom();
+    };
+    const key = (event: KeyboardEvent) => {
+      if (READER_UP_KEYS.has(event.key) || (event.key === " " && event.shiftKey)) leaveBottom();
+    };
+    const options = { passive: true };
+    element.addEventListener("wheel", wheel, options);
+    element.addEventListener("touchstart", leaveBottom, options);
+    element.addEventListener("keydown", key);
     return () => {
       lines.disconnect();
       observer.disconnect();
+      element.removeEventListener("wheel", wheel);
+      element.removeEventListener("touchstart", leaveBottom);
+      element.removeEventListener("keydown", key);
     };
   }, [chatLinesRef]);
   const frameRef = useRef(0);
