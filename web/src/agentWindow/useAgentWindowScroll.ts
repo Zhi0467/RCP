@@ -307,6 +307,10 @@ export function useAgentWindowScroll(
     // Questions and cards load after the transcript and sit in it, so they move the bottom too.
   }, [scrollKey, chatLinesRef, transcript, questions, cards, requestedTurn]);
   useLayoutEffect(() => {
+    reopen();
+    placeRef.current();
+  }, [chatLinesRef]);
+  useLayoutEffect(() => {
     const element = chatLinesRef.current;
     return () => {
       if (!element || restoreRef.current !== null) return;

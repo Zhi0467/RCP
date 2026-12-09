@@ -24,7 +24,7 @@ import {
   Pin,
   Search,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { readPref, writePref } from "../core/prefStorage";
 import { ResizeHandle } from "../ui/ResizeHandle";
 import { useStoredSplit } from "../ui/useStoredSplit";
@@ -435,6 +435,9 @@ export function ChatsWorkspace({
   ownThread = null,
 }: Props) {
   const narrow = useNarrowViewport();
+  const panelIds = useId();
+  const listPanelId = `${panelIds}-list`;
+  const surfacePanelId = `${panelIds}-surface`;
   const [mobileListOpen, setMobileListOpen] = useState(false);
   const [filter, setFilter] = useState<AgentFilter>("all");
   const [query, setQuery] = useState("");
@@ -813,7 +816,10 @@ export function ChatsWorkspace({
     if (drop === "restore") void archive(card.id, false);
   };
 
+  const entryProjectId = useRef(project.id);
   useEffect(() => {
+    if (entryProjectId.current === project.id) return;
+    entryProjectId.current = project.id;
     setListCollapsed(entryListCollapsed(project.id, ownThread, selectedChatId));
     setQuery("");
     setFilter("all");
@@ -1071,12 +1077,12 @@ export function ChatsWorkspace({
         className="conversation-list"
         aria-label="Project conversations"
         hidden={narrow ? !mobileListOpen && (selected !== null || showingOwnThread) : listCollapsed}
-        id="conversation-list-panel"
+        id={listPanelId}
       >
         <div className="agent-list-tools">
           <div className="agent-list-top">
             <button
-              aria-controls="conversation-list-panel"
+              aria-controls={listPanelId}
               aria-expanded
               aria-keyshortcuts="Meta+B"
               aria-label="Collapse conversation list"
@@ -1337,7 +1343,7 @@ export function ChatsWorkspace({
       <div className="conversation-divider" hidden={listCollapsed}>
         <ResizeHandle
           label="Resize conversation list"
-          controls="conversation-list-panel conversation-surface-panel"
+          controls={`${listPanelId} ${surfacePanelId}`}
           className="conversation-resize-handle"
           width={listWidth.width}
           minimum={widthBounds.minimum}
@@ -1349,7 +1355,7 @@ export function ChatsWorkspace({
           onResize={listWidth.resize}
         />
       </div>
-      <div className="conversation-surface" id="conversation-surface-panel">
+      <div className="conversation-surface" id={surfacePanelId}>
         {shownOwnThread && ownThread ? (
           <AgentChatView
             key={shownOwnThread.thread_id}
@@ -1368,7 +1374,7 @@ export function ChatsWorkspace({
             leading={
               narrow ? (
                 <button
-                  aria-controls="conversation-list-panel"
+                  aria-controls={listPanelId}
                   aria-expanded={mobileListOpen}
                   aria-label="Team agents"
                   className="icon-button"
@@ -1381,7 +1387,7 @@ export function ChatsWorkspace({
                 listCollapsed && (
                   <>
                     <button
-                      aria-controls="conversation-list-panel"
+                      aria-controls={listPanelId}
                       aria-expanded={false}
                       aria-keyshortcuts="Meta+B"
                       aria-label="Expand conversation list"
@@ -1410,7 +1416,7 @@ export function ChatsWorkspace({
         ) : null}
         {!showingOwnThread && !narrow && listCollapsed && (
           <button
-            aria-controls="conversation-list-panel"
+            aria-controls={listPanelId}
             aria-expanded={false}
             aria-keyshortcuts="Meta+B"
             aria-label="Expand conversation list"
