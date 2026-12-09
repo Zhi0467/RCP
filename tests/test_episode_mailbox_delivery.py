@@ -1,10 +1,15 @@
 from __future__ import annotations
 
 import sqlite3
+from concurrent.futures import Future
 from datetime import datetime, timedelta
+from typing import Any, cast
 
 import pytest
 
+from rcp.agents import AgentProcessControl
+from rcp.limits import CHAT_WAKE_MIN_SECONDS, PARENT_QUESTION_HOLD_SECONDS
+from rcp.providers import ProviderSteeringState, ProviderSteerReceipt
 from rcp.runs.episode_mailbox import (
     reconcile_chat_mail_recipient,
     reconcile_parent_holds,
@@ -20,6 +25,7 @@ class _Background:
         self.launched: list[str] = []
         self.failure: Exception | None = None
         self.deferred: dict[str, tuple[float, object]] = {}
+        self.controls: dict[str, AgentProcessControl] = {}
 
     def launch_admitted(self, operation_id):
         if self.failure is not None:
@@ -30,6 +36,29 @@ class _Background:
 
     def schedule_deferred_pass(self, key, delay, dispatch):
         self.deferred.setdefault(key, (delay, dispatch))
+
+    def live_control(self, operation_id):
+        return self.controls.get(operation_id)
+
+    def steerable(self, operation_id) -> list[str]:
+        """Make the running turn a live provider turn that takes every steer."""
+        self.store.checkpoint_agent_task_runtime(
+            operation_id, provider="codex", runtime_id="codex.app-server-stdio.v1"
+        )
+        sent: list[str] = []
+
+        class Control(AgentProcessControl):
+            def steering_state(self) -> ProviderSteeringState:
+                return ProviderSteeringState(True, None, "live-turn")
+
+            def steer(self, expected_turn_id, message_id, text) -> Future[ProviderSteerReceipt]:
+                sent.append(text)
+                future: Future[ProviderSteerReceipt] = Future()
+                future.set_result(ProviderSteerReceipt("delivered", None))
+                return future
+
+        self.controls[operation_id] = Control()
+        return sent
 
 
 def _parented(store, root):
@@ -146,21 +175,102 @@ def test_spent_chain_is_reported_as_a_cap(tmp_path, monkeypatch):
     assert child["undelivered_mail"] == [{"code": "chat_wake_chain_limit", "items": 1}]
 
 
-def test_cooldown_arms_one_later_pass_that_wakes_the_chat(tmp_path, monkeypatch):
+def _clock(store, monkeypatch) -> list[datetime]:
+    clock = [datetime.fromisoformat(store.now())]
+    monkeypatch.setattr(store, "now", lambda: clock[0].isoformat())
+    return clock
+
+
+def test_cooldown_arms_one_later_pass_for_the_time_left(tmp_path, monkeypatch):
     store, episode, root = _mailbox(tmp_path)
+    clock = _clock(store, monkeypatch)
     _mail(store, episode, root)
     background = _Background(store)
     reconcile_chat_mail_recipient(background, "project", "chat")
     [operation_id] = background.launched
     store.complete_agent_task(operation_id, applied_revision=None, result={})
+    clock[0] += timedelta(seconds=10)
     _mail(store, episode, root, "second")
     assert reconcile_chat_mail_recipient(background, "project", "chat") == "chat_wake_cooldown"
-    [(delay, later_pass)] = background.deferred.values()
-    assert delay > 0
-    later = (datetime.fromisoformat(store.now()) + timedelta(minutes=1)).isoformat()
-    monkeypatch.setattr(store, "now", lambda: later)
+    [(key, (delay, later_pass))] = background.deferred.items()
+    assert delay == CHAT_WAKE_MIN_SECONDS - 10
+    assert not key.startswith("chat_mail:")
+    clock[0] += timedelta(seconds=delay)
     later_pass()  # type: ignore[operator]
     assert _woken(store, background.launched[-1]) == ["second"]
+
+
+@pytest.mark.parametrize("item_kind", ["question", "ending"])
+def test_question_and_ending_mail_skip_the_cooldown(tmp_path, monkeypatch, item_kind):
+    from tests.test_auto_research_questions import _question
+
+    store, episode, root = _mailbox(tmp_path, ceiling=3)
+    _parented(store, root)
+    _clock(store, monkeypatch)
+    _mail(store, episode, root)
+    background = cast(Any, _Background(store))
+    reconcile_chat_mail_recipient(background, "project", "chat")
+    store.complete_agent_task(background.launched[0], applied_revision=None, result={})
+    if item_kind == "question":
+        _question(store, episode, root)
+    else:
+        _mail(store, episode, root, "ending", item_kind="ending", source_ref=episode.episode_id)
+    operation_id = reconcile_chat_mail_recipient(background, "project", "chat")
+    assert background.launched == [background.launched[0], operation_id]
+
+
+def test_a_busy_parent_gets_the_question_in_its_running_turn(tmp_path, monkeypatch):
+    from tests.test_auto_research_questions import _question
+
+    store, episode, root = _mailbox(tmp_path)
+    _parented(store, root)
+    clock = _clock(store, monkeypatch)
+    _mail(store, episode, root)
+    busy = store.admit_chat_wake("project", "chat", "episode_mail", ["mail"])
+    assert busy is not None
+    store.mark_agent_task_running(busy.operation_id)
+    background = cast(Any, _Background(store))
+    sent = background.steerable(busy.operation_id)
+
+    question = _question(store, episode, root)
+
+    assert reconcile_chat_mail_recipient(background, "project", "chat") == "chat_mail_steered"
+    assert background.launched == []
+    [text] = sent
+    assert question.question_id in text and episode.episode_id in text
+    assert question.question_id in {
+        item.source_ref for item in store.claimed_episode_mail(busy.operation_id)
+    }
+    clock[0] += timedelta(seconds=PARENT_QUESTION_HOLD_SECONDS - 1)
+    assert store.hand_over_expired(store.now()) == []
+    clock[0] += timedelta(seconds=1)
+    [released] = store.hand_over_expired(store.now())
+    assert (released.question_id, released.held_by, released.handed_by) == (
+        question.question_id,
+        "human",
+        "rcp",
+    )
+
+
+def test_a_member_answer_reaches_the_parent_without_a_wake(tmp_path):
+    from tests.test_auto_research_children_storage import _identity
+    from tests.test_auto_research_questions import _question
+
+    store, episode, root = _mailbox(tmp_path)
+    _parented(store, root)
+    question = _question(store, episode, root)
+    store.escalate_question(question.question_id)
+    store.answer_question(question.question_id, answer="Use A.", resolved_by=_identity(store))
+    [answer] = [
+        item for item in store.pending_episode_mail("chat", "chat") if item.item_kind == "answer"
+    ]
+    assert (answer.source_ref, answer.sender_role) == (question.question_id, "human")
+    assert "Use A." in answer.body
+    background = cast(Any, _Background(store))
+    reconcile_chat_mail_recipient(background, "project", "chat")
+    assert background.launched == []
+    claimed = store.claim_episode_mail("chat", "chat", ["next"])
+    assert answer.message_id in {item.message_id for item in claimed}
 
 
 def test_restart_preserves_an_admitted_wake_before_its_first_dispatch(tmp_path, monkeypatch):

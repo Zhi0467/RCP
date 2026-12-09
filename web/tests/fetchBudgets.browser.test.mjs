@@ -34,6 +34,7 @@ const snapshot = {
 
 const WINDOW_MS = 10_000;
 const STEP_MS = 250;
+const LIVE_BEAT_MS = 300;
 
 const polled = JSON.parse(
   readFileSync(new URL("../../tests/fixtures/polled_routes.json", import.meta.url), "utf8"),
@@ -156,7 +157,7 @@ test("a running thread polls only its task, and a hidden tab reads nothing", asy
     await page.getByRole("region", { name: "Moss" }).locator(".agent-turn-live").waitFor();
     const visible = await measure();
     assert.ok(visible[LIVE] > 0);
-    assertWithin(visible, { [BEAT]: 11, [LIVE]: 6 });
+    assertWithin(visible, { [BEAT]: Math.ceil(WINDOW_MS / LIVE_BEAT_MS) + 1, [LIVE]: 6 });
     await setHidden(true);
     assertWithin(await measure(), {});
     assert.deepEqual(unlistedRepeats(all), []);

@@ -9,9 +9,8 @@ const server = await createServer({
   server: { middlewareMode: true, hmr: false },
   optimizeDeps: { noDiscovery: true },
 });
-const { ResourceStore, RESOURCE_READ_TIMEOUT_MS, resourceKeyId } = await server.ssrLoadModule(
-  "/src/core/resourceStore.ts",
-);
+const { ResourceStore, RESOURCE_READ_TIMEOUT_MS, RESOURCE_RELEASED_CACHE_LIMIT, resourceKeyId } =
+  await server.ssrLoadModule("/src/core/resourceStore.ts");
 const { RefreshScheduler } = await server.ssrLoadModule("/src/core/refreshScheduler.ts");
 after(() => server.close());
 
@@ -397,6 +396,36 @@ test("hidden projects are due every third beat and failures back off", async () 
     requests.slice(before).map((request) => request.at - requests[before - 1].at),
     [1000, 4000, 10_000],
   );
+  scheduler.stop();
+});
+
+test("a live hold quickens the beat until its release", async () => {
+  const time = fakeClock();
+  const beats = [];
+  const scheduler = new RefreshScheduler({
+    store: new ResourceStore(() => time.clock.now()),
+    clientId: "c",
+    openProjects: () => [{ projectId: "active", currentRef: "main" }],
+    activeProjectId: () => "active",
+    send: async () => {
+      beats.push(time.clock.now());
+      return { epoch: "e", as_of: "", projects: [], unavailable: [] };
+    },
+    onLostAccess: () => {},
+    clock: time.clock,
+    visibility: { isHidden: () => false, listen: () => () => {} },
+  });
+  scheduler.start();
+  await time.advance(2500);
+  const idle = beats.length;
+  const release = scheduler.quicken();
+  await time.advance(3000);
+  const live = beats.length - idle;
+  release();
+  release();
+  const before = beats.length;
+  await time.advance(3000);
+  assert.ok(live > (beats.length - before) * 2, `live ${live}, idle ${beats.length - before}`);
   scheduler.stop();
 });
 
@@ -1093,4 +1122,51 @@ test("agent-card watchers hear each version change once, and only while watching
   assert.deepEqual(seen, ["v1", "v2"]);
   threads();
   scheduler.stop();
+});
+
+test("a remounted view paints its released key's value at once and an unchanged watermark admits it", async () => {
+  const { store, reads, profile, id } = await retainedPresentation();
+  store.release("cache", [id]);
+  assert.deepEqual(store.requests("p"), []);
+  store.register("remount", profile);
+  store.beginPresentation("remount", "view", [id], "view", true);
+  assert.equal(store.presentationView("remount", "view").views[0].value, "retained");
+  assert.equal(store.presentationView("remount", "view").status, "loading");
+  observed(store);
+  assert.equal(store.presentationView("remount", "view").status, "ready");
+  assert.equal(reads.length, 1);
+  const command = store.beginMutation("before-unmount", new Map([[id, (value) => value]]));
+  store.release("remount", [id]);
+  store.register("again", profile);
+  command.settle(new Map([[id, "unmounted response"]]));
+  assert.equal(store.view(id).value, "retained");
+});
+
+test("a released key's value never shows after an epoch change or a reset", async () => {
+  const { store, profile, id } = await retainedPresentation();
+  store.release("cache", [id]);
+  store.observeEpoch("e2");
+  store.register("remount", profile);
+  store.beginPresentation("remount", "view", [id], "view", true);
+  assert.equal(store.presentationView("remount", "view").views[0].value, undefined);
+  store.release("remount", [id]);
+  store.reset();
+  assert.equal(store.view(id).value, undefined);
+});
+
+test("released keys are bounded, oldest first, and a closed tab forgets its keys", async () => {
+  const store = new ResourceStore();
+  const ids = [];
+  for (let index = 0; index <= RESOURCE_RELEASED_CACHE_LIMIT; index++) {
+    const id = store.register("view", { key: key(`r${index}`), fetch: async () => index });
+    ids.push(id);
+  }
+  await settle();
+  for (const id of ids) store.release("view", [id]);
+  assert.equal(store.view(ids[0]).value, undefined);
+  assert.equal(store.view(ids[1]).value, 1);
+  const tab = store.register("tab", { key: key("tab"), fetch: async () => "tab" });
+  await settle();
+  store.release("tab");
+  assert.equal(store.view(tab).value, undefined);
 });

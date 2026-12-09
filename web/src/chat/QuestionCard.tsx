@@ -25,26 +25,46 @@ type QuestionDraft = { text: string; choices: string[]; turns: string };
 /** Unsent answers by question, so a card that unmounts keeps its draft. */
 const drafts = new Map<string, QuestionDraft>();
 
+/** The error of an answer that left its list at the tap and came back refused. */
+const rolledBack = new Map<string, string>();
+
+export type QuestionAction = "answer" | "dismiss" | "send-back";
+
 export function QuestionCard({
-  question,
+  question: served,
   apiBase,
   onResolved,
+  onSettle,
+  onRollback,
   continueChat = false,
   origin,
 }: {
   question: AgentQuestion;
   apiBase: string;
   onResolved: () => void;
+  /** The tap, before the server answers: the list may take the card away at once. */
+  onSettle?: (action: QuestionAction) => void;
+  /** The server refused what `onSettle` predicted. */
+  onRollback?: () => void;
   continueChat?: boolean;
   /** Where a relayed question came from, after its state. */
   origin?: ReactNode;
 }) {
   const labelId = useId();
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState<{ from: AgentQuestion; shown: Partial<AgentQuestion> } | null>(
+    null,
+  );
+  const question = sent && (busy || sent.from === served) ? { ...served, ...sent.shown } : served;
   const draft = drafts.get(question.question_id);
   const [text, setText] = useState(draft?.text ?? "");
   const [choices, setChoices] = useState<string[]>(draft?.choices ?? []);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    () => rolledBack.get(served.question_id) ?? null,
+  );
+  useEffect(() => {
+    rolledBack.delete(served.question_id);
+  });
   const [turns, setTurns] = useState(draft?.turns ?? "3");
   useEffect(() => {
     drafts.set(question.question_id, { text, choices, turns });
@@ -61,7 +81,7 @@ export function QuestionCard({
   const answerBlocked = question.answer_continues === "ending" || (addsTurns && !turnsValid);
   const submitBlocked = busy || answerBlocked || !canSubmitQuestion(question, text, choices);
   const disabled = busy || !question.can_answer;
-  async function resolve(action: "answer" | "dismiss" | "send-back", selection = choices) {
+  async function resolve(action: QuestionAction, selection = choices) {
     if (
       busy ||
       (action === "answer" && (answerBlocked || !canSubmitQuestion(question, text, selection)))
@@ -69,6 +89,16 @@ export function QuestionCard({
       return;
     setBusy(true);
     setError(null);
+    setSent({
+      from: served,
+      shown:
+        action === "answer"
+          ? { state: "answered", answer: text || null, chosen_choices: selection }
+          : action === "dismiss"
+            ? { state: "dismissed" }
+            : { held_by: "parent" },
+    });
+    onSettle?.(action);
     try {
       if (action === "answer") {
         if (addsTurns && continuation.current?.turns !== parsedTurns)
@@ -86,9 +116,16 @@ export function QuestionCard({
       } else if (action === "dismiss") await dismissQuestion(apiBase, question.question_id);
       else await sendBackQuestion(apiBase, question.question_id);
       drafts.delete(question.question_id);
+      rolledBack.delete(question.question_id);
       onResolved();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      const message = reason instanceof Error ? reason.message : String(reason);
+      setSent(null);
+      setError(message);
+      if (onRollback) {
+        rolledBack.set(question.question_id, message);
+        onRollback();
+      }
     } finally {
       setBusy(false);
     }

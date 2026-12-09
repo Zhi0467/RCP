@@ -67,15 +67,25 @@ export function useResourcePresentation(
   return useSyncExternalStore(store.subscribe, snapshot, snapshot);
 }
 
+/**
+ * `showCached` paints the current-epoch cached value before admission, for
+ * read-only views such as transcripts, cards, and artifacts.
+ */
 export function useResource<T>(
   owner: string,
   profile: ResourceProfile<T> | null,
   activationKey?: string,
+  showCached = false,
 ): ResourceView<T> {
   const { store } = useRefreshRuntime();
   const contextKey = useContext(ResourcePresentationContext);
   const id = profile ? resourceKeyId(profile.key) : null;
-  const presentation = useResourcePresentation(owner, activationKey ?? contextKey, id ? [id] : []);
+  const presentation = useResourcePresentation(
+    owner,
+    activationKey ?? contextKey,
+    id ? [id] : [],
+    showCached,
+  );
   useLayoutEffect(() => {
     if (!profile || !id) return;
     store.register(owner, profile);

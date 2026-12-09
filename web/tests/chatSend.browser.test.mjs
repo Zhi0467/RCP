@@ -23,13 +23,17 @@ test("a failed send stays in place and Resend reuses its request id", async () =
     const composer = page.getByRole("textbox", { name: "Message", exact: true });
     const lines = page.locator(".agent-chat-view-lines");
     await composer.waitFor();
+    await page.waitForTimeout(600);
 
     // A reader who moves up even slightly from the bottom keeps their position
     // across a refresh; nothing pulls them back down.
     await lines.evaluate((element) => (element.scrollTop = element.scrollHeight));
     await page.waitForTimeout(100);
     const bottom = await lines.evaluate((element) => element.scrollTop);
-    await lines.evaluate((element) => (element.scrollTop -= 30));
+    await lines.evaluate((element) => {
+      element.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+      element.scrollTop -= 30;
+    });
     await page.waitForTimeout(100);
     await page.evaluate(() => window.refreshChatFixture());
     await page.waitForTimeout(100);
@@ -89,7 +93,10 @@ test("Jump to latest returns a reader far up the transcript to the bottom", asyn
     await page.getByRole("textbox", { name: "Message", exact: true }).waitFor();
     assert.equal(await jump.isVisible(), false);
 
-    await lines.evaluate((element) => (element.scrollTop = 0));
+    await lines.evaluate((element) => {
+      element.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+      element.scrollTop = 0;
+    });
     await jump.waitFor({ state: "visible" });
     await jump.click();
     await page.waitForFunction(() => {

@@ -167,12 +167,10 @@ unmerged branch asks first. A failed list disables the picker but retains its na
 
 Switching ref keeps the view, valid destination-owned chat/episode selections,
 and nodes present in the new snapshot. The destination panel shows loading until
-this entry has current data; retained
-payloads never paint before admission, with two exceptions below. Switching from
-a transcript this panel already shows to another chat shows that chat's
-current-epoch cached transcript at once, and the fresh read replaces it
-([instant switch](interface-and-visual-design.md)). Opening the panel fresh
-waits for admission. Navigation stays usable. Failed admission
+this entry has current data. An entry shown before in this backend epoch, and
+any chat with a current-epoch cached transcript, paints its cache at once and the
+fresh read replaces it ([instant switch](interface-and-visual-design.md)). An
+entry never shown before waits for admission. Navigation stays usable. Failed admission
 shows its error and Retry rather than a previous panel. Each ref retains its draft;
 resource ownership and subscription rules are in [Revision observation and drafts](#revision-observation-and-drafts).
 One URL helper owns project/ref/view plus chat or episode; exact Experiment routes
@@ -824,13 +822,14 @@ the entry waits for the matching payload. An older in-flight observation cannot
 admit it. Independent shared owners keep separate entries. Failure shows loading
 or an error with retry, never a previous saved view. Ordinary active polling keeps
 the admitted view, drafts, and focus; a backend epoch change requires admission
-again. There are two exceptions. A presentation started with `showCached`, used
-only for the chat-transcript switch, exposes each id's current-epoch cache
-before admission while its status stays loading. The other is a project tab's return: the entry the member left the
-tab on shows its cached values at once, like a browser tab, while the usual reads
-revalidate it in place. Showing any other entry of that project ends the
-exception. The project barrier uses these same rules for the whole panel, and
-direct chat transcript reads also participate.
+again. One exception covers every view the member already saw in this backend
+epoch. A presentation started with `showCached` exposes each id's current-epoch
+cache before admission while its status stays loading. Agent views (transcripts,
+cards, task progress) always use it, and the project panel uses it for any entry
+it has shown before, so returning to a tab, a view, or a chat paints its cached
+values at once while the usual reads revalidate it in place. Graph edits stay
+disabled until the panel is admitted. The project barrier uses these same rules
+for the whole panel, and direct chat transcript reads also participate.
 
 Every read captures its immutable key, lifecycle generation, and start sequence;
 only a matching read commits. Observed and committed tokens are separate: failed
@@ -1150,8 +1149,8 @@ exact Runs-route state. Every project view writes its route, and leaving a tab
 remembers the exact route it left, so returning lands on that page even when the
 tab's snapshot is gone (for example after a backend restart). Within a project,
 each view tab reopens the sub-view the viewer last had open there (Research its
-graph, Agents the chat it was left on while that chat still
-exists, else the member's own project thread), remembered per project in browser storage. Activating a tab is
+graph, Agents the chat or branch thread it was left on while that chat still
+exists, on its own graph, else the member's own project thread), remembered per project in browser storage. Activating a tab is
 cache-only and never blocks on remote I/O. Closing a tab changes no canonical state, task, draft, conversation, or
 project data. Closing the active tab selects the right neighbor, otherwise the
 left, and the last close returns to the index. In the desktop app, ⌘T returns
@@ -2709,7 +2708,9 @@ asked, while open and unarchived.
 `proposal_cards` are `ProposalCardView`s (project, `graph_target`, `branch_name`
 (null on main), raising thread, `chat_title`,
 `parked`, the raising turn's first attempt and its creation time, the Proposal,
-`stale`, `refreshable`, and attention's change lines), newest turn first.
+`stale`, `refreshable`, attention's change lines, and `decision`), newest turn first.
+`decision` is set when the Proposal records a Decision choice: that Decision as it
+reads once approved, and its node. Its change lines then cover only the other changes.
 `asked_cards` are the threads' pending card questions the member can answer,
 including claimed and parked ones, with `project_name`, newest first. The member-wide read's `asked_cards` also include the cards the
 member's open default Space thread asked; a Space branch's cards never relay. State comes from each project's local display snapshot, so no

@@ -550,21 +550,26 @@ def _steer_answer(
 
 
 def steer_episode_mail(background: BackgroundAgentTasks, task: AgentTaskRecord) -> bool:
-    """Steer an Experiment's next mail batch into its running invocation.
+    """Steer the next mail batch into a running Experiment invocation or chat turn.
 
-    The batch is claimed for that invocation before the write, so its chat shows
+    An Experiment invocation takes its chain's mail, a parent chat's turn its
+    chat's. The batch is claimed for that turn before the write, so its chat shows
     the mail on that turn. The provider's acknowledgment settles in the background,
     so callers holding the project admission fence never wait on it. A refused
-    steer returns the batch to the next invocation; an unknown one keeps it,
-    because a steer is never resent.
+    steer returns the batch to the next turn; an unknown one keeps it, because a
+    steer is never resent.
     """
-    assert task.episode_id is not None
+    recipient = (
+        ("episode", task.episode_id)
+        if task.episode_id is not None
+        else ("chat", str(task.request.get("chat_id") or ""))
+    )
     state = _live_steering_state(background, task)
     control = background.live_control(task.operation_id)
-    if not state.can_steer or state.turn_id is None or control is None:
+    if not recipient[1] or not state.can_steer or state.turn_id is None or control is None:
         return False
     store = background.store
-    mail = store.claim_steered_episode_mail(task.episode_id, task.operation_id)
+    mail = store.claim_steered_episode_mail(*recipient, task.operation_id)
     if not mail:
         return False
     message_ids = [item.message_id for item in mail]
@@ -592,8 +597,15 @@ def _episode_mail_text(mail: list[AutoResearchMessageRecord]) -> str:
             "New mail in your episode mailbox:",
             *(
                 f"From {item.authorized_by.display_name if item.authorized_by else item.sender_role}"
-                f" ({item.item_kind}):\n{item.body}"
+                f" ({_mail_label(item)}):\n{item.body}"
                 for item in mail
             ),
         ]
     )
+
+
+def _mail_label(item: AutoResearchMessageRecord) -> str:
+    if item.recipient_kind != "chat":
+        return item.item_kind
+    ref = f" {item.source_ref}" if item.source_ref else ""
+    return f"{item.item_kind}{ref}, episode {item.episode_id}"

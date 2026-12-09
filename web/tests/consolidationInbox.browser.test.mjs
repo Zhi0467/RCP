@@ -40,3 +40,30 @@ test("failure task action uses its operation and fits a 390px Inbox", async (t) 
   assert.ok(bounds.width >= 44 && bounds.height >= 44);
   assert.deepEqual(errors, []);
 });
+
+test("Dismiss hides the row at the tap and a refused dismissal brings it back", async (t) => {
+  const server = await createServer({
+    root: new URL("..", import.meta.url).pathname,
+    logLevel: "silent",
+    configLoader: "runner",
+    server: { host: "127.0.0.1", port: 0 },
+  });
+  t.after(() => server.close());
+  await server.listen();
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1100, height: 850 } });
+  await page.goto(
+    `http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/consolidationInbox.html?writes`,
+  );
+  const rows = page.locator(".consolidation-row");
+  await rows.first().waitFor();
+  await page.evaluate(() => {
+    window.resolveRun = () => new Promise((_, reject) => (window.refuseRun = reject));
+  });
+  await rows.first().getByRole("button", { name: "Dismiss" }).click();
+  assert.equal(await rows.count(), 1);
+  await page.evaluate(() => window.refuseRun(new Error("Already resolved elsewhere")));
+  await page.locator(".consolidation-error", { hasText: "Already resolved elsewhere" }).waitFor();
+  assert.equal(await rows.count(), 2);
+});

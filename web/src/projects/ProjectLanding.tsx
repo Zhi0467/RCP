@@ -1,6 +1,7 @@
 import { projectGroupShelf, parseProjectGroupHash, projectGroupHash } from "./projectGroups";
 import {
   GroupNameDialog,
+  movedProject,
   useProjectGroupActions,
   useProjectGroupDrag,
 } from "./ProjectGroupControls";
@@ -58,6 +59,7 @@ import type {
 import { projectCreationPrimaryLabel } from "./projectSetupModel";
 
 const CARDS_HASH = "#/cards";
+const NEW_GROUP_FAILURE = "new-group";
 
 const AgentHome = lazy(() =>
   import("../agents/AgentHome").then((module) => ({ default: module.AgentHome })),
@@ -418,23 +420,27 @@ export function ProjectLanding({
     window.addEventListener("hashchange", update);
     return () => window.removeEventListener("hashchange", update);
   }, []);
-  const shelf = projectGroupShelf(projects, groups);
+  const actions = useProjectGroupActions(onGroupsChanged);
+  const shown = actions.shelf({ projects, groups });
+  const shelf = projectGroupShelf(shown.projects, shown.groups);
   const group = shelf.groups.find((item) => item.id === groupId);
   const shownProjects = group ? group.projects : shelf.ungrouped;
   const spaceTitle =
     identity?.space_kind === "team" ? identity.space_name || "Team space" : "Personal space";
-  const actions = useProjectGroupActions(onGroupsChanged);
-  const drag = useProjectGroupDrag(projects, groups, actions.move);
+  const drag = useProjectGroupDrag(shown.projects, shown.groups, actions.move);
   useEffect(() => {
     if (!groupFiling) return;
     onGroupFilingTaken();
     // A failed filing is keyed to the group, so its shelf header keeps the retry.
     void actions
-      .run(groupFiling.groupId, () =>
-        api(`/api/projects/${encodeURIComponent(groupFiling.projectId)}/group`, {
-          method: "PUT",
-          body: JSON.stringify({ group_id: groupFiling.groupId }),
-        }),
+      .run(
+        groupFiling.groupId,
+        () =>
+          api(`/api/projects/${encodeURIComponent(groupFiling.projectId)}/group`, {
+            method: "PUT",
+            body: JSON.stringify({ group_id: groupFiling.groupId }),
+          }),
+        movedProject(groupFiling.projectId, groupFiling.groupId),
       )
       .then((filed) => filed && onOpen(groupFiling.projectId));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per handed-over filing; actions and callbacks are recreated every render
@@ -443,43 +449,58 @@ export function ProjectLanding({
   const [nameDialog, setNameDialog] = useState<{
     group?: ProjectGroup;
     projectId?: string;
-    created?: ProjectGroup;
   } | null>(null);
-  const saveGroup = async (name: string) => {
+  const saveGroup = (name: string) => {
     if (!nameDialog) return;
     if (nameDialog.group) {
       const id = nameDialog.group.id;
-      await actions.run(id, () =>
-        api(`/api/project-groups/${encodeURIComponent(id)}`, {
-          method: "PATCH",
-          body: JSON.stringify({ name }),
+      void actions.run(
+        id,
+        () =>
+          api(`/api/project-groups/${encodeURIComponent(id)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ name }),
+          }),
+        (current) => ({
+          ...current,
+          groups: current.groups.map((item) => (item.id === id ? { ...item, name } : item)),
         }),
       );
       return;
     }
-    let saved = nameDialog.created;
-    if (!saved) {
-      saved = await api<ProjectGroup>("/api/project-groups", {
-        method: "POST",
-        body: JSON.stringify({ name }),
-      });
-      setNameDialog({ ...nameDialog, created: saved });
-    }
-    if (saved.name !== name) {
-      saved = await api<ProjectGroup>(`/api/project-groups/${encodeURIComponent(saved.id)}`, {
-        method: "PATCH",
-        body: JSON.stringify({ name }),
-      });
-      setNameDialog({ ...nameDialog, created: saved });
-    }
-    if (nameDialog.projectId) {
-      await onGroupsChanged();
-      await api(`/api/projects/${encodeURIComponent(nameDialog.projectId)}/group`, {
-        method: "PUT",
-        body: JSON.stringify({ group_id: saved.id }),
-      });
-    }
-    await onGroupsChanged();
+    const projectId = nameDialog.projectId;
+    const pending: ProjectGroup = {
+      id: `pending:${crypto.randomUUID()}`,
+      name,
+      created_at: new Date().toISOString(),
+    };
+    let saved: ProjectGroup | undefined;
+    void actions.run(
+      projectId ?? NEW_GROUP_FAILURE,
+      async () => {
+        saved ??= await api<ProjectGroup>("/api/project-groups", {
+          method: "POST",
+          body: JSON.stringify({ name }),
+        });
+        if (saved.name !== name)
+          saved = await api<ProjectGroup>(`/api/project-groups/${encodeURIComponent(saved.id)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ name }),
+          });
+        if (projectId) {
+          await onGroupsChanged();
+          await api(`/api/projects/${encodeURIComponent(projectId)}/group`, {
+            method: "PUT",
+            body: JSON.stringify({ group_id: saved.id }),
+          });
+        }
+      },
+      (current) => {
+        const listed = saved && current.groups.some((item) => item.id === saved?.id);
+        const shelf = listed ? current : { ...current, groups: [...current.groups, pending] };
+        return projectId ? movedProject(projectId, saved?.id ?? pending.id)(shelf) : shelf;
+      },
+    );
   };
   const machinePower = useMachinePower(identity?.space_kind);
   const [providerLogins, setProviderLogins] = useState<ProviderLoginState[]>([]);
@@ -759,12 +780,19 @@ export function ProjectLanding({
                         disabled={actions.busy}
                         onClick={() => {
                           setGroupMenu(false);
-                          void actions.run(group.id, async () => {
-                            await api(`/api/project-groups/${encodeURIComponent(group.id)}`, {
-                              method: "DELETE",
-                            });
-                            window.location.hash = projectGroupHash(null);
-                          });
+                          void actions.run(
+                            group.id,
+                            async () => {
+                              await api(`/api/project-groups/${encodeURIComponent(group.id)}`, {
+                                method: "DELETE",
+                              });
+                              window.location.hash = projectGroupHash(null);
+                            },
+                            (current) => ({
+                              ...current,
+                              groups: current.groups.filter((item) => item.id !== group.id),
+                            }),
+                          );
                         }}
                       >
                         Delete
@@ -774,10 +802,13 @@ export function ProjectLanding({
                 )}
               </div>
             ) : (
-              <button className="group-create" onClick={() => setNameDialog({})}>
-                <FolderPlus size={16} />
-                New group
-              </button>
+              <>
+                <button className="group-create" onClick={() => setNameDialog({})}>
+                  <FolderPlus size={16} />
+                  New group
+                </button>
+                {actions.retry(NEW_GROUP_FAILURE)}
+              </>
             )}
             {!group && identity?.space_kind === "team" && onExitTeamSpace && (
               <button className="team-space-exit" onClick={onExitTeamSpace}>
@@ -847,7 +878,7 @@ export function ProjectLanding({
                   {openMenuProject === project.id && (
                     <ProjectActionsMenu
                       project={project}
-                      groups={groups}
+                      groups={shown.groups}
                       onMoveToGroup={(id) => {
                         setOpenMenuProject(null);
                         void actions.move(project.id, id);

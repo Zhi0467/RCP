@@ -20,6 +20,8 @@ import type {
   AgentRunConfig,
   ApprovalCard,
   ApprovalCardResult,
+  Episode,
+  GraphTargetRef,
   ProjectSnapshot,
 } from "../core/types";
 import { AutoResearchWorktree } from "../experiments/AutoResearchControls";
@@ -152,7 +154,8 @@ function withoutNodeDraft(draft: PlanDraft): PlanDraft {
 type PlanSnapshot = Pick<
   ProjectSnapshot,
   "graph" | "agent_profiles" | "run_on" | "provider_readiness"
->;
+> &
+  Partial<Pick<ProjectSnapshot, "experiment_control">>;
 
 const HANDOFF_EDITOR_LINES = 16;
 
@@ -384,6 +387,7 @@ export function EpisodePlanCard({
     action.kind === "auto_research" ? refsProfile(action.project_id) : null,
   );
   const { store } = useRefreshRuntime();
+  if (graph.value === undefined && !graph.error) return null;
   return (
     <EpisodePlanCardView
       {...props}
@@ -403,6 +407,16 @@ export function EpisodePlanCard({
   );
 }
 
+/** The address that opens a node of a project's graph, from any view. */
+export function nodeLink(projectId: string, target: GraphTargetRef, nodeId: string): string {
+  return buildNotificationLink({
+    projectId,
+    target: target.kind === "main" ? "main" : target.branch_id,
+    kind: "node",
+    itemId: nodeId,
+  });
+}
+
 /** The Experiment a plan is for; a press opens the node for reading. */
 export function PlanNodeChip({
   action,
@@ -411,24 +425,41 @@ export function PlanNodeChip({
   action: ExperimentStartAction;
   onOpenNode?: (nodeId: string) => void;
 }) {
-  const target = planGraphTarget(action);
   const open = () => {
     if (onOpenNode) onOpenNode(action.node_id);
     else
-      window.location.assign(
-        buildNotificationLink({
-          projectId: action.project_id,
-          target: target.kind === "main" ? "main" : target.branch_id,
-          kind: "node",
-          itemId: action.node_id,
-        }),
-      );
+      window.location.assign(nodeLink(action.project_id, planGraphTarget(action), action.node_id));
   };
   return (
     <button type="button" className="entity-chip" onClick={open}>
       <FlaskConical size={11} aria-hidden="true" />
       <span>{action.node_id}</span>
     </button>
+  );
+}
+
+/** The node's last run, for a plan whose Start would begin a new worker beside it. */
+function PriorRunLine({ episode }: { episode: Episode }) {
+  const at = episode.ended_at ?? episode.created_at;
+  return (
+    <>
+      New worker ·{" "}
+      <a
+        href={buildNotificationLink({
+          projectId: episode.project_id,
+          target: episode.graph_target.kind === "main" ? "main" : episode.graph_target.branch_id,
+          kind: "episode",
+          itemId: episode.episode_id,
+        })}
+      >
+        {episode.ended_at === null
+          ? "current run started"
+          : `last run ${episode.presentation.label.toLowerCase()}`}{" "}
+        <time dateTime={at} title={new Date(at).toLocaleString()}>
+          {relativeTime(at)}
+        </time>
+      </a>
+    </>
   );
 }
 
@@ -585,6 +616,7 @@ function ExperimentPlanCardView({
   const card = question.card as ApprovalCard;
   const action = planCardAction(card) as ExperimentStartAction;
   const node = snapshot?.graph.nodes[action.node_id] ?? null;
+  const priorRun = snapshot?.experiment_control?.[action.node_id]?.episode;
   const launchProfile = snapshot?.agent_profiles.node_chat;
   const fallback =
     launchProfile && snapshot ? profileRunConfig(launchProfile, snapshot.run_on) : null;
@@ -765,6 +797,7 @@ function ExperimentPlanCardView({
       project={null}
       chip={<PlanNodeChip action={action} onOpenNode={onOpenNode} />}
       askedAt={question.created_at}
+      sub={priorRun && !taps.folded ? <PriorRunLine episode={priorRun} /> : undefined}
       body={taps.folded ? undefined : body}
       onOpen={taps.parked ? taps.toggleFold : undefined}
       onReveal={taps.parked ? taps.reveal : undefined}

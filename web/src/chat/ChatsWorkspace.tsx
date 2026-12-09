@@ -157,6 +157,8 @@ const chatListCollapsedStorageKey = (projectId: string) => `rcp:chat-list-collap
 const readChatListCollapsed = (projectId: string) =>
   readPref(chatListCollapsedStorageKey(projectId)) === "true";
 
+const listCollapsedThisSession = new Map<string, boolean>();
+
 function ownThreadNamed(ownThread: OwnThread | null, chatId: string | null): AgentThread | null {
   if (!ownThread || chatId === null) return null;
   return (
@@ -164,8 +166,15 @@ function ownThreadNamed(ownThread: OwnThread | null, chatId: string | null): Age
   );
 }
 
-function showingOwnThreadAtEntry(ownThread: OwnThread | null, selectedChatId: string | null) {
-  return ownThreadNamed(ownThread, selectedChatId) !== null;
+function entryListCollapsed(
+  projectId: string,
+  ownThread: OwnThread | null,
+  selectedChatId: string | null,
+): boolean {
+  return (
+    listCollapsedThisSession.get(projectId) ??
+    (ownThreadNamed(ownThread, selectedChatId) !== null || readChatListCollapsed(projectId))
+  );
 }
 
 function ThreadStateIcon({ thread, unread }: { thread: AgentThread; unread: boolean }) {
@@ -430,8 +439,8 @@ export function ChatsWorkspace({
   const [filter, setFilter] = useState<AgentFilter>("all");
   const [query, setQuery] = useState("");
   // The member's own thread opens full width; the team's list is one press away.
-  const [listCollapsed, setListCollapsed] = useState(
-    () => showingOwnThreadAtEntry(ownThread, selectedChatId) || readChatListCollapsed(project.id),
+  const [listCollapsed, setListCollapsed] = useState(() =>
+    entryListCollapsed(project.id, ownThread, selectedChatId),
   );
   const [widthBounds, setWidthBounds] = useState<ChatListWidthBounds>(() =>
     chatListWidthBounds(typeof window === "undefined" ? 1200 : window.innerWidth),
@@ -545,13 +554,24 @@ export function ChatsWorkspace({
   // Every read or edit of the display set returns the whole set, so only the
   // latest request's answer may apply; a project switch starts a new request.
   const displayRequest = useRef(0);
+  const displayEdits = useRef({ started: 0, pending: 0 });
+  const shownBase = useRef(apiBase);
+  shownBase.current = apiBase;
   useEffect(() => {
     let current = true;
     const request = ++displayRequest.current;
+    const editsBefore = displayEdits.current.started;
     setDisplayState(cachedDisplays.get(apiBase) ?? EMPTY_CHAT_DISPLAY);
     loadChatDisplay(apiBase)
       .then((response) => {
-        if (current && displayRequest.current === request) setDisplay(response);
+        const edits = displayEdits.current;
+        if (
+          current &&
+          displayRequest.current === request &&
+          edits.pending === 0 &&
+          edits.started === editsBefore
+        )
+          setDisplay(response);
       })
       .catch(() => {
         // Archive and names are display choices; an unreadable set shows every
@@ -580,17 +600,34 @@ export function ChatsWorkspace({
     };
   }, [menuChatId]);
 
-  const updateDisplay = async (change: () => Promise<ChatDisplay>) => {
-    const request = ++displayRequest.current;
+  const updateDisplay = async (
+    expected: (current: ChatDisplay) => ChatDisplay,
+    change: () => Promise<ChatDisplay>,
+  ) => {
+    const base = apiBase;
+    const edits = displayEdits.current;
+    const mine = ++edits.started;
+    const before = display;
     setMenuChatId(null);
     setArchiveError(null);
+    setDisplay(expected(before));
+    edits.pending += 1;
     try {
       const response = await change();
-      if (displayRequest.current === request) setDisplay(response);
+      if (shownBase.current === base && edits.started === mine) setDisplay(response);
     } catch (failure) {
-      if (displayRequest.current === request)
-        setArchiveError(failure instanceof Error ? failure.message : String(failure));
+      if (shownBase.current !== base) return;
+      if (edits.started === mine) setDisplay(before);
+      setArchiveError(errorMessage(failure));
+      throw failure;
+    } finally {
+      edits.pending -= 1;
     }
+  };
+  const withChat = (ids: string[], chatId: string, included: boolean, first = false) => {
+    const others = ids.filter((id) => id !== chatId);
+    if (!included) return others;
+    return first ? [chatId, ...others] : [...others, chatId];
   };
   // The chat that takes over a selection leaving the list, from the viewed graph,
   // since selecting a chat on another graph switches the page's graph target.
@@ -606,16 +643,25 @@ export function ChatsWorkspace({
     // where a new turn would run out of sight.
     const next = nextOnGraph(chatId);
     if (archived && !showingArchived && selected?.chatId === chatId && next) onSelect(next.chatId);
-    return updateDisplay(() => setChatArchived(apiBase, chatId, archived)).then(() =>
-      onArchiveChange?.(),
+    return updateDisplay(
+      (current) => ({ ...current, archived: withChat(current.archived, chatId, archived) }),
+      () => setChatArchived(apiBase, chatId, archived),
+    ).then(
+      () => onArchiveChange?.(),
+      () => undefined,
     );
   };
   const archiveBranch = async (branch: AgentThread, archived: boolean) => {
-    const response = await setThreadArchived(branch.thread_id, archived);
-    setDisplay(response);
     ownThread?.onThreadChanged({ ...branch, archived });
-    if (archived && ownThread && shownOwnThread?.thread_id === branch.thread_id)
-      onSelect(ownThread.thread.thread_id);
+    const leaving = archived && ownThread && shownOwnThread?.thread_id === branch.thread_id;
+    if (leaving) onSelect(ownThread.thread.thread_id);
+    try {
+      setDisplay(await setThreadArchived(branch.thread_id, archived));
+    } catch (failure) {
+      ownThread?.onThreadChanged(branch);
+      if (leaving) onSelect(branch.thread_id);
+      throw failure;
+    }
   };
   const archiveBranchRow = async (branch: AgentThread, archived: boolean) => {
     setMenuChatId(null);
@@ -629,21 +675,37 @@ export function ChatsWorkspace({
   const renameBranch = async (branch: AgentThread, title: string | null) => {
     setRenamingChatId(null);
     if (title === null || title === branch.agent_name) return;
+    setArchiveError(null);
+    ownThread?.onThreadChanged({ ...branch, agent_name: title });
     try {
       ownThread?.onThreadChanged(await renameThread(branch.thread_id, title));
     } catch (failure) {
+      ownThread?.onThreadChanged(branch);
       setArchiveError(errorMessage(failure));
     }
   };
   const pin = (chatId: string, pinned: boolean) =>
-    updateDisplay(() => setChatPinned(apiBase, chatId, pinned));
+    updateDisplay(
+      (current) => ({ ...current, pinned: withChat(current.pinned, chatId, pinned, true) }),
+      () => setChatPinned(apiBase, chatId, pinned),
+    ).catch(() => undefined);
   const rename = (chatId: string, title: string) => {
     setRenamingChatId(null);
-    return updateDisplay(async () => {
-      const response = await setChatTitle(apiBase, chatId, title);
-      setRenamed((current) => ({ ...current, [chatId]: response.titles[chatId] ?? title }));
-      return response;
-    });
+    const previous = renamed[chatId];
+    setRenamed((current) => ({ ...current, [chatId]: title }));
+    return updateDisplay(
+      (current) => ({ ...current, titles: { ...current.titles, [chatId]: title } }),
+      async () => {
+        const response = await setChatTitle(apiBase, chatId, title);
+        setRenamed((current) => ({ ...current, [chatId]: response.titles[chatId] ?? title }));
+        return response;
+      },
+    ).catch(() =>
+      setRenamed((current) => {
+        const { [chatId]: _shown, ...others } = current;
+        return previous === undefined ? others : { ...others, [chatId]: previous };
+      }),
+    );
   };
   const finishRename = (conversation: ChatConversation, title: string | null) => {
     if (title === null || title === conversation.title) setRenamingChatId(null);
@@ -752,9 +814,7 @@ export function ChatsWorkspace({
   };
 
   useEffect(() => {
-    setListCollapsed(
-      showingOwnThreadAtEntry(ownThread, selectedChatId) || readChatListCollapsed(project.id),
-    );
+    setListCollapsed(entryListCollapsed(project.id, ownThread, selectedChatId));
     setQuery("");
     setFilter("all");
     // A project switch starts from its own entry; a later selection keeps the list as it is.
@@ -762,7 +822,9 @@ export function ChatsWorkspace({
   }, [project.id]);
 
   useEffect(() => {
-    if (project.id) writePref(chatListCollapsedStorageKey(project.id), String(listCollapsed));
+    if (!project.id) return;
+    listCollapsedThisSession.set(project.id, listCollapsed);
+    writePref(chatListCollapsedStorageKey(project.id), String(listCollapsed));
   }, [listCollapsed, project.id]);
 
   useEffect(() => {
@@ -1300,6 +1362,8 @@ export function ChatsWorkspace({
             voice={ownThread.voice}
             onThreadChanged={ownThread.onThreadChanged}
             reloadThreads={ownThread.reload}
+            nodes={sameGraphTarget(graphTarget, MAIN_GRAPH) ? nodes : NO_NODES}
+            onOpenNode={onOpenNode}
             onArchive={(archived) => archiveBranch(shownOwnThread, archived)}
             leading={
               narrow ? (

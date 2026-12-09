@@ -230,7 +230,8 @@ They cover child settlement and recovery, Experiment attention and ending,
 graph readiness, and
 [Bulletin mentions](providers-and-containment.md#bulletin-commands-and-context). Busy actors receive them after their turn. Sleeping delivery
 atomically claims a bounded batch and one invocation from B. Root graph wakes
-also claim pending input, with a short grace window to batch notices. Running
+also claim pending input, with a short grace window to batch notices. A member's
+answer waiting in root mail skips the grace and wakes the root at once. Running
 roots harvest mail and notices transactionally with turn attribution. Responses
 expose nonzero pending counts. Large inboxes require repeated harvests. Clear
 refuses if its complete acknowledgment exceeds the bounds. Exhaustion retains

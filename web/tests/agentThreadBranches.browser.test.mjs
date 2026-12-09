@@ -406,3 +406,49 @@ for (const width of [1440, 390]) {
     });
   });
 }
+
+test("a project branch row renames and archives before the answer and returns when refused", async () => {
+  await withFixture(async (browser, base) => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await mockBranches(page, []);
+    let answer;
+    const held = () => new Promise((resolve) => (answer = resolve));
+    await page.route("**/api/agent-threads/moss-lr/archive", async (route) => {
+      await held();
+      return route.fulfill({ status: 500, json: { detail: "Archive refused" } });
+    });
+    await page.route("**/api/agent-threads/moss-lr/title", async (route) => {
+      await held();
+      return route.fulfill({ status: 500, json: { detail: "Rename refused" } });
+    });
+    await page.goto(`${base}?view=project&branches`);
+    await page
+      .getByRole("region", { name: "Moss" })
+      .getByRole("button", { name: "Approve" })
+      .waitFor();
+    await page.getByRole("button", { name: "Expand conversation list" }).click();
+    const list = page.getByRole("complementary", { name: "Project conversations" });
+    const branchRow = list.locator(".your-thread-row.is-branch");
+    await branchRow.waitFor();
+
+    await branchRow.getByRole("button", { name: "More actions for LR ablation" }).click();
+    await branchRow.getByRole("menuitem", { name: "Rename" }).click();
+    await page.getByRole("textbox", { name: "Agent name" }).fill("LR sweep");
+    await page.getByRole("textbox", { name: "Agent name" }).press("Enter");
+    await branchRow.getByText("LR sweep").waitFor({ timeout: 1000 });
+    answer();
+    await branchRow.getByText("LR ablation").waitFor();
+    await list.getByRole("alert").filter({ hasText: "Rename refused" }).waitFor();
+
+    await branchRow.getByRole("button", { name: "More actions for LR ablation" }).click();
+    await branchRow.getByRole("menuitem", { name: "Archive" }).click();
+    await branchRow.waitFor({ state: "detached", timeout: 1000 });
+    answer();
+    await branchRow.waitFor();
+    await list.getByRole("alert").filter({ hasText: "Archive refused" }).waitFor();
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+});

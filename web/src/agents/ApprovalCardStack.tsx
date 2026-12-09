@@ -1,5 +1,5 @@
 import { FlaskConical, Files, Telescope, SquareStack } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type {
   AgentQuestion,
   DockEpisode,
@@ -15,9 +15,16 @@ import { episodeReportPreviewUrl } from "../experiments/campaigns";
 import { EpisodeControls } from "../experiments/EpisodeControls";
 import { EpisodeReportLink } from "../experiments/EpisodeReportLink";
 import { useEpisodeActions } from "../experiments/episodeActions";
-import { AskedApprovalCard, ProposalApprovalCard } from "./ApprovalCard";
+import { AskedApprovalCard, ProposalApprovalCard, type NodeOpener } from "./ApprovalCard";
 import { TaskCardHeader } from "./TaskCardHeader";
-import { askedCardKey, proposalCardKey, questionCardKey } from "./useAgentCards";
+import { predictedRunPresentation } from "./taskCardModel";
+import {
+  askedCardKey,
+  predictAgentRun,
+  proposalCardKey,
+  questionCardKey,
+  unsettleAgentCard,
+} from "./useAgentCards";
 
 export function AgentCardsUnavailable() {
   return (
@@ -120,13 +127,15 @@ export function ChatCardView({
   onSettled,
   onChanged,
   renderPlanCard,
+  nodeOpener,
 }: {
   card: ChatCard;
-  /** The card was decided or answered here, so it leaves the scroll. */
-  onSettled: (card: ChatCard) => void;
+  /** The card was decided or answered here, so it leaves the scroll; `resumes` predicts its run going on. */
+  onSettled: (card: ChatCard, resumes?: boolean) => void;
   onChanged: () => void | Promise<unknown>;
   /** Draws a plan card; the view that owns the card supplies it. */
   renderPlanCard?: (question: AgentQuestion) => ReactNode;
+  nodeOpener?: NodeOpener;
 }) {
   if (card.kind === "plan") return renderPlanCard?.(card.question) ?? null;
   if (card.kind === "run") return <RunCard run={card.run} onChanged={onChanged} />;
@@ -149,10 +158,9 @@ export function ChatCardView({
             )}
           </span>
         }
-        onResolved={() => {
-          onSettled(card);
-          void onChanged();
-        }}
+        onSettle={(action) => onSettled(card, action === "answer")}
+        onRollback={() => unsettleAgentCard(card.key)}
+        onResolved={() => void onChanged()}
       />
     );
   if (card.kind === "proposal")
@@ -163,6 +171,7 @@ export function ChatCardView({
         showBranch={card.showBranch}
         onDecided={() => onSettled(card)}
         onChanged={onChanged}
+        nodeOpener={nodeOpener}
       />
     );
   return (
@@ -177,6 +186,9 @@ export function ChatCardView({
     />
   );
 }
+
+/** The error of a run control that left the chat at the tap and came back refused. */
+const runRollbacks = new Map<string, string>();
 
 type RunState = {
   busyAction: string | null;
@@ -195,24 +207,41 @@ function RunCard({
   onChanged: () => void | Promise<unknown>;
 }) {
   const actions = useEpisodeActions(run.episode.project_id);
-  const [state, setState] = useState<RunState>({
+  const runId = run.episode.episode_id;
+  const [state, setState] = useState<RunState>(() => ({
     busyAction: null,
     taskActionId: null,
-    error: null,
+    error: runRollbacks.get(runId) ?? null,
     additionalTurns: "1",
+  }));
+  useEffect(() => {
+    runRollbacks.delete(runId);
   });
   const pending = useRef(false);
   const update = (patch: Partial<RunState>) => setState((known) => ({ ...known, ...patch }));
   const perform = async (
     field: "busyAction" | "taskActionId",
     key: string,
+    predicted: "running" | "stopping" | null,
     act: () => Promise<Episode | AgentTask>,
   ) => {
     if (pending.current) return;
     pending.current = true;
     update({ [field]: key, error: null });
+    const source = run.episode;
+    if (predicted)
+      predictAgentRun(source, predictedRunPresentation(source.presentation, predicted));
     try {
-      const result = await act();
+      let result: Episode | AgentTask;
+      try {
+        result = await act();
+      } catch (failure) {
+        if (predicted) {
+          runRollbacks.set(runId, failure instanceof Error ? failure.message : String(failure));
+          predictAgentRun(source, null);
+        }
+        throw failure;
+      }
       const episode: Episode =
         "operation_id" in result
           ? {
@@ -223,6 +252,7 @@ function RunCard({
             }
           : result;
       update({ updated: { source: run.episode, episode } });
+      if (!("operation_id" in result)) predictAgentRun(source, result.presentation);
     } finally {
       try {
         await onChanged();
@@ -278,15 +308,19 @@ function RunCard({
           additionalTurns={state.additionalTurns}
           onAdditionalTurnsChange={(additionalTurns) => update({ additionalTurns })}
           onOperateTask={(task, action) =>
-            perform("taskActionId", task.operation_id, () => actions.operateTask(task, action))
+            perform("taskActionId", task.operation_id, action === "pause" ? null : "running", () =>
+              actions.operateTask(task, action),
+            )
           }
           onContinue={(id, turns, overrideBlockerIds) =>
-            perform("busyAction", `continue:${id}`, () =>
+            perform("busyAction", `continue:${id}`, "running", () =>
               actions.addTurns(id, turns, overrideBlockerIds),
             )
           }
           onStop={(id) =>
-            perform("busyAction", `stop:${id}`, () => actions.stop(id, run.episode.tasks))
+            perform("busyAction", `stop:${id}`, "stopping", () =>
+              actions.stop(id, run.episode.tasks),
+            )
           }
           onError={setError}
         />

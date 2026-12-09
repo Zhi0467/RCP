@@ -265,6 +265,9 @@ class _RunStageLifecycleAggregate:
     protect_from_cleanup: bool = False
 
 
+_COOLDOWN_EXEMPT_MAIL = frozenset({"question", "ending"})
+
+
 def _within_seconds(earlier: str | None, now: str, seconds: float) -> bool:
     return (
         earlier is not None
@@ -534,8 +537,9 @@ class AgentTaskStoreMixin(StoreMixinBase):
         """Why each item cannot wake its chat; an item absent from the result may.
 
         Parent-held questions may wake the parent even from wake-caused senders.
-        The recipient's own turns, spent chain budgets and non-parent-held questions
-        remain suppressed; their mail rides along in the next ordinary turn.
+        Member-answer notices, the recipient's own turns, spent chain budgets and
+        non-parent-held questions remain suppressed; their mail rides along in the
+        next ordinary turn.
         """
         senders = sorted({row["sender_task_id"] for row in rows} - {None})
         caused = {
@@ -582,7 +586,9 @@ class AgentTaskStoreMixin(StoreMixinBase):
                     (project_id, chat_id, chain_id),
                 ).fetchone()[0]
                 spent[chain_id] = used >= ceiling
-            if row["sender_task_id"] in own_turns or (
+            if row["item_kind"] == "answer":
+                reasons[row["message_id"]] = "chat_wake_answer_notice"
+            elif row["sender_task_id"] in own_turns or (
                 row["sender_task_id"] in caused
                 and not (row["item_kind"] == "question" and row["source_ref"] in open_questions)
             ):
@@ -631,6 +637,24 @@ class AgentTaskStoreMixin(StoreMixinBase):
                         suppressed[message_id] = reason
                 after = (rows[-1]["created_at"], rows[-1]["message_id"])
         return eligible[:AUTO_RESEARCH_MAIL_MAX_MESSAGES], suppressed
+
+    def chat_wake_cooldown_left(self, project_id: str, chat_id: str) -> float:
+        """Seconds until this chat's next mail wake may start."""
+        from rcp.limits import CHAT_WAKE_MIN_SECONDS
+
+        with self.connection() as connection:
+            last = connection.execute(
+                "SELECT MAX(created_at) FROM graph_runs WHERE project_id=? "
+                "AND json_extract(request_json,'$.chat_id')=? "
+                "AND json_extract(request_json,'$.chat_wake') IS NOT NULL",
+                (project_id, chat_id),
+            ).fetchone()[0]
+        if last is None:
+            return 0.0
+        elapsed = (
+            datetime.fromisoformat(self.now()) - datetime.fromisoformat(last)
+        ).total_seconds()
+        return max(0.0, CHAT_WAKE_MIN_SECONDS - elapsed)
 
     def admit_chat_wake(
         self, project_id: str, chat_id: str, cause: str, item_ids: Sequence[str]
@@ -700,7 +724,8 @@ class AgentTaskStoreMixin(StoreMixinBase):
                 "ORDER BY created_at DESC LIMIT 1",
                 (project_id, chat_id),
             ).fetchone()
-            if _within_seconds(last and last[0], now, CHAT_WAKE_MIN_SECONDS):
+            cooling = _within_seconds(last and last[0], now, CHAT_WAKE_MIN_SECONDS)
+            if cooling and cause == "bulletin_mention":
                 raise AgentTaskAdmissionConflict("chat_wake_cooldown")
             chains: dict[str, str] = {}
             item_chains: dict[str, str] = {}
@@ -732,6 +757,10 @@ class AgentTaskStoreMixin(StoreMixinBase):
                     for item in items
                 ):
                     raise ValueError("chat_wake_items_unavailable")
+                if cooling and not any(
+                    item["item_kind"] in _COOLDOWN_EXEMPT_MAIL for item in items
+                ):
+                    raise AgentTaskAdmissionConflict("chat_wake_cooldown")
                 reasons = self._chat_mail_suppression(
                     connection, project_id, chat_id, items, chains, {}
                 )

@@ -84,13 +84,25 @@ def _launch(background: BackgroundAgentTasks, operation_id: str) -> str:
 def reconcile_chat_mail_recipient(
     background: BackgroundAgentTasks, project_id: str, chat_id: str
 ) -> str:
-    """Launch this chat's committed wake, else admit one for its pending mail.
+    """Steer pending mail into the chat's running turn, else wake the idle chat.
 
-    A cooldown refusal arms one later pass for this chat, so the mail wakes it
-    without another trigger. Every other refusal stays on the held-back items.
+    A committed wake launches first; otherwise one is admitted for the pending
+    mail. A cooldown refusal arms one later pass for when the cooldown ends, so
+    the mail wakes the chat without another trigger. Every other refusal stays
+    on the held-back items.
     """
+    from rcp.runs.steering import steer_episode_mail
+
+    store = background.store
     try:
-        for task in background.store.pending_chat_wakes(project_id, chat_id):
+        running = store.running_chat_task(project_id, chat_id)
+        if (
+            running is not None
+            and running.episode_id is None
+            and steer_episode_mail(background, running)
+        ):
+            return "chat_mail_steered"
+        for task in store.pending_chat_wakes(project_id, chat_id):
             _launch(background, task.operation_id)
             return task.operation_id
         return deliver_pending_chat_mail(background, project_id, chat_id) or "chat_wake_ineligible"
@@ -99,8 +111,8 @@ def reconcile_chat_mail_recipient(
         logger.info("Chat mailbox %s deferred: %s", chat_id, exc)
         if code == "chat_wake_cooldown":
             background.schedule_deferred_pass(
-                f"chat_mail:{project_id}:{chat_id}",
-                CHAT_WAKE_MIN_SECONDS,
+                f"chat_mail_cooldown:{project_id}:{chat_id}",
+                store.chat_wake_cooldown_left(project_id, chat_id),
                 lambda: reconcile_chat_mail_recipient(background, project_id, chat_id),
             )
         return code
@@ -200,6 +212,10 @@ def wake_bulletin_actor(background: BackgroundAgentTasks, project_id: str, actor
                 f"bulletin:{project_id}:{actor_id}",
                 max(1.0, store.bulletin_wake_cooldown_left(project_id, actor_id))
                 if code == "bulletin_wake_cooldown"
+                else max(
+                    1.0, store.chat_wake_cooldown_left(project_id, actor_id.removeprefix("chat:"))
+                )
+                if code == "chat_wake_cooldown"
                 else CHAT_WAKE_MIN_SECONDS,
                 lambda: wake_bulletin_actor(background, project_id, actor_id),
             )

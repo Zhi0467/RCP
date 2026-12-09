@@ -426,10 +426,32 @@ function ThisMac({
   power: MachinePower;
   writesDisabled: boolean;
 }) {
-  const { status, setStatus, error: loadError } = power;
+  const { status: loaded, setStatus, error: loadError } = power;
   const [installOpen, setInstallOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ idle_hold?: boolean; lid_mode?: boolean }>({});
+  const status = loaded && {
+    ...loaded,
+    idle_hold: { ...loaded.idle_hold, enabled: pending.idle_hold ?? loaded.idle_hold.enabled },
+  };
+  const toggle = async (change: { idle_hold: boolean } | { lid_mode: boolean }) => {
+    if (busy || writesDisabled) return;
+    setError(null);
+    setPending((current) => ({ ...current, ...change }));
+    try {
+      setStatus(await updateMachinePower(change));
+    } catch (failure) {
+      setError(errorMessage(failure));
+    } finally {
+      setPending((current) => {
+        const next = { ...current };
+        for (const [key, value] of Object.entries(change) as [keyof typeof next, boolean][])
+          if (next[key] === value) delete next[key];
+        return next;
+      });
+    }
+  };
   const run = async (action: () => Promise<MachinePowerStatus>) => {
     if (busy || writesDisabled) return;
     setBusy(true);
@@ -452,7 +474,8 @@ function ThisMac({
   if (!showMachinePowerCard(spaceKind, status) || !status) return null;
   const disabled = writesDisabled || busy;
   // A damaged or removed install shows the toggle off, so turning it on repairs.
-  const lidEnabled = status.lid_mode.enabled && status.installed && !status.latched;
+  const lidEnabled =
+    pending.lid_mode ?? (status.lid_mode.enabled && status.installed && !status.latched);
   const label = (value: string) => value.replaceAll("_", " ");
   const mode = (value: { enabled: boolean; active: boolean }) =>
     value.active ? "active" : value.enabled ? "waiting" : "off";
@@ -492,7 +515,7 @@ function ThisMac({
             disabled={disabled}
             onChange={(event) => {
               const enabled = event.target.checked;
-              void run(() => updateMachinePower({ idle_hold: enabled }));
+              void toggle({ idle_hold: enabled });
             }}
           />
           <span className="settings-check">{status.idle_hold.enabled && <Check size={12} />}</span>
@@ -513,7 +536,7 @@ function ThisMac({
               if (enabled && !status.installed) {
                 setError(null);
                 setInstallOpen(true);
-              } else void run(() => updateMachinePower({ lid_mode: enabled }));
+              } else void toggle({ lid_mode: enabled });
             }}
           />
           <span className="settings-check">{lidEnabled && <Check size={12} />}</span>

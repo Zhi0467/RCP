@@ -143,3 +143,72 @@ def test_task_list_and_detail_cover_every_agent_kind(manifest, tmp_path) -> None
         assert payload["result"] == {"messages": [f"{kind} answer"]}
         assert payload["events"]
         assert payload["debug_receipts"]
+
+
+def test_running_work_turn_reports_its_staged_decision_until_the_file_is_unreadable(
+    manifest, tmp_path
+) -> None:
+    import json
+
+    from rcp.machine_cards import BACKEND_MACHINE_ID
+    from rcp.service import RunRequest
+    from tests.test_api import _chat_task_execution
+
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    project_id = app.state.default_project_id
+    execution = _chat_task_execution(
+        app,
+        RunRequest(chat_id=str(uuid.uuid4()), chat_scope="project", mode="work"),
+        "pending-turn",
+    )
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    execution.checkpoint_stage(BACKEND_MACHINE_ID, str(stage))
+    patch = stage / "patch.json"
+    patch.write_text(
+        json.dumps(
+            {
+                "summary": "Record the member's choice.",
+                "ops": [
+                    {
+                        "op": "create_proposals",
+                        "proposals": [
+                            {
+                                "id": "prop/pick-adam",
+                                "title": "Use Adam",
+                                "card": {},
+                                "ops": [
+                                    {
+                                        "op": "update_nodes",
+                                        "intent": "status_change",
+                                        "nodes": [
+                                            {
+                                                "id": "dec/optimizer",
+                                                "changes": {
+                                                    "selected_option": "adam",
+                                                    "status": "decided",
+                                                },
+                                            }
+                                        ],
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ],
+            }
+        )
+    )
+    client = signed_in_client(app)
+    url = f"/api/projects/{project_id}/tasks/pending-turn"
+
+    pending = client.get(url).json()["pending_change"]
+    assert pending["decisions"] == 1
+    assert pending["proposals"] == 0
+    assert [(node["chooses"], node["action"]) for node in pending["nodes"]] == [(True, "change")]
+    assert pending["nodes"][0]["title"] == "Use Adam"
+
+    patch.write_text(patch.read_text()[:40])
+    assert client.get(url).json()["pending_change"] is None
+    patch.write_text(json.dumps({"summary": "", "ops": [{"op": "unknown"}]}))
+    assert client.get(url).json()["pending_change"] is None

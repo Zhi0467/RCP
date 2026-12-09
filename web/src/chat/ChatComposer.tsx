@@ -98,7 +98,7 @@ export function ComposerField({
   );
   useLayoutEffect(() => {
     const field = own.current;
-    if (!field) return;
+    if (!field || (!value && !field.style.height)) return;
     const from = field.style.height;
     field.style.transition = "none";
     field.style.height = "auto";

@@ -162,8 +162,17 @@ test("a reply thread pins at its quote, opens from the pin and the header count,
       listed.push(new URL(route.request().url()).search);
       return route.fulfill({ json: { threads: [thread] } });
     });
-    await page.route("**/api/agent-threads/viewport-regression/comment-threads/c1/posts", (route) =>
-      route.fulfill({ json: { thread } }),
+    let replies = 0;
+    let refuseReply;
+    const replyRefused = new Promise((resolve) => (refuseReply = resolve));
+    await page.route(
+      "**/api/agent-threads/viewport-regression/comment-threads/c1/posts",
+      async (route) => {
+        replies += 1;
+        if (replies > 1) return route.fulfill({ json: { thread } });
+        await replyRefused;
+        return route.fulfill({ status: 409, json: { detail: "Thread changed" } });
+      },
     );
     await page.route("**/api/projects/*/members", (route) => route.fulfill({ json: [] }));
     await page.route("**/api/projects/*/chats/*/cards", (route) =>
@@ -226,6 +235,12 @@ test("a reply thread pins at its quote, opens from the pin and the header count,
     const listBox = await list.boundingBox();
     assert.ok(listBox.x >= 0 && listBox.x + listBox.width <= 390, JSON.stringify(listBox));
     await list.getByRole("textbox", { name: "Reply" }).fill("Use the tuned one.");
+    await list.getByRole("button", { name: "Reply", exact: true }).click();
+    const sentReply = list.locator(".rcp-comment-post", { hasText: "Use the tuned one." });
+    await sentReply.waitFor();
+    refuseReply();
+    await page.getByText("Thread changed").waitFor();
+    assert.equal(await sentReply.count(), 0);
     await list.getByRole("button", { name: "Reply", exact: true }).click();
     await page.getByRole("button", { name: "1 comment" }).waitFor();
     await page.keyboard.press("Escape");
