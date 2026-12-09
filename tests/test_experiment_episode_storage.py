@@ -726,3 +726,30 @@ def test_a_members_later_pick_in_the_loop_session_drives_the_next_wake(tmp_path:
     assert (runtime().model, runtime().reasoning) == ("gpt-6-astra", "high")
     _member_turn(store, "later-elsewhere", session_id="fresh-session", model="gpt-later")
     assert runtime().model == "gpt-6-astra"
+
+
+def test_a_wake_on_a_members_later_pick_is_admitted(tmp_path: Path) -> None:
+    store = AppStore(tmp_path / "rcp.sqlite3")
+    episode_id, _ = _admit_root(store, ceiling=2)
+    store.complete_agent_task("loop-root", applied_revision=None, result={})
+    _bind(store, episode_id, "loop-root", invocation=1)
+    _member_turn(store, "member-pick", session_id="native-session", model="gpt-6-astra")
+    store.arm_watcher(_watcher(store, "evaluation-done"))
+    runtime = store.experiment_loop_runtime("project", "exp-one", graph_target=GraphTargetRef())
+    wake = _task(
+        store,
+        "watcher-wake",
+        episode_id,
+        invocation=2,
+        ceiling=2,
+        trigger="watcher",
+        watcher_ids=["evaluation-done"],
+        session_id="native-session",
+        stage_root="/tmp/exact-experiment-stage",
+    )
+    wake = wake.model_copy(
+        update={"request": {**wake.request, "model": runtime.model, "reasoning": runtime.reasoning}}
+    )
+
+    assert store.create_experiment_watcher_invocation(wake, ["evaluation-done"]) is not None
+    assert store.watcher("evaluation-done").wake_turn_id == "watcher-wake"
