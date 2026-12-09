@@ -265,6 +265,7 @@ _EXEMPT_TABLES = {
     "project_transfer_restore_reentries": "transfer",
     "project_transfer_uploads": "transfer",
     "provider_login_assignments": "launch selection clocks; deliberately no view invalidation",
+    "provider_limit_readings": "latest usage reading per sign-in; task reads join it",
     "resource_deadlines": "watermarks",
     "resource_versions": "watermarks",
     "resource_watermark_epoch": "watermarks",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -92,14 +93,45 @@ def migrate_per_member_provider_logins(connection: sqlite3.Connection) -> None:
     install_provider_readiness_deadline(connection)
 
 
+def migrate_provider_limit_readings(connection: sqlite3.Connection) -> None:
+    connection.execute("""CREATE TABLE IF NOT EXISTS provider_limit_readings (
+        provider TEXT NOT NULL, machine_id TEXT NOT NULL, login_id TEXT NOT NULL,
+        windows_json TEXT NOT NULL, observed_at TEXT NOT NULL,
+        PRIMARY KEY(provider, machine_id, login_id))""")
+
+
 class ProviderLoginStoreMixin(StoreMixinBase):
-    limit_readings: dict[LoginKey, LimitReading]
+    limit_readings: dict[LoginKey, LimitReading] | None
+
+    def _limit_readings(self) -> dict[LoginKey, LimitReading]:
+        if self.limit_readings is None:
+            with self.connection() as connection:
+                rows = connection.execute(
+                    "SELECT provider, machine_id, login_id, windows_json, observed_at "
+                    "FROM provider_limit_readings"
+                ).fetchall()
+            self.limit_readings = {
+                LoginKey(row[0], row[1], row[2]): LimitReading(
+                    windows=json.loads(row[3]), observed_at=row[4]
+                )
+                for row in rows
+            }
+        return self.limit_readings
 
     def record_provider_limit_reading(self, key: LoginKey, windows: list[LimitWindow]) -> None:
-        self.limit_readings[key] = LimitReading(windows=windows, observed_at=self.now())
+        reading = LimitReading(windows=windows, observed_at=self.now())
+        windows_json = json.dumps(reading.model_dump(mode="json")["windows"])
+        with self.connection() as connection:
+            connection.execute(
+                """INSERT INTO provider_limit_readings VALUES(?,?,?,?,?)
+                ON CONFLICT(provider,machine_id,login_id) DO UPDATE SET
+                windows_json=excluded.windows_json, observed_at=excluded.observed_at""",
+                (*key, windows_json, reading.observed_at),
+            )
+        self._limit_readings()[key] = reading
 
     def provider_limit_reading(self, key: LoginKey) -> LimitReading | None:
-        return self.limit_readings.get(key)
+        return self._limit_readings().get(key)
 
     @contextmanager
     def _login_connection(

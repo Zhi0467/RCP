@@ -312,3 +312,8 @@ asking turn as sender (migration 109). Exact source
 ended outside an Auto-research chain are marked saved (migration 110). Exact source
 `97d61b8d92ff47ff825682c1bbc09bda62193364` upgrades a copy of
 `pre-parent-mail-senders-v60-b6de886` through the existing fixture builder.
+
+`pre-limit-readings-v62-57396f7` freezes migration 110 before provider usage-limit
+readings are stored per sign-in (migration 111). Exact source
+`57396f7282d8a3d9f9b376ce27d2c6d02592a755` upgrades a copy of
+`pre-saved-reports-v61-97d61b8` through the existing fixture builder.

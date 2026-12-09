@@ -28,7 +28,7 @@ function reading(weekUsed) {
   };
 }
 
-function strip(limits) {
+function strip(limits, contextTokens = 161_000) {
   const task = {
     operation_id: "turn",
     active: true,
@@ -39,7 +39,7 @@ function strip(limits) {
     native_session_id: null,
     request: { provider: "codex", model: null },
     agent_status: {
-      context_tokens: 161_000,
+      context_tokens: contextTokens,
       context_window: 400_000,
       autocompact_tokens: null,
       compacting: false,
@@ -51,6 +51,15 @@ function strip(limits) {
   };
   return renderToStaticMarkup(React.createElement(AgentStatusStrip, { tasks: [task] }));
 }
+
+test("the context chip shows whatever is known, and shows with nothing known", () => {
+  for (const html of [strip(reading(0.71), null), strip(null, null)])
+    assert.match(html, /agent-status-chip context/);
+  assert.match(
+    renderToStaticMarkup(React.createElement(AgentStatusStrip, { tasks: [] })),
+    /agent-status-chip context/,
+  );
+});
 
 test("the context chip stays as it is until a window passes 90%", () => {
   for (const html of [strip(null), strip(reading(0.71))]) {
@@ -79,4 +88,18 @@ test("the limits section has one row per window with its bar, percent and reset"
     }),
   );
   assert.equal(unknownReset.match(/<dd/g).length, 2);
+});
+
+test("a reset on another day names that day, even within 24 hours", async () => {
+  const { formatLimitReset } = await server.ssrLoadModule("/src/chat/agentStatusModel.ts");
+  const now = new Date(2026, 11, 8, 20, 30).getTime();
+  const tomorrow = new Date(2026, 11, 9, 19, 0);
+  const later = new Date(2026, 11, 8, 23, 0);
+  const weekday = tomorrow.toLocaleDateString([], { weekday: "short" });
+  assert.ok(formatLimitReset(tomorrow.toISOString(), now).startsWith(weekday));
+  assert.ok(!formatLimitReset(later.toISOString(), now).includes(weekday));
+  assert.notEqual(
+    formatLimitReset(new Date(2026, 11, 15, 19, 0).toISOString(), now),
+    formatLimitReset(new Date(2026, 11, 8, 19, 0).toISOString(), now),
+  );
 });
