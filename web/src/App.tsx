@@ -1176,18 +1176,19 @@ function MemberApp({
   const panelKey = JSON.stringify([backendKey, projectId, graphTarget, view, panelReadAttempt]);
   const panelKeyRef = useRef(panelKey);
   panelKeyRef.current = panelKey;
-  const [keptAgentsContainer] = useState(() => {
-    const element = document.createElement("div");
-    element.className = "kept-agent-views";
-    return element;
-  });
+  const [keptAgentsContainer, setKeptAgentsContainer] = useState<HTMLElement | null>(null);
   const attachProjectPanel = useCallback(
     (element: HTMLElement | null) => {
       panelRef.current = element;
-      if (element && keptAgentsContainer.parentElement !== element)
-        element.append(keptAgentsContainer);
+      if (!element) return;
+      setKeptAgentsContainer((container) => {
+        const kept = container ?? element.ownerDocument.createElement("div");
+        kept.className = "kept-agent-views";
+        if (kept.parentElement !== element) element.append(kept);
+        return kept;
+      });
     },
-    [panelRef, keptAgentsContainer],
+    [panelRef],
   );
   const renderedShell = useRef<ReactNode>(null);
   const committedShell = useRef<ReactNode>(null);
@@ -4660,24 +4661,25 @@ function MemberApp({
   const withKeptAgentViews = (screen: ReactNode) => (
     <>
       {screen}
-      {createPortal(
-        <OpenMachineSettingsContext.Provider value={openMachineSettings}>
-          <KeptAgentViews
-            store={store}
-            backendKey={backendKey}
-            projectId={projectId}
-            openProjectIds={openProjectIds}
-            shown={agentsShown}
-            visible={agentsVisible}
-            fallback={
-              <div className="project-view-loading" aria-label="Loading view">
-                <LoaderCircle className="spin" />
-              </div>
-            }
-          />
-        </OpenMachineSettingsContext.Provider>,
-        keptAgentsContainer,
-      )}
+      {keptAgentsContainer &&
+        createPortal(
+          <OpenMachineSettingsContext.Provider value={openMachineSettings}>
+            <KeptAgentViews
+              store={store}
+              backendKey={backendKey}
+              projectId={projectId}
+              openProjectIds={openProjectIds}
+              shown={agentsShown}
+              visible={agentsVisible}
+              fallback={
+                <div className="project-view-loading" aria-label="Loading view">
+                  <LoaderCircle className="spin" />
+                </div>
+              }
+            />
+          </OpenMachineSettingsContext.Provider>,
+          keptAgentsContainer,
+        )}
     </>
   );
 
