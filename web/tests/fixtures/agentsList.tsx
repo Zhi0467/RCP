@@ -19,6 +19,7 @@ const project = {
   id: "project",
   name: "Project",
   agent_profiles: { node_chat: profile, project_chat: profile },
+  run_on: "local",
   provider_readiness: {
     local: {
       codex: {
@@ -26,7 +27,9 @@ const project = {
         label: "Codex",
         installed: true,
         authenticated: true,
-        models: [],
+        models: new URLSearchParams(location.search).has("effortless")
+          ? [{ id: "plain", label: "Plain", reasoning: [], default_reasoning: "" }]
+          : [],
       },
     },
   },

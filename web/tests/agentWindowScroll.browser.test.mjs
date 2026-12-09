@@ -222,3 +222,31 @@ test("a view following the bottom keeps following when content above shrinks", a
     assert.ok(gap < 2, `left ${gap}px above the bottom`);
   });
 });
+
+test("a wheel up stops following before the scroll lands, so growth below does not pull back", async () => {
+  await withFixture(async (browser, base) => {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 844 } });
+    await mockApi(page, []);
+    const history = Array.from({ length: 30 }, (_, index) => [
+      message(`h${index}u`, "user", `Question ${index}`, `op-h${index}`),
+      message(`h${index}a`, "assistant", `Result ${index}. `.repeat(40), `op-h${index}`),
+    ]).flat();
+    await page.route("**/api/agent-threads/moss/transcript", (route) =>
+      route.fulfill({ json: transcript("moss", history) }),
+    );
+    await page.goto(`${base}#/agent/moss`);
+    const lines = page.getByRole("region", { name: "Moss" }).locator(".agent-chat-view-lines");
+    await lines.getByText("Question 29", { exact: true }).waitFor();
+    await page.waitForTimeout(800);
+    const before = await lines.evaluate((root) => {
+      root.dispatchEvent(new WheelEvent("wheel", { deltaY: -120, bubbles: true }));
+      const rows = root.querySelectorAll(".agent-chat-view-line");
+      const growth = document.createElement("div");
+      growth.style.height = "600px";
+      rows[rows.length - 1].append(growth);
+      return root.scrollTop;
+    });
+    await page.waitForTimeout(500);
+    assert.equal(await lines.evaluate((root) => root.scrollTop), before);
+  });
+});
