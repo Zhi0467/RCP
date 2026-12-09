@@ -84,7 +84,7 @@ export interface ChatCompaction extends AgentCompaction {
 }
 
 export interface AgentStatusView {
-  task: StatusTask;
+  task: StatusTask | null;
   contextTokens: number | null;
   contextWindow: number | null;
   autocompactTokens: number | null;
@@ -119,23 +119,35 @@ export function agentContextWindow(task: StatusTask, tasks: StatusTask[]): numbe
   return match?.agent_status?.context_window ?? null;
 }
 
-/** The task's own context, else, until an unfinished resumed turn reports one,
- *  the context its native session ended the previous turn with on the same
- *  runtime (an exec fallback never reports context, so it inherits none). */
+/** The task's own context, else the newest one an earlier turn of the chat
+ *  reported, so the ring stays while a turn waits, starts, or ends without one. */
 export function agentContextTokens(task: StatusTask, tasks: StatusTask[]): number | null {
   const own = task.agent_status?.context_tokens;
   if (own != null) return own;
-  const session = task.request.session_id;
-  if (!session || task.finished) return null;
+  const match = lastEarlier(
+    task,
+    tasks,
+    (candidate) => candidate.agent_status?.context_tokens != null,
+  );
+  return match?.agent_status?.context_tokens ?? null;
+}
+
+/** The task's sign-in reading, else the newest one an earlier turn on the same
+ *  provider carried; a queued turn has no sign-in yet. */
+export function agentProviderLimits(
+  task: StatusTask,
+  tasks: StatusTask[],
+): ProviderLimitReading | null {
+  const known = (candidate: StatusTask) => Boolean(candidate.provider_limits?.windows.length);
+  if (known(task)) return task.provider_limits!;
+  const provider = task.request.provider ?? null;
   const match = lastEarlier(
     task,
     tasks,
     (candidate) =>
-      candidate.native_session_id === session &&
-      candidate.runtime_id === task.runtime_id &&
-      candidate.agent_status?.context_tokens != null,
+      known(candidate) && (provider === null || candidate.request.provider === provider),
   );
-  return match?.agent_status?.context_tokens ?? null;
+  return match?.provider_limits ?? null;
 }
 
 function lastEarlier(
@@ -180,7 +192,7 @@ export function agentStatusView(tasks: StatusTask[]): AgentStatusView | null {
     subagents: status?.subagents ?? [],
     runningSubagents: runningSubagentCount(status),
     compactions: chatCompactions(tasks),
-    limits: task.provider_limits?.windows.length ? task.provider_limits : null,
+    limits: agentProviderLimits(task, tasks),
   };
 }
 
@@ -234,13 +246,18 @@ export const NEAR_LIMIT = 0.9;
 /** Within this many days a reset names its weekday; later ones name the date. */
 const LIMIT_RESET_WEEKDAY_DAYS = 6;
 
-/** The most-used window past NEAR_LIMIT, or null. */
-export function nearLimitWindow(view: AgentStatusView): ProviderLimitWindow | null {
-  const windows = (view.limits?.windows ?? []).filter((window) => window.used > NEAR_LIMIT);
-  return windows.reduce<ProviderLimitWindow | null>(
+/** The most-used window, or null. */
+export function mostUsedWindow(view: AgentStatusView): ProviderLimitWindow | null {
+  return (view.limits?.windows ?? []).reduce<ProviderLimitWindow | null>(
     (most, window) => (most && most.used >= window.used ? most : window),
     null,
   );
+}
+
+/** The most-used window past NEAR_LIMIT, or null. */
+export function nearLimitWindow(view: AgentStatusView): ProviderLimitWindow | null {
+  const most = mostUsedWindow(view);
+  return most && most.used > NEAR_LIMIT ? most : null;
 }
 
 /** "2:10 PM" within a day, else the weekday. */

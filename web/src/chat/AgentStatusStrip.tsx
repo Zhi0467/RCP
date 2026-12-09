@@ -8,6 +8,7 @@ import {
   formatLimitReset,
   formatTokens,
   limitTitle,
+  mostUsedWindow,
   nearLimitWindow,
   NEAR_LIMIT,
   type AgentStatusView,
@@ -15,7 +16,8 @@ import {
 } from "./agentStatusModel";
 
 /** The chat header's running-subagent chip, compaction chip and context ring,
- *  and the one panel any of them opens. Renders nothing the provider did not report. */
+ *  and the one panel any of them opens. The context chip and its Context and
+ *  Limits sections always show, with a dash for what no turn has reported. */
 export function AgentStatusStrip({ tasks }: { tasks: StatusTask[] }) {
   const [open, setOpen] = useState(false);
   // The strip sits at the right of the Agents header but the left of a node chat
@@ -38,11 +40,9 @@ export function AgentStatusStrip({ tasks }: { tasks: StatusTask[] }) {
     };
   }, [open]);
 
-  const view = agentStatusView(tasks);
-  if (!view) return null;
+  const view = agentStatusView(tasks) ?? EMPTY_VIEW;
   const fraction = contextFraction(view);
-  const showRing = view.contextTokens != null;
-  if (!showRing && !view.runningSubagents && !view.compactions.length) return null;
+  const busiest = mostUsedWindow(view);
   const toggle = () => {
     if (!open && root.current) setOpensLeft(roomToTheLeft(root.current) >= PANEL_WIDTH_PX + 8);
     setOpen(!open);
@@ -76,27 +76,41 @@ export function AgentStatusStrip({ tasks }: { tasks: StatusTask[] }) {
           {view.compactions.length}
         </button>
       )}
-      {showRing && (
-        <button
-          type="button"
-          className="agent-status-chip context"
-          data-compacting={view.compacting || undefined}
-          data-near-limit={nearLimit ? true : undefined}
-          title={nearLimit ? limitTitle(nearLimit) : undefined}
-          aria-label="Context"
-          aria-expanded={open}
-          onClick={toggle}
-        >
-          <ContextRing fraction={fraction ?? 0} />
-          <span className="agent-status-context-full">
-            {formatTokens(view.contextTokens!)}
-            {contextScale(view) ? ` / ${formatTokens(contextScale(view)!)}` : ""}
-          </span>
-          <span className="agent-status-context-short">
-            {percent == null ? formatTokens(view.contextTokens!) : `${percent}%`}
-          </span>
-        </button>
-      )}
+      <button
+        type="button"
+        className="agent-status-chip context"
+        data-compacting={view.compacting || undefined}
+        data-near-limit={nearLimit ? true : undefined}
+        title={nearLimit ? limitTitle(nearLimit) : undefined}
+        aria-label="Context"
+        aria-expanded={open}
+        onClick={toggle}
+      >
+        {view.contextTokens != null ? (
+          <>
+            <ContextRing fraction={fraction ?? 0} />
+            <span className="agent-status-context-full">
+              {formatTokens(view.contextTokens)}
+              {contextScale(view) ? ` / ${formatTokens(contextScale(view)!)}` : ""}
+            </span>
+            <span className="agent-status-context-short">
+              {percent == null ? formatTokens(view.contextTokens) : `${percent}%`}
+            </span>
+          </>
+        ) : busiest ? (
+          <>
+            <ContextRing fraction={busiest.used} />
+            <span>
+              {busiest.label} {Math.round(busiest.used * 100)}%
+            </span>
+          </>
+        ) : (
+          <>
+            <ContextRing fraction={0} />
+            <span>—</span>
+          </>
+        )}
+      </button>
       {open && (
         <>
           <div className="agent-status-scrim" onClick={() => setOpen(false)} />
@@ -124,6 +138,18 @@ function ContextRing({ fraction }: { fraction: number }) {
   );
 }
 
+const EMPTY_VIEW: AgentStatusView = {
+  task: null,
+  contextTokens: null,
+  contextWindow: null,
+  autocompactTokens: null,
+  compacting: false,
+  subagents: [],
+  runningSubagents: 0,
+  compactions: [],
+  limits: null,
+};
+
 /** Width the panel needs, matching `.agent-status-panel` in 08-chat.css. */
 const PANEL_WIDTH_PX = 300;
 
@@ -143,7 +169,7 @@ function AgentStatusPanel({
   fraction: number | null;
   opensLeft: boolean;
 }) {
-  const runtime = view.task.runtime_label;
+  const runtime = view.task?.runtime_label;
   return (
     <div
       className="agent-status-panel"
@@ -151,34 +177,39 @@ function AgentStatusPanel({
       role="dialog"
       aria-label="Agent status"
     >
-      {view.contextTokens != null && (
-        <section>
-          <h3>Context</h3>
-          <div className="agent-status-big">
-            {formatTokens(view.contextTokens)}
-            {contextScale(view) ? <small> / {formatTokens(contextScale(view)!)}</small> : null}
+      <section>
+        <h3>Context</h3>
+        <div className="agent-status-big">
+          {view.contextTokens == null ? "—" : formatTokens(view.contextTokens)}
+          {contextScale(view) ? <small> / {formatTokens(contextScale(view)!)}</small> : null}
+        </div>
+        {fraction != null && (
+          <div className="agent-status-bar">
+            <i style={{ width: `${fraction * 100}%` }} />
+            {view.autocompactTokens != null && view.contextWindow ? (
+              <u
+                style={{
+                  left: `${Math.min(100, (view.autocompactTokens / view.contextWindow) * 100)}%`,
+                }}
+              />
+            ) : null}
           </div>
-          {fraction != null && (
-            <div className="agent-status-bar">
-              <i style={{ width: `${fraction * 100}%` }} />
-              {view.autocompactTokens != null && view.contextWindow ? (
-                <u
-                  style={{
-                    left: `${Math.min(100, (view.autocompactTokens / view.contextWindow) * 100)}%`,
-                  }}
-                />
-              ) : null}
-            </div>
-          )}
-          {view.autocompactTokens != null && (
-            <dl className="agent-status-facts">
-              <dt>Auto-compact at</dt>
-              <dd>{formatTokens(view.autocompactTokens)}</dd>
-            </dl>
-          )}
+        )}
+        {view.autocompactTokens != null && (
+          <dl className="agent-status-facts">
+            <dt>Auto-compact at</dt>
+            <dd>{formatTokens(view.autocompactTokens)}</dd>
+          </dl>
+        )}
+      </section>
+      {view.limits ? (
+        <ProviderLimitsSection reading={view.limits} />
+      ) : (
+        <section>
+          <h3>Limits</h3>
+          <div className="agent-status-big">—</div>
         </section>
       )}
-      {view.limits && <ProviderLimitsSection reading={view.limits} />}
       {view.subagents.length > 0 && (
         <section>
           <h3>Subagents</h3>
