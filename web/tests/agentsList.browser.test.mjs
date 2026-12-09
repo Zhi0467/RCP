@@ -43,6 +43,12 @@ test("Agents keeps archived chats hidden across revisits and shows provider logo
     const box = await logo.boundingBox();
     assert.ok(box.width >= 10 && box.width <= 20 && box.height === box.width);
     assert.equal(await row("Codex chat").getByRole("img", { name: "Codex" }).count(), 1);
+    assert.match(await row("Codex chat").locator(".agent-row-meta").innerText(), /medium/);
+    await page.goto(`http://127.0.0.1:${port}/tests/fixtures/agentsList.html?effortless`);
+    await row("Codex chat").waitFor();
+    assert.doesNotMatch(await row("Codex chat").locator(".agent-row-meta").innerText(), /medium/);
+    await page.goto(`http://127.0.0.1:${port}/tests/fixtures/agentsList.html`);
+    await page.getByRole("button", { name: /^Archived/ }).waitFor();
     await page.getByRole("button", { name: /^Archived/ }).click();
     assert.match(await row("Archived chat").locator(".agent-row-meta").innerText(), /Custom agent/);
     await page.getByRole("button", { name: /^All\s*\d/ }).click();

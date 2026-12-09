@@ -81,10 +81,11 @@ import type {
 import { AgentBoard, type AgentBoardCard } from "./AgentBoard";
 import { BulletinPanel } from "./BulletinPanel";
 import { ProviderMark, hasProviderLogo } from "../projects/ProviderMark";
+import { takesNoEffort } from "../projects/providers";
 import { EpisodeAuthor } from "../experiments/EpisodeRunControls";
 import { loadChatDisplay, setChatArchived, setChatPinned, setChatTitle } from "../core/api";
 import { AgentChatView } from "./AgentChatView";
-import { profileRunConfig } from "../core/AgentConfigControls";
+import { profileRunConfig, providerModels } from "../core/AgentConfigControls";
 import { sameGraphTarget, MAIN_GRAPH, projectViewHash } from "../core/graphTarget";
 import { useNarrowViewport } from "../ui/useNarrowViewport";
 import { useResource } from "../core/useResource";
@@ -942,10 +943,12 @@ export function ChatsWorkspace({
   // One reading of what an agent runs on, for both its card and its list row.
   const agentSetup = (conversation: ChatConversation, latest: AgentTask | null) => {
     const profile = project.agent_profiles?.[conversation.kind];
-    const config = conversationAgentConfig(
+    const chosen = conversationAgentConfig(
       conversation,
       profile ? profileRunConfig(profile, project.run_on) : NO_RUN_CONFIG,
     );
+    const models = providerModels(project, chosen.run_on, chosen.provider);
+    const config = takesNoEffort(models, chosen.model) ? { ...chosen, reasoning: "" } : chosen;
     const label =
       (latest?.request.provider === config.provider ? latest.provider_label : null) ||
       project.providers?.[config.provider]?.label ||

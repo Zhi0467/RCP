@@ -394,55 +394,14 @@
   white-space: nowrap;
   width: 1px;
 }
-.chat-dock.workspace .agent-chat-view-line:has(.chat-turn-details) {
+.chat-dock.workspace .agent-chat-view-line:has(.chat-turn-details, .chat-line-copy) {
   position: relative;
-}
-.chat-dock.workspace .agent-chat-view-line:has(.chat-line-copy) {
-  position: relative;
-}
-.chat-dock.workspace .chat-answer-annotations:has(.chat-line-copy) {
-  gap: 6px;
-  margin: 0;
-  position: absolute;
-  right: 3px;
-  top: calc(100% + 1px);
-}
-.chat-dock.workspace .agent-chat-view-line.human .chat-answer-annotations:has(.chat-line-copy) {
-  left: 3px;
-  right: auto;
-}
-.chat-dock.workspace .chat-answer-annotation-button.chat-line-copy {
-  clip-path: none;
-  height: auto;
-  opacity: 0;
-  pointer-events: none;
-  position: static;
-  transition: opacity 0.16s ease;
-  width: auto;
-}
-.chat-dock.workspace .chat-answer-annotation-button.chat-line-copy:focus-visible,
-.chat-dock.workspace .chat-line-copy[data-copy-state="copied"] {
-  opacity: 1;
-  pointer-events: auto;
-}
-@media (hover: hover) {
-  .chat-dock.workspace .agent-chat-view-line:hover .chat-line-copy,
-  .chat-dock.workspace .agent-chat-view-line:focus-within .chat-line-copy {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-@media (hover: none) {
-  .chat-dock.workspace .agent-chat-view-line[data-time-shown] .chat-line-copy {
-    opacity: 1;
-    pointer-events: auto;
-  }
 }
 .chat-dock.workspace .agent-chat-view-line.agent:has(> .chat-line-time),
 .chat-dock.workspace .agent-chat-view-line.agent:has(> .chat-answer-annotations > *) {
   margin-bottom: 40px;
 }
-.chat-dock.workspace .chat-answer-annotations:has(> .chat-turn-details),
+.chat-dock.workspace .chat-answer-annotations:has(> .chat-turn-details, .chat-line-copy),
 .chat-dock.workspace .chat-answer-annotations:has(> .chat-turn-branch-anchor) {
   gap: 6px;
   margin: 0;
@@ -457,7 +416,7 @@
   position: static;
   width: auto;
 }
-.chat-dock.workspace .chat-answer-annotation-button.chat-turn-details {
+.chat-dock.workspace .chat-answer-annotation-button:is(.chat-turn-details, .chat-line-copy) {
   clip-path: none;
   height: auto;
   opacity: 0;
@@ -466,7 +425,9 @@
   transition: opacity 0.16s ease;
   width: auto;
 }
-.chat-dock.workspace .chat-answer-annotation-button.chat-turn-details:focus-visible {
+.chat-dock.workspace
+  .chat-answer-annotation-button:is(.chat-turn-details, .chat-line-copy):focus-visible,
+.chat-dock.workspace .chat-line-copy[data-copy-state="copied"] {
   opacity: 1;
   pointer-events: auto;
 }
@@ -484,14 +445,17 @@
   }
 }
 @media (hover: hover) {
-  .chat-dock.workspace .agent-chat-view-line:hover .chat-turn-details,
-  .chat-dock.workspace .agent-chat-view-line:focus-within .chat-turn-details {
+  .chat-dock.workspace
+    .agent-chat-view-line:is(:hover, :focus-within)
+    :is(.chat-turn-details, .chat-line-copy) {
     opacity: 1;
     pointer-events: auto;
   }
 }
 @media (hover: none) {
-  .chat-dock.workspace .agent-chat-view-line[data-time-shown] .chat-turn-details {
+  .chat-dock.workspace
+    .agent-chat-view-line[data-time-shown]
+    :is(.chat-turn-details, .chat-line-copy) {
     opacity: 1;
     pointer-events: auto;
   }
