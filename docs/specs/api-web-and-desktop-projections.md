@@ -927,8 +927,11 @@ Start downloads Tailscale's checksum-pinned standalone binaries into
 backend runs `tailscaled` as its own child in userspace networking, with state,
 socket and the Tailscale API access token under `<data>/phone-access/`. The token file is 0600 and no route returns
 it. `GET /api/team/phone-access`, `POST .../start` and `PUT .../token {token}`
-return `{status, login_url, address}`. Status is `operator` when an operator
-address exists (start is then 409), `off` when the binaries or the node's state
+return `{status, login_url, address}`. An operator address on a `.ts.net` host
+keeps the operator's node: status is `needs_token` or `ready` with that address,
+start is 409, and the token is checked by finding a device of that name in the
+token's tailnet, which invites then share. Status is `operator` for any other
+operator address (start is then 409), `off` when the binaries or the node's state
 are absent, `signing_in` with Tailscale's `login_url`, `needs_token` and `ready`
 with the `https://<node>.ts.net` `address`, or `unreachable` when the node does not
 answer, is not running, or Serve fails. Start brings the node back after a
