@@ -520,7 +520,9 @@ export function TeamSessionList({
             {session.is_current ? (
               <DeviceNotificationControl device={device} onChange={onNotificationsChange} />
             ) : (
-              <span className="people-line">{notificationStatusLabel(device)}</span>
+              <span className="people-line" title="Turn notifications on from that device.">
+                {notificationStatusLabel(device)}
+              </span>
             )}
           </DeviceCard>
         );
