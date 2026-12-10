@@ -316,24 +316,33 @@ def _attempt(
         return _refuse(request, str(exc), default_code)
 
 
+def project_episode(
+    execution: AgentTaskExecution, request: EpisodeCommandRequest, episode_id: str
+) -> tuple[WorkEpisodeControls, WorkEpisodeAct] | CommandResponse:
+    """The controls and act for any episode of this project, as the member's Runs card has."""
+
+    controls = execution.episode_controls
+    if controls is None or execution.store.agent_task(execution.operation_id) is None:
+        return _unavailable(request, "Episode controls are unavailable for this turn.")
+    return controls, WorkEpisodeAct(
+        source_operation_id=execution.operation_id, episode_id=episode_id
+    )
+
+
 def own_episode(
     execution: AgentTaskExecution, request: EpisodeCommandRequest, episode_id: str
 ) -> tuple[WorkEpisodeControls, WorkEpisodeAct] | CommandResponse:
     """The controls and act for an episode this chat started, or the refusal."""
 
     task = execution.store.agent_task(execution.operation_id)
-    controls = execution.episode_controls
-    if task is None or controls is None:
-        return _unavailable(request, "Episode controls are unavailable for this turn.")
-    if not chat_started_episode(execution.store, task, episode_id):
+    if task is not None and not chat_started_episode(execution.store, task, episode_id):
         return _refuse(
             request,
-            "This chat may control only an episode it started; tell the human to use Runs.",
+            "This chat may stop, pause, resume or answer only an episode it started; "
+            "tell the human to use Runs.",
             "episode_not_started_here",
         )
-    return controls, WorkEpisodeAct(
-        source_operation_id=execution.operation_id, episode_id=episode_id
-    )
+    return project_episode(execution, request, episode_id)
 
 
 def stop_own_episode(
@@ -444,7 +453,7 @@ def handle_work_episode_controls(
     request: EpisodeCommandRequest,
     arguments: WorkEpisodeControlArguments | EpisodeAnswerArguments | EpisodeEscalateArguments,
 ) -> CommandResponse:
-    """Pause, retry, add turns to, or message an episode this chat started."""
+    """Pause, retry or answer an episode this chat started; add turns to or message any."""
 
     if isinstance(arguments, (EpisodeAnswerArguments, EpisodeEscalateArguments)):
         question = execution.store.get_question(arguments.question_id)
@@ -499,7 +508,7 @@ def handle_work_episode_controls(
         return _attempt(request, "episode_answer_refused", answer)
     if arguments.action in ("pause", "retry"):
         return control_own_turn(execution, request, arguments.episode_id, arguments.action)
-    owned = own_episode(execution, request, arguments.episode_id)
+    owned = project_episode(execution, request, arguments.episode_id)
     if isinstance(owned, CommandResponse):
         return owned
     controls, act = owned
@@ -609,7 +618,7 @@ def work_auto_research_command_usage(orchestrator_profiles: str) -> str:
 
 
 def work_episode_control_usage(client: str) -> str:
-    """Controls a Work turn has over Experiment and Auto-research episodes it started."""
+    """Controls a Work turn has over the project's Experiment and Auto-research episodes."""
 
     from rcp.agents.prompts import EPISODE_MAILBOX_RULES, MAIL_SEND_RULE
 
@@ -627,8 +636,9 @@ def work_episode_control_usage(client: str) -> str:
         f"{escalation_rule()}\n"
         f"Answer a child question with `{client} {episode_control_usage(EPISODE_ANSWER, required=(EPISODE_ANSWER_FILE,))} [--choice <choice>]`.\n"
         f"Escalate with `{client} {episode_control_usage(EPISODE_ESCALATE, optional=(QUESTION_OPTION, DETAILS_FILE_OPTION))}`; reword only an unclear question. question_with_human means the human now holds it; question_sent_back means you must answer.\n"
-        "Episode controls act only on episodes this chat started, as the human's Runs card "
-        "would; tell the human to use Runs for any other. Each direct child episode shows "
+        "Message and add turns reach any episode of this project, as the human's Runs card "
+        "would. The other controls act only on episodes this chat started; tell the human to "
+        "use Runs for any other. Each direct child episode shows "
         "its Runs health, recommendation and turn. Pick the control from those, never "
         "from status alone: a running episode whose turn failed shows turn failed.\n"
         f"- Any state: `{client} {message}` mails it direction. {MAIL_SEND_RULE}\n"

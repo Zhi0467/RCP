@@ -1051,8 +1051,8 @@ effects or reopen an old episode.
 
 ### Work-started episodes
 
-A member's ordinary Work chat, including its wakes, may raise episode plan cards
-and steer, extend and stop the episodes it started, as the
+A member's ordinary Work chat, including its wakes, may raise episode plan cards,
+message and extend the project's episodes, and stop the episodes it started, as the
 member's own Runs controls would. The turn's authorizer authorizes each act.
 Experiment turns, Auto-research child Work, consolidation and artifact edits do
 not get the `episode` verb, and an orchestrator that names a member-only action
@@ -1111,11 +1111,12 @@ card. The card request determines the episode id. The tapping member
 authorizes the start, and the episode's root names the raising turn, so Runs
 shows **Started from** that chat, for each continuation too.
 
-**Controls.** The chat controls only an episode it started: its root names a
-turn of this chat as **Started from**, directly or through the episode it
-continues. Any other episode, whether another chat's, a human start's or an
-Auto-research child's, is refused with `episode_not_started_here`; the member
-uses Runs for those. Each control reaches the function behind the member's
+**Controls.** Add turns and message reach any episode of the project, as the
+member's Runs card would. Stop, pause, resume, retry and answers reach only an
+episode the chat started: its root names a turn of this chat as **Started from**,
+directly or through the episode it continues. Any other episode, whether another
+chat's, a human start's or an Auto-research child's, is refused there with
+`episode_not_started_here`; the member uses Runs for those. Each control reaches the function behind the member's
 button, under the same admission, and keeps that route's refusal codes. Stop,
 pause, resume, retry, message and add turns act on the chain's current episode, because
 the agent usually knows only the id it started; a replayed add turns returns the
