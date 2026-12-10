@@ -592,7 +592,8 @@ class ExperimentStoreMixin(StoreMixinBase):
         """Check Stop, ending and budget, take the next turn, and claim the wake at once.
 
         A watcher wake spends one turn. A wake with no watcher ids carries its mail
-        or mention cause in ``chat_wake`` and spends none.
+        or mention cause in ``chat_wake``, or its check-in watchers in
+        ``check_in_watcher_ids``, and spends none.
         None means the episode is ending, the cause is cooling down, or the claim
         lost: nothing was written.
         """
@@ -656,8 +657,8 @@ class ExperimentStoreMixin(StoreMixinBase):
                     return None
                 posts: list[str] = []
                 if not isinstance(cause, dict):
-                    if not cast("AppStore", self).claim_watcher_wake(
-                        connection, agent_id, ids, record.operation_id
+                    if not cast("AppStore", self).claim_wake_inputs(
+                        connection, agent_id, record.request, record.operation_id
                     ):
                         return None
                 else:

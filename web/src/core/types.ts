@@ -1075,6 +1075,9 @@ interface WatcherDeliveryRecord {
   can_stop_watching: boolean;
   wakes_chat: boolean;
   delivery_label: string;
+  expected_hours?: number | null;
+  check_in_at?: number[];
+  checked_in_through?: number;
 }
 
 export interface ExternalWatcherRecord extends WatcherDeliveryRecord {

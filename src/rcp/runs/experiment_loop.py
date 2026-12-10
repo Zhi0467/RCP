@@ -54,6 +54,7 @@ from rcp.transport import RemoteRunStage
 from rcp.watchers import (
     AdmissionFence,
     WatcherBinding,
+    watcher_check_in_message,
 )
 
 if TYPE_CHECKING:
@@ -86,6 +87,7 @@ ExperimentLoopPhase = Literal[
     "watcher_wake",
     "mail_wake",
     "mention_wake",
+    "check_in",
     "resume",
     "retry",
 ]
@@ -369,6 +371,8 @@ def _start_experiment_wake(
         updated_at=now,
         status_message="Waiting to deliver a watcher update."
         if watcher_ids
+        else "Waiting to deliver a watcher check-in."
+        if request.check_in_watcher_ids
         else "Queued mailbox wake",
         native_session_id=request.session_id,
         stage_machine_id=preflight.stage_machine_id,
@@ -539,6 +543,63 @@ def wake_experiment_for_mail(
         tasks, episode, request, [], episode.authorized_by, preflight=preflight, fence=None
     )
     return "now" if started else "next_turn"
+
+
+def check_in_experiment(
+    tasks: BackgroundAgentTasks,
+    agent_id: str,
+    episode: EpisodeRecord,
+    due: list[WatcherRecord],
+) -> None:
+    """Wake an idle Experiment for its watchers' due check-ins as a free turn.
+
+    Like a mail wake it takes the next turn number but spends no budget. A busy,
+    paused, Stop-fenced, spent or unbound episode writes nothing, so the
+    check-ins stay due for a later pass.
+    """
+
+    store = tasks.store
+    if episode.control_node_id is None or episode.authorized_by is None:
+        return
+    runtime = store.experiment_loop_runtime(
+        episode.project_id, episode.control_node_id, graph_target=episode.graph_target
+    )
+    experiment = store.experiment_episode(episode.episode_id)
+    if (
+        runtime.episode_id != episode.episode_id
+        or runtime.chat_id != agent_id
+        or not experiment_accepts_mail(runtime)
+        or runtime.task_active
+        or runtime.run_on is None
+        or experiment is None
+        or experiment.machine_id != runtime.run_on
+        or experiment.stage_machine_id != runtime.run_on
+    ):
+        return
+    preflight = preflight_episode_wake(runtime, experiment, store=store)
+    if preflight.readiness != "ready":
+        return
+    assert preflight.session_id is not None
+    assert runtime.invocation_ceiling is not None
+    admission = ExperimentInvocationAdmission(
+        episode_id=episode.episode_id,
+        invocation=runtime.last_invocation + 1,
+        invocation_ceiling=runtime.invocation_ceiling,
+        decision_bundle=[
+            ExperimentDecisionPin.model_validate(item) for item in runtime.decision_bundle
+        ],
+    )
+    request = experiment_watcher_delivery_request(
+        [], episode=episode, runtime=runtime, admission=admission, session_id=preflight.session_id
+    ).model_copy(
+        update={
+            "message": watcher_check_in_message(due, store.now()),
+            "check_in_watcher_ids": [watcher.watcher_id for watcher in due],
+        }
+    )
+    _start_experiment_wake(
+        tasks, episode, request, [], episode.authorized_by, preflight=preflight, fence=None
+    )
 
 
 def _waking_mail(store: AppStore, episode_id: str) -> list[str]:
@@ -1070,6 +1131,8 @@ def experiment_loop_phase(request: RunRequest, continuation: str) -> ExperimentL
         return "human_reauthorization"
     if request.chat_wake is not None:
         return "mail_wake" if request.chat_wake.get("kind") == "episode_mail" else "mention_wake"
+    if request.check_in_watcher_ids:
+        return "check_in"
     if request.trigger == "watcher":
         return "watcher_wake"
     return "initial_run"

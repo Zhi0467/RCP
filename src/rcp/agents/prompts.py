@@ -657,6 +657,14 @@ A check may add `cancel_command` that ends exactly that job. Only a member's
 Cancel runs it, and that Cancel also ends the watcher.
 For a graph condition use `graph` instead of `checks`, e.g.
 {"purpose":"Wait for review","graph":{"node_id":"hyp/foo","proposal_resolved":true}}.
+For a job expected to run more than a few hours, add `expected_hours` and
+`check_in_at`, up to five increasing percents of that time, e.g.
+"expected_hours": 100, "check_in_at": [10, 20, 50]. RCP then wakes a chat or
+Experiment agent at each point while the job runs, and the watcher stays open; an
+Auto-research agent sets `expected_hours` only. A long or costly job must
+also carry its own watchdog: a startup timeout and a progress timeout (no new
+step or log line for N minutes) that checkpoint, exit nonzero, and free the GPUs,
+so a frozen job cannot hold compute until a human notices.
 Edit a file to change the watcher. Delete it to cancel the watcher. Cancelling
 never ends jobs. When you cancel, resubmit, or replace a job, update its watcher
 file in the same turn. A watcher is the only way to be woken later: never use your
@@ -983,7 +991,7 @@ _INLINE_CONTINUATION_RULES = {
 # Bumped by hand when the stable policy prose of `discuss_task_contract` changes.
 DISCUSS_POLICY_VERSION = "discuss-v25"
 # Bumped by hand when the stable policy prose of `work_task_contract` changes.
-WORK_POLICY_VERSION = "work-v63"
+WORK_POLICY_VERSION = "work-v64"
 
 
 class PromptFactory:

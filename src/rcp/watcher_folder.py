@@ -17,6 +17,8 @@ from rcp.core.models import GraphState
 from rcp.limits import (
     TURN_JOURNAL_MAX_WATCHER_BYTES,
     TURN_JOURNAL_MAX_WATCHER_FILES,
+    WATCHER_MAX_CHECK_INS,
+    WATCHER_MAX_WAIT_SECONDS,
 )
 from rcp.machine_cards import host_of
 from rcp.regular_tree_reader import read_regular_tree
@@ -55,20 +57,30 @@ class WatcherFile(BaseModel):
     purpose: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
     checks: list[FileCheck] = Field(default_factory=list)
     graph: GraphCondition | None = None
+    expected_hours: Annotated[float, Field(gt=0, le=WATCHER_MAX_WAIT_SECONDS / 3600)] | None = None
+    check_in_at: list[Annotated[int, Field(ge=1, le=99)]] = Field(
+        default_factory=list, max_length=WATCHER_MAX_CHECK_INS
+    )
 
     @model_validator(mode="after")
     def one_definition(self) -> Self:
         if bool(self.checks) == (self.graph is not None):
             raise ValueError("a watcher needs external checks or one graph condition")
+        if self.check_in_at and self.expected_hours is None:
+            raise ValueError("check_in_at needs expected_hours")
+        if any(a >= b for a, b in zip(self.check_in_at, self.check_in_at[1:], strict=False)):
+            raise ValueError("check_in_at percents must strictly increase")
         return self
 
 
 def _file(record: WatcherRecord) -> WatcherFile:
     checks = record.live_checks
+    schedule = {"expected_hours": record.expected_hours, "check_in_at": record.check_in_at}
     if len(checks) == 1 and checks[0].definition == "graph":
-        return WatcherFile(purpose=record.purpose, graph=checks[0].condition)
+        return WatcherFile(purpose=record.purpose, graph=checks[0].condition, **schedule)
     return WatcherFile(
         purpose=record.purpose,
+        **schedule,
         checks=[
             FileCheck.model_validate(
                 check.model_dump(
@@ -90,11 +102,25 @@ def _staged_watchers(store: AppStore, binding: WatcherBinding) -> dict[str, Watc
     }
 
 
+def _takes_check_ins(store: AppStore, binding: WatcherBinding) -> bool:
+    """Whether RCP can wake this agent mid-run: a plain chat turn or an Experiment turn armed it."""
+
+    task = store.agent_task(binding.origin_turn_id)
+    if task is None or task.episode_id is None:
+        return task is not None and not store.auto_research_child_work_for_operation(
+            task.operation_id
+        )
+    episode = store.episode(task.episode_id)
+    return episode is not None and episode.mode == "experiment_loop"
+
+
 def watcher_files(store: AppStore, binding: WatcherBinding) -> dict[str, str]:
     """The live, editable definitions to stage for the next turn."""
 
     return {
-        name: _file(watcher).model_dump_json(exclude_none=True, indent=2)
+        name: _file(watcher).model_dump_json(
+            exclude_none=True, exclude=None if watcher.check_in_at else {"check_in_at"}, indent=2
+        )
         for name, watcher in _staged_watchers(store, binding).items()
     }
 
@@ -201,7 +227,7 @@ class WatcherFolderChange:
     digest: str
     original: dict[str, tuple[str, WatcherFile]]
     additions: list[WatcherRecord]
-    edits: list[tuple[str, str, list[str], list[WatcherCheckRecord]]]
+    edits: list[tuple[str, WatcherFile, list[str], list[WatcherCheckRecord]]]
     cancellations: list[str]
     applied: list[WatcherRecord] | None = None
 
@@ -233,11 +259,13 @@ class WatcherFolderChange:
                 raise ValueError(f"watcher {name} is no longer live or has changed")
         if self.cancellations:
             store.cancel_watchers(self.cancellations, by="agent", connection=connection)
-        for watcher_id, purpose, removed_ids, new_checks in self.edits:
+        for watcher_id, definition, removed_ids, new_checks in self.edits:
             store.revise_watcher(
                 connection,
                 watcher_id,
-                purpose=purpose,
+                purpose=definition.purpose,
+                expected_hours=definition.expected_hours,
+                check_in_at=definition.check_in_at,
                 removed_check_ids=removed_ids,
                 new_checks=new_checks,
                 at=store.now(),
@@ -302,7 +330,7 @@ def prepare_watcher_files(
     )
     created_at = store.now()
     additions: list[WatcherRecord] = []
-    edits: list[tuple[str, str, list[str], list[WatcherCheckRecord]]] = []
+    edits: list[tuple[str, WatcherFile, list[str], list[WatcherCheckRecord]]] = []
     cancellations: list[str] = []
     baseline_ids: dict[str, str] = {}
     for name in changed:
@@ -321,6 +349,11 @@ def prepare_watcher_files(
             cancellations.append(watcher_id)
             continue
         definition = wanted[name]
+        if definition.check_in_at and not _takes_check_ins(store, binding):
+            raise ValueError(
+                f"watcher {label}: check_in_at is for chat and Experiment agents; "
+                "an Auto-research agent sets expected_hours only"
+            )
         old = (
             {_external_identity(c): c for c in prior.live_checks if c.definition == "external"}
             if prior
@@ -371,6 +404,8 @@ def prepare_watcher_files(
                     purpose=definition.purpose,
                     origin_turn_id=binding.origin_turn_id,
                     created_at=created_at,
+                    expected_hours=definition.expected_hours,
+                    check_in_at=definition.check_in_at,
                     checks=new_checks,
                 )
             )
@@ -378,7 +413,7 @@ def prepare_watcher_files(
             edits.append(
                 (
                     watcher_id,
-                    definition.purpose,
+                    definition,
                     [check.check_id for check in old.values()],
                     new_checks,
                 )

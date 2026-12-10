@@ -448,6 +448,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
                     "attachment_set_id": None,
                     "attachment_client_id": None,
                     "watcher_ids": [],
+                    "check_in_watcher_ids": [],
                     "invoked_workflow_ids": [],
                     "invoked_skill_ids": [],
                     "invoked_provider_skill_names": [],
@@ -793,6 +794,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
                     "attachment_set_id": None,
                     "attachment_client_id": None,
                     "watcher_ids": [],
+                    "check_in_watcher_ids": [],
                     "invoked_workflow_ids": [],
                     "invoked_skill_ids": [],
                     "invoked_provider_skill_names": [],
@@ -2762,7 +2764,9 @@ class AgentTaskStoreMixin(StoreMixinBase):
         if record.stage_root is not None and resolution is None:
             return record, resolution
         session_id = record.request.get("session_id")
-        watcher_ids = record.request.get("watcher_ids")
+        watcher_ids = record.request.get("watcher_ids") or record.request.get(
+            "check_in_watcher_ids"
+        )
         if isinstance(session_id, str) and session_id:
             kind_test, kinds = _kinds_in(
                 "graph_runs", record.kind, ordinary=record.episode_id is None

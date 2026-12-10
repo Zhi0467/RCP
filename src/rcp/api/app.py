@@ -199,6 +199,7 @@ from rcp.runs.experiment_admission import (
     reconcile_reserved_experiment_branch_roots,
 )
 from rcp.runs.experiment_loop import (
+    check_in_experiment,
     deliver_experiment_watchers,
 )
 from rcp.runs.merge_effects import reconcile_merge_effects, settle_merge_effects
@@ -1498,6 +1499,14 @@ def create_app(
         plain_wake=lambda agent_id, ready, authorized_by, fence: start_plain_watcher_wake(
             background_tasks, agent_id, ready, authorized_by, fence
         ),
+        plain_check_in=lambda agent_id, due, authorized_by: start_plain_watcher_wake(
+            background_tasks, agent_id, due, authorized_by, check_in=True
+        ),
+        episode_check_ins={
+            "experiment_loop": lambda agent_id, episode, due: check_in_experiment(
+                background_tasks, agent_id, episode, due
+            ),
+        },
         state_unavailable=lambda exc: isinstance(exc, StateUnavailable),
         task_graph_capable=task_graph_capable,
         task_experiment_episode_id=task_experiment_episode_id,
@@ -1740,6 +1749,7 @@ def create_app(
 
     def after_watcher_poll() -> None:
         watcher_delivery.deliver_ready_watchers(source="watcher poll")
+        watcher_delivery.deliver_check_ins()
         provider_sign_ins.reconcile_recovery()
         try:
             resume_limited_turns(

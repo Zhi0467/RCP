@@ -682,6 +682,7 @@ def _prepare_experiment_continuation(
             "control_decision_bundle": control.governing_decisions,
             "control_completion_criteria": list(node.completion_criteria),
             "watcher_ids": [],
+            "check_in_watcher_ids": [],
             "invoked_workflow_ids": [],
             "invoked_skill_ids": [],
             "invoked_provider_skill_names": [],

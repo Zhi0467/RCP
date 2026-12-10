@@ -5,6 +5,7 @@ import { ExperimentStartButton } from "./ExperimentStartButton";
 import { EpisodeQuestions } from "./EpisodeQuestions";
 import { useHiddenWatchers } from "./useHiddenWatchers";
 import { ExternalJobRow } from "./ExternalJobRow";
+import { WatcherCheckIns } from "./WatcherCheckIns";
 import { ExternalLink, RotateCcw } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { resourceKeyId } from "../core/resourceStore";
@@ -812,6 +813,7 @@ function WatcherDetail({
             )}
           </>
         )}
+        <WatcherCheckIns watcher={watcher} />
         {watcher.can_stop_watching && (
           <button
             type="button"

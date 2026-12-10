@@ -646,6 +646,68 @@
 .chat-watcher-row > [role="alert"] {
   color: var(--red);
 }
+.watcher-checkins {
+  align-items: center;
+  display: flex;
+  flex-basis: 100%;
+  gap: 10px;
+  min-width: 0;
+  order: 10;
+  padding: 3px 0 1px;
+}
+.watcher-checkins > .track {
+  background: color-mix(in srgb, var(--cobalt) 14%, var(--paper-deep));
+  border-radius: 999px;
+  flex: 1 1 auto;
+  height: 4px;
+  margin: 0 5px;
+  min-width: 0;
+  position: relative;
+}
+.watcher-checkins .elapsed {
+  background: var(--cobalt);
+  border-radius: inherit;
+  height: 100%;
+  transition: width 0.6s ease;
+}
+.watcher-checkins.overdue .elapsed {
+  background: var(--amber);
+}
+.watcher-checkins .tick {
+  background: var(--sheet);
+  border: 1.5px solid color-mix(in srgb, var(--cobalt) 35%, var(--line));
+  border-radius: 50%;
+  box-sizing: border-box;
+  height: 9px;
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 9px;
+}
+.watcher-checkins .tick.done {
+  background: var(--cobalt);
+  border-color: var(--cobalt);
+}
+.watcher-checkins .tick.next {
+  border-color: var(--cobalt);
+}
+.watcher-checkins .tick.end {
+  border-color: var(--cobalt);
+  border-radius: 2px;
+  height: 8px;
+  width: 8px;
+}
+.watcher-checkins.overdue .tick.end {
+  background: var(--amber);
+  border-color: var(--amber);
+}
+.watcher-checkins-time {
+  color: var(--muted);
+  flex: none;
+  font-size: var(--type-2xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .agent-chat-view-lines {
   flex: 1;
   overflow: auto;

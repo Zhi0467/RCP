@@ -3354,6 +3354,9 @@ class WatcherRecord(BaseModel):
     cancel_reason: str | None = None
     wake_turn_id: str | None = None
     delivery_closed_at: str | None = None
+    expected_hours: float | None = None
+    check_in_at: list[int] = Field(default_factory=list)
+    checked_in_through: int = 0
     checks: list[WatcherCheckRecord] = Field(default_factory=list)
 
     @model_validator(mode="before")
@@ -3400,6 +3403,20 @@ class WatcherRecord(BaseModel):
             and bool(live)
             and all(check.completed_at is not None or check.unobservable for check in live)
         )
+
+    def due_check_in(self, now: str) -> int | None:
+        """The largest check-in percent now due and not yet delivered, if the job still runs."""
+
+        if not self.open or self.ready or self.expected_hours is None:
+            return None
+        elapsed = datetime.fromisoformat(now) - datetime.fromisoformat(self.created_at)
+        due = [
+            percent
+            for percent in self.check_in_at
+            if percent > self.checked_in_through
+            and elapsed >= timedelta(hours=self.expected_hours * percent / 100)
+        ]
+        return max(due) if due else None
 
 
 def watcher_next_check_at(

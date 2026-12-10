@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
+from rcp.api.watchers import watcher_check_views
 from rcp.background import BackgroundAgentTasks
 from rcp.core.models import AuthorizedHuman
 from rcp.limits import (
@@ -55,6 +56,8 @@ def armed(
     completed: bool = False,
     cwd: str = "/tmp",
     machine_id: str = "backend",
+    expected_hours: float | None = None,
+    check_in_at: tuple[int, ...] = (),
 ) -> WatcherRecord:
     """Arm one watcher with one external check, optionally already finished."""
 
@@ -67,6 +70,8 @@ def armed(
             purpose="Job finishes",
             origin_turn_id=origin_turn_id,
             created_at=now,
+            expected_hours=expected_hours,
+            check_in_at=list(check_in_at),
             checks=[
                 WatcherCheckRecord(
                     check_id=watcher_id,
@@ -143,13 +148,17 @@ def _chat_turn(
     return store.agent_task(operation_id)
 
 
-def _delivery(store: AppStore, plain, owners=None) -> WatcherDelivery:
+def _delivery(
+    store: AppStore, plain, owners=None, plain_check_in=None, episode_check_ins=None
+) -> WatcherDelivery:
     return WatcherDelivery(
         store,
         retry=GraphWatcherRetryRegistry(),
         graph_project_service=lambda *_: None,
         episode_owners=owners or {},
         plain_wake=plain,
+        plain_check_in=plain_check_in or (lambda *_: None),
+        episode_check_ins=episode_check_ins or {},
         state_unavailable=lambda _exc: False,
         task_graph_capable=lambda *_: False,
         task_experiment_episode_id=lambda _request: None,
@@ -686,6 +695,8 @@ def test_a_check_failing_for_the_error_streak_wakes_its_group_with_the_error(sto
             connection,
             "pair",
             purpose=watcher.purpose,
+            expected_hours=None,
+            check_in_at=[],
             removed_check_ids=[],
             new_checks=[healthy],
             at=store.now(),
@@ -728,6 +739,8 @@ def test_removing_every_check_cancels_the_watcher_instead_of_leaving_it_empty(st
             connection,
             "pair",
             purpose=watcher.purpose,
+            expected_hours=None,
+            check_in_at=[],
             removed_check_ids=[],
             new_checks=[second],
             at=store.now(),
@@ -739,6 +752,8 @@ def test_removing_every_check_cancels_the_watcher_instead_of_leaving_it_empty(st
                 connection,
                 "pair",
                 purpose=watcher.purpose,
+                expected_hours=None,
+                check_in_at=[],
                 removed_check_ids=[check_id],
                 new_checks=[],
                 at=store.now(),
@@ -781,3 +796,52 @@ def test_two_members_watchers_on_one_shared_chat_each_wake_in_turn(store) -> Non
     delivery.deliver_ready_watchers(source="test")
     assert calls[1] == (["second"], second_member.user_id)
     assert store.ready_watchers() == []
+
+
+def test_a_due_check_in_wakes_once_keeps_the_watcher_open_then_completion_closes_it(
+    store, monkeypatch
+) -> None:
+    human = fabricated_authorizer("Researcher")
+    origin = _chat_turn(store, "origin", authorized_by=human)
+    armed(store, "train", expected_hours=10, check_in_at=(10, 20, 50))
+    tasks = _plain_tasks(store)
+    check_ins: list[AgentTaskRecord] = []
+
+    def plain_check_in(agent_id, due, authorized_by):
+        wake = start_plain_watcher_wake(tasks, agent_id, due, authorized_by, check_in=True)
+        if wake is not None:
+            check_ins.append(wake)
+
+    delivery = _delivery(store, lambda *_: None, plain_check_in=plain_check_in)
+    delivery.deliver_check_ins()
+    assert check_ins == []
+
+    _later(store, monkeypatch, 3 * 3600)
+    delivery.deliver_check_ins()
+    delivery.deliver_check_ins()
+
+    (wake,) = check_ins
+    assert wake.request["check_in_watcher_ids"] == ["train"]
+    assert wake.request["watcher_ids"] == []
+    assert wake.native_session_id == origin.native_session_id
+    watcher = store.watcher("train")
+    assert watcher.open and watcher.checked_in_through == 20
+    (view,) = watcher_check_views(store, [watcher])
+    assert (view["expected_hours"], view["check_in_at"], view["checked_in_through"]) == (
+        10,
+        [10, 20, 50],
+        20,
+    )
+    store.mark_agent_task_running(wake.operation_id)
+    store.complete_agent_task(wake.operation_id, applied_revision=None, result={})
+    delivery.deliver_check_ins()
+    assert len(check_ins) == 1
+
+    store.record_watcher_check("train", status="completed", exit_code=0, error=None)
+    _later(store, monkeypatch, 3 * 3600)
+    delivery.deliver_check_ins()
+    assert len(check_ins) == 1
+    wakes: list[str] = []
+    _wake_into(store, wakes).deliver_ready_watchers(source="test")
+    (completion,) = wakes
+    assert store.watcher("train").wake_turn_id == completion

@@ -34,7 +34,7 @@ from rcp.loop_status import LoopOverlap
 
 # Bumped by hand whenever the Experiment-loop policy prose in this module changes, so a live
 # session re-opens its master contract once instead of keeping the old policy.
-EXPERIMENT_LOOP_POLICY_VERSION = "experiment-loop-v36"
+EXPERIMENT_LOOP_POLICY_VERSION = "experiment-loop-v37"
 
 
 def experiment_loop_read_context(context: ChatContext, loops: LoopOverlap) -> str:
@@ -450,6 +450,15 @@ def experiment_loop_mail_wake_message(
     return [
         f"""{news} This turn of the same bounded loop for Experiment `{focused_experiment_id}` spends
 no budget. Read the new loop control first."""
+    ]
+
+
+def experiment_loop_check_in_message(*, focused_experiment_id: str, check_in: str) -> list[str]:
+    """Wake one bounded episode's native session for its running jobs' due check-ins."""
+
+    return [
+        f"""{check_in}
+This check-in of the same bounded loop for Experiment `{focused_experiment_id}` spends no budget."""
     ]
 
 

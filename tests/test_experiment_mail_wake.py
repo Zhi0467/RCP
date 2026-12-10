@@ -15,7 +15,11 @@ from rcp.core.transition_models import GraphTargetRef
 from rcp.machine_cards import BACKEND_MACHINE_ID
 from rcp.providers import ProviderSteeringState, ProviderSteerReceipt
 from rcp.runs.episode_mailbox import wake_bulletin_mentions
-from rcp.runs.experiment_loop import experiment_loop_phase, wake_experiment_for_mail
+from rcp.runs.experiment_loop import (
+    check_in_experiment,
+    experiment_loop_phase,
+    wake_experiment_for_mail,
+)
 from rcp.service import RunRequest
 from rcp.storage import AppStore
 from rcp.storage.models import AutoResearchMessageRecord
@@ -499,3 +503,38 @@ def test_a_members_own_turn_in_the_runner_chat_reads_its_waiting_mail(tmp_path):
 
     assert stage_episode_mail_pointer(execution, tmp_path / "member-stage", None)
     assert store.auto_research_message(message_id).delivery_operation_id == turn.operation_id
+
+
+def test_a_due_check_in_wakes_the_idle_experiment_free_and_keeps_its_watcher(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta
+
+    from .test_watchers import armed
+
+    store, episode_id = _idle_episode(tmp_path)
+    launches: list[str] = []
+    tasks = _tasks(monkeypatch, store, launches)
+    [root] = store.episode_tasks(episode_id)
+    armed(
+        store,
+        "train",
+        agent_id="episode-chat",
+        origin_turn_id=root.operation_id,
+        expected_hours=2,
+        check_in_at=(50,),
+    )
+    later = (datetime.fromisoformat(store.now()) + timedelta(hours=1)).isoformat()
+    monkeypatch.setattr(store, "now", lambda: later)
+    episode = store.episode(episode_id)
+    assert episode is not None
+
+    check_in_experiment(tasks, "episode-chat", episode, store.due_watcher_check_ins())
+
+    [wake] = launches
+    task = store.agent_task(wake)
+    assert task is not None and task.request["check_in_watcher_ids"] == ["train"]
+    cause = store.agent_task_continuation_cause(wake)
+    assert experiment_loop_phase(RunRequest.model_validate(task.request), cause) == "check_in"
+    assert _used(store, episode_id) == 1
+    watcher = store.watcher("train")
+    assert watcher is not None and watcher.open and watcher.checked_in_through == 50
+    assert store.due_watcher_check_ins() == []

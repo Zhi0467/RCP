@@ -1519,6 +1519,23 @@ its episode-armed watchers close delivery with a visible reason instead of
 waiting. Bulletin mention wakes use the same live-episode resolver: a live
 Experiment episode takes the mention, otherwise it is an ordinary chat wake.
 
+A file may add `expected_hours` and `check_in_at`, up to
+`WATCHER_MAX_CHECK_INS` strictly increasing percents from 1 to 99 of that
+time; `check_in_at` needs `expected_hours`. A check-in point is due once that
+share of the expected time has passed since arming, while the watcher is open
+and not ready. The watcher poll wakes the agent once for all its due watchers
+and records the largest due percent as `checked_in_through` in the same
+transaction that queues the wake, so missed points coalesce and a crash never
+delivers twice. A check-in wake names its watchers apart from completed ones,
+so they stay open; a job that finishes first takes its ordinary completion wake
+and its remaining points never fire. Routing follows completion wakes: a
+member-armed watcher takes an ordinary wake that continues the chat session,
+and one an Experiment turn armed wakes its live episode as a free turn that
+takes the next turn number but spends no budget. A live turn, a paused,
+stopping or spent episode, or an unready session writes nothing and the next
+poll retries. An ended episode, or an Auto-research actor or child Work route,
+takes no check-ins. Editing the schedule keeps `checked_in_through`.
+
 A new Experiment Run gets a new agent. Continuing an existing Run with
 additional turns keeps its agent and watchers. Cancelling a watcher ends
 observation and leaves the underlying job running.
@@ -1609,7 +1626,11 @@ stops open watchers and keeps their saved cancel commands; ordinary restart
 preserves them.
 
 Prompt guidance lets short jobs finish inline and recommends a watcher for
-roughly more than ten minutes of waiting. This is not a runtime cutoff.
+roughly more than ten minutes of waiting. This is not a runtime cutoff. It also asks
+for a check-in schedule on jobs expected to run more than a few hours, and for an
+in-job watchdog on long or costly jobs: a startup timeout and a progress timeout
+that checkpoint, exit nonzero and free the GPUs, because RCP observes only
+whether a job is present, not whether it progresses.
 
 A watcher file with several checks is a group. A group wakes once when no check
 remains active and every remaining check is either complete or persistently

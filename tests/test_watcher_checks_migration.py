@@ -122,7 +122,7 @@ def _legacy_store(path: Path) -> None:
                 tuple(row.values()),
             )
         connection.execute(
-            "DELETE FROM storage_schema_migrations WHERE migration_version IN (93, 108)"
+            "DELETE FROM storage_schema_migrations WHERE migration_version IN (93, 108, 112)"
         )
     connection.close()
 
@@ -191,3 +191,25 @@ def test_old_watcher_rows_fold_into_watchers_with_checks_once(tmp_path: Path) ->
                 "SELECT COUNT(*) FROM sqlite_master WHERE name = '_watchers_v1'"
             ).fetchone()[0]
         assert (ledger, leftovers) == (1, 0)
+
+
+def test_check_in_columns_are_added_to_existing_watchers(tmp_path: Path) -> None:
+    from tests.test_watchers import armed
+
+    path = tmp_path / "data"
+    armed(AppStore(path), "train")
+    connection = sqlite3.connect(path)
+    with connection:
+        for column in ("expected_hours", "check_in_at_json", "checked_in_through"):
+            connection.execute(f"ALTER TABLE watchers DROP COLUMN {column}")
+        connection.execute("DELETE FROM storage_schema_migrations WHERE migration_version = 112")
+    connection.close()
+
+    watcher = AppStore(path).watcher("train")
+
+    assert watcher is not None and watcher.open
+    assert (watcher.expected_hours, watcher.check_in_at, watcher.checked_in_through) == (
+        None,
+        [],
+        0,
+    )

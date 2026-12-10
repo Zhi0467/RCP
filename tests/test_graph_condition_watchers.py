@@ -1724,6 +1724,8 @@ def test_a_graph_change_reconciles_only_conditions_on_its_own_target(store, chan
         graph_project_service=lambda *_: None,
         episode_owners={},
         plain_wake=lambda *_: None,
+        plain_check_in=lambda *_: None,
+        episode_check_ins={},
         state_unavailable=lambda _exc: False,
         task_graph_capable=lambda *_: False,
         task_experiment_episode_id=lambda _request: None,

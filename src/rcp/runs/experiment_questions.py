@@ -65,6 +65,7 @@ def reconcile_experiment_question_answers(
                     "message": question.answer or "\n".join(question.chosen_choices),
                     "trigger": "watcher",
                     "watcher_ids": [],
+                    "check_in_watcher_ids": [],
                     "control_episode_id": episode.episode_id,
                     "control_invocation": store.next_episode_invocation(episode.episode_id),
                     "control_invocation_ceiling": episode.invocation_ceiling,

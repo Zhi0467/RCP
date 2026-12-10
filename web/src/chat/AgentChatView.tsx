@@ -60,6 +60,7 @@ import { referenceDraftKey } from "../core/projectReferences";
 import { QuestionCard } from "./QuestionCard";
 import { useQuestions } from "./useQuestions";
 import { ExternalJobRow } from "../experiments/ExternalJobRow";
+import { WatcherCheckIns } from "../experiments/WatcherCheckIns";
 import {
   CalendarClock,
   GitPullRequestArrow,
@@ -2232,6 +2233,7 @@ export function AgentChatView({
                     </time>
                   </>
                 )}
+                <WatcherCheckIns watcher={watcher} />
                 {!readOnly && onStopWatcher && watcher.can_stop_watching && (
                   <button
                     className="button compact"

@@ -577,6 +577,7 @@ def schedule_wake_task(poller, origin, message: str, now: datetime):
             "attachment_set_id": None,
             "attachment_client_id": None,
             "watcher_ids": [],
+            "check_in_watcher_ids": [],
             "invoked_workflow_ids": [],
             "invoked_skill_ids": [],
             "invoked_provider_skill_names": [],
