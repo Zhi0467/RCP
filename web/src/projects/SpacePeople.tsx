@@ -393,6 +393,87 @@ export function TeamDevicesSettings() {
 }
 
 /** The three things a new phone or laptop needs, in the order it needs them. */
+function issueCodeButton(issuing: boolean, onIssue: () => void) {
+  return (
+    <button
+      className="button primary compact"
+      type="button"
+      data-people-action="issue-code"
+      disabled={issuing}
+      onClick={onIssue}
+    >
+      {issuing ? "Issuing" : "Show code"}
+    </button>
+  );
+}
+
+export function OperatorDeviceGuide({
+  pairing,
+  issuing,
+  onIssue,
+  onClose,
+}: {
+  pairing: TeamDevicePairing | null;
+  issuing: boolean;
+  onIssue: () => void;
+  onClose: () => void;
+}) {
+  const address = pairing?.connect_url?.split("/#")[0] ?? null;
+  const issueButton = issueCodeButton(issuing, onIssue);
+  return (
+    <article className="provider-machine machine-card people-guide" aria-live="polite">
+      <header>
+        <strong>Connect a device</strong>
+        <button
+          className="icon-button"
+          type="button"
+          aria-label="Close"
+          title="Close"
+          onClick={onClose}
+        >
+          <X size={14} />
+        </button>
+      </header>
+      <ol className="people-steps">
+        <li>
+          <span>Install Tailscale on the new device and sign in.</span>
+          <a
+            className="button secondary compact"
+            href={TAILSCALE_DOWNLOAD_URL}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Get Tailscale <ExternalLink size={12} aria-hidden="true" />
+          </a>
+        </li>
+        <li>
+          <span>
+            Ask the person who runs the team server to share it with that Tailscale account.
+          </span>
+          {address && <code>{address}</code>}
+        </li>
+        <li>
+          {pairing ? (
+            <PairingCode
+              pairing={pairing}
+              note={
+                pairing.connect_url
+                  ? "Scan with the device's camera, or open the address and enter:"
+                  : "Open this team space on the device, choose Connect this device, and enter:"
+              }
+            />
+          ) : (
+            <>
+              <span>Show a one-time code for the device to scan or type.</span>
+              {issueButton}
+            </>
+          )}
+        </li>
+      </ol>
+    </article>
+  );
+}
+
 export function TeamDeviceGuide({
   pairing,
   issuing,
@@ -497,18 +578,17 @@ export function TeamDeviceGuide({
       return next;
     });
 
-  const address = pairing?.connect_url?.split("/#")[0] ?? null;
-  const issueButton = (
-    <button
-      className="button primary compact"
-      type="button"
-      data-people-action="issue-code"
-      disabled={issuing}
-      onClick={onIssue}
-    >
-      {issuing ? "Issuing" : "Show code"}
-    </button>
-  );
+  if (view.kind === "operator") {
+    return (
+      <OperatorDeviceGuide
+        pairing={pairing}
+        issuing={issuing}
+        onIssue={onIssue}
+        onClose={onClose}
+      />
+    );
+  }
+  const issueButton = issueCodeButton(issuing, onIssue);
   return (
     <article className="provider-machine machine-card people-guide" aria-live="polite">
       <header>
@@ -523,44 +603,6 @@ export function TeamDeviceGuide({
           <X size={14} />
         </button>
       </header>
-      {view.kind === "operator" && (
-        <ol className="people-steps">
-          <li>
-            <span>Install Tailscale on the new device and sign in.</span>
-            <a
-              className="button secondary compact"
-              href={TAILSCALE_DOWNLOAD_URL}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Get Tailscale <ExternalLink size={12} aria-hidden="true" />
-            </a>
-          </li>
-          <li>
-            <span>
-              Ask the person who runs the team server to share it with that Tailscale account.
-            </span>
-            {address && <code>{address}</code>}
-          </li>
-          <li>
-            {pairing ? (
-              <PairingCode
-                pairing={pairing}
-                note={
-                  pairing.connect_url
-                    ? "Scan with the device's camera, or open the address and enter:"
-                    : "Open this team space on the device, choose Connect this device, and enter:"
-                }
-              />
-            ) : (
-              <>
-                <span>Show a one-time code for the device to scan or type.</span>
-                {issueButton}
-              </>
-            )}
-          </li>
-        </ol>
-      )}
       {(view.kind === "off" || view.kind === "unreachable") && (
         <ol className="people-steps">
           <li>

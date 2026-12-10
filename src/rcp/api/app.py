@@ -1504,11 +1504,9 @@ def create_app(
         plain_check_in=lambda agent_id, due, authorized_by: start_plain_watcher_wake(
             background_tasks, agent_id, due, authorized_by, check_in=True
         ),
-        episode_check_ins={
-            "experiment_loop": lambda agent_id, episode, due: check_in_experiment(
-                background_tasks, agent_id, episode, due
-            ),
-        },
+        experiment_check_in=lambda agent_id, episode, due: check_in_experiment(
+            background_tasks, agent_id, episode, due
+        ),
         state_unavailable=lambda exc: isinstance(exc, StateUnavailable),
         task_graph_capable=task_graph_capable,
         task_experiment_episode_id=task_experiment_episode_id,

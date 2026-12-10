@@ -500,7 +500,7 @@ class WatcherDelivery:
         episode_owners: Mapping[str, EpisodeWakeOwner],
         plain_wake: PlainWake,
         plain_check_in: PlainCheckIn,
-        episode_check_ins: Mapping[str, EpisodeCheckIn],
+        experiment_check_in: EpisodeCheckIn,
         state_unavailable: Callable[[Exception], bool],
         task_graph_capable: Callable[[AgentTaskKind, object], bool],
         task_experiment_episode_id: Callable[[object], str | None],
@@ -515,7 +515,7 @@ class WatcherDelivery:
         self._episode_owners = episode_owners
         self._plain_wake = plain_wake
         self._plain_check_in = plain_check_in
-        self._episode_check_ins = episode_check_ins
+        self._experiment_check_in = experiment_check_in
         self._state_unavailable = state_unavailable
         self._task_graph_capable = task_graph_capable
         self._task_experiment_episode_id = task_experiment_episode_id
@@ -638,12 +638,11 @@ class WatcherDelivery:
             return
         armed = self._store.episode_armed_watcher_ids([watcher.watcher_id for watcher in due])
         if armed:
-            episode = self._store.live_experiment_episode_for_chat(
-                project_id, agent_id
-            ) or self._store.auto_research_agent_episode(agent_id)
-            check_in = self._episode_check_ins.get(episode.mode) if episode else None
-            if episode is not None and check_in is not None:
-                check_in(agent_id, episode, [w for w in due if w.watcher_id in armed])
+            episode = self._store.live_experiment_episode_for_chat(project_id, agent_id)
+            if episode is not None:
+                self._experiment_check_in(
+                    agent_id, episode, [w for w in due if w.watcher_id in armed]
+                )
             due = [watcher for watcher in due if watcher.watcher_id not in armed]
         for group in self._store.watcher_authorizer_groups([w.watcher_id for w in due]):
             authorized_by = self._store.resolve_watcher_authorizer(group)

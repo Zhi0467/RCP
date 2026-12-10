@@ -149,7 +149,7 @@ def _chat_turn(
 
 
 def _delivery(
-    store: AppStore, plain, owners=None, plain_check_in=None, episode_check_ins=None
+    store: AppStore, plain, owners=None, plain_check_in=None, experiment_check_in=None
 ) -> WatcherDelivery:
     return WatcherDelivery(
         store,
@@ -158,7 +158,7 @@ def _delivery(
         episode_owners=owners or {},
         plain_wake=plain,
         plain_check_in=plain_check_in or (lambda *_: None),
-        episode_check_ins=episode_check_ins or {},
+        experiment_check_in=experiment_check_in or (lambda *_: None),
         state_unavailable=lambda _exc: False,
         task_graph_capable=lambda *_: False,
         task_experiment_episode_id=lambda _request: None,

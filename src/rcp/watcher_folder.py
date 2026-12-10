@@ -110,8 +110,7 @@ def _takes_check_ins(store: AppStore, binding: WatcherBinding) -> bool:
         return task is not None and not store.auto_research_child_work_for_operation(
             task.operation_id
         )
-    episode = store.episode(task.episode_id)
-    return episode is not None and episode.mode == "experiment_loop"
+    return store.experiment_episode(task.episode_id) is not None
 
 
 def watcher_files(store: AppStore, binding: WatcherBinding) -> dict[str, str]:
