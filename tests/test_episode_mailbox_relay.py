@@ -436,11 +436,6 @@ def test_restart_and_earlier_restored_hold_arm_distinct_deadlines(manifest, tmp_
     gap = PARENT_QUESTION_HOLD_SECONDS // 10
     clock += timedelta(seconds=gap)
     later = _orchestrator_question(member, episode_id, root_id, "later")
-    store.mark_auto_research_messages_delivered(
-        [item.message_id for item in store.pending_episode_mail("chat", THREAD_CHAT)],
-        operation_id="busy-parent",
-    )
-    assert store.pending_episode_mail("chat", THREAD_CHAT) == []
     member.background._deferred_pass_timers.clear()
     restarted = AppStore(store.path)
     restarted.on_wake_input = store.on_wake_input

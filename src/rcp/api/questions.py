@@ -159,6 +159,8 @@ def _send_back_refusal(
         return "question_private"
     if not question.human_open:
         return "question_with_agent"
+    if question.sent_back:
+        return "question_sent_back"
     if refusal := store.chat_turn_refusal(question.origin.project_id, parent.chat_id):
         return refusal
     if continues is False:
