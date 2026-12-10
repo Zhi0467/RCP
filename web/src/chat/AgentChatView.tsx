@@ -431,9 +431,11 @@ export function AgentChatView({
       ? [...listed, admitted.task]
       : listed;
   }, [feed?.tasks, chatId, node?.id, surface, tasks, admitted]);
+  const newestTask = relatedTasks.at(-1);
+  const newestTurnState = newestTask ? `${newestTask.operation_id}:${newestTask.status}` : "";
   const upcoming = useAgentUpcoming(
     !feed && (relatedTasks.length > 0 || historyMessages?.length) ? chatId : null,
-    `${transcriptLoad(historyMessages)}:${revision ?? relatedTasks.at(-1)?.updated_at ?? ""}`,
+    `${transcriptLoad(historyMessages)}:${revision ?? newestTurnState}`,
   );
   const projectId = project?.id ?? null;
   const chatEndpoints = useMemo(
@@ -583,7 +585,6 @@ export function AgentChatView({
     worktreeRepositories.includes(worktreeRepositoryPick.alias)
       ? worktreeRepositoryPick.alias
       : (worktreeRepositories[0] ?? null);
-  const newestTask = relatedTasks.at(-1);
   const worktree = useConversationWorktree(
     project?.id ?? "",
     chatId,
@@ -591,7 +592,7 @@ export function AgentChatView({
     node?.id ?? null,
     config.run_on,
     worktreeRepository ? [worktreeRepository] : [],
-    newestTask ? `${newestTask.operation_id}:${newestTask.updated_at}` : "",
+    newestTurnState,
     Boolean(project && config.run_on && feed?.messages !== null) && !readOnly,
     graphTarget,
   );
