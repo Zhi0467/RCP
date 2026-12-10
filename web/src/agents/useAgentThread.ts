@@ -759,7 +759,7 @@ export function useAgentThread({
         else changed.current?.(target);
         throw failure;
       }
-      await after();
+      void after();
       return operationId;
     },
     control: async (action, task) => {
