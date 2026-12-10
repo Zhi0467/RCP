@@ -542,6 +542,25 @@ def test_plain_wake_continues_the_newest_turn_and_claims_its_watchers_once(store
     assert start_plain_watcher_wake(tasks, "chat", [watcher], human) is None
 
 
+def test_plain_wake_skips_a_newer_experiment_turn_in_the_same_chat(store) -> None:
+    human = fabricated_authorizer("Researcher")
+    origin = _chat_turn(store, "origin", authorized_by=human)
+    _chat_turn(store, "episode-turn", authorized_by=human, session_id=None)
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE graph_runs SET request_json=json_set(request_json,"
+            "'$.control_episode_id','episode','$.patch_kind','experiment_loop') "
+            "WHERE operation_id='episode-turn'"
+        )
+    watcher = armed(store, "done", completed=True)
+
+    wake = start_plain_watcher_wake(_plain_tasks(store), "chat", [watcher], human)
+
+    assert wake is not None and wake.status == "queued"
+    assert wake.request.get("control_episode_id") is None
+    assert wake.native_session_id == origin.native_session_id
+
+
 @pytest.mark.parametrize("blocker", ["live_turn", "shutdown"])
 def test_plain_wake_waits_without_claiming(store, blocker) -> None:
     human = fabricated_authorizer("Researcher")
