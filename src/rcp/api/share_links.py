@@ -155,7 +155,7 @@ def create_share_link(
         raise _not_available() from exc
     except StateUnavailable as exc:
         raise _state_unavailable() from exc
-    access_url = team_access_url()
+    access_url = team_access_url(request.app.state.phone_access)
     if access_url is None:
         raise HTTPException(status_code=409, detail="This team space has no access address.")
     token = store.share_link_token(

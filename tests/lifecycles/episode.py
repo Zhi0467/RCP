@@ -685,6 +685,7 @@ _UNMODELED = {
     WatcherStoreMixin.revise_watcher: (
         "agent stop items come from a turn's handoff, which no action stages"
     ),
+    WatcherStoreMixin.claim_watcher_check_ins: "the observer asks for no mid-run check-ins",
     WatcherStoreMixin.claim_job_cancel: "a member's job Cancel is not modeled",
     WatcherStoreMixin.finish_job_cancel: "a member's job Cancel is not modeled",
     WatcherStoreMixin._record_graph_result: "the observer is not a graph condition",

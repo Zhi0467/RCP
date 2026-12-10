@@ -287,9 +287,18 @@ See [machines and compute](specs/machines-and-compute.md) for route rules.
 
 ## Reach the team space from a phone
 
+### Phone access without operator setup
+
+Without an operator address, a member turns on phone access in **Devices**. The
+backend downloads Tailscale's pinned standalone binaries into its data directory
+the first time. The member signs the node in to a Tailscale account at the shown
+link and adds an access token for that account from the Tailscale admin console. Each member then gets a share invite
+there and accepts it in their own Tailscale account. Phone access needs MagicDNS
+and HTTPS certificates on that tailnet. Pairing then uses the node's address.
+
 ### Server setup
 
-With sudo, install Tailscale (Ubuntu 22.04 example):
+The steps below configure an operator address instead. With sudo, install Tailscale (Ubuntu 22.04 example):
 
 ```bash
 curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/jammy.noarmor.gpg | sudo tee /usr/share/keyrings/tailscale-archive-keyring.gpg >/dev/null

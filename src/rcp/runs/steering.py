@@ -47,11 +47,10 @@ logger = logging.getLogger(__name__)
 
 
 def chat_steering_visible(store: AppStore, record: AgentTaskRecord) -> bool:
-    """Steering belongs to human conversations, never episode or routed work."""
+    """Any turn of a member's chat takes their steer, never orchestrator-routed work."""
     return (
         record.kind in {"node_chat", "project_chat", "space_chat"}
-        and record.request.get("trigger", "human") == "human"
-        and record.episode_id is None
+        and record.request.get("trigger", "human") != "orchestrator"
         and store.auto_research_child_work_for_operation(record.operation_id) is None
     )
 

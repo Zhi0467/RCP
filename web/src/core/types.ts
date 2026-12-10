@@ -726,6 +726,19 @@ export interface TeamDevicePairingStatus {
   status: TeamDevicePairingState;
 }
 
+export type PhoneAccessStatus =
+  "operator" | "off" | "signing_in" | "needs_token" | "ready" | "unreachable";
+
+export interface PhoneAccess {
+  status: PhoneAccessStatus;
+  login_url: string | null;
+  address: string | null;
+}
+
+export interface PhoneAccessInvite {
+  invite_url: string;
+}
+
 export interface SourceRef {
   machine: string;
   truth_repository: string;

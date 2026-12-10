@@ -10,7 +10,7 @@ import {
   X,
 } from "lucide-react";
 import qrcode from "qrcode-generator";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { CopyButton, copiedOr, useCopy } from "../core/CopyButton";
 import { Avatar } from "../ui/Avatar";
 import {
@@ -24,6 +24,7 @@ import {
   revokeTeamSession,
 } from "../core/api";
 import type {
+  PhoneAccess,
   SpaceUserSummary,
   TeamDevicePairing,
   TeamDevicePairingState,
@@ -44,6 +45,15 @@ import {
   type NotificationDevice,
   type PhonePairing,
 } from "../desktop/notificationDevicesModel";
+import {
+  PHONE_ACCESS_POLL_MS,
+  createPhoneAccessInvite,
+  loadPhoneAccess,
+  phoneAccessPolls,
+  phoneAccessView,
+  savePhoneAccessToken,
+  startPhoneAccess,
+} from "../desktop/phoneAccessModel";
 
 export const TAILSCALE_DOWNLOAD_URL = "https://tailscale.com/download";
 
@@ -394,11 +404,110 @@ export function TeamDeviceGuide({
   onIssue: () => void;
   onClose: () => void;
 }) {
+  const [access, setAccess] = useState<PhoneAccess | null>(null);
+  const [accessError, setAccessError] = useState<string | null>(null);
+  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [token, setToken] = useState("");
+  const autoIssued = useRef(false);
+  const view = phoneAccessView(access);
+  const polls = phoneAccessPolls(access);
+  const ready = view.kind === "ready";
+
+  useEffect(() => {
+    let stopped = false;
+    void loadPhoneAccess()
+      .then((next) => {
+        if (!stopped) setAccess(next);
+      })
+      .catch((failure: unknown) => {
+        if (stopped) return;
+        setAccessError(errorText(failure));
+        setAccess({ status: "operator", login_url: null, address: null });
+      });
+    return () => {
+      stopped = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!polls) return;
+    let stopped = false;
+    const timer = window.setInterval(() => {
+      void loadPhoneAccess()
+        .then((next) => {
+          if (stopped) return;
+          setAccess(next);
+          setAccessError(null);
+        })
+        .catch((failure: unknown) => {
+          if (!stopped) setAccessError(errorText(failure));
+        });
+    }, PHONE_ACCESS_POLL_MS);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [polls]);
+
+  useEffect(() => {
+    if (!ready) return;
+    let stopped = false;
+    setInviteUrl(null);
+    void createPhoneAccessInvite()
+      .then(({ invite_url }) => {
+        if (!stopped) setInviteUrl(invite_url);
+      })
+      .catch((failure: unknown) => {
+        if (!stopped) setAccessError(errorText(failure));
+      });
+    return () => {
+      stopped = true;
+    };
+  }, [ready]);
+
+  useEffect(() => {
+    if (!ready || pairing || autoIssued.current) return;
+    autoIssued.current = true;
+    onIssue();
+  }, [ready, pairing, onIssue]);
+
+  const change = async (action: () => Promise<PhoneAccess>) => {
+    if (busy) return;
+    setBusy(true);
+    setAccessError(null);
+    try {
+      setAccess(await action());
+    } catch (failure) {
+      setAccessError(errorText(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const start = () => void change(startPhoneAccess);
+  const saveToken = () =>
+    void change(async () => {
+      const next = await savePhoneAccessToken(token.trim());
+      setToken("");
+      return next;
+    });
+
   const address = pairing?.connect_url?.split("/#")[0] ?? null;
+  const issueButton = (
+    <button
+      className="button primary compact"
+      type="button"
+      data-people-action="issue-code"
+      disabled={issuing}
+      onClick={onIssue}
+    >
+      {issuing ? "Issuing" : "Show code"}
+    </button>
+  );
   return (
     <article className="provider-machine machine-card people-guide" aria-live="polite">
       <header>
-        <strong>Connect a device</strong>
+        <strong>{view.kind === "setup" ? "Turn on phone access" : "Connect a device"}</strong>
         <button
           className="icon-button"
           type="button"
@@ -409,62 +518,154 @@ export function TeamDeviceGuide({
           <X size={14} />
         </button>
       </header>
-      <ol className="people-steps">
-        <li>
-          <span>Install Tailscale on the new device and sign in.</span>
-          <a
-            className="button secondary compact"
-            href={TAILSCALE_DOWNLOAD_URL}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Get Tailscale <ExternalLink size={12} aria-hidden="true" />
-          </a>
-        </li>
-        <li>
-          <span>
-            Ask the person who runs the team server to share it with that Tailscale account.
-          </span>
-          {address && <code>{address}</code>}
-        </li>
-        <li>
-          {pairing ? (
-            <div className="people-pairing">
-              {pairing.connect_url ? (
-                <>
-                  <QrCodeImage
-                    value={pairing.connect_url}
-                    label={`QR code for ${pairing.connect_url}`}
-                  />
-                  <span>Scan with the device's camera, or open the address and enter:</span>
-                </>
-              ) : (
-                <span>
-                  Open this team space on the device, choose Connect this device, and enter:
-                </span>
-              )}
-              <code tabIndex={0} aria-label={`Device code ${pairing.code}`}>
-                {pairing.code}
-              </code>
-              <small>Expires {formatInvitationTime(pairing.expires_at)}</small>
-            </div>
-          ) : (
-            <>
-              <span>Show a one-time code for the device to scan or type.</span>
+      {view.kind === "operator" && (
+        <ol className="people-steps">
+          <li>
+            <span>Install Tailscale on the new device and sign in.</span>
+            <a
+              className="button secondary compact"
+              href={TAILSCALE_DOWNLOAD_URL}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Get Tailscale <ExternalLink size={12} aria-hidden="true" />
+            </a>
+          </li>
+          <li>
+            <span>
+              Ask the person who runs the team server to share it with that Tailscale account.
+            </span>
+            {address && <code>{address}</code>}
+          </li>
+          <li>
+            {pairing ? (
+              <PairingCode
+                pairing={pairing}
+                note={
+                  pairing.connect_url
+                    ? "Scan with the device's camera, or open the address and enter:"
+                    : "Open this team space on the device, choose Connect this device, and enter:"
+                }
+              />
+            ) : (
+              <>
+                <span>Show a one-time code for the device to scan or type.</span>
+                {issueButton}
+              </>
+            )}
+          </li>
+        </ol>
+      )}
+      {(view.kind === "off" || view.kind === "unreachable") && (
+        <ol className="people-steps">
+          <li>
+            <div className="people-access-row">
+              <span>
+                {view.kind === "off"
+                  ? "Phones can't reach this server yet."
+                  : "Phones can't reach this server right now."}
+              </span>
               <button
                 className="button primary compact"
                 type="button"
-                data-people-action="issue-code"
-                disabled={issuing}
-                onClick={onIssue}
+                data-people-action="start-phone-access"
+                disabled={busy}
+                onClick={start}
               >
-                {issuing ? "Issuing" : "Show code"}
+                {view.kind === "off" ? "Turn on phone access" : "Turn back on"}
               </button>
-            </>
-          )}
-        </li>
-      </ol>
+            </div>
+          </li>
+        </ol>
+      )}
+      {view.kind === "setup" && (
+        <ol className="people-steps">
+          <li className={view.signedIn ? "people-step-done" : undefined}>
+            <span>Sign this server into your Tailscale account.</span>
+            {view.loginUrl && (
+              <div className="people-pairing">
+                <QrCodeImage value={view.loginUrl} label={`QR code for ${view.loginUrl}`} />
+                <a
+                  className="people-access-link"
+                  href={view.loginUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {view.loginUrl}
+                </a>
+              </div>
+            )}
+          </li>
+          <li>
+            <span title="Tailscale admin console, Settings, Keys, Generate API access token. RCP uses it only to invite devices to this server.">
+              Paste a Tailscale API access token so RCP can invite phones.
+            </span>
+            <form
+              className="people-access-row"
+              onSubmit={(event) => {
+                event.preventDefault();
+                saveToken();
+              }}
+            >
+              <input
+                type="password"
+                autoComplete="off"
+                placeholder="tskey-api-…"
+                aria-label="Tailscale API access token"
+                value={token}
+                onChange={(event) => setToken(event.target.value)}
+              />
+              <button
+                className="button primary compact"
+                type="submit"
+                data-people-action="save-phone-access-token"
+                disabled={busy || !token.trim()}
+              >
+                Save
+              </button>
+            </form>
+          </li>
+        </ol>
+      )}
+      {view.kind === "ready" && (
+        <ol className="people-steps">
+          <li>
+            <span title="Opens the Tailscale invite for this server. The phone installs Tailscale if it has none.">
+              Scan to join this server's network.
+            </span>
+            {inviteUrl && (
+              <div className="people-pairing">
+                <QrCodeImage value={inviteUrl} label={`QR code for ${inviteUrl}`} />
+              </div>
+            )}
+          </li>
+          <li>
+            <span>Then scan to sign the phone in.</span>
+            {pairing ? <PairingCode pairing={pairing} note={null} /> : issueButton}
+          </li>
+        </ol>
+      )}
+      {accessError && (
+        <p className="settings-error" role="alert">
+          {accessError}
+        </p>
+      )}
     </article>
+  );
+}
+
+function PairingCode({ pairing, note }: { pairing: TeamDevicePairing; note: string | null }) {
+  return (
+    <div className="people-pairing">
+      {pairing.connect_url && (
+        <QrCodeImage value={pairing.connect_url} label={`QR code for ${pairing.connect_url}`} />
+      )}
+      {note && <span>{note}</span>}
+      <code tabIndex={0} aria-label={`Device code ${pairing.code}`}>
+        {pairing.code}
+      </code>
+      <small>Expires {formatInvitationTime(pairing.expires_at)}</small>
+    </div>
   );
 }
 
