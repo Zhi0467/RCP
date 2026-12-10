@@ -153,6 +153,7 @@ from rcp.paper.compile import PaperCompiler
 from rcp.paper.engines import EngineStore
 from rcp.paper.git_poller import PaperGitPoller
 from rcp.paper.git_sync import PaperGit, shared_deploy_key
+from rcp.phone_access import PhoneAccess
 from rcp.phone_listener import PhoneListener
 from rcp.projects import ProjectCatalog, ProjectDisplayCache, fill_space_machines
 from rcp.provider_latest import ProviderLatest
@@ -199,6 +200,7 @@ from rcp.runs.experiment_admission import (
     reconcile_reserved_experiment_branch_roots,
 )
 from rcp.runs.experiment_loop import (
+    check_in_experiment,
     deliver_experiment_watchers,
 )
 from rcp.runs.merge_effects import reconcile_merge_effects, settle_merge_effects
@@ -408,6 +410,7 @@ def create_app(
     ) = None,
     server_restore_completed_at_reader: Callable[[], datetime | None] | None = None,
     server_status_clock: Callable[[], datetime] | None = None,
+    phone_access: PhoneAccess | None = None,
 ) -> FastAPI:
     # macOS exposes /tmp through /private/tmp. Keep every cache and manifest
     # pointer in the same canonical spelling so relative canonical-state paths
@@ -1498,6 +1501,12 @@ def create_app(
         plain_wake=lambda agent_id, ready, authorized_by, fence: start_plain_watcher_wake(
             background_tasks, agent_id, ready, authorized_by, fence
         ),
+        plain_check_in=lambda agent_id, due, authorized_by: start_plain_watcher_wake(
+            background_tasks, agent_id, due, authorized_by, check_in=True
+        ),
+        experiment_check_in=lambda agent_id, episode, due: check_in_experiment(
+            background_tasks, agent_id, episode, due
+        ),
         state_unavailable=lambda exc: isinstance(exc, StateUnavailable),
         task_graph_capable=task_graph_capable,
         task_experiment_episode_id=task_experiment_episode_id,
@@ -1601,6 +1610,10 @@ def create_app(
                     reconcile_settled_chat_mail(background_tasks, execution.operation_id)
                 except Exception:
                     logger.exception("Could not reconcile chat mailbox after task settlement")
+                try:
+                    reconcile_parent_holds(background_tasks)
+                except Exception:
+                    logger.exception("Could not reconcile parent question holds after settlement")
                 if member_removal_coordinator is not None:
                     member_removal_coordinator.reconcile_pending()
 
@@ -1736,6 +1749,7 @@ def create_app(
 
     def after_watcher_poll() -> None:
         watcher_delivery.deliver_ready_watchers(source="watcher poll")
+        watcher_delivery.deliver_check_ins()
         provider_sign_ins.reconcile_recovery()
         try:
             resume_limited_turns(
@@ -1863,6 +1877,8 @@ def create_app(
     phone_listener = (
         PhoneListener(store, notification_sender.resolve) if space_kind == "personal" else None
     )
+    if space_kind == "team" and phone_access is None:
+        phone_access = PhoneAccess(app_data)
     services = ApiServices(
         store=store,
         catalog=catalog,
@@ -2509,6 +2525,13 @@ def create_app(
                 digest_projector.start()
                 if phone_listener is not None:
                     await asyncio.to_thread(phone_listener.resume)
+                if phone_access is not None:
+                    threading.Thread(
+                        target=phone_access.resume,
+                        args=(identity.port,),
+                        name="phone-access-resume",
+                        daemon=True,
+                    ).start()
                 if control_server is not None and not control_started:
                     control_server.start()
                     control_started = True
@@ -2619,6 +2642,8 @@ def create_app(
             await asyncio.to_thread(digest_projector.stop)
             if phone_listener is not None:
                 await asyncio.to_thread(phone_listener.stop)
+            if phone_access is not None:
+                await asyncio.to_thread(phone_access.stop)
             try:
                 await asyncio.to_thread(background_tasks.shutdown)
                 await paper_compiler.close()
@@ -2656,6 +2681,7 @@ def create_app(
     app.state.service = default_service
     app.state.data_dir = app_data
     app.state.background_tasks = background_tasks
+    app.state.phone_access = phone_access
     app.state.machine_power = machine_power
     app.state.machine_power_started = False
     app.state.client_event_limiter = ClientEventLimiter()
@@ -3077,6 +3103,7 @@ def create_app(
             HostGuard,
             port=request_host_guard.port,
             team_access_url=request_host_guard.team_access_url,
+            phone_access_address=(lambda: phone_access.address) if phone_access else None,
         )
     return app
 

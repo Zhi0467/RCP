@@ -223,6 +223,39 @@ test("the shared lines hook appends one pending turn, but not a duplicate store 
   assert.equal(result.transcript[0].lineId, "message:m");
 });
 
+test("a sent turn leaves once the turn it was admitted as shows", () => {
+  const pending = {
+    clientId: "request",
+    operationId: "admitted",
+    text: "hello",
+    timestamp: "2026-11-01T00:00:00Z",
+    mode: "work",
+    attachments: [],
+  };
+  let result;
+  function Probe() {
+    result = useAgentWindowLines({
+      messages: [
+        {
+          message_id: "m",
+          operation_id: "admitted",
+          role: "user",
+          text: "hello",
+          timestamp: pending.timestamp,
+        },
+      ],
+      tasks: [],
+      pendingTurn: pending,
+    });
+    return null;
+  }
+  renderToStaticMarkup(React.createElement(Probe));
+  assert.deepEqual(
+    result.transcript.map((line) => line.lineId),
+    ["message:m"],
+  );
+});
+
 test("multiple pending cards stay in order before an answer exists", () => {
   assert.deepEqual(
     keys(

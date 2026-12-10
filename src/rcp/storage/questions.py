@@ -173,6 +173,15 @@ def _question_record(row: sqlite3.Row | Mapping[str, Any]) -> QuestionRecord:
     return QuestionRecord.model_validate(data)
 
 
+_HOLD_READ = """EXISTS (SELECT 1 FROM auto_research_messages mail
+    JOIN graph_runs run ON run.operation_id=mail.delivery_operation_id
+    WHERE mail.item_kind='question' AND mail.source_ref=questions.question_id
+    AND mail.created_at>=questions.held_at
+    AND run.status IN {statuses})"""
+_HOLD_READING = _HOLD_READ.format(statuses="('queued','running','pausing')")
+_HOLD_READ_DONE = _HOLD_READ.format(statuses="('succeeded')")
+
+
 class QuestionStoreMixin(StoreMixinBase):
     def create_or_get_question(
         self,
@@ -540,16 +549,25 @@ class QuestionStoreMixin(StoreMixinBase):
             return self._question_holder_changed(connection, updated)
 
     def hand_over_expired(self, now: str) -> list[QuestionRecord]:
+        """A turn that read a held question keeps it until that turn settles.
+
+        An unread hold ends at the bound as not reviewed; a read one returns as
+        soon as its reading turn settles without answering.
+        """
         cutoff = (
             datetime.fromisoformat(now) - timedelta(seconds=PARENT_QUESTION_HOLD_SECONDS)
         ).isoformat()
         with self.connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             rows = connection.execute(
-                """UPDATE questions SET held_by='human',held_at=?,handed_by='rcp'
+                f"""UPDATE questions SET held_by='human',held_at=:now,
+                handed_by=CASE WHEN {_HOLD_READ_DONE}
+                THEN 'parent' ELSE 'rcp' END
                 WHERE state='pending' AND withdrawn_readonly=0 AND held_by='parent'
-                AND held_at<=? RETURNING *""",
-                (now, cutoff),
+                AND NOT {_HOLD_READING}
+                AND (held_at<=:cutoff OR {_HOLD_READ_DONE})
+                RETURNING *""",
+                {"now": now, "cutoff": cutoff},
             ).fetchall()
             return [self._question_holder_changed(connection, row) for row in rows]
 
@@ -557,7 +575,8 @@ class QuestionStoreMixin(StoreMixinBase):
         with self.connection() as connection:
             row = connection.execute(
                 "SELECT MIN(held_at) FROM questions WHERE state='pending' "
-                "AND withdrawn_readonly=0 AND held_by='parent'"
+                "AND withdrawn_readonly=0 AND held_by='parent' "
+                f"AND NOT {_HOLD_READING}"
             ).fetchone()
         return (
             (

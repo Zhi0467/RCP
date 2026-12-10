@@ -4593,12 +4593,51 @@ button.provider-path-state.available:disabled {
 .people-steps > li > span {
   padding-top: 1px;
 }
+.people-steps > li:only-child {
+  grid-template-columns: minmax(0, 1fr);
+}
+.people-steps > li:only-child > * {
+  grid-column: 1;
+}
+.people-steps > li:only-child::before {
+  content: none;
+}
 .people-pairing {
   align-items: center;
   display: grid;
   flex: 1;
   gap: 8px;
   justify-items: start;
+}
+.people-access-row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+.people-access-row > span {
+  flex: 1 1 200px;
+}
+.people-access-row > input {
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  flex: 1 1 180px;
+  font: var(--type-xs) var(--mono);
+  min-width: 0;
+  padding: 6px 8px;
+}
+.people-access-link {
+  font: var(--type-2xs) var(--mono);
+  overflow-wrap: anywhere;
+}
+.people-steps > li.people-step-done {
+  color: var(--ink-soft);
+}
+.people-steps > li.people-step-done::before {
+  background: var(--ink-soft);
+  content: "\2713";
 }
 .landing-team-qr {
   border-radius: 6px;

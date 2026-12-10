@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Literal, cast
 
@@ -284,6 +284,19 @@ def migrate_watcher_names(connection: sqlite3.Connection) -> None:
     connection.execute("UPDATE watchers SET name = watcher_id WHERE name = ''")
 
 
+def migrate_watcher_check_ins(connection: sqlite3.Connection) -> None:
+    """Give each watcher an optional expected duration and mid-run check-in schedule."""
+
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(watchers)")}
+    for name, definition in (
+        ("expected_hours", "REAL"),
+        ("check_in_at_json", "TEXT"),
+        ("checked_in_through", "INTEGER NOT NULL DEFAULT 0"),
+    ):
+        if name not in columns:
+            connection.execute(f"ALTER TABLE watchers ADD COLUMN {name} {definition}")
+
+
 def _check_record(row: sqlite3.Row) -> WatcherCheckRecord:
     data = dict(row)
     condition = data.pop("graph_condition_json")
@@ -312,10 +325,14 @@ def _watcher_records(
             chunk,
         ):
             checks[str(row["watcher_id"])].append(_check_record(row))
-    return [
-        WatcherRecord.model_validate({**dict(row), "checks": checks[str(row["watcher_id"])]})
-        for row in rows
-    ]
+    return [_watcher_record(row, checks[str(row["watcher_id"])]) for row in rows]
+
+
+def _watcher_record(row: sqlite3.Row, checks: list[WatcherCheckRecord]) -> WatcherRecord:
+    data = dict(row)
+    schedule = data.pop("check_in_at_json", None)
+    data["check_in_at"] = json.loads(schedule) if schedule else []
+    return WatcherRecord.model_validate({**data, "checks": checks})
 
 
 class WatcherStoreMixin(StoreMixinBase):
@@ -374,6 +391,14 @@ class WatcherStoreMixin(StoreMixinBase):
                 (WATCHER_GROUP_DIAGNOSTIC_ERROR_COUNT,),
             )
         return [watcher for watcher in candidates if watcher.ready]
+
+    def due_watcher_check_ins(self) -> list[WatcherRecord]:
+        """Open, still-running watchers with a mid-run check-in now due, oldest first."""
+
+        now = self.now()
+        with self.connection() as connection:
+            candidates = _watcher_records(connection, f"{_OPEN} AND w.check_in_at_json IS NOT NULL")
+        return [watcher for watcher in candidates if watcher.due_check_in(now) is not None]
 
     def due_external_checks(self, *, as_of: str | None = None) -> list[WatcherCheckRecord]:
         now = as_of or self.now()
@@ -622,8 +647,9 @@ class WatcherStoreMixin(StoreMixinBase):
         connection.execute(
             """
             INSERT INTO watchers (
-                watcher_id, name, agent_id, project_id, purpose, origin_turn_id, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                watcher_id, name, agent_id, project_id, purpose, origin_turn_id, created_at,
+                expected_hours, check_in_at_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 watcher.watcher_id,
@@ -633,6 +659,8 @@ class WatcherStoreMixin(StoreMixinBase):
                 watcher.purpose,
                 watcher.origin_turn_id,
                 watcher.created_at,
+                watcher.expected_hours,
+                _check_in_json(watcher.check_in_at),
             ),
         )
         for check in watcher.checks:
@@ -699,11 +727,13 @@ class WatcherStoreMixin(StoreMixinBase):
         watcher_id: str,
         *,
         purpose: str,
+        expected_hours: float | None,
+        check_in_at: list[int],
         removed_check_ids: list[str],
         new_checks: list[WatcherCheckRecord],
         at: str,
     ) -> None:
-        """Change an open watcher in place: matched checks keep their state.
+        """Change an open watcher in place: matched checks and delivered check-ins keep their state.
 
         Removing its last check cancels the watcher, which never stays open checking nothing.
         """
@@ -712,7 +742,9 @@ class WatcherStoreMixin(StoreMixinBase):
         if not current or not current[0].open:
             raise ValueError(f"watcher {watcher_id} is no longer live and cannot be edited")
         connection.execute(
-            "UPDATE watchers SET purpose = ? WHERE watcher_id = ?", (purpose, watcher_id)
+            "UPDATE watchers SET purpose = ?, expected_hours = ?, check_in_at_json = ? "
+            "WHERE watcher_id = ?",
+            (purpose, expected_hours, _check_in_json(check_in_at), watcher_id),
         )
         for check_id in removed_check_ids:
             connection.execute(
@@ -885,16 +917,63 @@ class WatcherStoreMixin(StoreMixinBase):
             raise RuntimeError("watcher wake claim changed during its transaction")
         return True
 
+    def claim_watcher_check_ins(
+        self,
+        connection: sqlite3.Connection,
+        agent_id: str,
+        watcher_ids: list[str],
+    ) -> bool:
+        """Mark each watcher's due check-ins delivered, inside the wake's transaction.
+
+        The watchers stay open. False means one is no longer due (delivered,
+        finished, or ready for its completion wake) and nothing was written.
+        """
+
+        ids = list(dict.fromkeys(watcher_ids))
+        if not ids or len(ids) != len(watcher_ids):
+            raise ValueError("a check-in wake requires unique watcher ids")
+        now = self.now()
+        found = _watcher_records(connection, f"w.watcher_id IN ({','.join('?' * len(ids))})", ids)
+        due = {watcher.watcher_id: watcher.due_check_in(now) for watcher in found}
+        if len(found) != len(ids) or any(
+            watcher.agent_id != agent_id or due[watcher.watcher_id] is None for watcher in found
+        ):
+            return False
+        for watcher_id, percent in due.items():
+            connection.execute(
+                "UPDATE watchers SET checked_in_through = ? WHERE watcher_id = ?",
+                (percent, watcher_id),
+            )
+        return True
+
+    def claim_wake_inputs(
+        self,
+        connection: sqlite3.Connection,
+        agent_id: str,
+        request: Mapping[str, object],
+        operation_id: str,
+    ) -> bool:
+        """Claim a wake's completed watchers, or mark its check-in watchers delivered."""
+
+        check_ins = request.get("check_in_watcher_ids")
+        if isinstance(check_ins, list) and check_ins:
+            return self.claim_watcher_check_ins(connection, agent_id, check_ins)
+        watcher_ids = request.get("watcher_ids")
+        assert isinstance(watcher_ids, list)
+        return self.claim_watcher_wake(connection, agent_id, watcher_ids, operation_id)
+
     def create_watcher_wake_task(
         self, record: AgentTaskRecord, agent_id: str, watcher_ids: list[str]
     ) -> AgentTaskRecord | None:
         """Queue an ordinary wake and claim its watchers in one transaction.
 
-        A live turn of the same agent wins its slot; nothing changes and the
-        watchers stay ready for a later pass.
+        A check-in wake names its watchers in ``check_in_watcher_ids`` and leaves
+        them open. A live turn of the same agent wins its slot; nothing changes
+        and the watchers stay due for a later pass.
         """
 
-        if record.status != "queued" or record.request.get("watcher_ids") != watcher_ids:
+        named = record.request.get("check_in_watcher_ids") or record.request.get("watcher_ids")
+        if record.status != "queued" or named != watcher_ids:
             raise ValueError("a watcher wake must be queued and name exactly its watchers")
         with self.connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -903,7 +982,9 @@ class WatcherStoreMixin(StoreMixinBase):
             cast("AppStore", self)._insert_agent_task(
                 connection, record, continuation_cause="watcher_wake"
             )
-            if not self.claim_watcher_wake(connection, agent_id, watcher_ids, record.operation_id):
+            if not self.claim_wake_inputs(
+                connection, agent_id, record.request, record.operation_id
+            ):
                 connection.rollback()
                 return None
         return cast("AppStore", self).agent_task(record.operation_id)
@@ -1210,9 +1291,15 @@ class WatcherStoreMixin(StoreMixinBase):
             )
 
 
+def _check_in_json(check_in_at: list[int]) -> str | None:
+    return json.dumps(check_in_at) if check_in_at else None
+
+
 def _identity(watcher: WatcherRecord) -> tuple[object, ...]:
     return (
         watcher.name,
+        watcher.expected_hours,
+        tuple(watcher.check_in_at),
         watcher.agent_id,
         watcher.project_id,
         watcher.origin_turn_id,

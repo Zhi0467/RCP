@@ -418,6 +418,35 @@ def watcher_wake_message(ready: list[WatcherRecord]) -> str:
     )
 
 
+def watcher_check_in_message(due: list[WatcherRecord], now: str) -> str:
+    """Name each watcher's due check-in, its progress against the expected time, and its logs."""
+
+    lines = []
+    for watcher in due:
+        percent = watcher.due_check_in(now)
+        assert percent is not None and watcher.expected_hours is not None
+        elapsed = (
+            datetime.fromisoformat(now) - datetime.fromisoformat(watcher.created_at)
+        ).total_seconds() / 3600
+        number = watcher.check_in_at.index(percent) + 1
+        lines.append(
+            f"- watcher `{watcher.name}`: {watcher.purpose}. Check-in {number} of "
+            f"{len(watcher.check_in_at)} ({percent}%): {elapsed:.1f} h elapsed of "
+            f"{watcher.expected_hours:g} h expected."
+        )
+        lines.extend(
+            f"  - log `{check.log_path}`"
+            for check in watcher.live_checks
+            if check.log_path is not None
+        )
+    return (
+        "RCP watcher check-in: these jobs are still running and their watchers stay "
+        "open.\n" + "\n".join(lines) + "\nInspect progress: the log tail, step rate, and "
+        "GPU use. Stop or fix a job that is stuck or wrong. Edit its watcher file to "
+        "change the schedule. Otherwise end your turn quickly."
+    )
+
+
 class EpisodeWakeOwner(Protocol):
     """An episode's half of a wake: check Stop, ending, budget and session, spend, claim."""
 
@@ -442,6 +471,23 @@ class PlainWake(Protocol):
     ) -> AgentTaskRecord | None: ...
 
 
+class PlainCheckIn(Protocol):
+    """Admit an ordinary check-in turn for an agent outside any episode."""
+
+    def __call__(
+        self,
+        agent_id: str,
+        due: list[WatcherRecord],
+        authorized_by: AuthorizedHuman,
+    ) -> AgentTaskRecord | None: ...
+
+
+class EpisodeCheckIn(Protocol):
+    """An episode's free check-in turn for the watchers its turns armed."""
+
+    def __call__(self, agent_id: str, episode: EpisodeRecord, due: list[WatcherRecord]) -> None: ...
+
+
 class WatcherDelivery:
     """Deliver each agent's ready watchers through one path."""
 
@@ -453,6 +499,8 @@ class WatcherDelivery:
         graph_project_service: Callable[[str, GraphTargetRef], _ProjectService],
         episode_owners: Mapping[str, EpisodeWakeOwner],
         plain_wake: PlainWake,
+        plain_check_in: PlainCheckIn,
+        experiment_check_in: EpisodeCheckIn,
         state_unavailable: Callable[[Exception], bool],
         task_graph_capable: Callable[[AgentTaskKind, object], bool],
         task_experiment_episode_id: Callable[[object], str | None],
@@ -466,6 +514,8 @@ class WatcherDelivery:
         self._graph_project_service = graph_project_service
         self._episode_owners = episode_owners
         self._plain_wake = plain_wake
+        self._plain_check_in = plain_check_in
+        self._experiment_check_in = experiment_check_in
         self._state_unavailable = state_unavailable
         self._task_graph_capable = task_graph_capable
         self._task_experiment_episode_id = task_experiment_episode_id
@@ -556,6 +606,52 @@ class WatcherDelivery:
                     source,
                     exc,
                 )
+
+    def deliver_check_ins(self) -> None:
+        """Wake each agent once for its watchers with a mid-run check-in due.
+
+        A busy agent, a refused chat, or an episode that cannot take a free turn
+        writes nothing, so the check-in stays due for a later pass.
+        """
+
+        try:
+            due = self._store.due_watcher_check_ins()
+        except Exception as exc:
+            self._logger.warning("Could not read due watcher check-ins: %s", exc)
+            return
+        by_agent: dict[str, list[WatcherRecord]] = {}
+        for watcher in due:
+            by_agent.setdefault(watcher.agent_id, []).append(watcher)
+        for agent_id, batch in by_agent.items():
+            try:
+                self._check_in(agent_id, batch)
+            except Exception as exc:
+                self._logger.warning(
+                    "Could not deliver check-ins %s: %s",
+                    [watcher.watcher_id for watcher in batch],
+                    exc,
+                )
+
+    def _check_in(self, agent_id: str, due: list[WatcherRecord]) -> None:
+        project_id = due[0].project_id
+        if self._launch_wait() > 0 or self._store.chat_turn_refusal(project_id, agent_id):
+            return
+        armed = self._store.episode_armed_watcher_ids([watcher.watcher_id for watcher in due])
+        if armed:
+            episode = self._store.live_experiment_episode_for_chat(project_id, agent_id)
+            if episode is not None:
+                self._experiment_check_in(
+                    agent_id, episode, [w for w in due if w.watcher_id in armed]
+                )
+            due = [watcher for watcher in due if watcher.watcher_id not in armed]
+        for group in self._store.watcher_authorizer_groups([w.watcher_id for w in due]):
+            authorized_by = self._store.resolve_watcher_authorizer(group)
+            if authorized_by is not None:
+                members = set(group)
+                self._plain_check_in(
+                    agent_id, [w for w in due if w.watcher_id in members], authorized_by
+                )
+                return
 
     def evaluate_graph_conditions_after_task(
         self,

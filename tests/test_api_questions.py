@@ -496,6 +496,11 @@ def test_send_back_gates_live_parent_chat_and_legacy_child(manifest, tmp_path, m
         connection.execute(
             "UPDATE questions SET held_by='human' WHERE question_id=?", (question.question_id,)
         )
+    refused("question_sent_back")
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE questions SET sent_back=0 WHERE question_id=?", (question.question_id,)
+        )
     store.end_episode_without_report(episode_id, ending="exhausted")
     refused("question_needs_continuation")
 

@@ -281,7 +281,9 @@ def test_a_work_chat_starts_pauses_resumes_steers_stops_and_extends_its_auto_res
     assert restopped.result["episode_id"] == continuation.episode_id
 
 
-def test_another_chat_cannot_control_the_episode(manifest, tmp_path: Path, monkeypatch) -> None:
+def test_another_chat_may_message_but_not_stop_the_episode(
+    manifest, tmp_path: Path, monkeypatch
+) -> None:
     member = _Member(manifest, tmp_path, monkeypatch)
     store = member.store
     member.settling_orchestrator()
@@ -301,13 +303,13 @@ def test_another_chat_cannot_control_the_episode(manifest, tmp_path: Path, monke
         {"action": "stop", "episode_id": episode_id},
         {"action": "pause", "episode_id": episode_id},
         {"action": "resume", "episode_id": episode_id},
-        {"action": "add_turns", "episode_id": episode_id, "invocation_limit": 2},
-        {"action": "message", "episode_id": episode_id, "body_file": "note.md"},
     ):
         refused = other(str(arguments["action"]), arguments)
         assert (refused.status, refused.result["code"]) == ("invalid", "episode_not_started_here")
     assert store.episode(episode_id).stop_requested_at is None  # type: ignore[union-attr]
-    assert store.auto_research_messages(episode_id) == []
+    sent = other("steer", {"action": "message", "episode_id": episode_id, "body_file": "note.md"})
+    assert sent.status == "ok", sent.message
+    assert len(store.auto_research_messages(episode_id)) == 1
 
 
 def test_a_refused_start_retries_with_edited_arguments(

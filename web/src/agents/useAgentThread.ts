@@ -121,7 +121,7 @@ export interface AgentThreadFeed {
     submission: ConversationTurnSubmission,
     requestId: string,
     queue: boolean,
-  ) => Promise<void>;
+  ) => Promise<string | null>;
   control: (action: "pause" | "resume" | "retry", task: AgentTask) => Promise<void>;
   removeQueued: (item: QueuedMessage) => Promise<void>;
   rename: (title: string) => Promise<void>;
@@ -743,6 +743,7 @@ export function useAgentThread({
           chat_state: "working",
           last_activity_at: at,
         });
+      let operationId: string | null = null;
       try {
         const sent = queue
           ? await queueThreadTurn(target, request, requestId)
@@ -751,14 +752,15 @@ export function useAgentThread({
           showQueue((items) =>
             items.map((item) => (isMine(item) ? { ...item, queue_id: sent.queue_id } : item)),
           );
-        if (sent.operation_id)
-          sentTurn.current = { operationId: sent.operation_id, after: target.latest_operation_id };
+        operationId = sent.operation_id;
+        if (operationId) sentTurn.current = { operationId, after: target.latest_operation_id };
       } catch (failure) {
         if (queue) showQueue((items) => items.filter((item) => !isMine(item)));
         else changed.current?.(target);
         throw failure;
       }
-      await after();
+      void after();
+      return operationId;
     },
     control: async (action, task) => {
       try {

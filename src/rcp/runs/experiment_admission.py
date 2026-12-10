@@ -198,6 +198,7 @@ def fresh_experiment_run_request(
             "control_decision_bundle": control.governing_decisions,
             "control_completion_criteria": list(node.completion_criteria),
             "watcher_ids": [],
+            "check_in_watcher_ids": [],
         }
     )
     return resolve_experiment_node_work_request(service, request)

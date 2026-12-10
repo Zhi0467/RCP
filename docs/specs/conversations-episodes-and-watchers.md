@@ -592,7 +592,9 @@ chat had in another native session since that session's last turn.
   to the last turn then Settings, but not machine selection.
 - A wake continues the chat's current agent: it takes the provider, model,
   reasoning, fast mode and runtime of the chat's latest session, so a human's provider or
-  model switch after arming does not strand it. An Experiment loop's automatic
+  model switch after arming does not strand it. A plain wake's other request
+  fields come from the chat's newest non-Experiment turn: an Experiment loop turn
+  in the same chat carries episode controls that skip the session binding. An Experiment loop's automatic
   turns follow the same rule: a member's later turn in the loop's own session and
   provider sets the model and effort they run with. Only a recorded machine that
   differs from that session's claims completion once and records a failed
@@ -1049,8 +1051,8 @@ effects or reopen an old episode.
 
 ### Work-started episodes
 
-A member's ordinary Work chat, including its wakes, may raise episode plan cards
-and steer, extend and stop the episodes it started, as the
+A member's ordinary Work chat, including its wakes, may raise episode plan cards,
+message and extend the project's episodes, and stop the episodes it started, as the
 member's own Runs controls would. The turn's authorizer authorizes each act.
 Experiment turns, Auto-research child Work, consolidation and artifact edits do
 not get the `episode` verb, and an orchestrator that names a member-only action
@@ -1109,11 +1111,12 @@ card. The card request determines the episode id. The tapping member
 authorizes the start, and the episode's root names the raising turn, so Runs
 shows **Started from** that chat, for each continuation too.
 
-**Controls.** The chat controls only an episode it started: its root names a
-turn of this chat as **Started from**, directly or through the episode it
-continues. Any other episode, whether another chat's, a human start's or an
-Auto-research child's, is refused with `episode_not_started_here`; the member
-uses Runs for those. Each control reaches the function behind the member's
+**Controls.** Add turns and message reach any episode of the project, as the
+member's Runs card would. Stop, pause, resume, retry and answers reach only an
+episode the chat started: its root names a turn of this chat as **Started from**,
+directly or through the episode it continues. Any other episode, whether another
+chat's, a human start's or an Auto-research child's, is refused there with
+`episode_not_started_here`; the member uses Runs for those. Each control reaches the function behind the member's
 button, under the same admission, and keeps that route's refusal codes. Stop,
 pause, resume, retry, message and add turns act on the chain's current episode, because
 the agent usually knows only the id it started; a replayed add turns returns the
@@ -1279,9 +1282,13 @@ holder; the parent cannot allocate continuation turns.
 the human, an open unarchived parent chat and no required continuation turns.
 It hides the card, sends fresh question mail from the asking turn and permanently refuses further
 parent escalation with `question_sent_back`. Display wording survives Send back.
-Every hold lasts at most `PARENT_QUESTION_HOLD_SECONDS` (60), then RCP hands it
-to the human as not reviewed by the agent. A busy parent reads the question in its
-running turn, so the bound is short. Closed or unavailable parents, and parents
+A member uses Send back once per question. A turn that claimed the question's
+mail holds it until that turn settles: a starting turn takes minutes, so a fixed
+bound would return the card mid-thought. When that turn succeeds without answering,
+the card returns to the human at once as handed over by the parent. A hold no turn
+has claimed lasts at most `PARENT_QUESTION_HOLD_SECONDS` (60), then RCP hands it to
+the human as not reviewed by the agent; a claiming turn that fails or stops gives
+its mail back and falls under this bound. Closed or unavailable parents, and parents
 whose provider takes no live input, still wait for this bound. Reconciliation runs after creation, Send back,
 continuation and at startup, and arms the earliest durable deadline. Restored
 expired holds hand over before continuation returns. Each holder transition is
@@ -1512,6 +1519,23 @@ its episode-armed watchers close delivery with a visible reason instead of
 waiting. Bulletin mention wakes use the same live-episode resolver: a live
 Experiment episode takes the mention, otherwise it is an ordinary chat wake.
 
+A file may add `expected_hours` and `check_in_at`, up to
+`WATCHER_MAX_CHECK_INS` strictly increasing percents from 1 to 99 of that
+time; `check_in_at` needs `expected_hours`. A check-in point is due once that
+share of the expected time has passed since arming, while the watcher is open
+and not ready. The watcher poll wakes the agent once for all its due watchers
+and records the largest due percent as `checked_in_through` in the same
+transaction that queues the wake, so missed points coalesce and a crash never
+delivers twice. A check-in wake names its watchers apart from completed ones,
+so they stay open; a job that finishes first takes its ordinary completion wake
+and its remaining points never fire. Routing follows completion wakes: a
+member-armed watcher takes an ordinary wake that continues the chat session,
+and one an Experiment turn armed wakes its live episode as a free turn that
+takes the next turn number but spends no budget. A live turn, a paused,
+stopping or spent episode, or an unready session writes nothing and the next
+poll retries. An ended episode, or an Auto-research actor or child Work route,
+takes no check-ins. Editing the schedule keeps `checked_in_through`.
+
 A new Experiment Run gets a new agent. Continuing an existing Run with
 additional turns keeps its agent and watchers. Cancelling a watcher ends
 observation and leaves the underlying job running.
@@ -1602,7 +1626,11 @@ stops open watchers and keeps their saved cancel commands; ordinary restart
 preserves them.
 
 Prompt guidance lets short jobs finish inline and recommends a watcher for
-roughly more than ten minutes of waiting. This is not a runtime cutoff.
+roughly more than ten minutes of waiting. This is not a runtime cutoff. It also asks
+for a check-in schedule on jobs expected to run more than a few hours, and for an
+in-job watchdog on long or costly jobs: a startup timeout and a progress timeout
+that checkpoint, exit nonzero and free the GPUs, because RCP observes only
+whether a job is present, not whether it progresses.
 
 A watcher file with several checks is a group. A group wakes once when no check
 remains active and every remaining check is either complete or persistently

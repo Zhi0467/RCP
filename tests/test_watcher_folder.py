@@ -5,9 +5,10 @@ import sqlite3
 from collections import Counter
 
 import pytest
+from pydantic import ValidationError
 
 from rcp.storage import AppStore
-from rcp.watcher_folder import reconcile_watcher_files, watcher_files
+from rcp.watcher_folder import WatcherFile, reconcile_watcher_files, watcher_files
 from rcp.watchers import WatcherBinding, WatcherCheckResult
 from tests.test_watchers import _chat_turn
 
@@ -141,8 +142,11 @@ def test_existing_watchers_keep_their_ids_as_names_after_the_upgrade(tmp_path):
     armed = reconcile_watcher_files(store, run, {}, files, check_runner=observe)
     connection = sqlite3.connect(path)
     with connection:
-        connection.execute("ALTER TABLE watchers DROP COLUMN name")
-        connection.execute("DELETE FROM storage_schema_migrations WHERE migration_version = 108")
+        for column in ("name", "expected_hours", "check_in_at_json", "checked_in_through"):
+            connection.execute(f"ALTER TABLE watchers DROP COLUMN {column}")
+        connection.execute(
+            "DELETE FROM storage_schema_migrations WHERE migration_version IN (108, 112)"
+        )
     connection.close()
 
     upgraded = AppStore(path)
@@ -202,3 +206,47 @@ def test_staging_and_readback_replace_stale_files_and_never_follow_links(
     stage_watcher_folder(store, owner, workspace, remote, attempt=1)
     assert read_watcher_folder(workspace, remote) == {}
     assert retained.read_text() == "outside"
+
+
+def test_check_in_schedule_is_validated_staged_back_and_edited_in_place(tmp_path):
+    check = {"check_command": "job", "log_path": "/tmp/job.log", "cwd": "/tmp"}
+    for schedule in (
+        {"check_in_at": [10]},
+        {"expected_hours": 10, "check_in_at": [10, 20, 30, 40, 50, 60]},
+        {"expected_hours": 10, "check_in_at": [20, 10]},
+        {"expected_hours": 10, "check_in_at": [0]},
+        {"expected_hours": 10, "check_in_at": [100]},
+        {"expected_hours": 0},
+    ):
+        with pytest.raises(ValidationError):
+            WatcherFile.model_validate({"purpose": "Train", "checks": [check], **schedule})
+    store = AppStore(tmp_path / "state.db")
+    _chat_turn(store, "turn")
+    run = WatcherBinding(
+        project_id="project", agent_id="chat", origin_turn_id="turn", machine_id="backend"
+    )
+
+    def observe(spec, host, timeout):
+        return WatcherCheckResult(state="active", checked_at=store.now())
+
+    planned = {"purpose": "Train", "checks": [check], "expected_hours": 100, "check_in_at": [10]}
+    (armed,) = reconcile_watcher_files(
+        store, run, {}, {"train.json": json.dumps(planned)}, check_runner=observe
+    )
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE watchers SET checked_in_through = 10 WHERE watcher_id = ?",
+            (armed.watcher_id,),
+        )
+    staged = watcher_files(store, run)
+    assert json.loads(staged["train.json"])["check_in_at"] == [10]
+    replanned = {**planned, "expected_hours": 50, "check_in_at": [10, 40]}
+    (edited,) = reconcile_watcher_files(
+        store, run, staged, {"train.json": json.dumps(replanned)}, check_runner=observe
+    )
+    assert edited.watcher_id == armed.watcher_id
+    assert (edited.expected_hours, edited.check_in_at, edited.checked_in_through) == (
+        50,
+        [10, 40],
+        10,
+    )

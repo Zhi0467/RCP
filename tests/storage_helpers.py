@@ -54,7 +54,9 @@ def downgrade_watchers(connection: sqlite3.Connection) -> None:
     connection.execute("DROP TABLE watcher_checks")
     connection.execute("DROP TABLE watchers")
     connection.execute(OLD_WATCHERS_TABLE)
-    connection.execute("DELETE FROM storage_schema_migrations WHERE migration_version IN (93, 108)")
+    connection.execute(
+        "DELETE FROM storage_schema_migrations WHERE migration_version IN (93, 108, 112)"
+    )
 
 
 def downgrade_resource_watermarks(connection: sqlite3.Connection) -> None:

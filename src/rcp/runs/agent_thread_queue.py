@@ -285,6 +285,7 @@ def _start_queued_turn(
             "attachment_set_id": row.attachment_set_id,
             "attachment_client_id": row.attachment_client_id,
             "watcher_ids": [],
+            "check_in_watcher_ids": [],
             "invoked_workflow_ids": row.picks.invoked_workflow_ids,
             "invoked_skill_ids": row.picks.invoked_skill_ids,
             "invoked_provider_skill_names": row.picks.invoked_provider_skill_names,

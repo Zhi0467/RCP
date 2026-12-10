@@ -20,7 +20,7 @@ from rcp.runs.provider_login import AdmissionRefused
 from rcp.runs.task_policy import resolved_dispatch_authority
 from rcp.service import RunRequest
 from rcp.storage import AgentTaskRecord, WatcherRecord
-from rcp.watchers import watcher_wake_message
+from rcp.watchers import watcher_check_in_message, watcher_wake_message
 
 if TYPE_CHECKING:
     from rcp.background import BackgroundAgentTasks
@@ -32,8 +32,13 @@ def start_plain_watcher_wake(
     ready: list[WatcherRecord],
     authorized_by: AuthorizedHuman,
     fence: Callable[[Callable[[], None]], bool] | None = None,
+    *,
+    check_in: bool = False,
 ) -> AgentTaskRecord | None:
-    """Queue one ordinary turn that wakes the agent for its ready watchers."""
+    """Queue one ordinary turn that wakes the agent for its ready or check-in watchers.
+
+    A check-in names its watchers apart from ``watcher_ids``, so they stay open.
+    """
 
     store = tasks.store
     project_id = ready[0].project_id
@@ -43,14 +48,17 @@ def start_plain_watcher_wake(
     watcher_ids = [watcher.watcher_id for watcher in ready]
     request = RunRequest.model_validate(latest.request).model_copy(
         update={
-            "message": watcher_wake_message(ready),
+            "message": watcher_check_in_message(ready, store.now())
+            if check_in
+            else watcher_wake_message(ready),
             "session_id": None,
             "mode": "work",
             "trigger": "watcher",
             "patch_kind": "work",
             "invoked_workflow_ids": [],
             "invoked_skill_ids": [],
-            "watcher_ids": watcher_ids,
+            "watcher_ids": [] if check_in else watcher_ids,
+            "check_in_watcher_ids": watcher_ids if check_in else [],
             "attachments": [],
             "attachment_batch_id": None,
             "artifact_context": None,
@@ -70,7 +78,9 @@ def start_plain_watcher_wake(
         request=request_data,
         created_at=now,
         updated_at=now,
-        status_message="Waiting to deliver a watcher update.",
+        status_message="Waiting to deliver a watcher check-in."
+        if check_in
+        else "Waiting to deliver a watcher update.",
         estimate_seconds=estimate,
         estimate_samples=samples,
         phase="queued",

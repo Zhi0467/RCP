@@ -18,9 +18,8 @@ const { ProjectActionsMenu, ProjectDeleteDialog, ProjectLanding } = await server
 const { LandingIdentityMenu, ProfileCard } = await server.ssrLoadModule(
   "/src/projects/LandingIdentityMenu.tsx",
 );
-const { PersonalDevicesSettings, TeamDeviceGuide, TeamSessionList } = await server.ssrLoadModule(
-  "/src/projects/SpacePeople.tsx",
-);
+const { PersonalDevicesSettings, OperatorDeviceGuide, TeamSessionList } =
+  await server.ssrLoadModule("/src/projects/SpacePeople.tsx");
 
 after(() => server.close());
 
@@ -186,11 +185,11 @@ test("the device guide starts with Tailscale and issues a code only on request",
       closed += 1;
     },
   };
-  const html = renderToStaticMarkup(React.createElement(TeamDeviceGuide, props));
+  const html = renderToStaticMarkup(React.createElement(OperatorDeviceGuide, props));
   assert.match(html, /href="https:\/\/tailscale\.com\/download"/);
   assert.doesNotMatch(html, /<code/);
 
-  const tree = TeamDeviceGuide(props);
+  const tree = OperatorDeviceGuide(props);
   findElement(
     tree,
     (element) => element.props["data-people-action"] === "issue-code",
@@ -200,7 +199,7 @@ test("the device guide starts with Tailscale and issues a code only on request",
   assert.equal(closed, 1);
 
   const shown = renderToStaticMarkup(
-    React.createElement(TeamDeviceGuide, {
+    React.createElement(OperatorDeviceGuide, {
       ...props,
       pairing: {
         pairing_id: "ABCD",
@@ -364,7 +363,7 @@ test("a pending project invitation is shelved beside the projects you have", () 
 
 test("an issued device code with an access address shows a scannable QR code and the address", () => {
   const html = renderToStaticMarkup(
-    React.createElement(TeamDeviceGuide, {
+    React.createElement(OperatorDeviceGuide, {
       pairing: {
         pairing_id: "ABCD",
         code: "ABCD-EFGHJK",

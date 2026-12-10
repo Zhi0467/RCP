@@ -213,6 +213,7 @@ TRANSFER_EXECUTABLE_JSON_FIELDS = frozenset(
         "notification_operation_id",
         "result_view",
         "runtime_id",
+        "check_in_watcher_ids",
         "watcher_ids",
         "watcher_snapshot_token",
         "write_scope_fingerprint",

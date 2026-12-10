@@ -726,6 +726,19 @@ export interface TeamDevicePairingStatus {
   status: TeamDevicePairingState;
 }
 
+export type PhoneAccessStatus =
+  "operator" | "off" | "signing_in" | "needs_token" | "ready" | "unreachable";
+
+export interface PhoneAccess {
+  status: PhoneAccessStatus;
+  login_url: string | null;
+  address: string | null;
+}
+
+export interface PhoneAccessInvite {
+  invite_url: string;
+}
+
 export interface SourceRef {
   machine: string;
   truth_repository: string;
@@ -1075,6 +1088,9 @@ interface WatcherDeliveryRecord {
   can_stop_watching: boolean;
   wakes_chat: boolean;
   delivery_label: string;
+  expected_hours?: number | null;
+  check_in_at?: number[];
+  checked_in_through?: number;
 }
 
 export interface ExternalWatcherRecord extends WatcherDeliveryRecord {

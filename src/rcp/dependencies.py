@@ -27,6 +27,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from rcp.server_ops.layout import DEFAULT_SERVER_LAYOUT
+
 Role = Literal["local", "remote", "server", "server_install", "paper"]
 Platform = Literal["linux", "darwin"]
 
@@ -489,6 +491,26 @@ DEPENDENCIES: tuple[Dependency, ...] = (
         optional_on=frozenset({"paper"}),
         feature="LaTeX preview and arXiv export",
         fallback="Paper reports a compiler installation failure if its download fails.",
+    ),
+    Dependency(
+        "tailscale",
+        "Sign in, serve and read the status of the phone access Tailscale node.",
+        optional_on=frozenset({"server"}),
+        feature="Phone access without an operator address.",
+        fallback="Phone access shows off until turning it on downloads the pinned binaries.",
+        platforms=LINUX,
+        note="Turning on phone access downloads Tailscale's standalone binaries.",
+        path=str(DEFAULT_SERVER_LAYOUT.data_dir / "phone-access" / "bin" / "tailscale"),
+    ),
+    Dependency(
+        "tailscaled",
+        "Run the phone access Tailscale node rootless as the backend's child.",
+        optional_on=frozenset({"server"}),
+        feature="Phone access without an operator address.",
+        fallback="Phone access shows off until turning it on downloads the pinned binaries.",
+        platforms=LINUX,
+        note="Turning on phone access downloads Tailscale's standalone binaries.",
+        path=str(DEFAULT_SERVER_LAYOUT.data_dir / "phone-access" / "bin" / "tailscaled"),
     ),
     Dependency(
         "tar",

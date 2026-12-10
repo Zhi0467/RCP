@@ -60,6 +60,7 @@ import { referenceDraftKey } from "../core/projectReferences";
 import { QuestionCard } from "./QuestionCard";
 import { useQuestions } from "./useQuestions";
 import { ExternalJobRow } from "../experiments/ExternalJobRow";
+import { WatcherCheckIns } from "../experiments/WatcherCheckIns";
 import {
   CalendarClock,
   GitPullRequestArrow,
@@ -431,9 +432,11 @@ export function AgentChatView({
       ? [...listed, admitted.task]
       : listed;
   }, [feed?.tasks, chatId, node?.id, surface, tasks, admitted]);
+  const newestTask = relatedTasks.at(-1);
+  const newestTurnState = newestTask ? `${newestTask.operation_id}:${newestTask.status}` : "";
   const upcoming = useAgentUpcoming(
     !feed && (relatedTasks.length > 0 || historyMessages?.length) ? chatId : null,
-    `${transcriptLoad(historyMessages)}:${revision ?? relatedTasks.at(-1)?.updated_at ?? ""}`,
+    `${transcriptLoad(historyMessages)}:${revision ?? newestTurnState}`,
   );
   const projectId = project?.id ?? null;
   const chatEndpoints = useMemo(
@@ -583,7 +586,6 @@ export function AgentChatView({
     worktreeRepositories.includes(worktreeRepositoryPick.alias)
       ? worktreeRepositoryPick.alias
       : (worktreeRepositories[0] ?? null);
-  const newestTask = relatedTasks.at(-1);
   const worktree = useConversationWorktree(
     project?.id ?? "",
     chatId,
@@ -591,7 +593,7 @@ export function AgentChatView({
     node?.id ?? null,
     config.run_on,
     worktreeRepository ? [worktreeRepository] : [],
-    newestTask ? `${newestTask.operation_id}:${newestTask.updated_at}` : "",
+    newestTurnState,
     Boolean(project && config.run_on && feed?.messages !== null) && !readOnly,
     graphTarget,
   );
@@ -1610,8 +1612,16 @@ export function AgentChatView({
       setQueueFailure(null);
       setConfigOverride((current) => (current === turn.submittedOverride ? null : current));
       worktree.refresh();
+      const operationId =
+        typeof started === "string"
+          ? started
+          : started && typeof started === "object" && "operation_id" in started
+            ? started.operation_id
+            : undefined;
       setPendingTurn((current) =>
-        current?.clientId === turn.clientId ? { ...current, sent: true } : current,
+        current?.clientId === turn.clientId
+          ? { ...current, sent: true, ...(operationId ? { operationId } : {}) }
+          : current,
       );
       draft.set((current) => (current === turn.draft ? "" : current));
       skills.reset();
@@ -2223,6 +2233,7 @@ export function AgentChatView({
                     </time>
                   </>
                 )}
+                <WatcherCheckIns watcher={watcher} />
                 {!readOnly && onStopWatcher && watcher.can_stop_watching && (
                   <button
                     className="button compact"

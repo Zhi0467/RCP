@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -20,28 +21,34 @@ class HostGuardConfig:
 
 
 class HostGuard:
-    """Accept loopback, the desktop relay, and the operator's team origin.
+    """Accept loopback, the desktop relay, the operator's team origin, and phone access.
 
     Relay ports belong to the HTTPS front end, independently of the backend's
-    listener. Forwarded headers never grant an additional accepted authority.
+    listener. The phone access origin is read per request because its node
+    signs in while the backend runs. Forwarded headers never grant an
+    additional accepted authority.
     """
 
-    def __init__(self, app: ASGIApp, *, port: int, team_access_url: str | None = None) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        port: int,
+        team_access_url: str | None = None,
+        phone_access_address: Callable[[], str | None] | None = None,
+    ) -> None:
         self.app = app
         self.port = port
-        self.team_authorities: frozenset[str] = frozenset()
-        if team_access_url is not None:
-            origin = urlsplit(team_access_url)
-            authority = origin.netloc.lower()
-            authorities = {authority}
-            if origin.scheme == "https" and origin.port in {None, 443}:
-                authorities.add(f"{origin.hostname}:443")
-                authorities.add(str(origin.hostname))
-            self.team_authorities = frozenset(authorities)
+        self.team_authorities = _origin_authorities(team_access_url)
+        self.phone_access_address = phone_access_address
 
     def _accepts(self, host: str, scheme: str) -> bool:
         host = host.lower()
         if host in self.team_authorities:
+            return True
+        if self.phone_access_address is not None and host in _origin_authorities(
+            self.phone_access_address()
+        ):
             return True
         if any(host == f"{name}:{self.port}" for name in _LOOPBACK_HOSTS):
             return True
@@ -64,3 +71,14 @@ class HostGuard:
             return
         response = JSONResponse(status_code=421, content={"detail": {"code": "host_invalid"}})
         await response(scope, receive, send)
+
+
+def _origin_authorities(url: str | None) -> frozenset[str]:
+    if url is None:
+        return frozenset()
+    origin = urlsplit(url)
+    authorities = {origin.netloc.lower()}
+    if origin.scheme == "https" and origin.port in {None, 443}:
+        authorities.add(f"{origin.hostname}:443")
+        authorities.add(str(origin.hostname))
+    return frozenset(authorities)

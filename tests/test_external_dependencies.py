@@ -423,8 +423,9 @@ def _programs(source: str) -> set[str]:
 
 
 def test_external_dependency_names_match_source(monkeypatch, tmp_path) -> None:
-    """Paper installs its executable by pinned hash, so its argv head is dynamic; the real selector
-    is read and only the download integrity probe is stubbed.
+    """Paper and phone access install their executables by pinned hash, so their argv heads are
+    dynamic; Paper's real selector is read with only the download integrity probe stubbed, and
+    phone access names the binaries it places.
     """
     locations: dict[str, list[str]] = defaultdict(list)
     for path in sorted((ROOT / "src/rcp").rglob("*.py")):
@@ -441,6 +442,10 @@ def test_external_dependency_names_match_source(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(EngineStore, "_validate", lambda self, engine: tmp_path / engine)
     binary = EngineStore.binary(object.__new__(EngineStore))
     locations[binary.name].append("src/rcp/paper/engines.py")
+    from rcp.phone_access import TAILSCALE_BINARIES
+
+    for name in TAILSCALE_BINARIES:
+        locations[name].append("src/rcp/phone_access.py")
     missing = sorted(locations.keys() - BY_NAME.keys())
     stale = sorted(BY_NAME.keys() - locations.keys())
     assert not missing and not stale, (

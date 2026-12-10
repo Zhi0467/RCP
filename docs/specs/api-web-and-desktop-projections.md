@@ -921,6 +921,27 @@ doctor reports `team_access_url`. Configured codes include
 `connect_url = <access_url>/#pair=<code>` for QR; otherwise the card names setup.
 See [device pairing](../device-pairing.md) for the operator/member journey.
 
+Without an operator address, phone access gives one. Any member may turn it on.
+Start downloads Tailscale's checksum-pinned standalone binaries into
+`<data>/phone-access/bin` when they are missing, as the service account. The
+backend runs `tailscaled` as its own child in userspace networking, with state,
+socket and the Tailscale API access token under `<data>/phone-access/`. The token file is 0600 and no route returns
+it. `GET /api/team/phone-access`, `POST .../start` and `PUT .../token {token}`
+return `{status, login_url, address}`. Status is `operator` when an operator
+address exists (start is then 409), `off` when the binaries or the node's state
+are absent, `signing_in` with Tailscale's `login_url`, `needs_token` and `ready`
+with the `https://<node>.ts.net` `address`, or `unreachable` when the node does not
+answer, is not running, or Serve fails. Start brings the node back after a
+failure; a failed download or daemon start is 503 with the reason. A
+running node serves the backend port over HTTPS once per daemon start. Backend
+startup resumes a node whose binaries and state exist. The token is checked against
+Tailscale's device API before it is stored. `POST .../invites` returns
+`{invite_url}`: a single-use device share invite for the node, which the member
+accepts in their own Tailscale account. A running node's address is the team
+address for `connect_url`, share links and `GET /api/team/space`, and the
+request host guard accepts its authority while the node runs. Forwarded headers
+still grant nothing.
+
 Public `POST /api/team/devices/pair` accepts Device code and required Name this
 device, creates an ordinary labelled session, and sets the exchange cookie.
 It neither receives nor returns the permanent token or needs shell negotiation.

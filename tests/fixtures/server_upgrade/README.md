@@ -317,3 +317,8 @@ ended outside an Auto-research chain are marked saved (migration 110). Exact sou
 readings are stored per sign-in (migration 111). Exact source
 `57396f7282d8a3d9f9b376ce27d2c6d02592a755` upgrades a copy of
 `pre-saved-reports-v61-97d61b8` through the existing fixture builder.
+
+`pre-watcher-check-ins-v63-cd8f90d` freezes migration 111 before watchers carry an
+expected duration and mid-run check-in schedule (migration 112). Exact source
+`cd8f90d7800548d72ce559b085842f3a659aee30` upgrades a copy of
+`pre-limit-readings-v62-57396f7` through the existing fixture builder.

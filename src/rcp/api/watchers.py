@@ -275,6 +275,9 @@ def _check_view(
             and watcher.open
         ),
         "delivery_label": _delivery_label(watcher, status),
+        "expected_hours": watcher.expected_hours,
+        "check_in_at": watcher.check_in_at,
+        "checked_in_through": watcher.checked_in_through,
     }
     if check.definition == "graph":
         view.update(

@@ -1819,6 +1819,7 @@ def _validated_task_request(
             "control_decision_bundle": [],
             "control_completion_criteria": [],
             "watcher_ids": [],
+            "check_in_watcher_ids": [],
         }
     )
     chat_scope: Literal["node", "project"] = "node" if kind == "node_chat" else "project"

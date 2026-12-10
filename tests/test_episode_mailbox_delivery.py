@@ -219,7 +219,7 @@ def test_question_and_ending_mail_skip_the_cooldown(tmp_path, monkeypatch, item_
     assert background.launched == [background.launched[0], operation_id]
 
 
-def test_a_busy_parent_gets_the_question_in_its_running_turn(tmp_path, monkeypatch):
+def test_a_parent_turn_that_read_the_question_holds_it_until_it_settles(tmp_path, monkeypatch):
     from tests.test_auto_research_questions import _question
 
     store, episode, root = _mailbox(tmp_path)
@@ -241,15 +241,33 @@ def test_a_busy_parent_gets_the_question_in_its_running_turn(tmp_path, monkeypat
     assert question.question_id in {
         item.source_ref for item in store.claimed_episode_mail(busy.operation_id)
     }
-    clock[0] += timedelta(seconds=PARENT_QUESTION_HOLD_SECONDS - 1)
+    clock[0] += timedelta(seconds=PARENT_QUESTION_HOLD_SECONDS * 10)
     assert store.hand_over_expired(store.now()) == []
-    clock[0] += timedelta(seconds=1)
+    assert store.next_parent_question_deadline() is None
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE graph_runs SET status='succeeded' WHERE operation_id=?", (busy.operation_id,)
+        )
     [released] = store.hand_over_expired(store.now())
     assert (released.question_id, released.held_by, released.handed_by) == (
         question.question_id,
         "human",
-        "rcp",
+        "parent",
     )
+
+
+def test_an_unread_hold_ends_at_the_bound_as_not_reviewed(tmp_path, monkeypatch):
+    from tests.test_auto_research_questions import _question
+
+    store, episode, root = _mailbox(tmp_path)
+    _parented(store, root)
+    clock = _clock(store, monkeypatch)
+    question = _question(store, episode, root)
+    clock[0] += timedelta(seconds=PARENT_QUESTION_HOLD_SECONDS - 1)
+    assert store.hand_over_expired(store.now()) == []
+    clock[0] += timedelta(seconds=1)
+    [released] = store.hand_over_expired(store.now())
+    assert (released.question_id, released.handed_by) == (question.question_id, "rcp")
 
 
 def test_a_member_answer_reaches_the_parent_without_a_wake(tmp_path):

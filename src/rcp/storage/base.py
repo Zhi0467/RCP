@@ -190,6 +190,7 @@ class AppStoreBase:
         (109, "parent_mail_senders_v1"),
         (110, "saved_episode_reports_v1"),
         (111, "provider_limit_readings_v1"),
+        (112, "watcher_check_ins_v1"),
     )
     _SCHEMA_NORMALIZED_TABLES: ClassVar[frozenset[str]] = frozenset(
         {
@@ -1361,6 +1362,14 @@ class AppStoreBase:
             version=111,
             name="provider_limit_readings_v1",
             migration=migrate_provider_limit_readings,
+        )
+        from rcp.storage.watchers import migrate_watcher_check_ins
+
+        self._run_storage_schema_migration(
+            connection,
+            version=112,
+            name="watcher_check_ins_v1",
+            migration=migrate_watcher_check_ins,
         )
         if schema_capture is not None:
             schema_capture.extend(self._storage_schema(connection))

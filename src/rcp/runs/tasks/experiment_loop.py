@@ -35,6 +35,7 @@ from rcp.agents.continuation_prompt import (
 )
 from rcp.agents.experiment_loop_prompt import (
     EXPERIMENT_LOOP_POLICY_VERSION,
+    experiment_loop_check_in_message,
     experiment_loop_continuation_contract,
     experiment_loop_mail_wake_message,
     experiment_loop_patch_correction_contract,
@@ -1102,6 +1103,24 @@ def _compose_wake_prompt(
                 *_turn_invocations(turn, staged),
             ],
             label=f"task-{staged.token}-mail-wake.md",
+            role="experiment_loop_wake",
+            browser_grant=browser_grant,
+        )
+    if turn.request.check_in_watcher_ids:
+        assert turn.request.message is not None
+        return _compose_continuation(
+            turn,
+            staged,
+            prepared,
+            "wake",
+            [
+                *experiment_loop_check_in_message(
+                    focused_experiment_id=turn.request.control_node_id,
+                    check_in=turn.request.message,
+                ),
+                *_turn_invocations(turn, staged),
+            ],
+            label=f"task-{staged.token}-check-in.md",
             role="experiment_loop_wake",
             browser_grant=browser_grant,
         )

@@ -351,6 +351,10 @@ def test_runtime_and_human_conversation_boundaries_come_from_backend(running_cha
     assert "exec" in chat_steering_state(run.background, exec_record).reason
     for changes in (
         {"episode_id": "episode"},
+        {"request": {**record.request, "trigger": "watcher"}},
+    ):
+        assert chat_steering_visible(run.background.store, record.model_copy(update=changes))
+    for changes in (
         {"request": {**record.request, "trigger": "orchestrator"}},
         {"kind": "seed"},
     ):
