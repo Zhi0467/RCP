@@ -423,7 +423,7 @@ class EpisodeControlArguments(_EpisodeTargetArguments):
 
 
 class WorkEpisodeControlArguments(_EpisodeTargetArguments):
-    """A member's Work chat pausing, retrying, extending, or messaging an episode it started.
+    """A member's Work chat pausing or retrying an episode it started, or extending or messaging one.
 
     ``add_turns`` names its turns and may carry a note file the continued agent
     reads first. ``message`` names its body file; an old ended-orchestrator form
