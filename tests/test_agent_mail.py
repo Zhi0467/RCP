@@ -291,3 +291,26 @@ def test_send_now_wakes_the_idle_runner_for_its_waiting_mail(manifest, tmp_path,
     assert sent.status_code == 200, sent.text
     assert sent.json() == {"read_at": "now"}
     assert len(launches) == 1
+
+
+def test_a_refused_send_now_says_why(manifest, tmp_path, monkeypatch):
+    import rcp.api.agent_threads as agent_threads
+
+    app, store, episode_id, root = _experiment_app(manifest, tmp_path, ceiling=3)
+    client = signed_in_client(app, raise_server_exceptions=False)
+    with store.connection() as connection:
+        connection.execute(
+            "INSERT INTO agent_threads(thread_id,user_id,kind,project_id,created_at) "
+            "VALUES(?,?,'project',?,?)",
+            (CHAT, _identity(store).user_id, app.state.default_project_id, store.now()),
+        )
+
+    def refuse(*_args, **_kwargs):
+        raise ValueError("the wake was refused")
+
+    monkeypatch.setattr(agent_threads, "wake_experiment_for_mail", refuse)
+
+    sent = client.post(f"/api/agent-threads/{CHAT}/mail/send", json={})
+
+    assert sent.status_code == 409
+    assert sent.json()["detail"] == "the wake was refused"

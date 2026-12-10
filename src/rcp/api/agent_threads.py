@@ -1467,7 +1467,11 @@ def send_waiting_mail(
     )
     if episode is None:
         raise HTTPException(status_code=404, detail="No live Experiment reads this chat's mail")
-    return {"read_at": wake_experiment_for_mail(background_tasks, episode.episode_id, cause="mail")}
+    try:
+        read_at = wake_experiment_for_mail(background_tasks, episode.episode_id, cause="mail")
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"read_at": read_at}
 
 
 class SpaceTurnBody(BaseModel):
