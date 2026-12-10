@@ -450,21 +450,26 @@ export function TeamDeviceGuide({
     };
   }, [polls]);
 
+  const [inviteAttempt, setInviteAttempt] = useState(0);
+  const [inviteFailed, setInviteFailed] = useState(false);
   useEffect(() => {
     if (!ready) return;
     let stopped = false;
     setInviteUrl(null);
+    setInviteFailed(false);
     void createPhoneAccessInvite()
       .then(({ invite_url }) => {
         if (!stopped) setInviteUrl(invite_url);
       })
       .catch((failure: unknown) => {
-        if (!stopped) setAccessError(errorText(failure));
+        if (stopped) return;
+        setInviteFailed(true);
+        setAccessError(errorText(failure));
       });
     return () => {
       stopped = true;
     };
-  }, [ready]);
+  }, [ready, inviteAttempt]);
 
   useEffect(() => {
     if (!ready || pairing || autoIssued.current) return;
@@ -633,11 +638,26 @@ export function TeamDeviceGuide({
             <span title="Opens the Tailscale invite for this server. The phone installs Tailscale if it has none.">
               Scan to join this server's network.
             </span>
-            {inviteUrl && (
-              <div className="people-pairing">
-                <QrCodeImage value={inviteUrl} label={`QR code for ${inviteUrl}`} />
-              </div>
-            )}
+            <div className="people-pairing">
+              {inviteUrl ? (
+                <a href={inviteUrl} target="_blank" rel="noreferrer">
+                  <QrCodeImage value={inviteUrl} label={`QR code for ${inviteUrl}`} />
+                </a>
+              ) : inviteFailed ? (
+                <button
+                  className="button compact secondary"
+                  type="button"
+                  onClick={() => {
+                    setAccessError(null);
+                    setInviteAttempt((attempt) => attempt + 1);
+                  }}
+                >
+                  Try again
+                </button>
+              ) : (
+                <span className="landing-team-qr" aria-busy="true" />
+              )}
+            </div>
           </li>
           <li>
             <span>Then scan to sign the phone in.</span>
