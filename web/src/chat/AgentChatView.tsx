@@ -1610,8 +1610,16 @@ export function AgentChatView({
       setQueueFailure(null);
       setConfigOverride((current) => (current === turn.submittedOverride ? null : current));
       worktree.refresh();
+      const operationId =
+        typeof started === "string"
+          ? started
+          : started && typeof started === "object" && "operation_id" in started
+            ? started.operation_id
+            : undefined;
       setPendingTurn((current) =>
-        current?.clientId === turn.clientId ? { ...current, sent: true } : current,
+        current?.clientId === turn.clientId
+          ? { ...current, sent: true, ...(operationId ? { operationId } : {}) }
+          : current,
       );
       draft.set((current) => (current === turn.draft ? "" : current));
       skills.reset();

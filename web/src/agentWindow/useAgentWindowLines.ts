@@ -25,6 +25,8 @@ export interface PendingAgentWindowTurn {
   /** The comment threads it carries, as the member wrote them. */
   sentComments?: ChatSentComments;
   error?: string;
+  /** The turn the backend admitted it as, once known. */
+  operationId?: string;
 }
 
 /** A steer shown from Enter until its receipt or the history carries it. */
@@ -95,11 +97,10 @@ export function useAgentWindowLines({
     ).length;
     if (humanLinesAtSend.current?.clientId !== pendingTurn.clientId)
       humanLinesAtSend.current = { clientId: pendingTurn.clientId, count: humanLines };
+    const ids = [pendingTurn.clientId, pendingTurn.operationId];
     const onScreen =
-      pendingTurnShownByHistory(pendingTurn.clientId, messages) ||
-      tasks.some(
-        (task) => task.operation_id === pendingTurn.clientId && Boolean(task.request.message),
-      ) ||
+      ids.some((id) => id && pendingTurnShownByHistory(id, messages)) ||
+      tasks.some((task) => ids.includes(task.operation_id) && Boolean(task.request.message)) ||
       humanLines > humanLinesAtSend.current.count;
     return [
       ...lines,

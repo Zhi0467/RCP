@@ -409,6 +409,10 @@
   right: 3px;
   top: calc(100% + 1px);
 }
+.chat-dock.workspace .agent-chat-view-line.human:has(> .chat-line-time) > .chat-answer-annotations {
+  left: 3px;
+  right: auto;
+}
 .chat-dock.workspace .chat-answer-annotation-button.chat-turn-branch {
   clip-path: none;
   height: auto;
