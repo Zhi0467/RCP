@@ -1601,6 +1601,10 @@ def create_app(
                     reconcile_settled_chat_mail(background_tasks, execution.operation_id)
                 except Exception:
                     logger.exception("Could not reconcile chat mailbox after task settlement")
+                try:
+                    reconcile_parent_holds(background_tasks)
+                except Exception:
+                    logger.exception("Could not reconcile parent question holds after settlement")
                 if member_removal_coordinator is not None:
                     member_removal_coordinator.reconcile_pending()
 

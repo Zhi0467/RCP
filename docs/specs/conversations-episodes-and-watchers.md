@@ -1279,9 +1279,13 @@ holder; the parent cannot allocate continuation turns.
 the human, an open unarchived parent chat and no required continuation turns.
 It hides the card, sends fresh question mail from the asking turn and permanently refuses further
 parent escalation with `question_sent_back`. Display wording survives Send back.
-Every hold lasts at most `PARENT_QUESTION_HOLD_SECONDS` (60), then RCP hands it
-to the human as not reviewed by the agent. A busy parent reads the question in its
-running turn, so the bound is short. Closed or unavailable parents, and parents
+A member uses Send back once per question. A turn that claimed the question's
+mail holds it until that turn settles: a starting turn takes minutes, so a fixed
+bound would return the card mid-thought. When that turn succeeds without answering,
+the card returns to the human at once as handed over by the parent. A hold no turn
+has claimed lasts at most `PARENT_QUESTION_HOLD_SECONDS` (60), then RCP hands it to
+the human as not reviewed by the agent; a claiming turn that fails or stops gives
+its mail back and falls under this bound. Closed or unavailable parents, and parents
 whose provider takes no live input, still wait for this bound. Reconciliation runs after creation, Send back,
 continuation and at startup, and arms the earliest durable deadline. Restored
 expired holds hand over before continuation returns. Each holder transition is
