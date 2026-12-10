@@ -592,7 +592,9 @@ chat had in another native session since that session's last turn.
   to the last turn then Settings, but not machine selection.
 - A wake continues the chat's current agent: it takes the provider, model,
   reasoning, fast mode and runtime of the chat's latest session, so a human's provider or
-  model switch after arming does not strand it. An Experiment loop's automatic
+  model switch after arming does not strand it. A plain wake's other request
+  fields come from the chat's newest non-Experiment turn: an Experiment loop turn
+  in the same chat carries episode controls that skip the session binding. An Experiment loop's automatic
   turns follow the same rule: a member's later turn in the loop's own session and
   provider sets the model and effort they run with. Only a recorded machine that
   differs from that session's claims completion once and records a failed

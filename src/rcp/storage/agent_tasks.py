@@ -2222,7 +2222,11 @@ class AgentTaskStoreMixin(StoreMixinBase):
         return str(resolved or rows.get("operation_admitted", {}).get("continuation_cause") or "")
 
     def newest_chat_turn(self, project_id: str, chat_id: str) -> AgentTaskRecord | None:
-        """The chat's newest visible turn, whose settings a wake continues."""
+        """The chat's newest visible non-Experiment turn, whose settings a plain wake continues.
+
+        An Experiment loop turn in the same chat carries episode controls, which
+        would make the wake skip the chat's session binding.
+        """
 
         with self.connection() as connection:
             kinds = sorted(SESSION_TASK_KINDS)
@@ -2232,6 +2236,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
                 WHERE project_id = ? AND visible = 1
                   AND kind IN ({", ".join("?" for _ in kinds)})
                   AND json_extract(request_json, '$.chat_id') = ?
+                  AND json_extract(request_json, '$.control_episode_id') IS NULL
                 ORDER BY created_at DESC, rowid DESC LIMIT 1
                 """,
                 (project_id, *kinds, chat_id),
