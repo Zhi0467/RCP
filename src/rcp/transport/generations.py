@@ -134,6 +134,7 @@ class ReadGenerations:
         self.error: str | None = None
         self.syncing = False
         self.request_sync: Callable[[], None] | None = None
+        self.remote_signature: str | None = None
 
     def restore(self) -> None:
         """Load the last published descriptor once, only for remote workspaces."""
@@ -317,11 +318,8 @@ class ReadGenerations:
         }
         if not changed and self.current is not None:
             shutil.rmtree(stage)
-            completed = datetime.now(UTC)
-            descriptor = self._write_descriptor(self.current, hashes, self.versions, completed)
             with self.guard:
-                self._replace_descriptor(descriptor)
-                self.completed = completed
+                self.completed = datetime.now(UTC)
                 self.error = None
             return False
         # Persist directory entries before publishing a descriptor that names them.

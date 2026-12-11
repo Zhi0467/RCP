@@ -41,6 +41,7 @@ export function EpisodeMergePanel({
   // Merge paused on these jobs; the human can merge anyway and the agent stops them.
   const [pausedJobs, setPausedJobs] = useState<EpisodeUnfinishedJob[] | null>(null);
   const [open, setOpen] = useState(false);
+  const [merging, setMerging] = useState(false);
   const [previewAttempt, setPreviewAttempt] = useState(0);
   const [targetDraft, setTargetDraft] = useState("");
   const [target, setTarget] = useState<string | null>(null);
@@ -107,7 +108,7 @@ export function EpisodeMergePanel({
   const previewLoading = open && previewKey !== refreshKey && !previewError;
 
   const merge = async (confirmUnfinishedJobs = false) => {
-    if (!preview || !previewCurrent || disabled || !episode.can_merge) return;
+    if (!preview || !previewCurrent || disabled || merging || !episode.can_merge) return;
     setMergeError(null);
     setPausedJobs(null);
     const body = mergeRequestBody(
@@ -115,17 +116,19 @@ export function EpisodeMergePanel({
       { ...choices, targetBranch: targetDraft },
       hasGraphBranch,
     );
-    setOpen(false);
+    setMerging(true);
     try {
       await onMerge(
         episode.episode_id,
         confirmUnfinishedJobs ? { ...body, confirm_unfinished_jobs: true } : body,
       );
+      setOpen(false);
     } catch (error) {
-      setOpen(true);
       const jobs = unfinishedJobsFromError(error);
       if (jobs) setPausedJobs(jobs);
       else setMergeError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setMerging(false);
     }
   };
 
@@ -273,7 +276,7 @@ export function EpisodeMergePanel({
             <button
               className="button primary compact"
               type="button"
-              disabled={!previewCurrent}
+              disabled={!previewCurrent || merging}
               onClick={() => void merge()}
             >
               Merge
@@ -284,7 +287,7 @@ export function EpisodeMergePanel({
       {pausedJobs && (
         <MergeUnfinishedJobs
           jobs={pausedJobs}
-          disabled={disabled || !previewCurrent}
+          disabled={disabled || !previewCurrent || merging}
           onConfirm={() => void merge(true)}
           onCancel={() => setPausedJobs(null)}
         />

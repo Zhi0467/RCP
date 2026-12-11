@@ -556,15 +556,7 @@ class WatcherDelivery:
             episode = self._store.live_experiment_episode_for_chat(
                 ready[0].project_id, agent_id
             ) or self._store.auto_research_agent_episode(agent_id)
-            if episode is None:
-                self._store.close_watcher_delivery(
-                    [watcher.watcher_id for watcher in owned],
-                    reason=(
-                        "The episode that armed this watcher has ended, so it cannot wake "
-                        "the agent. Continue the Run or message the agent to follow up."
-                    ),
-                )
-            else:
+            if episode is not None:
                 self._episode_owners[episode.mode](agent_id, episode, owned, fence)
             ready = [watcher for watcher in ready if watcher.watcher_id not in armed]
             ids = [watcher.watcher_id for watcher in ready]
@@ -1115,9 +1107,10 @@ class WatcherPoller:
         return thread is not None and thread.is_alive()
 
     def poll_once(self) -> None:
-        """Check every due external check, end stalled watchers, then hand off to delivery."""
+        """Settle held runs' watchers, check due checks, end stalled ones, then deliver."""
 
         with self._poll_lock:
+            self.store.settle_run_watchers()
             self._check(self.store.due_external_checks(as_of=self.clock()))
             self.store.end_stalled_watchers()
             if self.on_poll_completed is not None:

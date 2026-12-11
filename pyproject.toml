@@ -139,6 +139,7 @@ extend-exclude = [
 "src/rcp/transport/remote_repository_browser.py" = "py39"
 "src/rcp/transport/remote_ssh_agent.py" = "py39"
 "src/rcp/transport/remote_stage_root.py" = "py39"
+"src/rcp/transport/remote_state_signature.py" = "py39"
 "src/rcp/transport/remote_state_transfer.py" = "py39"
 "src/rcp/transport/remote_terminal.py" = "py39"
 "src/rcp/transport/remote_terminal_probe.py" = "py39"

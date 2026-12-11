@@ -24,6 +24,7 @@ from rcp.limits import (
 )
 from rcp.runs.watcher_admission import start_plain_watcher_wake
 from rcp.storage import AgentTaskRecord, AppStore, WatcherRecord, watcher_next_check_at
+from rcp.storage import watchers as storage_watchers
 from rcp.storage.models import AgentTaskAdmissionConflict, WatcherCheckRecord
 from rcp.watcher_folder import WatcherFile, reconcile_watcher_files
 from rcp.watchers import (
@@ -605,6 +606,7 @@ def test_only_an_episode_turns_watchers_wake_through_its_live_owner(store, monke
     human = _episode_and_member_watchers(store)
     episode = SimpleNamespace(mode="experiment_loop")
     monkeypatch.setattr(store, "live_experiment_episode_for_chat", lambda *_: episode)
+    monkeypatch.setattr(storage_watchers, "_owner_standing", lambda *_: ("live", ""))
     owned, plain = [], []
 
     _delivery(
@@ -621,20 +623,21 @@ def test_only_an_episode_turns_watchers_wake_through_its_live_owner(store, monke
     ]
 
 
-def test_an_ended_episodes_watchers_close_visibly_and_member_watchers_wake_plainly(
+def test_an_ended_runs_watchers_cancel_visibly_and_member_watchers_wake_plainly(
     store,
 ) -> None:
     human = _episode_and_member_watchers(store)
     plain = []
 
+    store.settle_run_watchers()
     _delivery(store, lambda *args: plain.append(args)).deliver_ready_watchers(source="test")
 
     assert [(agent, [w.watcher_id for w in ready], by) for agent, ready, by, _ in plain] == [
         ("chat", ["member-armed"], human)
     ]
     closed = store.watcher("episode-armed")
-    assert closed.state == "finished" and closed.wake_turn_id is None
-    assert closed.delivery_closed_at and closed.cancel_reason
+    assert not closed.open and closed.wake_turn_id is None
+    assert closed.cancelled_by == "rcp" and closed.cancel_reason
     assert [item.watcher_id for item in store.ready_watchers()] == ["member-armed"]
 
 

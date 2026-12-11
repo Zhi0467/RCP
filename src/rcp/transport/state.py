@@ -144,6 +144,8 @@ def remote_turn_supervisor_input_label() -> str:
     return f"rcp-turn-supervisor-{digest}.py"
 
 
+_TRANSFER_EXCLUDES = (".refresh.lock", ".agent-run.lock", ".append.lock", ".chat.lock", ".publish")
+
 _REMOTE_PATCH_LOG_HEAD_SCRIPT = """\
 patches=$1
 if [ ! -d "$patches" ]; then
@@ -1950,13 +1952,21 @@ class SSHStateWorkspace(StateWorkspace):
             raise ValueError("Canonical manifest belongs to a different project")
 
     def capture(self) -> bool:
-        """Capture remotely under the same sequencing owner used by publications."""
+        """Capture remotely under the same sequencing owner used by publications.
+
+        A remote tree whose metadata signature equals the one last pulled into the
+        mirror is already mirrored, so it takes no lock and no transfer.
+        """
         acquired = self.snapshot_lock.acquire(timeout=STATE_LOCK_REFRESH_WAIT_TIMEOUT_SECONDS)
         if not acquired:
             return False
         with self._generations.guard:
             self._generations.syncing = True
         try:
+            signature = self._remote_state_signature()
+            if self._mirrors(signature):
+                self._mark_reachable(synced=True)
+                return self._generations.copy(self.root)
             deadline = time.monotonic() + STATE_LOCK_REFRESH_WAIT_TIMEOUT_SECONDS
             with self._remote_advisory_lock(
                 self.lock_dir, cancelled=lambda: time.monotonic() >= deadline
@@ -1967,7 +1977,9 @@ class SSHStateWorkspace(StateWorkspace):
                 self._pull_remote_tree(self.root)
                 lease.assert_owned()
                 self._validate_capture(self.root)
-                return self._generations.copy(self.root)
+                changed = self._generations.copy(self.root)
+                self._generations.remote_signature = signature
+                return changed
         except Exception as exc:
             with self._generations.guard:
                 self._generations.error = str(exc)
@@ -1978,6 +1990,11 @@ class SSHStateWorkspace(StateWorkspace):
             self.snapshot_lock.release()
 
     def _refresh_snapshot(self) -> bool:
+        signature = None if self._publication_lease is not None else self._remote_state_signature()
+        if self._mirrors(signature):
+            self._mark_reachable(synced=True)
+            self._publish_committed_generation()
+            return True
         if not self._remote_manifest_exists():
             return False
         if self._publication_lease is not None:
@@ -1998,6 +2015,7 @@ class SSHStateWorkspace(StateWorkspace):
                 refreshed = self._sync_remote_tree()
                 lease.assert_owned()
                 self._publish_committed_generation()
+                self._generations.remote_signature = signature
                 return refreshed
         except RunLockCancelled as exc:
             raise StateUnavailable(
@@ -2011,6 +2029,7 @@ class SSHStateWorkspace(StateWorkspace):
 
         timestamp = _archive_timestamp()
         with self.snapshot_lock, self._remote_advisory_lock(self.lock_dir) as lease:
+            self._generations.remote_signature = None
             lease.assert_owned()
             result = self._ssh(
                 [
@@ -2083,6 +2102,30 @@ class SSHStateWorkspace(StateWorkspace):
             raise StateUnavailable(self.error or "canonical state is unreachable")
         return True
 
+    def _remote_state_signature(self) -> str | None:
+        """Digest the remote tree's metadata without a lock; None when it cannot."""
+
+        result = self._ssh(
+            [
+                "python3",
+                "-c",
+                _remote_script("remote_state_signature.py"),
+                str(self.remote_root),
+                *_TRANSFER_EXCLUDES,
+            ]
+        )
+        digest = result.stdout.strip()
+        if result.returncode != 0 or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            return None
+        return digest
+
+    def _mirrors(self, signature: str | None) -> bool:
+        return (
+            signature is not None
+            and signature == self._generations.remote_signature
+            and self._generations.current is not None
+        )
+
     def probe_remote_patch_log_head(self) -> tuple[bool, int | None]:
         """Read only the remote patch-log head without changing workspace health."""
 
@@ -2112,7 +2155,7 @@ class SSHStateWorkspace(StateWorkspace):
     def _pull_remote_tree(self, destination: Path) -> bool:
         remote = f"{self.host}:{shlex.quote(str(self.remote_root))}/"
         engine = state_transfer.get_engine(self.host)
-        excludes = (".refresh.lock", ".agent-run.lock", ".append.lock", ".chat.lock", ".publish")
+        excludes = _TRANSFER_EXCLUDES
         if engine.engine == "rsync":
             result = state_transfer.run_rsync(
                 self.host,
@@ -2274,6 +2317,7 @@ class SSHStateWorkspace(StateWorkspace):
     @contextmanager
     def transaction(self) -> Iterator[None]:
         with self.snapshot_lock, self._remote_advisory_lock(self.lock_dir) as lease:
+            self._generations.remote_signature = None
             self._publication_lease = lease
             self._transaction_thread.active = True
             try:
@@ -2296,6 +2340,7 @@ class SSHStateWorkspace(StateWorkspace):
             yield self._publication_lease
             return
         with self._remote_advisory_lock(self.lock_dir) as lease:
+            self._generations.remote_signature = None
             self._publication_lease = lease
             try:
                 yield lease

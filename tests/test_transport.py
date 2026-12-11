@@ -1460,7 +1460,7 @@ def test_remote_refresh_and_transaction_use_one_canonical_lock_and_sync(
     monkeypatch.setattr(subprocess, "run", fake_run)
 
     assert workspace.refresh() is True
-    assert ssh_calls == [
+    assert ssh_calls[1:] == [
         ["test", "-f", "/srv/project/.research/manifest.toml"],
     ]
     assert lock_calls == ["/srv/project/.research/.refresh.lock"]
@@ -2703,6 +2703,46 @@ def test_unchanged_remote_capture_stages_nothing(tmp_path, manifest, monkeypatch
     with workspace.read_snapshot() as third:
         assert third != first
         assert (third / "graph.json").read_text() == '{"revision": 2}'
+
+
+def test_unchanged_remote_signature_skips_lock_and_transfer(tmp_path, manifest, monkeypatch):
+    _remote_capture_manifest(manifest)
+    remote = manifest.research_dir
+    workspace = SSHStateWorkspace(tmp_path / "mirror", "research.example", "/srv/project")
+    locks, pulls = [], []
+
+    def run_on_remote(arguments):
+        assert arguments[0] == "python3"
+        command = [sys.executable, *arguments[1:3], str(remote), *arguments[4:]]
+        return subprocess.run(command, capture_output=True, text=True, check=False)
+
+    @contextmanager
+    def counted_lock(path, **_kwargs):
+        locks.append(path)
+        yield RunLockLease(str(path))
+
+    monkeypatch.setattr(workspace, "_ssh", run_on_remote)
+    monkeypatch.setattr(workspace, "_remote_advisory_lock", counted_lock)
+    monkeypatch.setattr(workspace, "_remote_manifest_exists", lambda: True)
+    monkeypatch.setattr(
+        workspace,
+        "_pull_remote_tree",
+        lambda destination: pulls.append(1) or _mirror(remote, destination),
+    )
+    assert workspace.capture()
+    (remote / ".refresh.lock").write_text("")
+    assert not workspace.capture()
+    assert workspace.refresh()
+    assert (len(locks), len(pulls)) == (1, 1)
+    (remote / "graph.json").write_text('{"revision": 2}')
+    assert workspace.capture()
+    assert (len(locks), len(pulls)) == (2, 2)
+    with workspace.read_snapshot() as root:
+        assert (root / "graph.json").read_text() == '{"revision": 2}'
+    with workspace.transaction():
+        pass
+    assert not workspace.capture()
+    assert (len(locks), len(pulls)) == (4, 4)
 
 
 def test_remote_generations_track_chat_deletion_without_graph_head(tmp_path, manifest, monkeypatch):

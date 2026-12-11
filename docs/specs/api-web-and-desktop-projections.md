@@ -102,8 +102,13 @@ validate, sync files and descriptors, then atomically publish an immutable
 generation. Reads pin it until finished; capture and write publication share
 sequencing so an older capture cannot replace a newer commit. Invalid display
 inputs retain the last good generation with sync error. A torn trailing chat
-record waits for completion. Unchanged captures update freshness only; a busy
-canonical writer skips a round without reporting outage.
+record waits for completion. Unchanged captures update freshness only and write
+nothing; a busy canonical writer skips a round without reporting outage. Each
+capture and canonical refresh first reads one unlocked metadata signature of the
+remote tree (path, type, size, inode and times of every entry). When it equals
+the signature last pulled into the mirror, the round takes no lock and no
+transfer. Any writer lock this process takes forgets the signature, so a local
+write never hides behind it.
 
 Display services, graph snapshots, readiness, and digest reuse the generation's
 replay; current owners supply operational controls and sync health. Cold reads

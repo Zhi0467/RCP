@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import logging
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from rcp.api.experiment_controls import _experiment_control_response
 from rcp.core.models import Experiment, GraphState
+from rcp.limits import WATCHER_MAX_WAIT_SECONDS
 from rcp.machine_cards import BACKEND_MACHINE_ID
 from rcp.storage import (
     AppStore,
@@ -14,6 +16,7 @@ from rcp.storage import (
     EpisodeInvocationCeilingReached,
     EpisodeNotRunning,
 )
+from rcp.watchers import WatcherPoller
 
 from .helpers import _TracingAppStore
 from .test_auto_research_child_work_watchers_storage import armed_watcher
@@ -23,6 +26,7 @@ from .test_auto_research_children_storage import (
     _experiment_task,
     _project,
 )
+from .test_watchers import _delivery, _result
 
 
 def _waiting_child(tmp_path, *, child_ceiling=10):
@@ -250,3 +254,57 @@ def test_free_child_wake_spends_no_allowance_and_parent_stop_refuses_it(tmp_path
     assert admitted is not None
     assert store.auto_research_experiment_allowance(parent.episode_id) == allowance
     assert store.episode_budget_meter(child.episode_id).invocations_used == 1
+
+
+def test_paused_parent_holds_child_watchers_until_it_runs_then_expires(tmp_path):
+    store, parent, _root, child, fired, _claimed, _deliver = _waiting_child(tmp_path)
+    chat_id = str(child.request["chat_id"])
+    pending = armed_watcher(
+        store,
+        "child-pending",
+        agent_id=chat_id,
+        origin_turn_id=child.operation_id,
+        project_id=child.project_id,
+        completed=False,
+    )
+    store.fence_auto_research_ending_and_settle_watchers(parent.episode_id, "exhausted")
+    woken, checked = [], []
+    delivery = _delivery(
+        store,
+        lambda *_: None,
+        owners={"experiment_loop": lambda _agent, _episode, ready, _fence: woken.append(ready)},
+    )
+    poller = WatcherPoller(
+        store,
+        on_poll_completed=lambda: delivery.deliver_ready_watchers(source="test"),
+        check_runner=lambda *args: checked.append(args) or _result("active", 1),
+        clock=lambda: (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+    )
+
+    def set_parent(status, ending, ended_at):
+        with store.connection() as connection:
+            connection.execute(
+                "UPDATE episodes SET status = ?, ending = ?, ended_at = ? WHERE episode_id = ?",
+                (status, ending, ended_at, parent.episode_id),
+            )
+
+    for _ in range(3):
+        poller.poll_once()
+    assert (woken, checked) == ([], [])
+    assert all(
+        (watcher := store.watcher(item.watcher_id)) is not None and watcher.open
+        for item in (fired, pending)
+    )
+
+    set_parent("running", None, None)
+    poller.poll_once()
+    assert [[item.watcher_id for item in ready] for ready in woken] == [[fired.watcher_id]]
+    assert len(checked) == 1
+
+    week_ago = (datetime.now(UTC) - timedelta(seconds=WATCHER_MAX_WAIT_SECONDS + 60)).isoformat()
+    set_parent("needs_action", "exhausted", week_ago)
+    poller.poll_once()
+    for watcher_id in (fired.watcher_id, pending.watcher_id):
+        closed = store.watcher(watcher_id)
+        assert closed is not None and not closed.open and closed.delivery_closed_at is not None
+    assert len(woken) == 1 and len(checked) == 1
