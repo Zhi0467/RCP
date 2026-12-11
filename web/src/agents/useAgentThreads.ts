@@ -19,7 +19,7 @@ let lastList: { threads: AgentThread[] | null; revision: string | null } = {
  * since a card parked, decided or raised changes a thread's Needs you and a read on
  * another device changes its unread mark without a thread change; a move during a
  * load reloads once that load ends. A failed list read backs off and retries at the
- * same version. A first open with no list yet reads it at once, before any answer.
+ * same version.
  */
 export function useAgentThreads(enabled = true) {
   const { scheduler } = useRefreshRuntime();
@@ -73,13 +73,6 @@ export function useAgentThreads(enabled = true) {
         load();
       });
     };
-    if (!lastList.threads) {
-      loading = true;
-      void reload().then(() => {
-        loading = false;
-        load();
-      });
-    }
     const unwatch = scheduler.watchAgentThreads((version) => {
       latest = version;
       load();

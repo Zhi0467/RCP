@@ -322,3 +322,9 @@ readings are stored per sign-in (migration 111). Exact source
 expected duration and mid-run check-in schedule (migration 112). Exact source
 `cd8f90d7800548d72ce559b085842f3a659aee30` upgrades a copy of
 `pre-limit-readings-v62-57396f7` through the existing fixture builder.
+
+`pre-agent-thread-reads-v64-9d273f2` freezes migration 112 before chat read
+markers move their own member counter instead of the agent-thread version
+(migration 113). Exact source `9d273f263e08a1ec382c1f08c130654913962754`
+upgrades a copy of `pre-watcher-check-ins-v63-cd8f90d` through the existing
+fixture builder.

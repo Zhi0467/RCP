@@ -525,7 +525,7 @@ export function ProjectLanding({
     return () => {
       active = false;
     };
-  }, [loginsRead]);
+  }, [loginsRead, spaceRuns]);
   const desktop = isDesktopRuntime();
   const [covers, setCovers] = useState<Record<string, CoverStyle>>(() => readCoverPreferences());
   const [openMenuProject, setOpenMenuProject] = useState<string | null>(null);

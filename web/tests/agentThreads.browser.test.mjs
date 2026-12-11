@@ -3342,21 +3342,13 @@ test("an open-card move during a thread-list load reloads the list once that loa
   });
 });
 
-test("a list opens before the first watermark answer, and a read mark elsewhere reloads only the list", async () => {
+test("a read mark elsewhere reloads only the list", async () => {
   await withFixture(async (browser, base) => {
     const page = await browser.newPage();
     await mockApi(page, []);
     const reads = [];
     page.on("request", (request) => reads.push(new URL(request.url()).pathname));
-    let release = () => {};
-    const held = new Promise((resolve) => (release = resolve));
-    await page.route("**/api/resource-watermarks", async (route) => {
-      await held;
-      await route.fallback();
-    });
     await page.goto(`${base}?wire#/agent/space`);
-    await page.getByRole("listbox", { name: "Threads" }).getByRole("option").first().waitFor();
-    release();
     await page.getByRole("region", { name: "Pip" }).locator(".chat-composer").waitFor();
     await page.waitForTimeout(1500);
     const count = (path) => reads.filter((read) => read === path).length;
