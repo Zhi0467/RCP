@@ -499,18 +499,19 @@ class WatcherStoreMixin(StoreMixinBase):
         expired = (now - timedelta(seconds=WATCHER_MAX_WAIT_SECONDS)).isoformat()
         pending = "c.watcher_id = w.watcher_id AND c.removed_at IS NULL AND c.completed_at IS NULL"
         limit = WATCHER_GROUP_DIAGNOSTIC_ERROR_COUNT
+        stalled = f"""
+            SELECT w.watcher_id, w.created_at <= ? AS expired FROM watchers AS w
+            WHERE {_OPEN} AND EXISTS (SELECT 1 FROM watcher_checks AS c
+                WHERE {pending} AND c.consecutive_error_count < {limit})
+              AND (w.created_at <= ? OR EXISTS (SELECT 1 FROM watcher_checks AS c
+                WHERE {pending} AND c.consecutive_error_count >= ?))
+            """
+        parameters = (expired, expired, _ERROR_STREAK_WAKE_COUNT)
         with self.connection() as connection:
+            if not connection.execute(stalled, parameters).fetchall():
+                return
             connection.execute("BEGIN IMMEDIATE")
-            rows = connection.execute(
-                f"""
-                SELECT w.watcher_id, w.created_at <= ? AS expired FROM watchers AS w
-                WHERE {_OPEN} AND EXISTS (SELECT 1 FROM watcher_checks AS c
-                    WHERE {pending} AND c.consecutive_error_count < {limit})
-                  AND (w.created_at <= ? OR EXISTS (SELECT 1 FROM watcher_checks AS c
-                    WHERE {pending} AND c.consecutive_error_count >= ?))
-                """,
-                (expired, expired, _ERROR_STREAK_WAKE_COUNT),
-            ).fetchall()
+            rows = connection.execute(stalled, parameters).fetchall()
             held = self._held_watcher_ids(connection) if rows else set()
             for row in rows:
                 if row["watcher_id"] in held:

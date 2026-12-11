@@ -2833,30 +2833,15 @@ class AutoResearchStoreMixin(StoreMixinBase):
         sender remain unchanged; wake admission still owns delivery and budget.
         """
         with self.connection() as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            question = connection.execute(
-                "SELECT * FROM questions WHERE question_id=?", (question_id,)
-            ).fetchone()
-            if question is None:
-                raise KeyError(question_id)
-            if question["owner_kind"] != "episode" or question["state"] != "answered":
-                return None
-            message_id = f"question:{question_id}:answer:{question['answer_revision']}"
-            row = connection.execute(
-                "SELECT * FROM auto_research_messages WHERE message_id=?", (message_id,)
-            ).fetchone()
-            if row is None:
-                return None
-            message = self._auto_research_message_record(row)
-            if (
-                message.sender_role != "human"
-                or message.sender_task_id is not None
-                or message.authorized_by is None
-                or message.authorized_by.model_dump() != json.loads(question["resolved_by_json"])
-            ):
-                raise ValueError("question answer mail must retain its human resolver")
-            if message.delivered_at is not None or message.delivery_operation_id is not None:
+            settled, question, message = self._question_answer_mail(connection, question_id)
+            if settled:
                 return message
+            connection.execute("BEGIN IMMEDIATE")
+            settled, question, message = self._question_answer_mail(connection, question_id)
+            if settled:
+                return message
+            assert question is not None and message is not None
+            message_id = message.message_id
             episode = connection.execute(
                 "SELECT * FROM episodes WHERE episode_id=?", (question["owner_id"],)
             ).fetchone()
@@ -2904,6 +2889,34 @@ class AutoResearchStoreMixin(StoreMixinBase):
                 "SELECT * FROM auto_research_messages WHERE message_id=?", (message_id,)
             ).fetchone()
             return self._auto_research_message_record(updated)
+
+    def _question_answer_mail(
+        self, connection: sqlite3.Connection, question_id: str
+    ) -> tuple[bool, sqlite3.Row | None, AutoResearchMessageRecord | None]:
+        """Whether readdressing is already settled, with the question and its answer mail."""
+        question = connection.execute(
+            "SELECT * FROM questions WHERE question_id=?", (question_id,)
+        ).fetchone()
+        if question is None:
+            raise KeyError(question_id)
+        if question["owner_kind"] != "episode" or question["state"] != "answered":
+            return True, question, None
+        message_id = f"question:{question_id}:answer:{question['answer_revision']}"
+        row = connection.execute(
+            "SELECT * FROM auto_research_messages WHERE message_id=?", (message_id,)
+        ).fetchone()
+        if row is None:
+            return True, question, None
+        message = self._auto_research_message_record(row)
+        if (
+            message.sender_role != "human"
+            or message.sender_task_id is not None
+            or message.authorized_by is None
+            or message.authorized_by.model_dump() != json.loads(question["resolved_by_json"])
+        ):
+            raise ValueError("question answer mail must retain its human resolver")
+        delivered = message.delivered_at is not None or message.delivery_operation_id is not None
+        return delivered, question, message
 
     def auto_research_message(self, message_id: str) -> AutoResearchMessageRecord | None:
         with self.connection() as connection:

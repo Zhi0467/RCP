@@ -1707,7 +1707,7 @@ def space_artifact_state(
     "/api/agent-threads/{thread_id}/tasks/{operation_id}/artifacts/{artifact_id}/{action}",
     methods=["GET", "HEAD"],
 )
-async def space_artifact(
+def space_artifact(
     thread_id: str,
     operation_id: str,
     artifact_id: str,
@@ -1726,7 +1726,7 @@ async def space_artifact(
     thread = owned_thread(store, thread_id, user.user_id)
     _space_task(store, thread, operation_id)
     if action == "viewer":
-        return await _artifact_viewer_response(
+        return _artifact_viewer_response(
             store.space_id,
             operation_id,
             artifact_id,
@@ -1737,7 +1737,7 @@ async def space_artifact(
             version_id=version_id,
         )
     if action == "content":
-        return await content_agent_artifact(
+        return content_agent_artifact(
             store.space_id,
             operation_id,
             artifact_id,
@@ -1749,7 +1749,7 @@ async def space_artifact(
             catalog=catalog,
             store=store,
         )
-    return await download_agent_artifact(
+    return download_agent_artifact(
         store.space_id,
         operation_id,
         artifact_id,

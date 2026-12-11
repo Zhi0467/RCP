@@ -14,6 +14,7 @@ from rcp.server_ops.application_validation import (
 )
 from rcp.storage import AppStore
 
+from .helpers import traced_connection
 from .storage_helpers import downgrade_artifacts, downgrade_resource_watermarks
 
 
@@ -35,6 +36,19 @@ def job_record(job_id: str = "job-1", **updates) -> ComputeJobRecord:
             **updates,
         }
     )
+
+
+def test_unchanged_compute_job_refresh_takes_no_write_lock(tmp_path, monkeypatch) -> None:
+    store = AppStore(tmp_path / "app.sqlite")
+    store.create_compute_job(job_record())
+    started = store.record_compute_job_refresh("job-1", status="running", started_at=store.now())
+    statements: list[str] = []
+    monkeypatch.setattr(store, "connection", traced_connection(store.connection, statements.append))
+    assert store.record_compute_job_refresh("job-1", status="running") == started
+    assert "BEGIN IMMEDIATE" not in statements
+    store.record_compute_job_refresh("job-1", status="lost", ended_at=store.now())
+    assert "BEGIN IMMEDIATE" in statements
+    assert store.compute_job("job-1").status == "lost"
 
 
 def test_compute_job_storage_roundtrip_listing_and_terminal_guard(tmp_path, monkeypatch) -> None:

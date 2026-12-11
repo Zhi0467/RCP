@@ -616,12 +616,12 @@ def reconcile_artifact_live_snapshots(store, catalog, project_id: str) -> None:
     """Capture without a viewer; durable, bounded retries survive restarts."""
     now = datetime.fromisoformat(store.now())
     for artifact in store.artifacts(project_id):
+        if not artifact.live_data_allowed or _capture_expired(artifact, now):
+            continue
         for version in store.artifact_versions(artifact.artifact_id):
             live = version.live
             if (
-                not artifact.live_data_allowed
-                or _capture_expired(artifact, now)
-                or live is None
+                live is None
                 or live.invalid_reason
                 or version.live_snapshot
                 or live.capture_attempts >= LIVE_ARTIFACT_MAX_CAPTURE_ATTEMPTS

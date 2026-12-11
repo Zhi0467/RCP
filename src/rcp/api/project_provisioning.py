@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import hashlib
 import json
@@ -1147,7 +1148,7 @@ async def verify_target_activation_proof(
     catalog: CatalogDependency,
     operation_lock: OperationLockDependency,
 ) -> ProjectTransferCleanupAcknowledgment:
-    _require_transfer_space(store, "personal")
+    await asyncio.to_thread(_require_transfer_space, store, "personal")
     identity_access.require_patch_capable_identity(request)
     if request.headers.get("content-type", "").split(";", 1)[0] != "application/octet-stream":
         raise HTTPException(status_code=415, detail="Target activation proof must be binary.")
@@ -1159,7 +1160,8 @@ async def verify_target_activation_proof(
             raise HTTPException(status_code=413, detail="Target activation proof is too large.")
         chunks.append(chunk)
     proof = b"".join(chunks)
-    try:
+
+    def complete() -> ProjectTransferCleanupAcknowledgment:
         transfer = _transfer_request_or_404(store, request_id)
         with operation_lock(transfer.project_id):
             return complete_source_project_transfer(
@@ -1168,6 +1170,9 @@ async def verify_target_activation_proof(
                 request_id,
                 target_activation_proof=proof,
             )
+
+    try:
+        return await asyncio.to_thread(complete)
     except (KeyError, OSError, ValueError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 

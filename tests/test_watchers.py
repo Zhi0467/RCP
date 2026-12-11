@@ -39,7 +39,12 @@ from rcp.watchers import (
     run_watcher_check,
 )
 
-from .helpers import fabricated_authorizer, fake_launch_admitted, wait_until
+from .helpers import (
+    fabricated_authorizer,
+    fake_launch_admitted,
+    traced_connection,
+    wait_until,
+)
 
 
 @pytest.fixture
@@ -686,6 +691,20 @@ def test_an_expired_watcher_wakes_its_agent_with_the_reason_then_stops_blocking_
     store.mark_agent_task_running(wake)
     store.complete_agent_task(wake, applied_revision=None, result={})
     store.set_chat_archived("project", "chat", "member", archived=True)
+
+
+def test_a_stall_sweep_with_nothing_due_takes_no_write_lock(store, monkeypatch) -> None:
+    _chat_turn(store, "origin", authorized_by=fabricated_authorizer("Researcher"))
+    armed(store, "slow")
+    statements: list[str] = []
+    monkeypatch.setattr(store, "connection", traced_connection(store.connection, statements.append))
+    store.end_stalled_watchers()
+    assert "BEGIN IMMEDIATE" not in statements
+    _later(store, monkeypatch, WATCHER_MAX_WAIT_SECONDS + 60)
+    store.end_stalled_watchers()
+    assert "BEGIN IMMEDIATE" in statements
+    (check,) = store.watcher("slow").checks
+    assert check.last_error
 
 
 def test_a_check_failing_for_the_error_streak_wakes_its_group_with_the_error(store) -> None:

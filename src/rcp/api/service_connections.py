@@ -221,14 +221,14 @@ async def read_audio(request: Request, formats: list[str]) -> tuple[bytes, str]:
 async def transcribe_audio(request: Request, connection_id: str):
     store = connections(request)
     with transcription_slot(store):
-        connection, key = store.credentials(connection_id)
+        connection, key = await asyncio.to_thread(store.credentials, connection_id)
         if "transcription" not in connection["purposes"]:
             raise ConnectionError("transcription_not_enabled", 409)
         audio, mime = await read_audio(request, connection.get("formats", []))
         # Recheck after a potentially slow upload, including Disconnect and removal.
-        connection, key = store.credentials(connection_id)
+        connection, key = await asyncio.to_thread(store.credentials, connection_id)
         if "transcription" not in connection["purposes"]:
             raise ConnectionError("transcription_not_enabled", 409)
         text = await transcribe(connection, key, audio, mime)
-        store.credentials(connection_id)
+        await asyncio.to_thread(store.credentials, connection_id)
         return {"text": text}

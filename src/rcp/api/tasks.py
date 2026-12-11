@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import re
 import uuid
 from collections.abc import Iterator, Mapping
@@ -966,7 +965,7 @@ def steer_agent_task(
 
 @router.get("/api/projects/{project_id}/tasks/{operation_id}/artifacts/{artifact_id}/content")
 @router.head("/api/projects/{project_id}/tasks/{operation_id}/artifacts/{artifact_id}/content")
-async def content_agent_artifact(
+def content_agent_artifact(
     project_id: str,
     operation_id: str,
     artifact_id: str,
@@ -981,8 +980,7 @@ async def content_agent_artifact(
 ) -> Response:
     if project_id != store.space_id:
         require_registered_project(catalog, project_id)
-    descriptor, data = await asyncio.to_thread(
-        _load_agent_artifact,
+    descriptor, data = _load_agent_artifact(
         store,
         project_id,
         operation_id,
@@ -1019,7 +1017,7 @@ async def content_agent_artifact(
 
 @router.get("/api/projects/{project_id}/tasks/{operation_id}/artifacts/{artifact_id}/preview")
 @router.head("/api/projects/{project_id}/tasks/{operation_id}/artifacts/{artifact_id}/preview")
-async def preview_agent_artifact(
+def preview_agent_artifact(
     project_id: str,
     operation_id: str,
     artifact_id: str,
@@ -1041,7 +1039,7 @@ async def preview_agent_artifact(
         and artifact_view(_agent_artifact_descriptor(record, artifact_id).media_type) == "image"
     )
     if image_request and "image/" in request.headers.get("accept", "").casefold():
-        return await content_agent_artifact(
+        return content_agent_artifact(
             project_id,
             operation_id,
             artifact_id,
@@ -1049,7 +1047,7 @@ async def preview_agent_artifact(
             catalog=catalog,
             store=store,
         )
-    return await _artifact_viewer_response(
+    return _artifact_viewer_response(
         project_id,
         operation_id,
         artifact_id,
@@ -1061,7 +1059,7 @@ async def preview_agent_artifact(
 
 @router.get("/api/projects/{project_id}/tasks/{operation_id}/artifacts/{artifact_id}/download")
 @router.head("/api/projects/{project_id}/tasks/{operation_id}/artifacts/{artifact_id}/download")
-async def download_agent_artifact(
+def download_agent_artifact(
     project_id: str,
     operation_id: str,
     artifact_id: str,
@@ -1072,8 +1070,7 @@ async def download_agent_artifact(
 ) -> Response:
     if project_id != store.space_id:
         require_registered_project(catalog, project_id)
-    descriptor, data = await asyncio.to_thread(
-        _load_agent_artifact,
+    descriptor, data = _load_agent_artifact(
         store,
         project_id,
         operation_id,
@@ -1103,7 +1100,7 @@ async def download_agent_artifact(
 
 
 @router.get("/api/projects/{project_id}/tasks/{operation_id}/artifacts/{artifact_id}/viewer")
-async def view_agent_artifact(
+def view_agent_artifact(
     project_id: str,
     operation_id: str,
     artifact_id: str,
@@ -1112,7 +1109,7 @@ async def view_agent_artifact(
     catalog: CatalogDependency,
     store: StoreDependency,
 ) -> Response:
-    return await _artifact_viewer_response(
+    return _artifact_viewer_response(
         project_id,
         operation_id,
         artifact_id,
@@ -1122,7 +1119,7 @@ async def view_agent_artifact(
     )
 
 
-async def _artifact_viewer_response(
+def _artifact_viewer_response(
     project_id: str,
     operation_id: str,
     artifact_id: str,
@@ -1135,8 +1132,7 @@ async def _artifact_viewer_response(
 ) -> Response:
     if project_id != store.space_id:
         require_registered_project(catalog, project_id)
-    descriptor, _ = await asyncio.to_thread(
-        _load_agent_artifact,
+    descriptor, _ = _load_agent_artifact(
         store,
         project_id,
         operation_id,
