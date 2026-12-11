@@ -296,6 +296,10 @@ link and adds an access token for that account from the Tailscale admin console.
 there and accepts it in their own Tailscale account. Phone access needs MagicDNS
 and HTTPS certificates on that tailnet. Pairing then uses the node's address.
 
+With an operator address on Tailscale, **Devices** asks only for the access
+token, from the tailnet that holds the server, and invites through the
+operator's node.
+
 ### Server setup
 
 The steps below configure an operator address instead. With sudo, install Tailscale (Ubuntu 22.04 example):

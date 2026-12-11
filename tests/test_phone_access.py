@@ -214,3 +214,38 @@ def test_operator_address_takes_precedence(team, monkeypatch) -> None:
         "address": None,
     }
     assert client.post("/api/team/phone-access/start", json={}).status_code == 409
+
+
+def test_operator_tailscale_address_invites_through_the_operator_node(team, monkeypatch) -> None:
+    client, phone_access = team
+    monkeypatch.setenv("RCP_TEAM_ACCESS_URL", "https://wth.tail0000.ts.net")
+
+    def operator_api(request: httpx.Request) -> httpx.Response:
+        if request.headers["authorization"] != f"Bearer {TOKEN}":
+            return httpx.Response(401)
+        if request.url.path == "/api/v2/tailnet/-/devices":
+            devices = [
+                {"id": "1", "nodeId": "nOther", "name": "laptop.tail0000.ts.net"},
+                {"id": "2", "nodeId": "nOperator", "name": "wth.tail0000.ts.net"},
+            ]
+            return httpx.Response(200, json={"devices": devices})
+        if request.url.path == "/api/v2/device/nOperator/device-invites":
+            return httpx.Response(200, json=[{"inviteUrl": INVITE_URL}])
+        return httpx.Response(404)
+
+    client.app.state.phone_access = PhoneAccess(
+        phone_access.state_dir.parent / "operator", api_transport=httpx.MockTransport(operator_api)
+    )
+    address = "https://wth.tail0000.ts.net"
+    assert client.get("/api/team/phone-access").json() == {
+        "status": "needs_token",
+        "login_url": None,
+        "address": address,
+    }
+    assert client.post("/api/team/phone-access/start", json={}).status_code == 409
+    assert client.put("/api/team/phone-access/token", json={"token": "wrong"}).status_code == 409
+    accepted = client.put("/api/team/phone-access/token", json={"token": TOKEN})
+    assert accepted.json() == {"status": "ready", "login_url": None, "address": address}
+    assert client.post("/api/team/phone-access/invites", json={}).json() == {
+        "invite_url": INVITE_URL
+    }

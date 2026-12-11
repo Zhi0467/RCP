@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -553,13 +554,22 @@ def _phone_access_response(state: PhoneAccessState) -> PhoneAccessResponse:
 _OPERATOR_ADDRESS = PhoneAccessResponse(status="operator", login_url=None, address=None)
 
 
+def _operator_tailscale_host() -> str | None:
+    url = operator_access_url()
+    host = urlsplit(url).hostname if url is not None else None
+    return host if host is not None and host.endswith(".ts.net") else None
+
+
 @router.get("/api/team/phone-access")
 def phone_access_status(
     request: Request, *, identity_access: IdentityDependency
 ) -> PhoneAccessResponse:
     phone_access = _member_phone_access(request, identity_access)
     if operator_access_url() is not None:
-        return _OPERATOR_ADDRESS
+        host = _operator_tailscale_host()
+        if host is None:
+            return _OPERATOR_ADDRESS
+        return _phone_access_response(phone_access.operator_state(host))
     return _phone_access_response(phone_access.state(request.app.state.instance_metadata.port))
 
 
@@ -585,7 +595,9 @@ def set_phone_access_token(
 ) -> PhoneAccessResponse:
     phone_access = _member_phone_access(request, identity_access)
     try:
-        state = phone_access.set_token(body.token, request.app.state.instance_metadata.port)
+        state = phone_access.set_token(
+            body.token, request.app.state.instance_metadata.port, _operator_tailscale_host()
+        )
     except PhoneAccessRefused as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return _phone_access_response(state)
@@ -597,7 +609,9 @@ def create_phone_access_invite(
 ) -> PhoneAccessInviteResponse:
     phone_access = _member_phone_access(request, identity_access)
     try:
-        return PhoneAccessInviteResponse(invite_url=phone_access.create_invite())
+        return PhoneAccessInviteResponse(
+            invite_url=phone_access.create_invite(_operator_tailscale_host())
+        )
     except PhoneAccessRefused as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 

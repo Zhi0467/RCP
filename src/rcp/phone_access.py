@@ -231,15 +231,14 @@ class PhoneAccess:
             self._served = False
             self.address = None
 
-    def set_token(self, token: str, port: int) -> PhoneAccessState:
+    def set_token(
+        self, token: str, port: int, operator_host: str | None = None
+    ) -> PhoneAccessState:
+        """Store a token that can see this server's node: RCP's own, or the operator's."""
+
         with self._lock:
-            response = self._api("GET", f"/api/v2/device/{quote(self._node_id(), safe='')}", token)
-            if response.status_code in {401, 403}:
-                raise PhoneAccessRefused("Tailscale did not accept that access token.")
-            if not response.is_success:
-                raise PhoneAccessRefused(
-                    f"Tailscale could not check the token (HTTP {response.status_code})."
-                )
+            self._device_id(token, operator_host)
+            self.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
             descriptor = os.open(
                 self._token_path.with_suffix(".tmp"),
                 os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW,
@@ -248,17 +247,25 @@ class PhoneAccess:
             with os.fdopen(descriptor, "w") as stream:
                 stream.write(token)
             os.replace(self._token_path.with_suffix(".tmp"), self._token_path)
+            if operator_host is not None:
+                return self.operator_state(operator_host)
             return self._refresh(port)
 
-    def create_invite(self) -> str:
-        """A single-use share invite for this node, for one member to accept."""
+    def operator_state(self, operator_host: str) -> PhoneAccessState:
+        """The operator's Tailscale node serves the team; only the invite token is RCP's."""
+
+        status: PhoneAccessStatus = "ready" if self._token_path.exists() else "needs_token"
+        return PhoneAccessState(status, address=f"https://{operator_host}")
+
+    def create_invite(self, operator_host: str | None = None) -> str:
+        """A single-use share invite for the serving node, for one member to accept."""
 
         with self._lock:
             try:
                 token = self._token_path.read_text().strip()
             except FileNotFoundError as exc:
                 raise PhoneAccessRefused("Add a Tailscale access token first.") from exc
-            node = quote(self._node_id(), safe="")
+            node = quote(self._device_id(token, operator_host), safe="")
             response = self._api(
                 "POST", f"/api/v2/device/{node}/device-invites", token, json=[{"multiUse": False}]
             )
@@ -273,6 +280,28 @@ class PhoneAccess:
             if not isinstance(invite_url, str) or not invite_url.startswith("https://"):
                 raise PhoneAccessRefused("Tailscale returned no invite link.")
             return invite_url
+
+    def _device_id(self, token: str, operator_host: str | None) -> str:
+        if operator_host is None:
+            node_id = self._node_id()
+            response = self._api("GET", f"/api/v2/device/{quote(node_id, safe='')}", token)
+            _require_api_success(response)
+            return node_id
+        response = self._api("GET", "/api/v2/tailnet/-/devices", token)
+        _require_api_success(response)
+        try:
+            devices = response.json()["devices"]
+            return next(
+                str(device.get("nodeId") or device["id"])
+                for device in devices
+                if str(device.get("name", "")).rstrip(".").lower() == operator_host
+            )
+        except StopIteration as exc:
+            raise PhoneAccessRefused(
+                f"That token's tailnet has no device named {operator_host}."
+            ) from exc
+        except (ValueError, LookupError, TypeError, AttributeError) as exc:
+            raise PhoneAccessRefused("Tailscale returned an unreadable device list.") from exc
 
     def _refresh(self, port: int) -> PhoneAccessState:
         state = self._read_state(port)
@@ -417,6 +446,15 @@ class PhoneAccess:
                 )
         except httpx.HTTPError as exc:
             raise PhoneAccessRefused("The Tailscale API could not be reached.") from exc
+
+
+def _require_api_success(response: httpx.Response) -> None:
+    if response.status_code in {401, 403}:
+        raise PhoneAccessRefused("Tailscale did not accept that access token.")
+    if not response.is_success:
+        raise PhoneAccessRefused(
+            f"Tailscale could not check the token (HTTP {response.status_code})."
+        )
 
 
 def _terminate(process: subprocess.Popen[bytes]) -> None:
