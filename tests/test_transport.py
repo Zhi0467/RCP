@@ -2666,6 +2666,45 @@ def test_remote_capture_keeps_pinned_readers_off_transfer_and_retains_failed_sna
     assert workspace.sync_health()["last_completed_at"] is not None
 
 
+def _mirror(source, destination):
+    shutil.rmtree(destination, ignore_errors=True)
+    shutil.copytree(source, destination)
+
+
+def test_unchanged_remote_capture_stages_nothing(tmp_path, manifest, monkeypatch):
+    _remote_capture_manifest(manifest)
+    workspace = SSHStateWorkspace(tmp_path / "mirror", "research.example", "/srv/project")
+    monkeypatch.setattr(workspace, "_remote_advisory_lock", _uncontended_remote_lock)
+    monkeypatch.setattr(workspace, "_remote_manifest_exists", lambda: True)
+    pulls = []
+
+    def pull(destination):
+        pulls.append(destination)
+        if len(pulls) == 1:
+            _mirror(manifest.research_dir, destination)
+
+    monkeypatch.setattr(workspace, "_pull_remote_tree", pull)
+    assert workspace.capture()
+    generations = workspace._generations.directory
+    published = sorted(generations.iterdir())
+    with workspace.read_snapshot() as first:
+        pass
+    staged = []
+    stage = workspace._generations.stage
+    monkeypatch.setattr(workspace._generations, "stage", lambda: staged.append(1) or stage())
+    assert not workspace.capture()
+    assert staged == []
+    assert sorted(generations.iterdir()) == published
+    with workspace.read_snapshot() as second:
+        assert second == first
+    assert workspace.sync_health()["status"] != "error"
+    (workspace.root / "graph.json").write_text('{"revision": 2}')
+    assert workspace.capture()
+    with workspace.read_snapshot() as third:
+        assert third != first
+        assert (third / "graph.json").read_text() == '{"revision": 2}'
+
+
 def test_remote_generations_track_chat_deletion_without_graph_head(tmp_path, manifest, monkeypatch):
     _remote_capture_manifest(manifest)
     workspace = SSHStateWorkspace(tmp_path / "mirror", "research.example", "/srv/project")
@@ -2674,7 +2713,7 @@ def test_remote_generations_track_chat_deletion_without_graph_head(tmp_path, man
     monkeypatch.setattr(
         workspace,
         "_pull_remote_tree",
-        lambda destination: shutil.copytree(manifest.research_dir, destination, dirs_exist_ok=True),
+        lambda destination: _mirror(manifest.research_dir, destination),
     )
     chat_id = "11111111-1111-4111-8111-111111111111"
     chat = manifest.research_dir / "chat" / f"project-{chat_id}.jsonl"

@@ -1954,7 +1954,6 @@ class SSHStateWorkspace(StateWorkspace):
         acquired = self.snapshot_lock.acquire(timeout=STATE_LOCK_REFRESH_WAIT_TIMEOUT_SECONDS)
         if not acquired:
             return False
-        stage = None
         with self._generations.guard:
             self._generations.syncing = True
         try:
@@ -1964,21 +1963,16 @@ class SSHStateWorkspace(StateWorkspace):
             ) as lease:
                 if not self._remote_manifest_exists():
                     raise StateMissing("Remote canonical manifest is missing.")
-                stage = self._generations.stage()
                 lease.assert_owned()
-                self._pull_remote_tree(stage)
+                self._pull_remote_tree(self.root)
                 lease.assert_owned()
-                self._validate_capture(stage)
-                changed = self._generations.publish(stage)
-                stage = None
-            return changed
+                self._validate_capture(self.root)
+                return self._generations.copy(self.root)
         except Exception as exc:
             with self._generations.guard:
                 self._generations.error = str(exc)
             raise
         finally:
-            if stage is not None:
-                shutil.rmtree(stage, ignore_errors=True)
             with self._generations.guard:
                 self._generations.syncing = False
             self.snapshot_lock.release()

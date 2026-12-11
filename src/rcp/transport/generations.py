@@ -38,6 +38,25 @@ _OWNERS_LOCK = threading.Lock()
 _OWNERS: dict[str, ReadGenerations] = {}
 
 
+def _source_signatures(root: Path) -> dict[str, tuple[int, int, int, int, int]]:
+    signatures: dict[str, tuple[int, int, int, int, int]] = {}
+    for directory, directories, files in os.walk(root):
+        directories[:] = [name for name in directories if name not in _EXCLUDED]
+        for name in files:
+            if name in _EXCLUDED:
+                continue
+            path = Path(directory, name)
+            metadata = path.lstat()
+            signatures[path.relative_to(root).as_posix()] = (
+                metadata.st_dev,
+                metadata.st_ino,
+                metadata.st_size,
+                metadata.st_mtime_ns,
+                metadata.st_ctime_ns,
+            )
+    return signatures
+
+
 def owner(root: Path) -> ReadGenerations:
     key = os.path.normcase(str(root.resolve()))
     with _OWNERS_LOCK:
@@ -191,8 +210,17 @@ class ReadGenerations:
         path.mkdir(parents=True)
         return path
 
-    def copy(self, root: Path) -> None:
-        """Copy mutable inputs once; reuse unchanged files from the immutable generation."""
+    def copy(self, root: Path) -> bool:
+        """Copy mutable inputs once; reuse unchanged files from the immutable generation.
+
+        A tree whose every file keeps its recorded stat signature is already published,
+        so it is confirmed without staging, which would rewrite the whole tree.
+        """
+        if self.current is not None and self.source_stats == _source_signatures(root):
+            with self.guard:
+                self.completed = datetime.now(UTC)
+                self.error = None
+            return False
         stage = self.stage()
         source_stats: dict[str, tuple[int, int, int, int, int]] = {}
 
@@ -224,11 +252,12 @@ class ReadGenerations:
                 ignore=shutil.ignore_patterns(*_EXCLUDED),
                 copy_function=copy_file,
             )
-            self.publish(stage)
+            changed = self.publish(stage)
             self.source_stats = source_stats
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)
             raise
+        return changed
 
     def _write_descriptor(
         self,
