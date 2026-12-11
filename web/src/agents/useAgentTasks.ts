@@ -44,6 +44,7 @@ export function useAgentTasks({ projectId, presentationKey }: UseAgentTasksOptio
     owner,
     projectId ? taskStatusProfile(projectId) : null,
     presentationKey,
+    true,
   );
   const progress = useProjectResource(
     projectId ? taskProgressProfile(projectId) : null,

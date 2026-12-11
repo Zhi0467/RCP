@@ -907,6 +907,7 @@ function MemberApp({
     experimentLoopsUnavailable,
     experimentLoopsUnavailableRows,
     spaceRuns,
+    spaceRunsStale,
     isActiveProject,
     getActiveProjectId,
     loadProjectIndex,
@@ -931,7 +932,6 @@ function MemberApp({
     initialSetupOpen: initialRoute.setupOpen,
     projectIndexReady: backendSessionReady,
     project: sessionProject,
-    reportError: reportErrorNotice,
   });
   // A cleared condition forgets its banner dismissal, so the next one shows.
   const stagedConflictScope = projectId ? graphSessionKey(projectId, graphTarget) : null;
@@ -4892,6 +4892,7 @@ function MemberApp({
           invitations={projectInvitations}
           onAnswerInvitation={answerProjectInvitation}
           spaceRuns={spaceRuns}
+          spaceRunsStale={spaceRunsStale}
           onOpen={openProject}
           onOpenExperiment={openProject}
           onArchiveEpisode={requestEpisodeArchive}

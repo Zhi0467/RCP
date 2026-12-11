@@ -15,8 +15,8 @@ export function activateProject(projectId: string | null): void {
   store.setActiveProject(projectId);
 }
 /**
- * The fixture's watermark answer; `agentThreadsVersion` and `agentCardsVersion` move
- * the agent-thread and open-card watermarks.
+ * The fixture's watermark answer; `agentThreadsVersion`, `agentThreadReads` and
+ * `agentCardsVersion` move the agent-thread, read-mark and open-card watermarks.
  */
 const answer = (request: WatermarkRequest): WatermarkResponse => ({
   agent_threads: request.agent_threads
@@ -24,6 +24,7 @@ const answer = (request: WatermarkRequest): WatermarkResponse => ({
         version: String(
           (globalThis as { agentThreadsVersion?: string }).agentThreadsVersion ?? "1",
         ),
+        reads: String((globalThis as { agentThreadReads?: string }).agentThreadReads ?? "1"),
       }
     : null,
   agent_cards: request.agent_cards

@@ -344,6 +344,28 @@ def test_launch_receipt_write_failure_still_records_the_accepted_job(
     assert "Launch receipt not written" in stored.diagnostic
 
 
+def test_a_recorded_start_is_not_reread_on_each_refresh(launch_environment, tmp_path, monkeypatch):
+    store, backend, launch = launch_environment
+    backend.is_alive = True
+    record = launch()
+    Path(record.job_root, "started").write_text("1757000000")
+    data_dir = tmp_path / "data"
+    started_at = jobs.refresh_compute_job(store, record.job_id, data_dir=data_dir).started_at
+    assert started_at is not None
+    reads: list[str] = []
+    real_read = jobs.read_job_file
+
+    def counted(context, path, *args):
+        reads.append(path)
+        return real_read(context, path, *args)
+
+    monkeypatch.setattr(jobs, "read_job_file", counted)
+    assert jobs.refresh_compute_job(store, record.job_id, data_dir=data_dir).started_at == (
+        started_at
+    )
+    assert reads == []
+
+
 def test_gone_job_with_malformed_started_receipt_still_exits(
     launch_environment, tmp_path, manifest
 ):

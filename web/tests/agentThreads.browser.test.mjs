@@ -1514,7 +1514,7 @@ test("thread switches keep the last view, a failed load retries, and notices cle
     await menu.click();
     await browserItem.click();
     const notice = space.locator(
-      ".agent-chat-view-lines > .agent-chat-view-line.error[role=alert]",
+      ".agent-chat-view-notice > .agent-chat-view-line.error[role=alert]",
     );
     await notice.waitFor();
     await browserItem.click();
@@ -2756,7 +2756,7 @@ test("an out-of-date Proposal keeps its title with Decline and Refresh, and a fa
     await moss.locator(".agent-cards-unavailable").waitFor();
     shown.fail = false;
     shown.proposals = [proposalCard("proposal/b", "H3 standing → refuted")];
-    await moss.locator('.approval-card[aria-label*="H3 standing"]').waitFor({ timeout: 10_000 });
+    await moss.locator('.approval-card[aria-label*="H3 standing"]').waitFor({ timeout: 20_000 });
     assert.equal(await moss.locator(".agent-cards-unavailable").count(), 0);
     await failing.close();
   });
@@ -3342,6 +3342,34 @@ test("an open-card move during a thread-list load reloads the list once that loa
   });
 });
 
+test("a read mark elsewhere reloads only the list", async () => {
+  await withFixture(async (browser, base) => {
+    const page = await browser.newPage();
+    await mockApi(page, []);
+    const reads = [];
+    page.on("request", (request) => reads.push(new URL(request.url()).pathname));
+    await page.goto(`${base}?wire#/agent/space`);
+    await page.getByRole("region", { name: "Pip" }).locator(".chat-composer").waitFor();
+    await page.waitForTimeout(1500);
+    const count = (path) => reads.filter((read) => read === path).length;
+    const before = {
+      list: count("/api/agent-threads"),
+      transcript: count("/api/agent-threads/space/transcript"),
+    };
+    await page.evaluate(() => (window.agentThreadReads = "2"));
+    for (
+      let waited = 0;
+      count("/api/agent-threads") === before.list && waited < 4000;
+      waited += 100
+    )
+      await page.waitForTimeout(100);
+    await page.waitForTimeout(500);
+    assert.equal(count("/api/agent-threads"), before.list + 1);
+    assert.equal(count("/api/agent-threads/space/transcript"), before.transcript);
+    await page.close();
+  });
+});
+
 test("a Running read that a version overtakes is read again", async () => {
   await withFixture(async (browser, base) => {
     const page = await browser.newPage();
@@ -3581,11 +3609,20 @@ test("waiting turns show one line each above the composer; remove and dismiss le
       assert.deepEqual(served.deleted, ["q1", "q2"]);
 
       served.failRead = true;
-      await moveWatermark(page);
-      const failed = moss.locator(".agent-chat-view-line.error");
+      const failed = moss.locator(".agent-refresh-trouble");
+      for (let read = 0; read < 3; read += 1) {
+        assert.equal(await failed.count(), 0);
+        const reading = page.waitForResponse((response) =>
+          response.url().endsWith("/agent-threads/moss/queue"),
+        );
+        await moveWatermark(page);
+        await reading;
+        await page.waitForTimeout(100);
+      }
       await failed.waitFor();
+      assert.equal(await moss.locator(".agent-chat-view-line.error").count(), 0);
       served.failRead = false;
-      await failed.getByRole("button", { name: "Retry" }).click();
+      await failed.click();
       await failed.waitFor({ state: "detached" });
       assert.deepEqual(errors, []);
       await page.close();

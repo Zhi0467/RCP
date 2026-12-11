@@ -365,6 +365,40 @@ def test_watermark_route_leases_continue_expire_and_activation_bypasses_cadence(
     asyncio.run(drive())
 
 
+def test_watermark_route_answers_a_remote_project_without_remote_io(
+    manifest, tmp_path, monkeypatch
+):
+    from tests.helpers import create_named_app, signed_in_client
+
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    project_id = app.state.default_project_id
+    workspace = SSHStateWorkspace(tmp_path / "remote", "fixture", "/project")
+    app.state.catalog._display_workspaces[project_id] = workspace
+
+    def forbid(*_args, **_kwargs):
+        raise AssertionError("The watermark route must not touch the remote host")
+
+    for name in ("_ssh", "capture", "refresh", "refresh_if_stale", "_refresh_snapshot"):
+        monkeypatch.setattr(SSHStateWorkspace, name, forbid)
+    client = signed_in_client(app)
+    response = client.post(
+        "/api/resource-watermarks",
+        json={
+            "client_id": "tab",
+            "open": [
+                {
+                    "project_id": project_id,
+                    "resources": [{"name": "graph", "ref": "main"}, {"name": "chats"}],
+                }
+            ],
+            "due": [project_id],
+            "activated": project_id,
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert project_id in app.state.sync_coordinator._activated
+
+
 def test_unchanged_capture_does_not_rebuild_snapshot(tmp_path, monkeypatch):
     async def drive():
         workspace = SSHStateWorkspace(tmp_path / "remote", "fixture", "/project")

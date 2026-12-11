@@ -1,6 +1,7 @@
 import { threadPath } from "./agentRoutes.ts";
 export { threadPath } from "./agentRoutes.ts";
 import { api, ApiError } from "../core/api.ts";
+import { DISPLAY_READ_TIMEOUT_MS } from "../core/uiConstants.ts";
 import type {
   ChatDisplay,
   AgentCardList,
@@ -48,11 +49,37 @@ export function loadAgentThreads(request: Request = api): Promise<AgentThreadLis
   return request(THREADS);
 }
 
+const KEPT_LIMIT = 32;
+const keptReads = new Map<string, { etag: string; body: unknown }>();
+const runningTasks = new Map<string, AgentTask>();
+
+function keep<V>(entries: Map<string, V>, key: string, value: V | null): void {
+  entries.delete(key);
+  if (value === null) return;
+  entries.set(key, value);
+  if (entries.size > KEPT_LIMIT) entries.delete(entries.keys().next().value as string);
+}
+
+/** A read the server answers 304 while unchanged; the kept body comes back instead. */
+async function revalidatedRead<T>(path: string, request: Request): Promise<T> {
+  const kept = keptReads.get(path);
+  let etag = null as string | null;
+  const body = await request<T>(path, undefined, {
+    kept,
+    onEtag: (tag) => {
+      etag = tag;
+    },
+  });
+  etag ??= body === kept?.body ? kept.etag : null;
+  keep(keptReads, path, etag === null ? null : { etag, body });
+  return body;
+}
+
 export function loadThreadTranscript(
   thread: AgentThread,
   request: Request = api,
 ): Promise<ChatTranscript> {
-  return request(`${threadPath(thread.thread_id)}/transcript`);
+  return revalidatedRead(`${threadPath(thread.thread_id)}/transcript`, request);
 }
 
 /** The fields a Space turn takes; it has no project references, worktree or provider skills. */
@@ -112,7 +139,7 @@ export async function loadThreadQueue(
   thread: Pick<AgentThread, "thread_id">,
   request: Request = api,
 ): Promise<AgentThreadQueue> {
-  return request(`${threadPath(thread.thread_id)}/queue`);
+  return revalidatedRead(`${threadPath(thread.thread_id)}/queue`, request);
 }
 
 /** Queues a send's message, files, references, agent pick and skills; the request id makes a resend safe. */
@@ -194,12 +221,34 @@ export function sendWaitingMail(
   );
 }
 
-export function loadThreadTask(
+/**
+ * A running turn's later reads ask only for newer events and keep the receipts and
+ * contracts already read; the read that finds it settled carries them whole again.
+ */
+export async function loadThreadTask(
   thread: ThreadTaskOwner,
   operationId: string,
   request: Request = api,
 ): Promise<AgentTask> {
-  return request(`${threadTasksPath(thread)}/${encodeURIComponent(operationId)}`);
+  const path = `${threadTasksPath(thread)}/${encodeURIComponent(operationId)}`;
+  const running = runningTasks.get(path);
+  if (!running) return keepRunning(path, await request<AgentTask>(path));
+  const after = running.events?.at(-1)?.event_id ?? 0;
+  const delta = await request<AgentTask>(path, { headers: { "X-RCP-After-Event": String(after) } });
+  return keepRunning(path, {
+    ...delta,
+    events: [
+      ...(running.events ?? []),
+      ...(delta.events ?? []).filter((event) => event.event_id > after),
+    ],
+    debug_receipts: delta.debug_receipts ?? running.debug_receipts,
+    contracts: delta.contracts ?? running.contracts,
+  });
+}
+
+function keepRunning(path: string, task: AgentTask): AgentTask {
+  keep(runningTasks, path, task.settled ? null : task);
+  return task;
 }
 
 export function steerThreadTurn(
@@ -254,8 +303,9 @@ export async function loadThreadQuestions(
   request: Request = api,
 ): Promise<AgentQuestion[]> {
   if (thread.kind === "space") return [];
-  return request(
+  return revalidatedRead(
     `${threadProjectPath(thread)}/chats/${encodeURIComponent(thread.thread_id)}/questions`,
+    request,
   );
 }
 
@@ -410,7 +460,11 @@ export function resolveApprovalCard(
 
 /** The member's open cards: one project thread's, or every thread's for Pip's dock. */
 export function loadAgentCards(threadId?: string, request: Request = api): Promise<AgentCardList> {
-  return request(`${THREADS}/cards${threadId ? `?thread_id=${encodeURIComponent(threadId)}` : ""}`);
+  return request(
+    `${THREADS}/cards${threadId ? `?thread_id=${encodeURIComponent(threadId)}` : ""}`,
+    undefined,
+    { attemptTimeoutMs: DISPLAY_READ_TIMEOUT_MS },
+  );
 }
 
 /** A failed read hides the cards and nothing else. */
@@ -429,6 +483,8 @@ export function readChatCards(
 ): Promise<AgentCardList | null> {
   return request<AgentCardList>(
     `/api/projects/${encodeURIComponent(projectId)}/chats/${encodeURIComponent(chatId)}/cards`,
+    undefined,
+    { attemptTimeoutMs: DISPLAY_READ_TIMEOUT_MS },
   ).catch(() => null);
 }
 
@@ -437,9 +493,11 @@ export function readProjectCards(
   projectId: string,
   request: Request = api,
 ): Promise<ProjectCardList | null> {
-  return request<ProjectCardList>(`/api/projects/${encodeURIComponent(projectId)}/cards`).catch(
-    () => null,
-  );
+  return request<ProjectCardList>(
+    `/api/projects/${encodeURIComponent(projectId)}/cards`,
+    undefined,
+    { attemptTimeoutMs: DISPLAY_READ_TIMEOUT_MS },
+  ).catch(() => null);
 }
 
 /** Parks a pending Proposal for later, or brings it back to Needs you. */
@@ -462,7 +520,7 @@ export function parkProposal(
 
 /** The member's runs and project agents across their projects, for the Space thread. */
 export function loadRunningList(request: Request = api): Promise<RunningList> {
-  return request(`${THREADS}/running`);
+  return request(`${THREADS}/running`, undefined, { attemptTimeoutMs: DISPLAY_READ_TIMEOUT_MS });
 }
 
 export type ProposalCardOutcome =

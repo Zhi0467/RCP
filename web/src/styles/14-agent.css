@@ -1446,6 +1446,9 @@ button.approval-head {
   color: var(--amber);
   cursor: default;
 }
+.icon-button.agent-refresh-trouble {
+  color: var(--amber);
+}
 .chat-voice-button.active {
   background: var(--forest);
   border-color: var(--forest);

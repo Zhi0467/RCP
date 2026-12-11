@@ -278,7 +278,9 @@ class PaperCompiler:
     async def _run(
         self, tree: Path, output: Path, root: str, *, keep_intermediates: bool = False
     ) -> tuple[int, str]:
-        source_sizes = {p: p.stat().st_size for p in tree.rglob("*") if p.is_file()}
+        source_sizes = await asyncio.to_thread(
+            lambda: {p: p.stat().st_size for p in tree.rglob("*") if p.is_file()}
+        )
         command = [
             str(self.engines.binary()),
             "-X",
@@ -331,7 +333,7 @@ class PaperCompiler:
 
         async def watch_output() -> None:
             while True:
-                check_output()
+                await asyncio.to_thread(check_output)
                 await asyncio.sleep(PAPER_COMPILE_POLL_SECONDS)
 
         reader = asyncio.create_task(read_log())
@@ -348,7 +350,7 @@ class PaperCompiler:
                         break
                     pending.difference_update(done)
                 await reader
-                check_output()
+                await asyncio.to_thread(check_output)
                 return await waiter, tail.decode("utf-8", errors="replace")
         finally:
             await _kill(process)

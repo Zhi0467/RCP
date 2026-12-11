@@ -19,6 +19,7 @@ from rcp.api.dependencies import (
 )
 from rcp.api.identity import mutation_origin_matches
 from rcp.api.terminal_projection import running_repository_work, terminal_session_payload
+from rcp.config import Manifest
 from rcp.git_identity import GitIdentity
 from rcp.limits import (
     TERMINAL_IO_CHUNK_BYTES,
@@ -29,6 +30,7 @@ from rcp.limits import (
 from rcp.machine_cards import card
 from rcp.provisioning_repositories import is_server_only, team_repository_sources
 from rcp.server_ops.layout import remote_project_deploy_key_relative_path
+from rcp.storage.models import SpaceMachineRecord
 from rcp.terminals.git_access import terminal_git_access
 from rcp.terminals.models import DETACHED, TerminalAlreadyOpen
 
@@ -64,11 +66,8 @@ class TerminalResize(BaseModel):
 @router.get("/api/projects/{project_id}/terminals/repositories")
 async def repositories(request: Request, project_id: str = _member) -> list[dict[str, object]]:
     services = _api_services(request)
-    manifest = get_project_service(services.catalog, project_id).manifest
-    work = running_repository_work(
-        services.store, project_id, manifest, services.identity_access.acting_user(request).user_id
-    )
-    machines = {machine_id: card(services.store, machine_id) for machine_id in manifest.machines}
+    manifest = (await asyncio.to_thread(get_project_service, services.catalog, project_id)).manifest
+    work, machines = await asyncio.to_thread(_repository_inputs, request, project_id, manifest)
     capabilities = {}
     for machine_id, machine in machines.items():
         probe = services.terminals.probes.get(machine) if machine.host else None
@@ -100,12 +99,35 @@ async def repositories(request: Request, project_id: str = _member) -> list[dict
     return result
 
 
+def _repository_inputs(
+    request: Request, project_id: str, manifest: Manifest
+) -> tuple[dict[str, list[dict[str, str]]], dict[str, SpaceMachineRecord]]:
+    services = _api_services(request)
+    work = running_repository_work(
+        services.store, project_id, manifest, services.identity_access.acting_user(request).user_id
+    )
+    return work, {machine_id: card(services.store, machine_id) for machine_id in manifest.machines}
+
+
+def _viewer_work(
+    request: Request, project_id: str, manifest: Manifest
+) -> dict[str, list[dict[str, str]]]:
+    services = _api_services(request)
+    return running_repository_work(
+        services.store, project_id, manifest, services.identity_access.acting_user(request).user_id
+    )
+
+
+def _probed_machines(request: Request, project_id: str) -> list[SpaceMachineRecord]:
+    services = _api_services(request)
+    manifest = get_project_writer(services.catalog, project_id).manifest
+    return [card(services.store, machine_id) for machine_id in manifest.machines]
+
+
 @router.post("/api/projects/{project_id}/terminals/probe")
 async def refresh_probes(request: Request, project_id: str = _member) -> list[dict[str, object]]:
     services = _api_services(request)
-    manifest = get_project_writer(services.catalog, project_id).manifest
-    for machine_id in manifest.machines:
-        machine = card(services.store, machine_id)
+    for machine in await asyncio.to_thread(_probed_machines, request, project_id):
         if machine.host:
             services.terminals.probes.invalidate(machine)
     # Refresh is the one place a member asks for a fresh answer, so the
@@ -117,14 +139,12 @@ async def refresh_probes(request: Request, project_id: str = _member) -> list[di
 @router.get("/api/projects/{project_id}/terminals")
 async def sessions(request: Request, project_id: str = _member) -> list[dict[str, object]]:
     services = _api_services(request)
-    manifest = get_project_service(services.catalog, project_id).manifest
+    manifest = (await asyncio.to_thread(get_project_service, services.catalog, project_id)).manifest
     # This is the polling projection every member watches, so it is where a
     # repointed or unregistered alias is noticed. A session it kept listing
     # would also keep hiding the control that replaces it.
     await services.terminals.reconcile_registrations(project_id, manifest)
-    work = running_repository_work(
-        services.store, project_id, manifest, services.identity_access.acting_user(request).user_id
-    )
+    work = await asyncio.to_thread(_viewer_work, request, project_id, manifest)
     return [
         terminal_session_payload(session, work) for session in services.terminals.list(project_id)
     ]
@@ -138,7 +158,7 @@ async def open_session(
     body: OpenTerminalRequest, request: Request, project_id: str = _member
 ) -> dict[str, object]:
     services = _api_services(request)
-    manifest = get_project_writer(services.catalog, project_id).manifest
+    manifest = (await asyncio.to_thread(get_project_writer, services.catalog, project_id)).manifest
     member = services.identity_access.acting_user(request)
     # Before the 404 and before every launch prerequisite: all of them belong
     # to what the alias names now, and any of them answering first would leave
@@ -153,7 +173,7 @@ async def open_session(
         raise HTTPException(503, str(exc)) from exc
     if body.repository_id not in manifest.repository_map:
         raise HTTPException(404, "Repository not found")
-    work = running_repository_work(services.store, project_id, manifest, member.user_id)
+    work = await asyncio.to_thread(_viewer_work, request, project_id, manifest)
     for session in services.terminals.list(project_id):
         if session.repository_id == body.repository_id:
             # Registrations were just settled, so a session still listed here
@@ -166,7 +186,7 @@ async def open_session(
     repository = manifest.repository_map[body.repository_id]
     if not repository.machine:
         raise HTTPException(409, "Assign a machine to this repository first.")
-    machine = card(services.store, repository.machine)
+    machine = await asyncio.to_thread(card, services.store, repository.machine)
     probe = await services.terminals.probes.ensure(machine) if machine.host else None
     capability = await services.terminals.capability(machine, probe)
     if capability.backend is None:
@@ -218,8 +238,7 @@ async def open_session(
     except (OSError, RuntimeError, ValueError) as exc:
         raise HTTPException(503, str(exc)) from exc
     return terminal_session_payload(
-        session,
-        running_repository_work(services.store, project_id, manifest, member.user_id),
+        session, await asyncio.to_thread(_viewer_work, request, project_id, manifest)
     )
 
 
@@ -265,10 +284,14 @@ def _admit_socket(websocket: WebSocket, project_id: str) -> str:
 async def terminal_socket(websocket: WebSocket, project_id: str, session_id: str) -> None:
     manager = websocket.app.state.services.terminals
     try:
-        project_id = _admit_socket(websocket, project_id)
+        project_id = await asyncio.to_thread(_admit_socket, websocket, project_id)
         # A socket is reached by id, not through the listing, so it settles
         # registrations itself rather than trusting that a poll already has.
-        manifest = get_project_service(websocket.app.state.services.catalog, project_id).manifest
+        manifest = (
+            await asyncio.to_thread(
+                get_project_service, websocket.app.state.services.catalog, project_id
+            )
+        ).manifest
         await manager.reconcile_registrations(project_id, manifest)
         session = manager.get(project_id, session_id)
     except HTTPException as exc:
@@ -287,7 +310,7 @@ async def terminal_socket(websocket: WebSocket, project_id: str, session_id: str
     async def receive_input() -> None:
         while True:
             payload = await websocket.receive_json()
-            _admit_socket(websocket, project_id)
+            await asyncio.to_thread(_admit_socket, websocket, project_id)
             if isinstance(payload, dict) and payload.get("type") == "input":
                 message = TerminalInput.model_validate(payload)
                 await manager.write(project_id, session_id, message.data.encode("utf-8"))
@@ -299,13 +322,13 @@ async def terminal_socket(websocket: WebSocket, project_id: str, session_id: str
         checked = 0.0
         while True:
             data = await queue.get()
-            # Admission is a synchronous store read, so rechecking it per chunk
-            # costs hundreds of reads a second on the event loop at full PTY
-            # throughput. Rechecking on a short interval bounds what a revoked
-            # viewer can still receive without paying that per chunk.
+            # Admission is a store read, so rechecking it per chunk costs
+            # hundreds of reads a second at full PTY throughput. Rechecking on
+            # a short interval bounds what a revoked viewer can still receive
+            # without paying that per chunk.
             now = asyncio.get_running_loop().time()
             if now - checked >= TERMINAL_OUTPUT_ADMISSION_INTERVAL_SECONDS:
-                _admit_socket(websocket, project_id)
+                await asyncio.to_thread(_admit_socket, websocket, project_id)
                 checked = now
             if data is DETACHED:
                 await websocket.send_json(
@@ -334,7 +357,7 @@ async def terminal_socket(websocket: WebSocket, project_id: str, session_id: str
     async def watch_admission() -> None:
         while True:
             await asyncio.sleep(TERMINAL_SWEEP_INTERVAL_SECONDS)
-            _admit_socket(websocket, project_id)
+            await asyncio.to_thread(_admit_socket, websocket, project_id)
 
     tasks = [
         asyncio.create_task(action()) for action in (receive_input, send_output, watch_admission)

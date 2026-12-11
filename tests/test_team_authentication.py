@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -109,6 +110,26 @@ def test_session_touch_writes_at_most_once_per_interval(tmp_path, monkeypatch) -
     assert seen_after(TEAM_SESSION_TOUCH_INTERVAL_SECONDS - 1) == created.isoformat()
     later = created + timedelta(seconds=TEAM_SESSION_TOUCH_INTERVAL_SECONDS + 1)
     assert seen_after(TEAM_SESSION_TOUCH_INTERVAL_SECONDS + 1) == later.isoformat()
+
+
+def test_team_session_lookup_runs_off_the_event_loop(tmp_path, monkeypatch) -> None:
+    store, _, _member, token = _claimed_team(tmp_path)
+    client = TestClient(create_app(data_dir=tmp_path), base_url="https://testserver")
+    assert client.post("/api/team/session/exchange", json={"token": token}).status_code == 200
+    resolve = AppStore.resolve_team_session
+    on_loop = []
+
+    def observed(self, *args, **kwargs):
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:
+            on_loop.append(False)
+        return resolve(self, *args, **kwargs)
+
+    monkeypatch.setattr(AppStore, "resolve_team_session", observed)
+    assert client.get("/api/identity").status_code == 200
+    assert on_loop == [False]
 
 
 def test_members_list_and_revoke_only_their_own_device_sessions(tmp_path) -> None:

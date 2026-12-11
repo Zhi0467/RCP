@@ -454,10 +454,8 @@ def test_stop_cancels_the_agents_watchers_and_a_ready_one_never_wakes(loop, tmp_
     assert runtime.invocations_used == 1
 
 
-def test_a_stop_settles_only_under_the_operation_lock_after_its_turn_ends(loop, tmp_path) -> None:
-    """The project snapshot is read-only and cannot reconcile the Stop; the Experiment owner does so
-    under the operation lock, as after restart.
-    """
+def test_a_stop_settles_in_the_watcher_poll_after_its_turn_ends(loop, tmp_path) -> None:
+    """Index reads cannot reconcile the Stop; the background watcher poll does, as after restart."""
     loop.start_episode(status="running")
     loop.arm_watcher("still-running")
     assert loop.stop()["operational"]["stop_settled"] is False
@@ -469,8 +467,12 @@ def test_a_stop_settles_only_under_the_operation_lock_after_its_turn_ends(loop, 
     assert control["operational"]["stop_settled"] is False
     assert loop.store.watcher("still-running").open
 
-    response = loop.client.get("/api/episodes?mode=experiment_loop")
-    assert response.status_code == 200, response.text
+    for path in ("/api/episodes?mode=experiment_loop", "/api/space/runs"):
+        response = loop.client.get(path)
+        assert response.status_code == 200, response.text
+    assert loop.control()["operational"]["stop_settled"] is False
+
+    loop.app.state.watcher_poller.poll_once()
 
     control = loop.control()
     assert control["operational"]["stop_settled"] is True

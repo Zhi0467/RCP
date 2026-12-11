@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { graphTargetKey } from "../core/graphTarget";
-import { retryBackoffMs, type ResourceStore } from "../core/resourceStore";
+import {
+  RESOURCE_STALE_AFTER_FAILURES,
+  retryBackoffMs,
+  type ResourceStore,
+} from "../core/resourceStore";
 import { useRefreshRuntime } from "../core/useResource";
 import type {
   AgentCardList,
@@ -131,7 +135,8 @@ async function readInboxCards(projectId: string): Promise<AgentCardList | null> 
  * The member's open cards for one project thread, for every thread when `threadId`
  * is null, for one shared or node chat, or for a project's Inbox. They reload when the
  * open-card version or the revision moves, and after each tap. Only the newest fetch's
- * answer counts. A failed read hides the cards and backs off before reading again. A card
+ * answer counts. A failed read keeps the last cards and backs off before reading again;
+ * they show unavailable after RESOURCE_STALE_AFTER_FAILURES failures in a row. A card
  * decided or answered here leaves at once and stays gone until a read no longer lists it,
  * unless `unsettleAgentCard` brings it back after its decision failed. A run's predicted
  * display stays until a read shows its phase moved; the beat runs at the live pace while
@@ -155,6 +160,7 @@ export function useAgentCards(source: CardSource, revision: string | null) {
   const [loaded, setLoaded] = useState<{
     scope: string | null;
     list: AgentCardList | null;
+    failures: number;
   } | null>(null);
   const [readScope, setReadScope] = useState<string | null>(null);
   const [settled, setSettled] = useState<ReadonlySet<string>>(() => new Set());
@@ -181,7 +187,15 @@ export function useAgentCards(source: CardSource, revision: string | null) {
         retryBackoffMs(failures.current),
       );
     }
-    setLoaded({ scope, list });
+    setLoaded((current) =>
+      list
+        ? { scope, list, failures: 0 }
+        : {
+            scope,
+            list: current?.scope === scope ? current.list : null,
+            failures: current?.scope === scope ? current.failures + 1 : 1,
+          },
+    );
     if (list) cacheAgentCards(store, scope, epoch, list);
     if (list) setReadScope(scope);
     if (list) {
@@ -264,7 +278,7 @@ export function useAgentCards(source: CardSource, revision: string | null) {
     };
   }, []);
   const cached = scope === null ? null : cachedAgentCards(store, scope);
-  const list = loaded?.scope === scope ? loaded.list : cached;
+  const list = (loaded?.scope === scope ? loaded.list : null) ?? cached;
   const proposals = (list?.proposal_cards ?? []).filter(
     (view) => !settled.has(proposalCardKey(view)),
   );
@@ -309,7 +323,7 @@ export function useAgentCards(source: CardSource, revision: string | null) {
     questions,
     /** No read for this source has succeeded yet. */
     unread: scope !== null && readScope !== scope && !cached,
-    unavailable: loaded?.scope === scope && loaded.list === null,
+    unavailable: loaded?.scope === scope && loaded.failures >= RESOURCE_STALE_AFTER_FAILURES,
     settle,
     refetch,
   };

@@ -2806,7 +2806,9 @@ def create_app(
             and not native_team_transfer_path
         ):
             try:
-                resolve_team_user(request, touch_session=not notification_delivery)
+                await asyncio.to_thread(
+                    resolve_team_user, request, touch_session=not notification_delivery
+                )
             except HTTPException as exc:
                 return JSONResponse(
                     status_code=exc.status_code,

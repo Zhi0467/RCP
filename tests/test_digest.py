@@ -18,7 +18,7 @@ from rcp.server_ops.maintenance import RuntimeAdmissionGate
 from rcp.storage import AppStore, ProjectRecord
 from rcp.storage.digest import append_digest_event, digest_event
 
-from .helpers import authorized_human, signed_in_client
+from .helpers import authorized_human, signed_in_client, traced_connection
 
 
 def _project_store(tmp_path):
@@ -568,6 +568,38 @@ def test_episode_needing_action_after_the_first_mark_reaches_the_digest(
     )
     assert f"chat={episode.episode_id}" in item["deep_link"]
     assert f"branch_id={episode.graph_target.branch_id}" in item["deep_link"]
+
+
+def test_an_unchanged_episode_pass_takes_no_write_lock(manifest, tmp_path, monkeypatch):
+    import rcp.digest as digest
+
+    from .test_branch_chats import _app_branch
+
+    app, _, episode, _ = _app_branch(manifest, tmp_path)
+    store = app.state.background_tasks.store
+    real = digest._episode_attention
+    needs = {"value": False}
+
+    def attention(store, project_id, episode_ids=None):
+        episodes, active = real(store, project_id, episode_ids)
+        return episodes, dict.fromkeys(active, needs["value"])
+
+    monkeypatch.setattr(digest, "_episode_attention", attention)
+    projector = DigestProjector(store, app.state.catalog, admission=RuntimeAdmissionGate())
+    projector.reconcile_project(episode.project_id)
+    statements: list[str] = []
+    monkeypatch.setattr(store, "connection", traced_connection(store.connection, statements.append))
+    projector._observe_episodes(episode.project_id)
+    assert "BEGIN IMMEDIATE" not in statements
+    needs["value"] = True
+    projector._observe_episodes(episode.project_id)
+    assert "BEGIN IMMEDIATE" in statements
+    with store.connection() as connection:
+        (revision,) = connection.execute(
+            "SELECT revision FROM digest_heads WHERE project_id=? AND target=?",
+            (episode.project_id, "episode:" + episode.episode_id),
+        ).fetchone()
+    assert revision == 1
 
 
 def test_a_standalone_experiment_is_named_by_its_node_on_its_own_branch(

@@ -31,18 +31,28 @@ Only Bulletin, digest, task inventory and task detail tokens include the Space's
 `chats` counter: these reads render Space-thread names. Project `chats` tokens
 remain project-scoped.
 
-A request with `agent_threads: true` also gets `agent_threads: {version}`, the
-caller's own counter, read without any project id; otherwise the field is null.
+A request with `agent_threads: true` also gets `agent_threads: {version, reads}`, the
+caller's own counters, read without any project id; otherwise the field is null.
 Triggers bump only the owning member on that member's thread rows, thread turns,
-reads, names, browser choice, thread questions, approval cards, schedules,
+names, browser choice, thread questions, approval cards, schedules,
 project membership and handoff creation, delivery and settlement. A turn's file-backed transcript
 append publishes through its task row; a voice append bumps the owner's counter
-directly. The refresh scheduler asks for it on its own beat while a thread list
+directly. The member's chat read markers move only `reads`, so marking a thread
+read reloads the thread list for its unread marks and nothing else. A first open
+with no list yet reads it at once, before the first watermark answer. The refresh
+scheduler asks for it on its own beat while a thread list
 is shown or a voice session is open, with or without an open project. A changed
 version reloads the thread list and the open thread's transcript, questions,
-and schedules. While the open thread's turn
+and schedules. The transcript, queue and chat question reads carry a strong
+ETag; the client sends the tag it holds and reuses its kept body on a 304. While
+the open thread's turn
 runs, only that task is read, every 2 s while the page shows, one read at a time.
-Earlier turns load their task detail once, when their row nears the view.
+After the first read, the task read sends `X-RCP-After-Event` and gets only
+newer events, without receipts or contracts until the turn has settled, so
+each poll stays one request.
+Earlier turns load their task detail once, when their row nears the view, at
+most two reads at a time. A first open of a thread reads its newest six turns'
+detail before it shows, waiting at most 1.5 s.
 A task list row carries its live status `messages` only while the task is
 active, so a project chat shows a running turn's messages from the list it
 already reads. Settled rows and the transcript's joined `agent_status` send
@@ -810,13 +820,15 @@ unvisited-ref warming. Closing a tab releases its resources.
 
 One completion-scheduled watermark request sends the complete open set. Active
 projects are due every second, hidden projects every third beat, and expired
-deadlines immediately. Only one request runs at a time, with a five-second
-browser timeout and failure backoff of 3, 6, 12, then 30 seconds. A resource is marked
+deadlines immediately. Only one request runs at a time, with a 15-second
+browser timeout, which also covers time queued behind the browser's
+per-origin connection limit, and failure backoff of 3, 6, 12, then 30 seconds. A resource is marked
 stale, and the backend-contact mark shows, only after
 `RESOURCE_STALE_AFTER_FAILURES` (3) consecutive failed reads or watermark
 requests, so a short network wobble retries silently and header retries appear
-only when a human click may be needed. A one-shot lookup still fails on its
-first error. Hidden pages
+only when a human click may be needed. A timed-out watermark request fails no
+entry; it only backs off and counts toward the mark. A one-shot lookup still fails
+on its first error. Hidden pages
 pause; becoming visible coalesces validation. Payload reads use three slots,
 at most one for background work, with active priority and aging to prevent
 starvation. A new presentation entry withholds retained payloads synchronously,
@@ -1664,7 +1676,9 @@ historical failures log and skip. A project whose required cache is invalid,
 missing, or of the wrong JSON shape makes only its main loops unreadable.
 `/api/space/runs` lists each such unreadable loop as a degraded
 "Unavailable" row beside the healthy runs, so one project never empties the
-space ledger. Task rows publish role/depth rather than client parsing.
+space ledger. These index reads write nothing: a requested Stop settles at task
+settlement and in the background watcher poll, never on a read.
+Task rows publish role/depth rather than client parsing.
 Project lists paint cached data, share in-flight reads, and refresh while Runs
 is visible. A child Experiment appears as one subordinate navigation actor on
 its orchestrator's timeline, never a second budget/lifecycle; it gets a Runs card

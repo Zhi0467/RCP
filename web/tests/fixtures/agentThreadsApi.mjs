@@ -1,4 +1,4 @@
-import { chromium } from "playwright";
+import { chromium, webkit } from "playwright";
 import { createServer } from "vite";
 import { officialSkills } from "./officialSkills.mjs";
 
@@ -437,7 +437,9 @@ export async function withFixture(run) {
   let browser;
   try {
     await server.listen();
-    browser = await chromium.launch({ headless: true });
+    browser = await (process.env.RCP_PREVIEW_BROWSER === "webkit" ? webkit : chromium).launch({
+      headless: true,
+    });
     await run(
       browser,
       `http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/agentThreads.html`,

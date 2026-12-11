@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import fcntl
 from typing import Literal
 
@@ -85,8 +86,7 @@ def update_settings(request: Request, body: VoicePreferences):
     return connections(request).voice_settings(VoiceSettings(**changed))
 
 
-@router.post("/sessions")
-async def session(request: Request, body: SessionRequest):
+def _session_inputs(request: Request, body: SessionRequest):
     store = connections(request)
     thread = owned_thread(store.store, body.thread_id, store.member_id)
     connection, key = store.voice_credentials()
@@ -114,8 +114,16 @@ async def session(request: Request, body: SessionRequest):
     )
     # Retire pre-thread records under their existing retention rule; never claim one.
     store.list_voice_sessions(0, 1)
+    return store, connection, key, settings, session_input, truncated
+
+
+@router.post("/sessions")
+async def session(request: Request, body: SessionRequest):
+    store, connection, key, settings, session_input, truncated = await asyncio.to_thread(
+        _session_inputs, request, body
+    )
     answer = await create_session(connection, key, settings, body, session_input)
-    owned_thread(store.store, body.thread_id, store.member_id)
+    await asyncio.to_thread(owned_thread, store.store, body.thread_id, store.member_id)
     return {
         "sdp_answer": answer,
         "input_truncated": truncated,

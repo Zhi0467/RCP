@@ -13,6 +13,7 @@ export function AgentWindowLines({
   questions,
   cards,
   scroll,
+  notice,
   children,
 }: {
   scrollKey: string;
@@ -21,18 +22,16 @@ export function AgentWindowLines({
   questions: unknown;
   cards: unknown;
   scroll?: Ref<AgentWindowScroll>;
+  /** A failure of the member's own action, held over the transcript's foot. */
+  notice?: ReactNode;
   children: ReactNode;
 }) {
   const handle = useAgentWindowScroll(scrollKey, linesRef, transcript, questions, cards);
   useImperativeHandle(scroll, () => handle);
   return (
-    <div
-      className="agent-chat-view-lines"
-      aria-live="polite"
-      onScroll={handle.handleChatScroll}
-      ref={linesRef}
-    >
+    <div className="agent-chat-view-lines" onScroll={handle.handleChatScroll} ref={linesRef}>
       {children}
+      {notice && <div className="agent-chat-view-notice">{notice}</div>}
       <div className="agent-chat-view-jump" data-shown={handle.farFromBottom || undefined}>
         <button
           type="button"

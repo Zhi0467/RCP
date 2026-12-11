@@ -30,6 +30,7 @@ import {
   isNewestOfTurnClass,
   orderTranscriptLines,
   taskKindLabel,
+  transcriptRowKeys,
   turnEndLineIds,
   type TaskTranscriptLine,
 } from "../agents/agentTasks";
@@ -287,6 +288,7 @@ export function AgentWindowTranscript({
     ? orderTranscriptLines([...statusLines, ...liveRows])
     : statusLines;
   const turnEnds = turnEndLineIds(shownLines);
+  const rowKeys = transcriptRowKeys(shownLines, pendingTurn);
   const entries = agentWindowEntries(
     shownLines,
     questions,
@@ -337,9 +339,11 @@ export function AgentWindowTranscript({
         const plans = plansByLine.get(line.lineId);
         const divider = dividers.get(line.lineId);
         const ownBody = line.role === "agent" ? agentBody?.(line) : undefined;
+        const rowKey = rowKeys.get(line.lineId) ?? line.lineId;
         return (
           <TranscriptRow
-            key={line.lineId}
+            key={rowKey}
+            rowKey={rowKey}
             line={line}
             task={task}
             className={limitLineTask ? "limit" : (lineClassName?.(line) ?? line.role)}
@@ -381,8 +385,8 @@ export function AgentWindowTranscript({
             retryTask={retryLineTask}
             failedTurn={failedTurn}
             pendingProgress={!agentProgress && pendingLine && !task && !failedTurn}
-            expanded={expandedHumanMessageIds.has(line.lineId)}
-            timeShown={timeShownIds.has(line.lineId)}
+            expanded={expandedHumanMessageIds.has(rowKey)}
+            timeShown={timeShownIds.has(rowKey)}
             turnEnd={turnEnds.has(line.lineId)}
             expiryClock={line.attachments?.length ? expiryClock : 0}
             browserNotices={browserNotices}
@@ -432,6 +436,7 @@ interface RowActions {
 }
 
 interface RowProps {
+  rowKey: string;
   line: TaskTranscriptLine;
   task: AgentTask | undefined;
   className: string;
@@ -519,6 +524,7 @@ function sameRow(previous: RowProps, next: RowProps): boolean {
 }
 
 const TranscriptRow = memo(function TranscriptRow({
+  rowKey,
   line,
   task,
   className,
@@ -594,11 +600,12 @@ const TranscriptRow = memo(function TranscriptRow({
       <div
         className={`agent-chat-view-line ${className}${failedTurn ? " unsent" : ""}`}
         data-line-id={line.lineId}
+        data-row-key={rowKey}
         data-source={line.source ?? undefined}
         data-task-id={line.taskId}
         data-time-shown={timeShown ? "" : undefined}
         onClick={
-          shownAt || turnEnd ? (event) => actions.toggleTime(line.lineId, event.target) : undefined
+          shownAt || turnEnd ? (event) => actions.toggleTime(rowKey, event.target) : undefined
         }
       >
         {lead}
@@ -672,7 +679,7 @@ const TranscriptRow = memo(function TranscriptRow({
                   type="button"
                   className="chat-message-toggle"
                   aria-expanded={expanded}
-                  onClick={() => actions.toggleHumanMessage(line.lineId)}
+                  onClick={() => actions.toggleHumanMessage(rowKey)}
                 >
                   {expanded ? "See less" : "See more"}
                 </button>

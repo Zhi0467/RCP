@@ -35,6 +35,7 @@ from rcp.storage import (
     WatcherCheckRecord,
     WatcherRecord,
 )
+from rcp.transport.state import SSHStateWorkspace, StateWorkspace
 from tests.helpers import signed_in_client
 
 from .helpers import append_fixture_patch, authorized_human, seed_patch, wait_for_task, wait_until
@@ -1655,31 +1656,31 @@ def test_inconsistent_experiment_runtime_is_degraded_without_hiding_healthy_sibl
     assert entries["exp/never-run"]["control"]["episode_id"] is not None
 
 
-def test_experiment_index_settles_stop_under_project_operation_lock(
+def test_space_runs_poll_neither_settles_a_stop_nor_refreshes_state(
     manifest, tmp_path: Path, monkeypatch
 ) -> None:
     app = create_app(str(manifest.path), data_dir=tmp_path / "data")
     project_id, current_episode = _seed_indexed_project(app)
+    client = signed_in_client(app)
+    assert client.get(f"/api/projects/{project_id}").status_code == 200
     store = app.state.background_tasks.store
     store.request_episode_stop(current_episode)
-    operation_lock = app.state.services.experiment_operation_lock(project_id)
-    original = store.settle_experiment_loop_stop
-    observed = False
+    before = store.episode(current_episode)
 
-    def assert_locked(*args, **kwargs):
-        nonlocal observed
-        assert operation_lock.locked()  # type: ignore[attr-defined]
-        observed = True
-        return original(*args, **kwargs)
+    def refuse(*_args, **_kwargs):
+        raise AssertionError("a Runs poll must stay read-only")
 
-    monkeypatch.setattr(store, "settle_experiment_loop_stop", assert_locked)
+    monkeypatch.setattr(store, "settle_experiment_loop_stop", refuse)
+    monkeypatch.setattr(StateWorkspace, "refresh_if_stale", refuse)
+    monkeypatch.setattr(SSHStateWorkspace, "refresh_if_stale", refuse)
 
-    response = signed_in_client(app).get("/api/episodes?mode=experiment_loop")
+    runs = client.get("/api/space/runs")
+    index = client.get("/api/episodes?mode=experiment_loop")
 
-    assert response.status_code == 200, response.text
-    assert observed is True
-    episode = store.episode(current_episode)
-    assert episode is not None and episode.stop_settled_at is not None
+    assert runs.status_code == 200, runs.text
+    assert index.status_code == 200, index.text
+    assert current_episode in {entry["episode_id"] for entry in runs.json()}
+    assert store.episode(current_episode) == before
 
 
 def test_display_cache_refresh_failure_is_diagnostic_not_task_failure(

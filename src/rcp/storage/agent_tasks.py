@@ -4689,17 +4689,25 @@ class AgentTaskStoreMixin(StoreMixinBase):
         return row is not None
 
     def agent_task_events(
-        self, operation_id: str, *, limit: int = AGENT_TASK_EVENT_LIST_DEFAULT_LIMIT
+        self,
+        operation_id: str,
+        *,
+        limit: int = AGENT_TASK_EVENT_LIST_DEFAULT_LIMIT,
+        after_event: int | None = None,
     ) -> list[AgentTaskEventRecord]:
         with self.connection() as connection:
             rows = connection.execute(
                 """
                 SELECT * FROM graph_run_events
-                WHERE operation_id = ?
+                WHERE operation_id = ? AND event_id > ?
                 ORDER BY event_id ASC
                 LIMIT ?
                 """,
-                (operation_id, max(1, min(limit, AGENT_TASK_EVENT_LIST_MAX_LIMIT))),
+                (
+                    operation_id,
+                    -1 if after_event is None else after_event,
+                    max(1, min(limit, AGENT_TASK_EVENT_LIST_MAX_LIMIT)),
+                ),
             ).fetchall()
         return [self._agent_task_event_record(row) for row in rows]
 

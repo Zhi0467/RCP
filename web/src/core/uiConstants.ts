@@ -18,3 +18,5 @@ export const IDEMPOTENT_TASK_START_TIMEOUT_MS = 60_000;
 export const OPEN_IN_APP_FALLBACK_MS = 1500;
 export const PARSED_ANSWER_MEMORY = 2000;
 export const LINK_SCOPE_MEMORY = 16;
+/** A card or Running read unanswered this long fails, so the next beat can try again. */
+export const DISPLAY_READ_TIMEOUT_MS = 20_000;

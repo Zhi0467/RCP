@@ -11,7 +11,9 @@ const server = await createServer({
 });
 const { ResourceStore, RESOURCE_READ_TIMEOUT_MS, RESOURCE_RELEASED_CACHE_LIMIT, resourceKeyId } =
   await server.ssrLoadModule("/src/core/resourceStore.ts");
-const { RefreshScheduler } = await server.ssrLoadModule("/src/core/refreshScheduler.ts");
+const { RefreshScheduler, WATERMARK_REQUEST_TIMEOUT_MS } = await server.ssrLoadModule(
+  "/src/core/refreshScheduler.ts",
+);
 after(() => server.close());
 
 const key = (name, project = "p", extra = {}) => ({
@@ -466,6 +468,35 @@ test("health is published only when it changes, not on every beat", async () => 
   await time.advance(6000);
   assert.equal(published, 3);
   assert.equal(scheduler.getHealth().failing, true);
+  scheduler.stop();
+});
+
+test("timed-out watermark polls back off into staleness without failing an entry", async () => {
+  const time = fakeClock();
+  const store = new ResourceStore(() => time.clock.now());
+  const scheduler = new RefreshScheduler({
+    store,
+    clientId: "c",
+    openProjects: () => [{ projectId: "p", currentRef: "main" }],
+    activeProjectId: () => "p",
+    send: (_request, signal) =>
+      new Promise((_resolve, reject) =>
+        signal.addEventListener("abort", () =>
+          reject(new DOMException("Fetch is aborted", "AbortError")),
+        ),
+      ),
+    onLostAccess: () => {},
+    clock: time.clock,
+    visibility: { isHidden: () => false, listen: () => () => {} },
+  });
+  const id = store.register("panel", manualProfile("chats", "p").profile);
+  store.beginPresentation("panel", "entry", [id]);
+  scheduler.start();
+  const t = WATERMARK_REQUEST_TIMEOUT_MS;
+  await time.advance(t + 3000 + t + 6000 + t);
+  assert.equal(scheduler.getHealth().failing, true);
+  assert.equal(store.presentationView("panel", "entry").status, "loading");
+  assert.equal(store.presentationView("panel", "entry").error, undefined);
   scheduler.stop();
 });
 
@@ -1211,4 +1242,33 @@ test("released keys are bounded, oldest first, and a closed tab forgets its keys
   await settle();
   store.release("tab");
   assert.equal(store.view(tab).value, undefined);
+});
+
+test("read marks report apart from the agent-thread version", async () => {
+  const time = fakeClock();
+  let reads = "1";
+  const scheduler = new RefreshScheduler({
+    store: new ResourceStore(() => time.clock.now()),
+    clientId: "c",
+    openProjects: () => [],
+    activeProjectId: () => null,
+    send: async (request) => ({
+      epoch: "e",
+      as_of: new Date(0).toISOString(),
+      projects: [],
+      unavailable: [],
+      agent_threads: request.agent_threads ? { version: "v", reads } : null,
+    }),
+    onLostAccess: () => {},
+    clock: time.clock,
+    visibility: { isHidden: () => false, listen: () => () => {} },
+  });
+  const seen = [];
+  scheduler.watchAgentThreadReads((version) => seen.push(version));
+  scheduler.start();
+  await time.advance(1000);
+  reads = "2";
+  await time.advance(2000);
+  assert.deepEqual(seen, ["1", "2"]);
+  scheduler.stop();
 });

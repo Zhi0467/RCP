@@ -222,7 +222,6 @@ def experiment_episodes(
     project_display_cache: DisplayCacheDependency,
     identity_access: IdentityDependency,
     store: StoreDependency,
-    experiment_operation_lock: ExperimentOperationLockDependency,
 ) -> ExperimentLoopIndexResponse:
     # An unfiltered answer would publish research and not just project names.
     # Start from durable loop parents rather than graph nodes: a branch may
@@ -232,7 +231,6 @@ def experiment_episodes(
         catalog=catalog,
         project_display_cache=project_display_cache,
         store=store,
-        experiment_operation_lock=experiment_operation_lock,
         visible=visible,
     )
 
@@ -248,13 +246,11 @@ def project_experiment_episodes(
     catalog: CatalogDependency,
     project_display_cache: DisplayCacheDependency,
     store: StoreDependency,
-    experiment_operation_lock: ExperimentOperationLockDependency,
 ) -> ExperimentLoopIndexResponse:
     return _experiment_episode_entries(
         catalog=catalog,
         project_display_cache=project_display_cache,
         store=store,
-        experiment_operation_lock=experiment_operation_lock,
         visible={catalog.resolve_project_id(project_id)},
     )
 
@@ -264,7 +260,6 @@ def _experiment_episode_entries(
     catalog: ProjectCatalog,
     project_display_cache: ProjectDisplayCache,
     store: AppStore,
-    experiment_operation_lock: KeyedLocks,
     visible: set[str],
     archive_states_by_project: dict[str, dict[str, EpisodeArchiveState]] | None = None,
 ) -> ExperimentLoopIndexResponse:
@@ -284,41 +279,6 @@ def _experiment_episode_entries(
         read_models = store.project_experiment_control_projection_snapshots(record.project_id)
         if not read_models:
             continue
-        settle_ids = [
-            experiment_id
-            for experiment_id, read_model in read_models.items()
-            if read_model.runtime.stop_requested
-            and not read_model.runtime.stop_settled
-            and not read_model.runtime.task_active
-        ]
-        if settle_ids:
-            # This GET is the only index path that performs lifecycle repair.
-            # Re-read under the same canonical project lock as Run/Stop so a
-            # concurrent admission cannot race the quiescence decision.
-            with experiment_operation_lock(record.project_id):
-                read_models = store.project_experiment_control_projection_snapshots(
-                    record.project_id
-                )
-                for (experiment_id, _target_key), read_model in read_models.items():
-                    runtime = read_model.runtime
-                    episode_snapshot = read_model.episode
-                    if (
-                        runtime.stop_requested
-                        and not runtime.stop_settled
-                        and not runtime.task_active
-                        and episode_snapshot is not None
-                    ):
-                        episode = episode_snapshot.episode
-                        store.settle_experiment_loop_stop(
-                            record.project_id,
-                            experiment_id,
-                            episode_id=episode.episode_id,
-                            graph_target=episode.graph_target,
-                        )
-                read_models = store.project_experiment_control_projection_snapshots(
-                    record.project_id
-                )
-
         archive_states = store.episode_archive_states(record.project_id)
         if archive_states_by_project is not None:
             archive_states_by_project[record.project_id] = archive_states
@@ -566,7 +526,6 @@ def space_runs(
     project_display_cache: DisplayCacheDependency,
     identity_access: IdentityDependency,
     store: StoreDependency,
-    experiment_operation_lock: ExperimentOperationLockDependency,
 ) -> list[SpaceRunIndexEntryResponse]:
     """Publish current, recent, and explicitly archived visible-space parents."""
 
@@ -575,7 +534,6 @@ def space_runs(
         catalog=catalog,
         project_display_cache=project_display_cache,
         store=store,
-        experiment_operation_lock=experiment_operation_lock,
     )
 
 
@@ -585,7 +543,6 @@ def space_run_entries(
     catalog: ProjectCatalog,
     project_display_cache: ProjectDisplayCache,
     store: AppStore,
-    experiment_operation_lock: KeyedLocks,
 ) -> list[SpaceRunIndexEntryResponse]:
     """The member's Space Runs rows, newest first; the one owner of episode health text."""
 
@@ -600,7 +557,6 @@ def space_run_entries(
         catalog=catalog,
         project_display_cache=project_display_cache,
         store=store,
-        experiment_operation_lock=experiment_operation_lock,
         visible=visible,
         archive_states_by_project=archive_states_by_project,
     )

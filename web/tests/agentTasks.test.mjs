@@ -20,6 +20,7 @@ import {
   taskArtifactEditOutcomes,
   taskArtifactOmissions,
   taskArtifacts,
+  transcriptRowKeys,
   withoutRepeatedTurnPrompts,
 } from "../src/agents/agentTasks.ts";
 
@@ -1044,4 +1045,35 @@ test("a retry shows its turn's member message once, from the attempt that record
     withoutRepeatedTurnPrompts(reconstructed, parents).map((line) => line.role),
     ["human"],
   );
+});
+
+test("a settled turn's answer shows from its task until the transcript carries it, as one row", () => {
+  const done = task({
+    operation_id: "op",
+    request: { message: "Run it" },
+    result: { messages: ["Loss fell."] },
+  });
+  const human = {
+    message_id: "human",
+    role: "user",
+    operation_id: "op",
+    text: "Run it",
+    timestamp: done.created_at,
+  };
+  const answer = { ...human, message_id: "answer", role: "assistant", text: "Loss fell." };
+  const pending = { clientId: "client", operationId: "op" };
+  const sent = [
+    { lineId: "pending:client", role: "human", text: "Run it", taskId: "client", timestamp: "" },
+  ];
+  const fromTask = reconcileChatHistoryArtifacts([human], [done]);
+  const fromTranscript = reconcileChatHistoryArtifacts([human, answer], [done]);
+  const running = reconstructTaskTranscript([{ ...done, request: {} }]);
+  assert.deepEqual(
+    fromTask.map((line) => line.text),
+    fromTranscript.map((line) => line.text),
+  );
+  const keys = (lines) => [...transcriptRowKeys(lines, pending).values()];
+  assert.deepEqual(keys(fromTask), keys(fromTranscript));
+  assert.deepEqual(keys(sent), keys(reconstructTaskTranscript([done])).slice(0, 1));
+  assert.equal(keys(running)[0], keys(fromTranscript)[1]);
 });

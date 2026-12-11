@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import subprocess
@@ -319,6 +320,34 @@ def test_session_pty_reconnect_resize_and_end(tmp_path, terminal_pty):
             assert _lifecycle_frame(socket)["type"] == "ended"
         assert client.get(path).json() == []
         assert client.delete(f"{path}/{session_id}").status_code == 404
+
+
+def test_terminal_membership_reads_run_off_the_event_loop(tmp_path, terminal_pty, monkeypatch):
+    app, client, _store, _people, _acting = _team_app(tmp_path)
+    project_id = _create_project(client, tmp_path / "repo")
+    path = f"/api/projects/{project_id}/terminals"
+    is_member = AppStore.is_project_member
+    on_loop: list[bool] = []
+
+    def observed(self, *args, **kwargs):
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:
+            on_loop.append(False)
+        return is_member(self, *args, **kwargs)
+
+    with client:
+        session_id = _open_terminal(client, path)["session_id"]
+        monkeypatch.setattr(AppStore, "is_project_member", observed)
+        with client.websocket_connect(
+            f"{path}/{session_id}/ws", headers={"Origin": "http://testserver"}
+        ) as socket:
+            socket.send_json({"type": "input", "data": "terminal-input\n"})
+            assert b"terminal-input" in socket.receive_bytes()
+        assert client.get(path).status_code == 200
+    assert len(on_loop) >= 3
+    assert not any(on_loop)
 
 
 def test_live_membership_loss_closes_socket_before_more_input(tmp_path, terminal_pty):

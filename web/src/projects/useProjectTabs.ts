@@ -1,6 +1,6 @@
 import { projectCreateSetupHash } from "./projectSetupModel";
 import { useRefreshRuntime, useResource } from "../core/useResource";
-import { resourceKeyId } from "../core/resourceStore";
+import { RESOURCE_STALE_AFTER_FAILURES, resourceKeyId } from "../core/resourceStore";
 import { experimentIndexProfile } from "../experiments/episodeResources";
 import { graphSessionKey, MAIN_GRAPH } from "../core/graphTarget";
 import type { GraphTargetRef } from "../core/types";
@@ -29,7 +29,6 @@ interface UseProjectTabsOptions {
   initialSetupOpen: boolean;
   projectIndexReady: boolean;
   project: ProjectSnapshot | null;
-  reportError: (message: string) => void;
 }
 
 export function cacheProjectTabState<T>(cache: Map<string, T>, projectId: string, state: T): void {
@@ -93,13 +92,7 @@ export function inactiveProjectTabState<T>(
 
 export function useProjectTabs<
   T extends { projectId: string | null; graphTarget: GraphTargetRef },
->({
-  initialProjectId,
-  initialSetupOpen,
-  projectIndexReady,
-  project,
-  reportError,
-}: UseProjectTabsOptions) {
+>({ initialProjectId, initialSetupOpen, projectIndexReady, project }: UseProjectTabsOptions) {
   const [projectId, setProjectId] = useState<string | null>(initialProjectId);
   const [setupOpen, setSetupOpen] = useState(initialSetupOpen);
   const [projects, setProjects] = useState<ProjectCard[]>([]);
@@ -147,10 +140,14 @@ export function useProjectTabs<
     const requestedProjectId = activeProjectId.current;
     return requestedProjectId ? refreshProjectExperimentLoops(requestedProjectId) : [];
   }, [refreshProjectExperimentLoops]);
+  const [spaceRunsStale, setSpaceRunsStale] = useState(false);
   const refreshSpaceRuns = useCallback(async () => {
     const generation = ++spaceRunRefreshGeneration.current;
     const nextEntries = await loadSpaceRuns();
-    if (generation === spaceRunRefreshGeneration.current) setSpaceRuns(nextEntries);
+    if (generation === spaceRunRefreshGeneration.current)
+      setSpaceRuns((current) =>
+        JSON.stringify(current) === JSON.stringify(nextEntries) ? current : nextEntries,
+      );
   }, []);
   const replaceEpisodeRunArchive = useCallback(
     (episode: Episode) => {
@@ -333,33 +330,38 @@ export function useProjectTabs<
     if (!projectIndexReady || projectId || setupOpen) return;
     let stopped = false;
     let timer = 0;
+    let failures = 0;
+    let loading = false;
     const schedule = () => {
+      window.clearTimeout(timer);
       timer = window.setTimeout(() => void poll(), EXPERIMENT_BOARD_POLL_DELAY_MS);
     };
     const poll = async () => {
-      if (stopped) return;
-      if (pageIsHidden()) {
-        schedule();
-        return;
-      }
+      if (stopped || loading || pageIsHidden()) return;
+      loading = true;
       try {
         await refreshSpaceRuns();
-      } catch (error) {
-        if (!stopped) {
-          reportError(
-            `Runs could not be refreshed: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
+        failures = 0;
+      } catch {
+        failures += 1;
       }
-      if (!stopped) schedule();
+      loading = false;
+      if (stopped) return;
+      setSpaceRunsStale(failures >= RESOURCE_STALE_AFTER_FAILURES);
+      schedule();
     };
+    const shown = () => {
+      if (!pageIsHidden()) void poll();
+    };
+    document.addEventListener("visibilitychange", shown);
     void poll();
     return () => {
       stopped = true;
       spaceRunRefreshGeneration.current += 1;
       window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", shown);
     };
-  }, [projectIndexReady, projectId, refreshSpaceRuns, reportError, setupOpen]);
+  }, [projectIndexReady, projectId, refreshSpaceRuns, setupOpen]);
 
   return {
     projectId,
@@ -374,6 +376,7 @@ export function useProjectTabs<
     experimentLoopsLoaded: projectId !== null && !experimentIndex.loading,
     experimentLoopsUnavailable: projectId !== null && experimentIndex.stale,
     spaceRuns,
+    spaceRunsStale,
     isActiveProject,
     getActiveProjectId,
     replaceProjects,

@@ -145,8 +145,12 @@ def refresh_compute_job(
             ):
                 unavailable_machines[record.machine_id] = safe_compute_diagnostic(str(exc))
             raise
-        started = read_job_file(context, str(PurePosixPath(record.job_root) / "started"))
         started_at = record.started_at
+        started = (
+            None
+            if started_at
+            else read_job_file(context, str(PurePosixPath(record.job_root) / "started"))
+        )
         if started:
             # A malformed started receipt never blocks settlement of a gone job.
             with suppress(ValueError, OverflowError, OSError):

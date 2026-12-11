@@ -264,8 +264,7 @@ class ComputeJobStoreMixin(StoreMixinBase):
         ended_at: str | None = None,
         diagnostic: str | None = None,
     ) -> ComputeJobRecord:
-        with self.connection() as connection:
-            connection.execute("BEGIN IMMEDIATE")
+        def compare(connection: sqlite3.Connection) -> tuple[ComputeJobRecord, ComputeJobRecord]:
             row = connection.execute(
                 "SELECT * FROM compute_jobs WHERE job_id = ?", (job_id,)
             ).fetchone()
@@ -273,8 +272,8 @@ class ComputeJobStoreMixin(StoreMixinBase):
                 raise KeyError(job_id)
             current = _compute_job_record(row)
             if current.status != "running":
-                return current
-            refreshed = ComputeJobRecord.model_validate(
+                return current, current
+            return current, ComputeJobRecord.model_validate(
                 {
                     **current.model_dump(),
                     "status": status,
@@ -284,6 +283,13 @@ class ComputeJobStoreMixin(StoreMixinBase):
                     "diagnostic": diagnostic,
                 }
             )
+
+        with self.connection() as connection:
+            current, refreshed = compare(connection)
+            if refreshed == current:
+                return current
+            connection.execute("BEGIN IMMEDIATE")
+            current, refreshed = compare(connection)
             if refreshed == current:
                 return current
             connection.execute(

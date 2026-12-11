@@ -974,6 +974,16 @@ class DigestProjector:
     def _observe_episodes(self, project_id):
         episodes, active = _episode_attention(self.store, project_id)
         with self.store.connection() as conn:
+            heads = dict(
+                conn.execute(
+                    "SELECT target,revision FROM digest_heads WHERE project_id=?", (project_id,)
+                ).fetchall()
+            )
+            if "episodes" in heads and all(
+                heads.get("episode:" + episode.episode_id) == int(active[episode.episode_id])
+                for episode in episodes
+            ):
+                return
             conn.execute("BEGIN IMMEDIATE")
             if (
                 conn.execute("SELECT 1 FROM projects WHERE project_id=?", (project_id,)).fetchone()

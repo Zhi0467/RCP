@@ -14,6 +14,7 @@ import {
 interface Props {
   theme: ResolvedTheme;
   entries: SpaceRunIndexEntry[];
+  stale?: boolean;
   onOpen: (projectId: string, experimentRoute?: string) => void;
   onArchive: ArchiveEpisodeAction;
 }
@@ -84,7 +85,7 @@ export const SPACE_RUN_BADGE_PALETTE: Record<
   },
 };
 
-export function SpaceRuns({ entries, theme, onOpen, onArchive }: Props) {
+export function SpaceRuns({ entries, stale = false, theme, onOpen, onArchive }: Props) {
   const [showArchived, setShowArchived] = useState(false);
   const groups = useMemo(() => {
     const visible = entries.filter((entry) => !entry.archived);
@@ -113,7 +114,9 @@ export function SpaceRuns({ entries, theme, onOpen, onArchive }: Props) {
   return (
     <section className="space-runs" aria-labelledby="space-runs-title">
       <header className="space-runs-header">
-        <h2 id="space-runs-title">Runs</h2>
+        <h2 id="space-runs-title" title={stale ? "Runs couldn't refresh. Retrying." : undefined}>
+          Runs
+        </h2>
         <label className="show-archived-runs">
           <input
             type="checkbox"

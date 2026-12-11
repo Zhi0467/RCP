@@ -6,9 +6,10 @@ import logging
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from rcp.api.conditional_reads import conditional_json
 from rcp.api.dependencies import (
     get_catalog,
     get_identity_access,
@@ -281,7 +282,10 @@ def _response(
     )
 
 
-@router.get("/api/projects/{project_id}/chats/{chat_id}/questions")
+@router.get(
+    "/api/projects/{project_id}/chats/{chat_id}/questions",
+    response_model=list[QuestionResponse],
+)
 def chat_questions(
     project_id: str,
     chat_id: str,
@@ -290,12 +294,12 @@ def chat_questions(
     store: StoreDependency,
     catalog: CatalogDependency,
     identity_access: IdentityDependency,
-) -> list[QuestionResponse]:
+) -> Response:
     project_id = catalog.resolve_project_id(project_id)
     require_registered_project(catalog, project_id)
     user_id = identity_access.acting_user(request).user_id
     _require_question_owner(store, chat_id, user_id)
-    return [
+    questions = [
         *_serialize_all(
             store,
             store.list_questions(project_id=project_id, owner_kind="chat", owner_id=chat_id),
@@ -313,6 +317,7 @@ def chat_questions(
             for question in store.episode_questions_asked_in_chat(project_id, chat_id)
         ),
     ]
+    return conditional_json(request, questions)
 
 
 @router.get("/api/projects/{project_id}/episodes/{episode_id}/questions")

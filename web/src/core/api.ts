@@ -111,10 +111,14 @@ export async function api<T>(
     attemptTimeoutMs?: number;
     /** A POST display read must not trigger mutation-failure reconciliation. */
     readOnly?: boolean;
+    /** The body a previous read returned with its ETag; a 304 answer returns it again. */
+    kept?: { etag: string; body: unknown };
+    onEtag?: (etag: string | null) => void;
   } = {},
 ): Promise<T> {
   const mutation = !options.readOnly && isMutationRequest(init);
   const headers = new Headers(init?.headers);
+  if (options.kept) headers.set("If-None-Match", options.kept.etag);
   if (!headers.has("Content-Type") && !(init?.body instanceof FormData)) {
     headers.set("Content-Type", "application/json");
   }
@@ -147,6 +151,7 @@ export async function api<T>(
     if (mutation) await notifyMutationFailure(path);
     throw error;
   }
+  if (response.status === 304 && options.kept) return options.kept.body as T;
   if (!response.ok) {
     if (
       typeof window !== "undefined" &&
@@ -182,6 +187,7 @@ export async function api<T>(
     if (mutation) await notifyMutationFailure(path);
     throw apiError(response.status, body);
   }
+  options.onEtag?.(response.headers.get("ETag"));
   return readJson<T>(response);
 }
 

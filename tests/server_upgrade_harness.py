@@ -293,6 +293,10 @@ EXPECTED_BOUNDARIES: dict[str, tuple[str, str]] = {
         "cd8f90d7800548d72ce559b085842f3a659aee30",
         "671159457491cb0490e78dc09088dd019a94c0096862d8c1e438a497ec83db53",
     ),
+    "pre-agent-thread-reads-v64-9d273f2": (
+        "9d273f263e08a1ec382c1f08c130654913962754",
+        "9de765d0a88b31736a9036ad3193a439c4f41060989c1d98c8115e9ce1739b49",
+    ),
 }
 
 

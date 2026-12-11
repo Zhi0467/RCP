@@ -3,8 +3,8 @@
 // Each beat sends one batched watermark request for every open project: the
 // active project is due every beat, hidden projects every third beat, and any
 // project whose `valid_until` has passed. While anything watches the member's
-// agent threads, each beat also carries `agent_threads`, even with no project
-// open. Only one request is in flight; the next beat is scheduled after it
+// agent threads or their read marks, each beat also carries `agent_threads`,
+// even with no project open. Only one request is in flight; the next beat is scheduled after it
 // settles. Failures back off 3, 6, 12, 30 s while every tab keeps its last good data. The scheduler never names a
 // resource; owners register profiles with the store.
 
@@ -20,9 +20,9 @@ export const REFRESH_BEAT_MS = 1000;
 /** The beat while the open chat has a live turn or a tapped run awaits its read, so settling shows sooner. */
 export const LIVE_REFRESH_BEAT_MS = 300;
 export const HIDDEN_PROJECT_BEAT_EVERY = 3;
-// A browser-side attempt budget, like IDEMPOTENT_TASK_START_TIMEOUT_MS; the
-// server answers from counters and never approaches it.
-export const WATERMARK_REQUEST_TIMEOUT_MS = 5000;
+// A browser-side attempt budget that also counts time queued behind the
+// browser's per-origin connection limit; the server answers from counters.
+export const WATERMARK_REQUEST_TIMEOUT_MS = 15_000;
 
 export interface OpenProject {
   projectId: string;
@@ -60,8 +60,8 @@ export interface WatermarkResponse {
     sync: ProjectSyncHealth;
   }[];
   unavailable: string[];
-  /** Set when the request asked for it; null otherwise. */
-  agent_threads?: { version: string } | null;
+  /** Set when the request asked for it; null otherwise. `reads` moves only with read markers. */
+  agent_threads?: { version: string; reads?: string } | null;
   /** Set when the request asked for it; null otherwise. */
   agent_cards?: { version: string } | null;
 }
@@ -120,6 +120,10 @@ export class RefreshScheduler {
   >();
   private readonly agentCardWatchers = new Map<
     (version: string | null) => void,
+    string | null | undefined
+  >();
+  private readonly agentThreadReadWatchers = new Map<
+    (reads: string | null) => void,
     string | null | undefined
   >();
   private liveHolds = 0;
@@ -194,6 +198,16 @@ export class RefreshScheduler {
     return () => this.agentCardWatchers.delete(watcher);
   };
 
+  /**
+   * Reports the member's read-marker version whenever it differs from the last one
+   * reported; it moves the unread marks without moving the agent-thread version.
+   */
+  watchAgentThreadReads = (watcher: (reads: string | null) => void): (() => void) => {
+    this.agentThreadReadWatchers.set(watcher, undefined);
+    this.now();
+    return () => this.agentThreadReadWatchers.delete(watcher);
+  };
+
   /** Beats at the live pace until the returned release; holds from several owners stack. */
   quicken = (): (() => void) => {
     this.liveHolds += 1;
@@ -249,7 +263,7 @@ export class RefreshScheduler {
     if (this.visibility.isHidden()) return;
     const { store } = this.options;
     const open = this.options.openProjects();
-    const agentThreads = this.agentThreadWatchers.size > 0;
+    const agentThreads = this.agentThreadWatchers.size > 0 || this.agentThreadReadWatchers.size > 0;
     const agentCards = this.agentCardWatchers.size > 0;
     if (open.length === 0 && !agentThreads && !agentCards) {
       this.schedule(this.beatMs());
@@ -277,7 +291,7 @@ export class RefreshScheduler {
     const observations = new Map(
       open.map((project) => [project.projectId, store.beginObservation(project.projectId)]),
     );
-    const threadObservation = agentThreads ? store.beginObservation("") : null;
+    const threadObservation = this.agentThreadWatchers.size > 0 ? store.beginObservation("") : null;
     this.inFlight = controller;
     let activatedDuringFailure = false;
     const timeout = this.clock.setTimeout(() => controller.abort(), WATERMARK_REQUEST_TIMEOUT_MS);
@@ -314,19 +328,16 @@ export class RefreshScheduler {
         const version = response.agent_threads?.version ?? null;
         for (const watcher of [...this.agentThreadWatchers]) watcher(version, threadObservation);
       }
-      if (agentCards) {
-        const version = response.agent_cards?.version ?? null;
-        for (const [watcher, seen] of [...this.agentCardWatchers]) {
-          if (seen === version || !this.agentCardWatchers.has(watcher)) continue;
-          this.agentCardWatchers.set(watcher, version);
-          watcher(version);
-        }
-      }
+      if (agentCards) reportChanged(this.agentCardWatchers, response.agent_cards?.version ?? null);
+      if (agentThreads)
+        reportChanged(this.agentThreadReadWatchers, response.agent_threads?.reads ?? null);
     } catch (error) {
       if (this.inFlight !== controller) return;
       this.failures += 1;
-      for (const ticket of observations.values()) store.failObservation(ticket, error);
-      if (threadObservation) store.failObservation(threadObservation, error);
+      if (!controller.signal.aborted) {
+        for (const ticket of observations.values()) store.failObservation(ticket, error);
+        if (threadObservation) store.failObservation(threadObservation, error);
+      }
       // A newer activation made during the request wins over the retried one,
       // and runs at once instead of waiting out the failure backoff.
       activatedDuringFailure = this.activated !== null;
@@ -362,6 +373,17 @@ export class RefreshScheduler {
         this.schedule(this.failures || untilRetry === null ? beatMs : Math.min(beatMs, untilRetry));
       }
     }
+  }
+}
+
+function reportChanged(
+  watchers: Map<(version: string | null) => void, string | null | undefined>,
+  version: string | null,
+): void {
+  for (const [watcher, seen] of [...watchers]) {
+    if (seen === version || !watchers.has(watcher)) continue;
+    watchers.set(watcher, version);
+    watcher(version);
   }
 }
 

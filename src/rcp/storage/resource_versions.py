@@ -164,20 +164,43 @@ def install_project_question_version(
     _install(connection, table, [_bump(scope, "questions")], suffix="_questions")
 
 
+_THREAD_SCOPE = "coalesce(t.project_id, (SELECT space_id FROM space_identity WHERE singleton=1))"
+
+
+def _chat_owner(scope: str) -> str:
+    return (
+        "SELECT t.user_id FROM agent_threads t WHERE t.thread_id=ROW.chat_id "
+        f"AND {scope}=ROW.project_id"
+    )
+
+
+def install_agent_thread_read_version(connection: sqlite3.Connection) -> None:
+    """Read markers move only the unread rail, so reading reloads no transcript."""
+    owner = _chat_owner(_THREAD_SCOPE) + " AND t.user_id=ROW.user_id"
+    _install(
+        connection,
+        "chat_reads",
+        [_bump("''", "agent_thread_reads", f"'member:' || ({owner})", f"({owner}) IS NOT NULL")],
+        suffix="_agent_thread_reads",
+    )
+
+
+def migrate_agent_thread_reads_version(connection: sqlite3.Connection) -> None:
+    for suffix in ("_agent_threads", "_agent_thread_reads"):
+        for event in ("insert", "update", "delete"):
+            connection.execute(f"DROP TRIGGER IF EXISTS resource_chat_reads{suffix}_{event}")
+    install_agent_thread_read_version(connection)
+
+
 def install_agent_thread_versions(connection: sqlite3.Connection) -> None:
     """Thread state and the existing chat/task owners share one member-scoped rail."""
     install_agent_thread_version(connection, "agent_threads", "ROW.user_id")
     # Joining or leaving a project adds or drops a project thread from the list.
     install_agent_thread_version(connection, "project_members", "ROW.user_id")
-    scope = "coalesce(t.project_id, (SELECT space_id FROM space_identity WHERE singleton=1))"
-    for table in ("chat_display", "chat_reads", "chat_browser_preferences"):
-        owner = (
-            "SELECT t.user_id FROM agent_threads t WHERE t.thread_id=ROW.chat_id "
-            f"AND {scope}=ROW.project_id"
-        )
-        if table == "chat_reads":
-            owner += " AND t.user_id=ROW.user_id"
-        install_agent_thread_version(connection, table, owner)
+    scope = _THREAD_SCOPE
+    for table in ("chat_display", "chat_browser_preferences"):
+        install_agent_thread_version(connection, table, _chat_owner(scope))
+    install_agent_thread_read_version(connection)
     # Both project_chat and space_chat name their thread in request_json.chat_id.
     # Transcripts are file-backed; the turn's completion publishes them. The list
     # shows a turn's status and finish, so progress writes poll the task instead.

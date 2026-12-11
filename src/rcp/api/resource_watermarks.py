@@ -166,6 +166,7 @@ class ProjectWatermarks(BaseModel):
 
 class AgentThreadsVersion(BaseModel):
     version: str
+    reads: str
 
 
 class AgentCardsVersion(BaseModel):
@@ -354,6 +355,11 @@ def resource_watermarks(
                 "WHERE scope='' AND resource='agent_threads' AND entity=?",
                 (f"member:{member.user_id}",),
             ).fetchone()
+            reads = connection.execute(
+                "SELECT generation FROM resource_versions "
+                "WHERE scope='' AND resource='agent_thread_reads' AND entity=?",
+                (f"member:{member.user_id}",),
+            ).fetchone()
             agent_threads = AgentThreadsVersion(
                 version=hashlib.sha256(
                     json.dumps(
@@ -365,7 +371,8 @@ def resource_watermarks(
                             _proposal_parks(connection, member.user_id),
                         ]
                     ).encode()
-                ).hexdigest()
+                ).hexdigest(),
+                reads=f"{epoch}:{reads[0] if reads else 0}",
             )
         card_projects = _card_projects(connection, member.user_id) if body.agent_cards else None
         card_counters = (

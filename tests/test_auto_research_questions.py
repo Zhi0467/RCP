@@ -18,7 +18,7 @@ from rcp.runs.auto_research_questions import (
 )
 from rcp.storage.question_models import QuestionOrigin
 
-from .helpers import wait_for_task
+from .helpers import traced_connection, wait_for_task
 from .test_auto_research_commands import _Effects, _request, _setup_auto_research
 from .test_auto_research_delivery import _sse, _start_auto_research, _store
 
@@ -104,7 +104,7 @@ def test_orchestrator_ask_parks_with_bound_origin(tmp_path, monkeypatch, ending)
     assert dispatcher.dispatch(root.operation_id, request).status == "unavailable"
 
 
-def test_answer_is_one_mail_one_paid_wake_and_dismissal_waits_for_next_wake(tmp_path):
+def test_answer_is_one_mail_one_paid_wake_and_dismissal_waits_for_next_wake(tmp_path, monkeypatch):
     """Preparing a launch never acknowledges its dismissal, so a failed launch can retry."""
     store = _store(tmp_path)
     stage = tmp_path / "stage"
@@ -162,7 +162,11 @@ def test_answer_is_one_mail_one_paid_wake_and_dismissal_waits_for_next_wake(tmp_
         )[1]
         == []
     )
-    record_auto_research_question_answer(store, answered.question_id)
+    statements: list[str] = []
+    with monkeypatch.context() as traced:
+        traced.setattr(store, "connection", traced_connection(store.connection, statements.append))
+        record_auto_research_question_answer(store, answered.question_id)
+    assert "BEGIN IMMEDIATE" not in statements
     assert len(store.auto_research_messages(episode.episode_id)) == 1
     assert (
         deliver_pending_auto_research_mail(
