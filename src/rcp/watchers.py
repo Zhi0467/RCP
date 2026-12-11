@@ -1115,9 +1115,10 @@ class WatcherPoller:
         return thread is not None and thread.is_alive()
 
     def poll_once(self) -> None:
-        """Check every due external check, end stalled watchers, then hand off to delivery."""
+        """Settle held runs' watchers, check due checks, end stalled ones, then deliver."""
 
         with self._poll_lock:
+            self.store.settle_run_watchers()
             self._check(self.store.due_external_checks(as_of=self.clock()))
             self.store.end_stalled_watchers()
             if self.on_poll_completed is not None:

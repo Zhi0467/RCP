@@ -1514,10 +1514,23 @@ settings and the arming turn's human authority. A watcher an episode's turn
 armed belongs to the agent's live Experiment episode or its Auto-research
 episode, which owns its admission, budget and Stop fence. Its watcher claim and
 wake task commit together. A child Work wake returns to the child route that
-armed it. An Experiment chat whose newest episode has ended has no owner, so
-its episode-armed watchers close delivery with a visible reason instead of
-waiting. Bulletin mention wakes use the same live-episode resolver: a live
+armed it. Bulletin mention wakes use the same live-episode resolver: a live
 Experiment episode takes the mention, otherwise it is an ordinary chat wake.
+
+An episode-armed watcher's run is the episode delivery would wake: the chat's
+newest Experiment episode, else its Auto-research episode. A child Experiment's
+run also needs its running Auto-research parent. The run is **live** while it is
+queued or running with no ending and no Stop request, **ended** once it is
+completed or stopped, and **paused** otherwise, for example spent, waiting for
+its human, failed, or a child whose parent is paused. Each watcher poll first
+settles these watchers from SQLite alone. An ended run's watchers are cancelled
+with a visible reason. A paused run's watchers are held: their checks are not
+run, and they take no check-in, no stall expiry and no delivery attempt, so a
+paused run costs no remote work and no writes. When Add turns, Resume or Retry
+makes the run live again, they are checked on their schedule and delivered as
+usual. A watcher whose run has stayed paused for `WATCHER_MAX_WAIT_SECONDS`,
+counted from the pause, closes delivery with a visible reason and wakes nothing,
+so turns added later start without stale wakes.
 
 A file may add `expected_hours` and `check_in_at`, up to
 `WATCHER_MAX_CHECK_INS` strictly increasing percents from 1 to 99 of that

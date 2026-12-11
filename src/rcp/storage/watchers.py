@@ -335,6 +335,71 @@ def _watcher_record(row: sqlite3.Row, checks: list[WatcherCheckRecord]) -> Watch
     return WatcherRecord.model_validate({**data, "checks": checks})
 
 
+RunStanding = Literal["live", "paused", "ended"]
+
+_AUTO_RESEARCH_AGENT_EPISODE = """
+WITH RECURSIVE chain(episode_id) AS (
+    SELECT episode_id FROM episodes
+    WHERE episode_id = :agent AND mode = 'auto_research'
+    UNION
+    SELECT child.episode_id FROM episodes AS child
+    JOIN chain ON child.continues_episode_id = chain.episode_id
+    WHERE child.mode = 'auto_research'
+)
+SELECT * FROM episodes WHERE mode = 'auto_research' AND episode_id IN (
+    SELECT episode_id FROM auto_research_invocations
+        WHERE actor_operation_id = :agent AND role = 'worker'
+    UNION SELECT episode_id FROM auto_research_child_work
+        WHERE worker_id = :agent
+    UNION SELECT episode_id FROM chain
+    UNION SELECT run.episode_id FROM watchers AS w
+        JOIN graph_runs AS run ON run.operation_id = w.origin_turn_id
+        WHERE w.agent_id = :agent AND run.episode_id IS NOT NULL
+)
+ORDER BY created_at DESC, episode_id DESC LIMIT 1
+"""
+
+
+def _episode_standing(row: sqlite3.Row) -> tuple[RunStanding, str]:
+    if row["status"] in {"completed", "stopped"} or row["ending"] in {"completed", "stopped"}:
+        return "ended", str(row["updated_at"])
+    if (
+        row["status"] in {"queued", "running"}
+        and row["ending"] is None
+        and row["stop_requested_at"] is None
+    ):
+        return "live", str(row["updated_at"])
+    return "paused", str(row["ended_at"] or row["updated_at"])
+
+
+def _owner_standing(
+    connection: sqlite3.Connection, project_id: str, agent_id: str
+) -> tuple[RunStanding, str]:
+    """A child Experiment of an Auto-research run that cannot take turns waits with it."""
+
+    row = connection.execute(
+        "SELECT episode.* FROM experiment_episode_state AS state "
+        "JOIN episodes AS episode ON episode.episode_id = state.episode_id "
+        "WHERE episode.project_id = ? AND state.chat_id = ? "
+        "ORDER BY episode.created_at DESC, episode.episode_id DESC LIMIT 1",
+        (project_id, agent_id),
+    ).fetchone()
+    if row is None:
+        row = connection.execute(_AUTO_RESEARCH_AGENT_EPISODE, {"agent": agent_id}).fetchone()
+    if row is None:
+        return "ended", ""
+    standing = _episode_standing(row)
+    if standing[0] != "live":
+        return standing
+    parent = connection.execute(
+        "SELECT episode.* FROM auto_research_child_experiments AS route "
+        "JOIN episodes AS episode ON episode.episode_id = route.auto_research_episode_id "
+        "WHERE route.child_episode_id = ? AND route.state = 'running'",
+        (row["episode_id"],),
+    ).fetchone()
+    return standing if parent is None else _episode_standing(parent)
+
+
 class WatcherStoreMixin(StoreMixinBase):
     """Watchers, their checks, graph-boundary evaluation, and wake claims."""
 
@@ -390,7 +455,10 @@ class WatcherStoreMixin(StoreMixinBase):
                 "WHERE c.watcher_id = w.watcher_id AND c.removed_at IS NULL)",
                 (WATCHER_GROUP_DIAGNOSTIC_ERROR_COUNT,),
             )
-        return [watcher for watcher in candidates if watcher.ready]
+            held = self._held_watcher_ids(connection)
+        return [
+            watcher for watcher in candidates if watcher.ready and watcher.watcher_id not in held
+        ]
 
     def due_watcher_check_ins(self) -> list[WatcherRecord]:
         """Open, still-running watchers with a mid-run check-in now due, oldest first."""
@@ -398,7 +466,12 @@ class WatcherStoreMixin(StoreMixinBase):
         now = self.now()
         with self.connection() as connection:
             candidates = _watcher_records(connection, f"{_OPEN} AND w.check_in_at_json IS NOT NULL")
-        return [watcher for watcher in candidates if watcher.due_check_in(now) is not None]
+            held = self._held_watcher_ids(connection) if candidates else set()
+        return [
+            watcher
+            for watcher in candidates
+            if watcher.watcher_id not in held and watcher.due_check_in(now) is not None
+        ]
 
     def due_external_checks(self, *, as_of: str | None = None) -> list[WatcherCheckRecord]:
         now = as_of or self.now()
@@ -413,7 +486,8 @@ class WatcherStoreMixin(StoreMixinBase):
                 """,
                 (now,),
             ).fetchall()
-        return [_check_record(row) for row in rows]
+            held = self._held_watcher_ids(connection) if rows else set()
+        return [_check_record(row) for row in rows if row["watcher_id"] not in held]
 
     def end_stalled_watchers(self) -> None:
         """Make a watcher that waited too long ready, naming why on its pending checks.
@@ -437,7 +511,10 @@ class WatcherStoreMixin(StoreMixinBase):
                 """,
                 (expired, expired, _ERROR_STREAK_WAKE_COUNT),
             ).fetchall()
+            held = self._held_watcher_ids(connection) if rows else set()
             for row in rows:
+                if row["watcher_id"] in held:
+                    continue
                 reason = (
                     "Expired: the check never passed within the watcher's maximum wait."
                     if row["expired"]
@@ -521,31 +598,62 @@ class WatcherStoreMixin(StoreMixinBase):
         """
 
         with self.connection() as connection:
-            row = connection.execute(
-                """
-                WITH RECURSIVE chain(episode_id) AS (
-                    SELECT episode_id FROM episodes
-                    WHERE episode_id = :agent AND mode = 'auto_research'
-                    UNION
-                    SELECT child.episode_id FROM episodes AS child
-                    JOIN chain ON child.continues_episode_id = chain.episode_id
-                    WHERE child.mode = 'auto_research'
-                )
-                SELECT * FROM episodes WHERE mode = 'auto_research' AND episode_id IN (
-                    SELECT episode_id FROM auto_research_invocations
-                        WHERE actor_operation_id = :agent AND role = 'worker'
-                    UNION SELECT episode_id FROM auto_research_child_work
-                        WHERE worker_id = :agent
-                    UNION SELECT episode_id FROM chain
-                    UNION SELECT run.episode_id FROM watchers AS w
-                        JOIN graph_runs AS run ON run.operation_id = w.origin_turn_id
-                        WHERE w.agent_id = :agent AND run.episode_id IS NOT NULL
-                )
-                ORDER BY created_at DESC, episode_id DESC LIMIT 1
-                """,
-                {"agent": agent_id},
-            ).fetchone()
+            row = connection.execute(_AUTO_RESEARCH_AGENT_EPISODE, {"agent": agent_id}).fetchone()
         return cast("AppStore", self)._episode_record(row) if row is not None else None
+
+    def _run_standings(self, connection: sqlite3.Connection) -> dict[str, tuple[RunStanding, str]]:
+        """Each open episode-armed watcher's run standing, and since when it is paused.
+
+        The run is the one delivery wakes: the chat's newest Experiment episode,
+        else its Auto-research episode. Member-armed watchers have no run here.
+        """
+
+        rows = connection.execute(
+            f"""
+            SELECT w.watcher_id, w.project_id, w.agent_id FROM watchers AS w
+            JOIN graph_runs AS run ON run.operation_id = w.origin_turn_id
+            WHERE {_OPEN} AND run.episode_id IS NOT NULL
+            """
+        ).fetchall()
+        owners: dict[tuple[str, str], tuple[RunStanding, str]] = {}
+        standings: dict[str, tuple[RunStanding, str]] = {}
+        for row in rows:
+            key = (str(row["project_id"]), str(row["agent_id"]))
+            if key not in owners:
+                owners[key] = _owner_standing(connection, *key)
+            standings[str(row["watcher_id"])] = owners[key]
+        return standings
+
+    def _held_watcher_ids(self, connection: sqlite3.Connection) -> set[str]:
+        return {
+            watcher_id
+            for watcher_id, (standing, _since) in self._run_standings(connection).items()
+            if standing != "live"
+        }
+
+    def settle_run_watchers(self) -> None:
+        """Cancel the watchers of an ended run, and close those of a run paused too long.
+
+        A paused run's watchers are held: no check, check-in or delivery until the
+        run can take turns again.
+        """
+
+        with self.connection() as connection:
+            standings = self._run_standings(connection)
+        ended = [
+            watcher_id for watcher_id, (standing, _) in standings.items() if standing == "ended"
+        ]
+        self.cancel_watchers(ended, by="rcp", reason="Its run ended.")
+        expired_before = datetime.fromisoformat(self.now()) - timedelta(
+            seconds=WATCHER_MAX_WAIT_SECONDS
+        )
+        expired = [
+            watcher_id
+            for watcher_id, (standing, since) in standings.items()
+            if standing == "paused" and datetime.fromisoformat(since) <= expired_before
+        ]
+        if expired:
+            self.close_watcher_delivery(expired, reason="Expired while its run was paused.")
 
     def episode_armed_watcher_ids(self, watcher_ids: list[str]) -> set[str]:
         """The watchers an episode's own turn armed; a member's ordinary turn armed the rest."""
