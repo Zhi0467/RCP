@@ -1524,11 +1524,11 @@ queued or running with no ending and no Stop request, **ended** once it is
 completed or stopped, and **paused** otherwise, for example spent, waiting for
 its human, failed, or a child whose parent is paused. Each watcher poll first
 settles these watchers from SQLite alone. An ended run's watchers are cancelled
-with a visible reason. A paused run's watchers are held: their checks are not
-run, and they take no check-in, no stall expiry and no delivery attempt, so a
-paused run costs no remote work and no writes. When Add turns, Resume or Retry
-makes the run live again, they are checked on their schedule and delivered as
-usual. A watcher whose run has stayed paused for `WATCHER_MAX_WAIT_SECONDS`,
+with a visible reason. A paused run's watchers are held: their checks still run
+on their schedule, so a finished job shows as fired while the run waits for its
+human, but they take no check-in, no stall expiry and no delivery attempt. When
+Add turns, Resume or Retry makes the run live again, its fired watchers are
+delivered as usual. A watcher whose run has stayed paused for `WATCHER_MAX_WAIT_SECONDS`,
 counted from the pause, closes delivery with a visible reason and wakes nothing,
 so turns added later start without stale wakes.
 
