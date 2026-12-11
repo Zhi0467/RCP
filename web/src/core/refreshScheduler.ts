@@ -325,8 +325,10 @@ export class RefreshScheduler {
     } catch (error) {
       if (this.inFlight !== controller) return;
       this.failures += 1;
-      for (const ticket of observations.values()) store.failObservation(ticket, error);
-      if (threadObservation) store.failObservation(threadObservation, error);
+      if (!controller.signal.aborted) {
+        for (const ticket of observations.values()) store.failObservation(ticket, error);
+        if (threadObservation) store.failObservation(threadObservation, error);
+      }
       // A newer activation made during the request wins over the retried one,
       // and runs at once instead of waiting out the failure backoff.
       activatedDuringFailure = this.activated !== null;

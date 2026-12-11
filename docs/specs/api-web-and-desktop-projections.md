@@ -815,8 +815,9 @@ browser timeout and failure backoff of 3, 6, 12, then 30 seconds. A resource is 
 stale, and the backend-contact mark shows, only after
 `RESOURCE_STALE_AFTER_FAILURES` (3) consecutive failed reads or watermark
 requests, so a short network wobble retries silently and header retries appear
-only when a human click may be needed. A one-shot lookup still fails on its
-first error. Hidden pages
+only when a human click may be needed. A timed-out watermark request fails no
+entry; it only backs off and counts toward the mark. A one-shot lookup still fails
+on its first error. Hidden pages
 pause; becoming visible coalesces validation. Payload reads use three slots,
 at most one for background work, with active priority and aging to prevent
 starvation. A new presentation entry withholds retained payloads synchronously,

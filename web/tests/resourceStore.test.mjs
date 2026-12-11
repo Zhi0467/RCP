@@ -469,6 +469,34 @@ test("health is published only when it changes, not on every beat", async () => 
   scheduler.stop();
 });
 
+test("timed-out watermark polls back off into staleness without failing an entry", async () => {
+  const time = fakeClock();
+  const store = new ResourceStore(() => time.clock.now());
+  const scheduler = new RefreshScheduler({
+    store,
+    clientId: "c",
+    openProjects: () => [{ projectId: "p", currentRef: "main" }],
+    activeProjectId: () => "p",
+    send: (_request, signal) =>
+      new Promise((_resolve, reject) =>
+        signal.addEventListener("abort", () =>
+          reject(new DOMException("Fetch is aborted", "AbortError")),
+        ),
+      ),
+    onLostAccess: () => {},
+    clock: time.clock,
+    visibility: { isHidden: () => false, listen: () => () => {} },
+  });
+  const id = store.register("panel", manualProfile("chats", "p").profile);
+  store.beginPresentation("panel", "entry", [id]);
+  scheduler.start();
+  await time.advance(5000 + 3000 + 5000 + 6000 + 5000);
+  assert.equal(scheduler.getHealth().failing, true);
+  assert.equal(store.presentationView("panel", "entry").status, "loading");
+  assert.equal(store.presentationView("panel", "entry").error, undefined);
+  scheduler.stop();
+});
+
 test("an activation during a failing watermark runs at once, not after the backoff", async () => {
   const time = fakeClock();
   const requests = [];
