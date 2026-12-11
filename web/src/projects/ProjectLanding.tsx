@@ -75,6 +75,7 @@ interface Props {
   invitations: ProjectInvitation[];
   onAnswerInvitation: (invitationId: string, response: "accept" | "decline") => Promise<void>;
   spaceRuns: SpaceRunIndexEntry[];
+  spaceRunsStale: boolean;
   onOpen: (projectId: string) => void;
   onOpenExperiment: (projectId: string, experimentRoute?: string) => void;
   onArchiveEpisode: ArchiveEpisodeAction;
@@ -358,6 +359,7 @@ export function ProjectLanding({
   invitations,
   onAnswerInvitation,
   spaceRuns,
+  spaceRunsStale,
   onOpen,
   onOpenExperiment,
   onArchiveEpisode,
@@ -382,9 +384,11 @@ export function ProjectLanding({
   palette,
 }: Props) {
   const [refreshing, setRefreshing] = useState(false);
+  const [loginsRead, setLoginsRead] = useState(0);
   const refresh = () => {
     if (refreshing) return;
     setRefreshing(true);
+    setLoginsRead((count) => count + 1);
     void onRefresh().finally(() => setRefreshing(false));
   };
   const [groupId, setGroupId] = useState(() =>
@@ -521,7 +525,7 @@ export function ProjectLanding({
     return () => {
       active = false;
     };
-  }, [spaceRuns]);
+  }, [loginsRead]);
   const desktop = isDesktopRuntime();
   const [covers, setCovers] = useState<Record<string, CoverStyle>>(() => readCoverPreferences());
   const [openMenuProject, setOpenMenuProject] = useState<string | null>(null);
@@ -966,6 +970,7 @@ export function ProjectLanding({
 
           <SpaceRuns
             entries={spaceRuns}
+            stale={spaceRunsStale}
             theme={palette}
             onOpen={onOpenExperiment}
             onArchive={onArchiveEpisode}

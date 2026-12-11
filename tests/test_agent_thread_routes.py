@@ -1492,3 +1492,45 @@ def test_a_repeated_retry_returns_the_running_retry(manifest, tmp_path, monkeypa
             ).fetchall()
         assert [row[0] for row in children] == list(retry_ids)
         assert client.post(f"{base}/tasks/{other_id}/retry", json={}).status_code == 409
+
+
+def test_running_turn_polls_newer_events_and_unchanged_reads_answer_304(
+    manifest, tmp_path, monkeypatch
+):
+    import uuid
+
+    from tests.helpers import fake_launch_admitted
+
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    fake_launch_admitted(monkeypatch, app.state.background_tasks)
+    with signed_in_client(app) as client:
+        base = (
+            "/api/agent-threads/"
+            + client.get("/api/agent-threads").json()["threads"][0]["thread_id"]
+        )
+        operation_id = client.post(
+            base + "/turns",
+            json={"message": "List my projects", "timezone": "UTC"},
+            headers={"Idempotency-Key": str(uuid.uuid4())},
+        ).json()["operation_id"]
+        store = app.state.background_tasks.store
+        store.record_agent_task_event(operation_id, "first")
+        full = client.get(f"{base}/tasks/{operation_id}").json()
+        seen = full["events"][-1]["event_id"]
+        store.record_agent_task_event(operation_id, "second")
+        delta = client.get(
+            f"{base}/tasks/{operation_id}", headers={"X-RCP-After-Event": str(seen)}
+        ).json()
+        assert [event["message"] for event in delta["events"]] == ["second"]
+        assert "debug_receipts" in full and "contracts" in full
+        assert "debug_receipts" not in delta and "contracts" not in delta
+        assert delta["status"] == full["status"]
+
+        for path in ("/transcript", "/queue"):
+            first = client.get(base + path)
+            tag = first.headers["ETag"]
+            again = client.get(base + path, headers={"If-None-Match": tag})
+            assert (again.status_code, again.content) == (304, b"")
+            assert client.get(base + path, headers={"If-None-Match": '"stale"'}).json() == (
+                first.json()
+            )

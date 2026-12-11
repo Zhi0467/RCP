@@ -867,10 +867,13 @@ def agent_task(
     *,
     project_id: str | None = None,
     thread_id: str | None = None,
+    after_event: Annotated[int | None, Header(alias="X-RCP-After-Event", ge=0)] = None,
     store: StoreDependency,
     identity_access: IdentityDependency,
     background_tasks: BackgroundTasksDependency,
 ) -> dict[str, object]:
+    """A task's detail; `X-RCP-After-Event` returns only newer events, and leaves out the
+    receipts and contracts a running turn's poller already holds until it settles."""
     record = resolve_agent_task(
         store,
         operation_id,
@@ -886,8 +889,11 @@ def agent_task(
         store.agent_task_artifact_discoveries([operation_id]),
     )
     detail["events"] = [
-        event.model_dump(mode="json") for event in store.agent_task_events(operation_id)
+        event.model_dump(mode="json")
+        for event in store.agent_task_events(operation_id, after_event=after_event)
     ]
+    if after_event is not None and not detail.get("settled"):
+        return detail
     detail["debug_receipts"] = [
         receipt.model_dump(mode="json") for receipt in store.agent_task_receipts(operation_id)
     ]

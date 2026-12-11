@@ -83,6 +83,23 @@ function chatScrollObservation(element: HTMLElement, previousTop: number) {
 interface ReadingAnchor {
   element: Element;
   top: number;
+  /** The row at the edge, found again by its key when a render replaced the element. */
+  row: string | null;
+  rowTop: number;
+}
+
+/** The first element matching `selector` whose bottom is below the view's top edge. */
+function firstBelowEdge(root: HTMLElement, selector: string): HTMLElement | null {
+  const edge = root.getBoundingClientRect().top;
+  const items = root.querySelectorAll<HTMLElement>(selector);
+  let low = 0;
+  let high = items.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (items[middle].getBoundingClientRect().bottom > edge) high = middle;
+    else low = middle + 1;
+  }
+  return items[low] ?? null;
 }
 
 /**
@@ -100,23 +117,32 @@ function readingAnchor(root: HTMLElement): ReadingAnchor | null {
     element = next;
   }
   if (element === root) return null;
-  return { element, top: element.getBoundingClientRect().top - edge };
+  const row = firstBelowEdge(root, "[data-row-key]");
+  return {
+    element,
+    top: element.getBoundingClientRect().top - edge,
+    row: row?.dataset.rowKey ?? null,
+    rowTop: row ? row.getBoundingClientRect().top - edge : 0,
+  };
+}
+
+/** How far the anchor moved since it was taken; null once neither it nor its row is shown. */
+function anchorShift(root: HTMLElement, anchor: ReadingAnchor): number | null {
+  const edge = root.getBoundingClientRect().top;
+  if (anchor.element.isConnected)
+    return anchor.element.getBoundingClientRect().top - edge - anchor.top;
+  const row = anchor.row ? root.querySelector(`[data-row-key="${CSS.escape(anchor.row)}"]`) : null;
+  return row ? row.getBoundingClientRect().top - edge - anchor.rowTop : null;
 }
 
 /** The transcript line at the top edge of the view; lines run top to bottom. */
 function topLine(root: HTMLElement): ChatTopLine | null {
-  const edge = root.getBoundingClientRect().top;
-  const lines = root.querySelectorAll<HTMLElement>("[data-line-id]");
-  let low = 0;
-  let high = lines.length;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (lines[middle].getBoundingClientRect().bottom > edge) high = middle;
-    else low = middle + 1;
-  }
-  const line = lines[low];
+  const line = firstBelowEdge(root, "[data-line-id]");
   if (!line?.dataset.lineId) return null;
-  return { lineId: line.dataset.lineId, offset: line.getBoundingClientRect().top - edge };
+  return {
+    lineId: line.dataset.lineId,
+    offset: line.getBoundingClientRect().top - root.getBoundingClientRect().top,
+  };
 }
 
 let readerInputAt = Number.NEGATIVE_INFINITY;
@@ -272,6 +298,11 @@ export function useAgentWindowScroll(
       settle();
       return;
     }
+    hold(element, Boolean(reply));
+    rememberChatScroll(lastChatIdRef.current, element);
+    settle();
+  };
+  const hold = (element: HTMLElement, moving: boolean) => {
     // A refresh can render between the reader's scroll and its scroll event; their
     // position wins over a follow decided before they moved.
     if (readerMoved(chatScrollObservation(element, lastScrollTopRef.current)))
@@ -282,12 +313,9 @@ export function useAgentWindowScroll(
     if (shouldStickToBottomRef.current) {
       element.scrollTop = element.scrollHeight;
       observed(element);
-    } else if (!reply && anchor?.element.isConnected && element.clientHeight > 0) {
-      const moved =
-        anchor.element.getBoundingClientRect().top -
-        element.getBoundingClientRect().top -
-        anchor.top;
-      if (Math.abs(moved) >= 1) {
+    } else if (!moving && anchor && element.clientHeight > 0) {
+      const moved = anchorShift(element, anchor);
+      if (moved !== null && Math.abs(moved) >= 1) {
         element.scrollTop += moved;
         observed(element);
       }
@@ -295,9 +323,21 @@ export function useAgentWindowScroll(
     if (shouldStickToBottomRef.current || !anchor?.element.isConnected)
       readingAnchorRef.current = readingAnchor(element);
     lastScrollHeightRef.current = element.scrollHeight;
-    rememberChatScroll(lastChatIdRef.current, element);
-    settle();
   };
+  const holdRef = useRef(hold);
+  holdRef.current = hold;
+  useLayoutEffect(() => {
+    const element = chatLinesRef.current;
+    if (
+      !element ||
+      element.clientHeight === 0 ||
+      lastChatIdRef.current !== scrollKey ||
+      restoreRef.current !== null ||
+      pendingTurnRef.current
+    )
+      return;
+    holdRef.current(element, false);
+  }, [scrollKey, chatLinesRef, transcript, questions, cards]);
   useEffect(() => {
     if (lastChatIdRef.current !== scrollKey) {
       lastChatIdRef.current = scrollKey;

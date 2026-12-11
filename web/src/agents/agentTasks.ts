@@ -371,6 +371,7 @@ export function reconcileChatHistoryArtifacts(
         artifactOmissions !== undefined ||
         artifactEditOutcomes.length > 0 ||
         task.result?.turn_outcome ||
+        (task.settled && taskResultMessages(task).length > 0) ||
         // A failed turn keeps its error row, which carries its Retry.
         (task.failed && task.error))
     ) {
@@ -430,11 +431,7 @@ export function reconstructTaskTranscript(tasks: AgentTask[]): TaskTranscriptLin
         sentComments: task.request.sent_comments,
       });
     }
-    const messages = Array.isArray(task.result?.messages)
-      ? task.result.messages.filter(
-          (item): item is string => typeof item === "string" && item.trim().length > 0,
-        )
-      : [];
+    const messages = taskResultMessages(task);
     const artifacts = taskArtifacts(task);
     const artifactOmissions = taskArtifactOmissions(task);
     const artifactEditOutcomes = taskArtifactEditOutcomes(task);
@@ -524,6 +521,14 @@ export function reconstructTaskTranscript(tasks: AgentTask[]): TaskTranscriptLin
   });
 }
 
+function taskResultMessages(task: AgentTask): string[] {
+  return Array.isArray(task.result?.messages)
+    ? task.result.messages.filter(
+        (item): item is string => typeof item === "string" && item.trim().length > 0,
+      )
+    : [];
+}
+
 function taskAttachments(value: unknown): ChatAttachmentDescriptor[] {
   if (!Array.isArray(value)) return [];
   return value.filter(
@@ -574,6 +579,37 @@ export function withoutRepeatedTurnPrompts(
     }
     return true;
   });
+}
+
+/**
+ * Each line's row identity: a turn's request and answers keep one key whether they
+ * come from the send, the task or the transcript, so a row is never drawn twice.
+ * Steers, question answers and status lines keep their own ids.
+ */
+export function transcriptRowKeys(
+  lines: readonly TaskTranscriptLine[],
+  pending: { clientId: string; operationId?: string } | null = null,
+): Map<string, string> {
+  const keys = new Map<string, string>();
+  const counts = new Map<string, number>();
+  for (const line of lines) {
+    if (
+      line.steering ||
+      line.steerSending ||
+      line.questionId ||
+      (line.role !== "human" && line.role !== "agent")
+    ) {
+      keys.set(line.lineId, line.lineId);
+      continue;
+    }
+    const turn =
+      pending?.operationId && line.taskId === pending.clientId ? pending.operationId : line.taskId;
+    const slot = `turn:${turn}:${line.role}`;
+    const index = counts.get(slot) ?? 0;
+    counts.set(slot, index + 1);
+    keys.set(line.lineId, `${slot}:${index}`);
+  }
+  return keys;
 }
 
 /** Each turn's last line from its agent's side, which carries the turn's details link. */

@@ -15,10 +15,11 @@ let lastList: { threads: AgentThread[] | null; revision: string | null } = {
  * The member's threads. The refresh scheduler reads the `agent_threads`
  * watermark, which moves on any turn, read, rename, schedule or question; each
  * move reloads the list, and `revision` tells the open thread to reload alongside it.
- * A move of the open-card version reloads the list alone, since a card parked,
- * decided or raised changes a thread's Needs you without a thread change; a move
- * during a load reloads once that load ends. A failed list read backs off and
- * retries at the same version.
+ * A move of the open-card version or of the read marks reloads the list alone,
+ * since a card parked, decided or raised changes a thread's Needs you and a read on
+ * another device changes its unread mark without a thread change; a move during a
+ * load reloads once that load ends. A failed list read backs off and retries at the
+ * same version. A first open with no list yet reads it at once, before any answer.
  */
 export function useAgentThreads(enabled = true) {
   const { scheduler } = useRefreshRuntime();
@@ -46,13 +47,13 @@ export function useAgentThreads(enabled = true) {
     // Undefined until the first answer, so the first answer always loads the list.
     let latest: string | null | undefined;
     let seen: string | null | undefined;
-    let cardsMoved = false;
+    let listMoved = false;
     const load = () => {
       const threadsMoved = latest !== undefined && latest !== seen && Date.now() >= retryAt;
-      if (stopped || loading || !(threadsMoved || cardsMoved)) return;
+      if (stopped || loading || !(threadsMoved || listMoved)) return;
       const version = latest;
       loading = true;
-      cardsMoved = false;
+      listMoved = false;
       if (threadsMoved) {
         lastList = { ...lastList, revision: version ?? null };
         setRevision(version ?? null);
@@ -72,20 +73,34 @@ export function useAgentThreads(enabled = true) {
         load();
       });
     };
+    if (!lastList.threads) {
+      loading = true;
+      void reload().then(() => {
+        loading = false;
+        load();
+      });
+    }
     const unwatch = scheduler.watchAgentThreads((version) => {
       latest = version;
       load();
     });
     let cards: string | null | undefined;
     const unwatchCards = scheduler.watchAgentCards((version) => {
-      cardsMoved ||= cards !== undefined && cards !== version;
+      listMoved ||= cards !== undefined && cards !== version;
       cards = version;
+      load();
+    });
+    let reads: string | null | undefined;
+    const unwatchReads = scheduler.watchAgentThreadReads((version) => {
+      listMoved ||= reads !== undefined && reads !== version;
+      reads = version;
       load();
     });
     return () => {
       stopped = true;
       unwatch();
       unwatchCards();
+      unwatchReads();
     };
   }, [enabled, reload, scheduler]);
   const patch = useCallback((thread: AgentThread) => {

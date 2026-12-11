@@ -53,7 +53,7 @@
   "src/rcp/api/graph_changes.py": {"comment": 1},
   "src/rcp/api/history.py": {"comment": 3},
   "src/rcp/api/identity.py": {"comment": 1},
-  "src/rcp/api/index.py": {"comment": 24},
+  "src/rcp/api/index.py": {"comment": 21},
   "src/rcp/api/notifications.py": {"comment": 1},
   "src/rcp/api/paper.py": {"comment": 1},
   "src/rcp/api/paper_live.py": {"comment": 7},

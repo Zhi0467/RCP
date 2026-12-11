@@ -90,6 +90,12 @@ resizes when its data arrives. Transitions are short and honor reduced motion.
 A card that a member's press resizes moves to its new
 height instead of jumping, and a chat at its bottom stays there while it moves;
 a resize the data causes on its own follows at once.
+An agent window's row keeps its place while its source moves from the send to
+the task to the transcript, and a turn's live progress stays until its answer
+shows. A turn's detail, once read, stays for the session. A failed reload keeps
+the shown transcript; after three in a row a header mark says so, with the
+reason on hover and Retry on click. A member's failed action holds its error
+over the foot of the transcript instead of adding a row.
 Ambient decoration, such as Snowbound's snowfall, may move continuously when it
 sits behind content and never shifts layout. It stops under reduced motion.
 

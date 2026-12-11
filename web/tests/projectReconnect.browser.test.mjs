@@ -1602,8 +1602,8 @@ test(
       (path) => path === "/api/projects/demo?branch_id=second",
     ).length;
     await switchBranch(page, "second");
-    await page.locator('.project-panel[aria-busy="true"]').waitFor();
-    assert.equal(await page.locator(".project-panel .overview-questions").count(), 0);
+    await branchShown(page, "second");
+    assert.equal(await page.locator('.project-panel[aria-busy="false"]').count(), 1);
     state.watermarkGate.resolve();
     state.watermarkGate = null;
     await page.locator('.project-panel[aria-busy="false"]').waitFor();

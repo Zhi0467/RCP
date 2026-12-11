@@ -11,7 +11,9 @@ const server = await createServer({
 });
 const { ResourceStore, RESOURCE_READ_TIMEOUT_MS, RESOURCE_RELEASED_CACHE_LIMIT, resourceKeyId } =
   await server.ssrLoadModule("/src/core/resourceStore.ts");
-const { RefreshScheduler } = await server.ssrLoadModule("/src/core/refreshScheduler.ts");
+const { RefreshScheduler, WATERMARK_REQUEST_TIMEOUT_MS } = await server.ssrLoadModule(
+  "/src/core/refreshScheduler.ts",
+);
 after(() => server.close());
 
 const key = (name, project = "p", extra = {}) => ({
@@ -490,7 +492,8 @@ test("timed-out watermark polls back off into staleness without failing an entry
   const id = store.register("panel", manualProfile("chats", "p").profile);
   store.beginPresentation("panel", "entry", [id]);
   scheduler.start();
-  await time.advance(5000 + 3000 + 5000 + 6000 + 5000);
+  const t = WATERMARK_REQUEST_TIMEOUT_MS;
+  await time.advance(t + 3000 + t + 6000 + t);
   assert.equal(scheduler.getHealth().failing, true);
   assert.equal(store.presentationView("panel", "entry").status, "loading");
   assert.equal(store.presentationView("panel", "entry").error, undefined);
@@ -1239,4 +1242,33 @@ test("released keys are bounded, oldest first, and a closed tab forgets its keys
   await settle();
   store.release("tab");
   assert.equal(store.view(tab).value, undefined);
+});
+
+test("read marks report apart from the agent-thread version", async () => {
+  const time = fakeClock();
+  let reads = "1";
+  const scheduler = new RefreshScheduler({
+    store: new ResourceStore(() => time.clock.now()),
+    clientId: "c",
+    openProjects: () => [],
+    activeProjectId: () => null,
+    send: async (request) => ({
+      epoch: "e",
+      as_of: new Date(0).toISOString(),
+      projects: [],
+      unavailable: [],
+      agent_threads: request.agent_threads ? { version: "v", reads } : null,
+    }),
+    onLostAccess: () => {},
+    clock: time.clock,
+    visibility: { isHidden: () => false, listen: () => () => {} },
+  });
+  const seen = [];
+  scheduler.watchAgentThreadReads((version) => seen.push(version));
+  scheduler.start();
+  await time.advance(1000);
+  reads = "2";
+  await time.advance(2000);
+  assert.deepEqual(seen, ["1", "2"]);
+  scheduler.stop();
 });

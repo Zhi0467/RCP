@@ -50,6 +50,7 @@ from rcp.api.chats import (
     stamp_shown_at,
     transcript_tasks,
 )
+from rcp.api.conditional_reads import conditional_json
 from rcp.api.dependencies import (
     project_write_admission,
     require_agent_project_membership,
@@ -57,9 +58,9 @@ from rcp.api.dependencies import (
     require_registered_project,
 )
 from rcp.api.episodes import serialize_episode
+from rcp.api.identity import IdentityAccess
 from rcp.api.index import (
     DisplayCacheDependency,
-    ExperimentOperationLockDependency,
     SpaceRunMode,
     episode_title,
     experiment_run_presentations,
@@ -674,7 +675,6 @@ def running_list(
     catalog: CatalogDependency,
     project_display_cache: DisplayCacheDependency,
     identity_access: IdentityDependency,
-    experiment_operation_lock: ExperimentOperationLockDependency,
 ) -> RunningList:
     """What runs in the member's projects: live Experiment and Auto-research episodes, whoever
     started them, and the member's own project threads that work, wait, failed, or watch.
@@ -687,7 +687,6 @@ def running_list(
             catalog=catalog,
             project_display_cache=project_display_cache,
             store=store,
-            experiment_operation_lock=experiment_operation_lock,
         )
         if entry.run_section != "completed" and not entry.archived
     ]
@@ -860,7 +859,31 @@ def thread_transcript(
     identity_access: IdentityDependency,
     catalog: CatalogDependency,
     branch_id: str | None = None,
-):
+) -> Response:
+    return conditional_json(
+        request,
+        read_thread_transcript(
+            thread_id,
+            request,
+            project_id=project_id,
+            store=store,
+            identity_access=identity_access,
+            catalog=catalog,
+            branch_id=branch_id,
+        ),
+    )
+
+
+def read_thread_transcript(
+    thread_id: str,
+    request: Request,
+    *,
+    project_id: str | None = None,
+    store: AppStore,
+    identity_access: IdentityAccess,
+    catalog: ProjectCatalog,
+    branch_id: str | None = None,
+) -> ChatTranscript:
     """The Space thread's transcript; a project thread's is its project chat's."""
     owner = resolve_agent(
         store, thread_id, identity_access.acting_user(request).user_id, project_id
@@ -1412,7 +1435,7 @@ def thread_queue(
     *,
     store: StoreDependency,
     identity_access: IdentityDependency,
-):
+) -> Response:
     """What waits for the thread: ready handoffs and the member's messages, by readiness."""
     user_id = identity_access.acting_user(request).user_id
     thread = accessible_agent(store, thread_id, user_id)
@@ -1445,7 +1468,7 @@ def thread_queue(
     if thread.project_id:
         items.extend(_waiting_mail(store, thread.project_id, thread.agent_id))
     items.sort(key=lambda item: str(item.get("ready_at") or item.get("created_at")))
-    return {"items": items}
+    return conditional_json(request, {"items": items})
 
 
 @router.post("/api/agent-threads/{thread_id}/mail/send")

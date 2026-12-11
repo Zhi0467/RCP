@@ -935,7 +935,7 @@ def branch_agent(
 ) -> ChatTranscript:
     owner = resolve_agent(store, thread_id, identity_access.acting_user(request).user_id)
     if owner.project_id is None:
-        from rcp.api.agent_threads import thread_transcript
+        from rcp.api.agent_threads import read_thread_transcript
 
         try:
             fork = store.create_chat_fork(
@@ -945,7 +945,7 @@ def branch_agent(
             raise _branch_refusal(exc) from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return thread_transcript(
+        return read_thread_transcript(
             fork.chat_id, request, store=store, identity_access=identity_access, catalog=catalog
         )
     with project_write_admission(owner.project_id, request):

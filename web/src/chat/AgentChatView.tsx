@@ -63,6 +63,7 @@ import { ExternalJobRow } from "../experiments/ExternalJobRow";
 import { WatcherCheckIns } from "../experiments/WatcherCheckIns";
 import {
   CalendarClock,
+  CloudOff,
   GitPullRequestArrow,
   ListPlus,
   LoaderCircle,
@@ -321,6 +322,8 @@ const EMPTY_WATCHERS: WatcherRecord[] = [];
 /** A turn whose start failed after its view closed, kept for that view's Resend. */
 const unsentTurns = new Map<string, PendingChatTurn>();
 const openPaneChatIds = new Set<string>();
+/** Each chat's drawn cards, so reopening it never plays a card's arrival again. */
+const chatCardReveals = new Map<string, CardReveals>();
 const EMPTY_HISTORY: ChatMessage[] = [];
 const transcriptLoads = new WeakMap<readonly ChatMessage[], number>();
 let transcriptLoadCount = 0;
@@ -701,7 +704,11 @@ export function AgentChatView({
     feed ? feed.cardSource : questionEpisodeId ? null : { projectId: project!.id, chatId },
     feed ? revision : null,
   );
-  const [cardReveals] = useState<CardReveals>(() => ({ armed: false, seen: new Set() }));
+  const [cardReveals] = useState<CardReveals>(() => {
+    const known = chatCardReveals.get(endpoints.scopeKey) ?? { armed: false, seen: new Set() };
+    chatCardReveals.set(endpoints.scopeKey, known);
+    return known;
+  });
   const cardsShown =
     !cards.unread && (feed ? feed.messages !== null : !questionApiBase || chatQuestions.loaded);
   useEffect(() => {
@@ -1839,6 +1846,11 @@ export function AgentChatView({
   };
 
   const ownRun = runEpisode ?? cards.run;
+  const refreshTrouble = feed
+    ? feed.messages !== null && feed.loadError
+      ? `This chat couldn't refresh: ${feed.loadError}`
+      : null
+    : questionState.error;
   const headerChips = (
     <>
       {headerTools}
@@ -1857,6 +1869,18 @@ export function AgentChatView({
         />
       )}
       <AgentStatusStrip tasks={statusTasks} />
+      {refreshTrouble && (
+        <button
+          type="button"
+          className="icon-button agent-refresh-trouble"
+          aria-label={`${refreshTrouble} Retry`}
+          title={refreshTrouble}
+          onClick={() => void questionState.refresh()}
+        >
+          <CloudOff size={14} />
+        </button>
+      )}
+      {cards.unavailable && <AgentCardsUnavailable />}
       {watcherToggle}
       {replyComments.headerButton}
       <button
@@ -2255,13 +2279,20 @@ export function AgentChatView({
         questions={questionState.questions}
         cards={cardsShape}
         scroll={scroll}
+        notice={
+          submitError && (
+            <div className="agent-chat-view-line error" role="alert">
+              {submitError}
+            </div>
+          )
+        }
       >
         {feed && feed.messages === null && !feed.loadError && (
           <div className="agent-chat-view-line meta" role="status">
             <LoaderCircle className="spin" size={14} />
           </div>
         )}
-        {feed?.loadError && (
+        {feed?.loadError && feed.messages === null && (
           <div className="agent-chat-view-line error" role="alert">
             {feed.loadError}
             <button
@@ -2424,21 +2455,16 @@ export function AgentChatView({
           onOpenInbox={onOpenInbox ?? openInboxHere}
           onRepairGraphUpdate={repairGraphUpdate}
         />
-        {!liveTask &&
-          ((pendingTurn && !pendingTurn.error && !pendingTurn.queue) ||
-            startingTurn ||
-            awaitingFollowUp) && (
-            <div className="agent-chat-view-line agent">
-              <InlineTaskProgress task={null} />
-            </div>
-          )}
-        {liveTask && (
+        {(liveTask ||
+          (pendingTurn && !pendingTurn.error && !pendingTurn.queue) ||
+          startingTurn ||
+          awaitingFollowUp) && (
           <div className="agent-chat-view-line agent">
-            {!feed && liveLine && watcherTrigger(liveLine)}
+            {liveTask && !feed && liveLine && watcherTrigger(liveLine)}
             <InlineTaskProgress
               task={liveTask}
               control={
-                liveTask.can_pause &&
+                liveTask?.can_pause &&
                 !readOnly && (
                   <button
                     type="button"
@@ -2451,7 +2477,7 @@ export function AgentChatView({
                 )
               }
             />
-            <PendingChangeLine task={liveTask} />
+            {liveTask && <PendingChangeLine task={liveTask} />}
           </div>
         )}
         {limitTask?.limit_reset ? (
@@ -2481,17 +2507,6 @@ export function AgentChatView({
               )}
             </div>
           )
-        )}
-        {cards.unavailable && <AgentCardsUnavailable />}
-        {questionState.error && (
-          <div className="agent-chat-view-line error" role="alert">
-            {questionState.error}
-          </div>
-        )}
-        {submitError && (
-          <div className="agent-chat-view-line error" role="alert">
-            {submitError}
-          </div>
         )}
         <OpenCardsPill
           linesRef={chatLinesRef}

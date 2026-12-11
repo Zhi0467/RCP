@@ -377,14 +377,18 @@ export function EpisodePlanCard({
   const action = planCardAction(question.card)!;
   const target = planGraphTarget(action);
   const profile = graphProfile(action.project_id, target);
-  const graph = useResource(`experiment-plan:${question.question_id}`, profile);
+  const graph = useResource(`experiment-plan:${question.question_id}`, profile, undefined, true);
   const readiness = useResource(
     `plan-readiness:${question.question_id}`,
     readinessProfile(action.project_id),
+    undefined,
+    true,
   );
   const refs = useResource(
     `plan-branches:${question.question_id}`,
     action.kind === "auto_research" ? refsProfile(action.project_id) : null,
+    undefined,
+    true,
   );
   const { store } = useRefreshRuntime();
   if (graph.value === undefined && !graph.error) return null;

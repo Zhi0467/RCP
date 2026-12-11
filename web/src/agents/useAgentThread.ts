@@ -57,7 +57,15 @@ import { threadWelcome, type ThreadWelcome } from "./threadWelcome";
 /** A live turn's task is read this often while the page shows; the rest follows the watermark. */
 const LIVE_POLL_MS = 2_000;
 /** A turn's detail loads once its row comes this close to the view. */
-const TURN_DETAIL_MARGIN = "600px 0px";
+const TURN_DETAIL_MARGIN = "1200px 0px";
+/** Turn detail reads in flight at once. */
+const TURN_DETAIL_READS = 2;
+/** A first open waits this long at most for its newest turns' detail before it shows. */
+const FIRST_DETAIL_WAIT_MS = 1_500;
+/** The newest turns a first open reads before it shows, so the rows in view never grow. */
+const FIRST_DETAIL_TURNS = 6;
+/** Failed reloads in a row before the window says it cannot refresh. */
+const REFRESH_FAILURES_SHOWN = 3;
 const NO_QUESTIONS: AgentQuestion[] = [];
 const NO_SCHEDULES: AgentSchedule[] = [];
 const NO_WATCHERS: WatcherRecord[] = [];
@@ -77,6 +85,30 @@ type LoadedThread = {
 
 /** Each thread's last view, so reopening one shows it at once while it reloads. */
 const lastViews = new Map<string, LoadedThread>();
+/** Each thread's turn details read so far; a row once given its detail keeps it. */
+const turnTaskCache = new Map<string, Map<string, AgentTask>>();
+
+function cachedTurnTasks(threadId: string): Map<string, AgentTask> {
+  let known = turnTaskCache.get(threadId);
+  if (!known) {
+    known = new Map();
+    turnTaskCache.set(threadId, known);
+  }
+  return known;
+}
+
+/** Runs `read` over `ids`, at most `limit` at a time, in order. */
+async function readEach(
+  ids: readonly string[],
+  limit: number,
+  read: (id: string) => Promise<void>,
+) {
+  let next = 0;
+  const worker = async () => {
+    while (next < ids.length) await read(ids[next++]);
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, ids.length) }, worker));
+}
 
 type QueuedMessage = Extract<AgentThreadQueueItem, { kind: "message" }>;
 
@@ -156,6 +188,10 @@ function withPart(previous: LoadedThread | null, part: Partial<LoadedThread>): L
     moved = true;
   }
   return moved ? next : previous;
+}
+
+function rowToken(row: Pick<AgentThread, "latest_operation_id" | "last_finished_at">): string {
+  return `${row.latest_operation_id ?? ""}|${row.last_finished_at ?? ""}`;
 }
 
 /** A thread turn's request from the composer's submission; the thread stores its own session. */
@@ -302,7 +338,9 @@ export function useAgentThread({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [schedules, setSchedules] = useState<AgentSchedule[]>(NO_SCHEDULES);
   const [watchers, setWatchers] = useState<WatcherRecord[]>(NO_WATCHERS);
-  const [turnTasks, setTurnTasks] = useState<ReadonlyMap<string, AgentTask>>(() => new Map());
+  const [turnTasks, setTurnTasks] = useState<ReadonlyMap<string, AgentTask>>(
+    () => new Map(threadId ? turnTaskCache.get(threadId) : undefined),
+  );
   const [lineage, setLineage] = useState<ReadonlyMap<string, string | null>>(() => new Map());
   const [spaceSkills, setSpaceSkills] = useState<SkillSource | null>(null);
   const { picker, reload: reloadPicker } = useThreadPicker(thread);
@@ -335,6 +373,21 @@ export function useAgentThread({
   const viewRef = useRef(view);
   viewRef.current = view;
 
+  /** A newer turn can end an older turn's branchability, so each read names the latest it saw. */
+  const readAtLatest = useRef(new Map<string, string | null>());
+  const readTurnDetail = useCallback(async (operationId: string) => {
+    const owner = endpointsRef.current;
+    const current = threadRef.current;
+    if (!owner || !current) return;
+    const task = await owner.loadTask(operationId).catch(() => null);
+    if (!task?.settled) return;
+    cachedTurnTasks(current.thread_id).set(operationId, task);
+    if (alive.current) setTurnTasks((known) => new Map(known).set(operationId, task));
+  }, []);
+  const failures = useRef(0);
+  /** The thread row a reload last read, so the row's own change does not read it twice. */
+  const readRow = useRef<string | null>(null);
+
   /** Every answer older than one already shown is dropped. */
   const seq = useRef({ started: 0, shown: 0 });
   /** A send's own turn leads until the thread row reports a newer latest turn. */
@@ -345,6 +398,7 @@ export function useAgentThread({
     if (!current || !owner) return;
     const mine = ++seq.current.started;
     const readingRevision = revisionRef.current;
+    readRow.current = rowToken(current);
     const publish = (part: Partial<LoadedThread>, sameTurnOnly = false) => {
       if (!alive.current || mine < seq.current.shown) return;
       seq.current.shown = mine;
@@ -379,6 +433,20 @@ export function useAgentThread({
         latestRead,
       ]);
       if (!alive.current || mine < seq.current.shown) return;
+      if (!viewRef.current) {
+        const known = cachedTurnTasks(current.thread_id);
+        const latestId = latestTask?.operation_id ?? null;
+        const newest = [...new Set(transcript.messages.flatMap((item) => item.operation_id ?? []))]
+          .filter((id) => id !== latestId && !known.has(id))
+          .slice(-FIRST_DETAIL_TURNS)
+          .reverse();
+        for (const id of newest) readAtLatest.current.set(id, latestId);
+        await Promise.race([
+          readEach(newest, TURN_DETAIL_READS, readTurnDetail),
+          new Promise((resolve) => window.setTimeout(resolve, FIRST_DETAIL_WAIT_MS)),
+        ]);
+        if (!alive.current || mine < seq.current.shown) return;
+      }
       publish({
         messages: transcript.messages,
         origin: transcript.origin ?? null,
@@ -389,11 +457,15 @@ export function useAgentThread({
       });
       setFresh(true);
       setReadRevision(readingRevision);
+      failures.current = 0;
       setLoadError(null);
     } catch (failure) {
-      if (alive.current && mine >= seq.current.shown) setLoadError(errorMessage(failure));
+      if (!alive.current || mine < seq.current.shown) return;
+      failures.current += 1;
+      if (!viewRef.current || failures.current >= REFRESH_FAILURES_SHOWN)
+        setLoadError(errorMessage(failure));
     }
-  }, []);
+  }, [readTurnDetail]);
   /** Watermark moves reload one at a time; a move during a reload runs it once more after. */
   const reloading = useRef<{ again: boolean } | null>(null);
   const reloadOnce = useCallback(async () => {
@@ -438,7 +510,9 @@ export function useAgentThread({
     if (
       threadId &&
       before.threadId === threadId &&
-      (before.rowLatest !== rowLatest || before.rowFinishedAt !== rowFinishedAt)
+      (before.rowLatest !== rowLatest || before.rowFinishedAt !== rowFinishedAt) &&
+      readRow.current !==
+        rowToken({ latest_operation_id: rowLatest, last_finished_at: rowFinishedAt })
     )
       void reloadOnce();
   }, [reloadOnce, threadId, rowLatest, rowFinishedAt]);
@@ -524,15 +598,18 @@ export function useAgentThread({
     [startingItem],
   );
 
+  const knownTasks = useMemo(() => (threadId ? cachedTurnTasks(threadId) : null), [threadId]);
+  if (latest?.settled) knownTasks?.set(latest.operation_id, latest);
   const tasks = useMemo(() => {
     const ids = new Set(messages?.map((message) => message.operation_id) ?? []);
     const result = [...ids].flatMap((id) => {
-      const task = id && id !== latest?.operation_id ? turnTasks.get(id) : undefined;
+      const task =
+        id && id !== latest?.operation_id ? (turnTasks.get(id) ?? knownTasks?.get(id)) : undefined;
       return task ? [task] : [];
     });
     if (latest) result.push(latest);
     return result;
-  }, [latest, messages, turnTasks]);
+  }, [latest, messages, knownTasks, turnTasks]);
 
   /** A Resume or Retry names only its parent; the chain tells which turn it continues. */
   let unlinked = latest?.parent_operation_id ?? null;
@@ -564,8 +641,6 @@ export function useAgentThread({
   );
   const nearTurns = useRef(new Set<string>());
   const [nearTurnArrived, setNearTurnArrived] = useState(0);
-  /** A newer turn can end an older turn's branchability, so each read names the latest it saw. */
-  const readAtLatest = useRef(new Map<string, string | null>());
   useEffect(() => {
     readAtLatest.current.clear();
   }, [revision]);
@@ -595,24 +670,17 @@ export function useAgentThread({
     return () => observer.disconnect();
   }, [linesRef, threadId, messages, tasks]);
   useEffect(() => {
-    const owner = endpointsRef.current;
-    if (!owner) return;
-    const wanted = [...nearTurns.current].filter(
-      (id) =>
-        historyTurnIds.has(id) && id !== latestId && readAtLatest.current.get(id) !== latestId,
-    );
+    const order = [...historyTurnIds];
+    const wanted = [...nearTurns.current]
+      .filter(
+        (id) =>
+          historyTurnIds.has(id) && id !== latestId && readAtLatest.current.get(id) !== latestId,
+      )
+      .sort((left, right) => order.indexOf(right) - order.indexOf(left));
     if (!wanted.length) return;
     for (const id of wanted) readAtLatest.current.set(id, latestId);
-    void Promise.all(wanted.map((id) => owner.loadTask(id).catch(() => null))).then((loaded) => {
-      const settled = loaded.filter((task): task is AgentTask => Boolean(task?.settled));
-      if (!settled.length || !alive.current) return;
-      setTurnTasks((known) => {
-        const next = new Map(known);
-        for (const task of settled) next.set(task.operation_id, task);
-        return next;
-      });
-    });
-  }, [nearTurnArrived, historyTurnIds, turnTasks, latestId]);
+    void readEach(wanted, TURN_DETAIL_READS, readTurnDetail);
+  }, [nearTurnArrived, historyTurnIds, latestId, readTurnDetail]);
 
   /** Reading marks the thread read through the turn its reloaded transcript shows. */
   const newest = view?.finishedAt ?? null;

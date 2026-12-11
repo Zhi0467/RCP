@@ -3,7 +3,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { RunningList, RunningRow, RunningRowKind } from "../core/types";
 import { useLayerDismiss } from "../core/useLayerDismiss";
 import { useRefreshRuntime } from "../core/useResource";
-import { retryBackoffMs } from "../core/resourceStore";
+import { RESOURCE_STALE_AFTER_FAILURES, retryBackoffMs } from "../core/resourceStore";
 import { useMinuteClock } from "../core/useMinuteClock";
 import { sinceLabel } from "./agentThreadModel";
 import { loadRunningList } from "./agentThreadsApi";
@@ -20,8 +20,8 @@ const RUNNING_READ_GAP_MS = 2000;
  * The Running list, read once the open-card version is first reported and again
  * whenever it moves. Each read records the version it started under, so a move
  * during a read is read again. Reads are at least RUNNING_READ_GAP_MS apart, so a
- * burst of moves costs one read; a failed read marks the last list stale and
- * retries with backoff.
+ * burst of moves costs one read; a failed read retries with backoff, and the last list
+ * shows stale after RESOURCE_STALE_AFTER_FAILURES failures in a row.
  */
 function useRunningList(): { list: RunningList | null; stale: boolean } {
   const { scheduler } = useRefreshRuntime();
@@ -59,7 +59,7 @@ function useRunningList(): { list: RunningList | null; stale: boolean } {
           loading = false;
           if (stopped) return;
           failures += 1;
-          setFailed(true);
+          setFailed(failures >= RESOURCE_STALE_AFTER_FAILURES);
           later(retryBackoffMs(failures));
         },
       );

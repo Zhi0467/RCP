@@ -392,9 +392,16 @@ def test_agent_threads_watermark_accepts_web_body(endpoint, monkeypatch):
     assert endpoint.client.post("/api/resource-watermarks", json=body).json() == first
     endpoint.store.ensure_agent_threads(endpoint.other_member, [], default_names=("Pip",))
     assert endpoint.client.post("/api/resource-watermarks", json=body).json() == first
-    endpoint.store.ensure_agent_threads(endpoint.member, [], default_names=("Pip",))
+    thread = endpoint.store.ensure_agent_threads(endpoint.member, [], default_names=("Pip",))[0]
     changed = endpoint.client.post("/api/resource-watermarks", json=body).json()
     assert changed["agent_threads"] != first["agent_threads"]
+    endpoint.store.mark_chat_read(
+        endpoint.store.space_id, thread.thread_id, endpoint.member, datetime.now(UTC)
+    )
+    read = endpoint.client.post("/api/resource-watermarks", json=body).json()["agent_threads"]
+    assert read["version"] == changed["agent_threads"]["version"]
+    assert read["reads"] != changed["agent_threads"]["reads"]
+    changed["agent_threads"] = read
     monkeypatch.setattr(watermarks, "_PROCESS_EPOCH", "restarted")
     assert (
         endpoint.client.post("/api/resource-watermarks", json=body).json()["agent_threads"]
@@ -699,11 +706,12 @@ def test_agent_thread_versions_follow_only_the_owner(endpoint, kind, owner, tabl
             tuple(row.values()),
         )
 
-    def versions():
+    def versions(resource="agent_thread_reads" if table == "chat_reads" else "agent_threads"):
         with store.connection() as connection:
             return dict(
                 connection.execute(
-                    "SELECT entity,generation FROM resource_versions WHERE scope='' AND resource='agent_threads'"
+                    "SELECT entity,generation FROM resource_versions WHERE scope='' AND resource=?",
+                    (resource,),
                 )
             )
 
@@ -718,6 +726,7 @@ def test_agent_thread_versions_follow_only_the_owner(endpoint, kind, owner, tabl
             connection.execute(f"DELETE FROM {table} WHERE chat_id=?", (thread_id,))
     row = rows[table]
     key = "chat_id" if "chat_id" in row else next(iter(row))
+    threads_before = versions("agent_threads")
     for action in ("insert", "update", "noop", "delete"):
         before = versions()
         with store.connection() as connection:
@@ -730,7 +739,9 @@ def test_agent_thread_versions_follow_only_the_owner(endpoint, kind, owner, tabl
         after = versions()
         for member in members:
             entity = f"member:{member}"
-            assert (after[entity] > before[entity]) == (member == user and action != "noop")
+            assert (after.get(entity, 0) > before.get(entity, 0)) == (
+                member == user and action != "noop"
+            )
         assert "" not in after
         if owner is None and table not in {
             "agent_threads",
@@ -738,6 +749,8 @@ def test_agent_thread_versions_follow_only_the_owner(endpoint, kind, owner, tabl
             "agent_thread_queue",
         }:
             assert after == before
+    if table == "chat_reads":
+        assert versions("agent_threads") == threads_before
     if table == "chat_reads" and owner is not None:
         before = versions()
         rows[table]["user_id"] = next(member for member in members if member != user)
@@ -800,3 +813,36 @@ def test_space_chat_changes_only_invalidate_reads_with_space_names(endpoint, cha
         "tasks.status",
         "task",
     }
+
+
+def test_old_read_triggers_stop_moving_the_thread_version(tmp_path):
+    from rcp.storage.resource_versions import install_agent_thread_version
+
+    path = tmp_path / "rcp.sqlite3"
+    store = AppStore(path)
+    user = store.local_owner.user_id
+    thread = store.ensure_agent_threads(user, [], default_names=("Pip",))[0]
+    with store.connection() as connection:
+        for event in ("insert", "update", "delete"):
+            connection.execute(f"DROP TRIGGER resource_chat_reads_agent_thread_reads_{event}")
+        install_agent_thread_version(
+            connection,
+            "chat_reads",
+            "SELECT t.user_id FROM agent_threads t WHERE t.thread_id=ROW.chat_id "
+            "AND t.user_id=ROW.user_id",
+        )
+        connection.execute("DELETE FROM storage_schema_migrations WHERE migration_version = 113")
+    store = AppStore(path)
+
+    def generation(resource):
+        with store.connection() as connection:
+            row = connection.execute(
+                "SELECT generation FROM resource_versions WHERE scope='' AND resource=? "
+                "AND entity=?",
+                (resource, f"member:{user}"),
+            ).fetchone()
+        return row[0] if row else 0
+
+    threads, reads = generation("agent_threads"), generation("agent_thread_reads")
+    store.mark_chat_read(store.space_id, thread.thread_id, user, datetime.now(UTC))
+    assert (generation("agent_threads"), generation("agent_thread_reads")) == (threads, reads + 1)
