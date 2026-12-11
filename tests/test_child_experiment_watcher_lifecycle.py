@@ -290,7 +290,7 @@ def test_paused_parent_holds_child_watchers_until_it_runs_then_expires(tmp_path)
 
     for _ in range(3):
         poller.poll_once()
-    assert (woken, checked) == ([], [])
+    assert woken == [] and len(checked) == 3
     assert all(
         (watcher := store.watcher(item.watcher_id)) is not None and watcher.open
         for item in (fired, pending)
@@ -299,7 +299,7 @@ def test_paused_parent_holds_child_watchers_until_it_runs_then_expires(tmp_path)
     set_parent("running", None, None)
     poller.poll_once()
     assert [[item.watcher_id for item in ready] for ready in woken] == [[fired.watcher_id]]
-    assert len(checked) == 1
+    assert len(checked) == 4
 
     week_ago = (datetime.now(UTC) - timedelta(seconds=WATCHER_MAX_WAIT_SECONDS + 60)).isoformat()
     set_parent("needs_action", "exhausted", week_ago)
@@ -307,4 +307,4 @@ def test_paused_parent_holds_child_watchers_until_it_runs_then_expires(tmp_path)
     for watcher_id in (fired.watcher_id, pending.watcher_id):
         closed = store.watcher(watcher_id)
         assert closed is not None and not closed.open and closed.delivery_closed_at is not None
-    assert len(woken) == 1 and len(checked) == 1
+    assert len(woken) == 1 and len(checked) == 4

@@ -486,8 +486,7 @@ class WatcherStoreMixin(StoreMixinBase):
                 """,
                 (now,),
             ).fetchall()
-            held = self._held_watcher_ids(connection) if rows else set()
-        return [_check_record(row) for row in rows if row["watcher_id"] not in held]
+        return [_check_record(row) for row in rows]
 
     def end_stalled_watchers(self) -> None:
         """Make a watcher that waited too long ready, naming why on its pending checks.
@@ -635,8 +634,8 @@ class WatcherStoreMixin(StoreMixinBase):
     def settle_run_watchers(self) -> None:
         """Cancel the watchers of an ended run, and close those of a run paused too long.
 
-        A paused run's watchers are held: no check, check-in or delivery until the
-        run can take turns again.
+        A paused run's watchers are held: their checks still run, but they take no
+        check-in, stall expiry or delivery until the run can take turns again.
         """
 
         with self.connection() as connection:
