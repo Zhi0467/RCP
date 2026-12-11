@@ -284,6 +284,8 @@ class ComputeJobStoreMixin(StoreMixinBase):
                     "diagnostic": diagnostic,
                 }
             )
+            if refreshed == current:
+                return current
             connection.execute(
                 "UPDATE compute_jobs SET status = ?, exit_status = ?, started_at = ?, "
                 "ended_at = ?, diagnostic = ? WHERE job_id = ?",

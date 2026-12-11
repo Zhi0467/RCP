@@ -331,7 +331,8 @@ class EpisodeReconciler:
         if episode is None or episode.mode != "auto_research":
             return
         if episode.stop_requested_at is not None:
-            settle_auto_research_stop(self.store, episode_id)
+            if episode.stop_settled_at is None:
+                settle_auto_research_stop(self.store, episode_id)
             return
         if episode.wrapup_state in {"ready", "failed", "skipped", "legacy_unavailable"}:
             return
@@ -474,7 +475,7 @@ class EpisodeReconciler:
         if episode is None or episode.mode != "experiment_loop":
             return
         if episode.stop_requested_at is not None:
-            if episode.control_node_id is not None:
+            if episode.stop_settled_at is None and episode.control_node_id is not None:
                 self.store.settle_experiment_loop_stop(
                     episode.project_id,
                     episode.control_node_id,
