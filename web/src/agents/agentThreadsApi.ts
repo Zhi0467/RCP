@@ -1,7 +1,7 @@
 import { threadPath } from "./agentRoutes.ts";
 export { threadPath } from "./agentRoutes.ts";
 import { api, ApiError } from "../core/api.ts";
-import { DISPLAY_READ_TIMEOUT_MS } from "../core/uiConstants.ts";
+import { DISPLAY_READ_TIMEOUT_MS, TRANSCRIPT_WINDOW_TURNS } from "../core/uiConstants.ts";
 import type {
   ChatDisplay,
   AgentCardList,
@@ -75,11 +75,20 @@ async function revalidatedRead<T>(path: string, request: Request): Promise<T> {
   return body;
 }
 
+/**
+ * The thread's newest turns, or the turns just before message `before`; `since`
+ * reads from that turn or message up to `before` in one page.
+ */
 export function loadThreadTranscript(
   thread: AgentThread,
   request: Request = api,
+  before?: string,
+  since?: string,
 ): Promise<ChatTranscript> {
-  return revalidatedRead(`${threadPath(thread.thread_id)}/transcript`, request);
+  const query = new URLSearchParams({ turns: String(TRANSCRIPT_WINDOW_TURNS) });
+  if (before) query.set("before", before);
+  if (since) query.set("since", since);
+  return revalidatedRead(`${threadPath(thread.thread_id)}/transcript?${query}`, request);
 }
 
 /** The fields a Space turn takes; it has no project references, worktree or provider skills. */

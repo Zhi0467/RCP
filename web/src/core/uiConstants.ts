@@ -17,6 +17,8 @@ export const IDEMPOTENT_TASK_START_TIMEOUT_MS = 60_000;
 /** A remembered "Open in app" offers "Open here" when the app has not taken the link by then. */
 export const OPEN_IN_APP_FALLBACK_MS = 1500;
 export const PARSED_ANSWER_MEMORY = 2000;
+/** Turns an agent window reads at a time; scrolling to the top reads the turns before. */
+export const TRANSCRIPT_WINDOW_TURNS = 50;
 export const LINK_SCOPE_MEMORY = 16;
 /** A card or Running read unanswered this long fails, so the next beat can try again. */
 export const DISPLAY_READ_TIMEOUT_MS = 20_000;

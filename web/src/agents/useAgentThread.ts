@@ -30,13 +30,14 @@ import type {
   AgentThreadTurnRequest,
   ChatMessage,
   ChatOrigin,
+  ChatTranscript,
   ProjectSnapshot,
   ProviderReadiness,
   WatcherRecord,
 } from "../core/types";
 import type { PendingAgentWindowTurn } from "../agentWindow/useAgentWindowLines";
 import type { CardSource } from "./useAgentCards";
-import { browserTimezone, latestTurnId } from "./agentThreadModel";
+import { browserTimezone, joinTail, latestTurnId } from "./agentThreadModel";
 import {
   loadThreadQueue,
   loadThreadQuestions,
@@ -81,6 +82,8 @@ type LoadedThread = {
   queue: AgentThreadQueueItem[];
   /** The finish of the thread's newest turn when this transcript was read. */
   finishedAt: string | null;
+  /** Earlier turns exist that `messages` does not hold yet. */
+  older: boolean;
 };
 
 /** Each thread's last view, so reopening one shows it at once while it reloads. */
@@ -121,6 +124,10 @@ export interface AgentThreadFeed {
   /** The thread's project, when it has one. */
   project: ProjectSnapshot | null;
   messages: ChatMessage[] | null;
+  /** Earlier turns exist that `messages` does not hold yet. */
+  older: boolean;
+  /** Reads the turns before the oldest shown one; `since` reads back to that turn or message. */
+  loadOlder: (since?: string) => Promise<boolean>;
   origin: ChatOrigin | null;
   questions: AgentQuestion[];
   tasks: AgentTask[];
@@ -168,7 +175,15 @@ function unchanged<T>(previous: T | undefined, next: T): T {
     : next;
 }
 
-const VIEW_PARTS = ["messages", "origin", "questions", "latest", "queue", "finishedAt"] as const;
+const VIEW_PARTS = [
+  "messages",
+  "older",
+  "origin",
+  "questions",
+  "latest",
+  "queue",
+  "finishedAt",
+] as const;
 
 /**
  * A view with one reload's part laid over it; the same view when nothing changed.
@@ -178,7 +193,15 @@ function withPart(previous: LoadedThread | null, part: Partial<LoadedThread>): L
   if (!previous && !part.messages) return previous;
   const next: LoadedThread = previous
     ? { ...previous }
-    : { messages: [], origin: null, questions: [], latest: null, queue: [], finishedAt: null };
+    : {
+        messages: [],
+        older: false,
+        origin: null,
+        questions: [],
+        latest: null,
+        queue: [],
+        finishedAt: null,
+      };
   let moved = !previous;
   for (const key of VIEW_PARTS) {
     if (!(key in part)) continue;
@@ -399,13 +422,17 @@ export function useAgentThread({
     const mine = ++seq.current.started;
     const readingRevision = revisionRef.current;
     readRow.current = rowToken(current);
-    const publish = (part: Partial<LoadedThread>, sameTurnOnly = false) => {
+    const publish = (
+      part: Partial<LoadedThread>,
+      sameTurnOnly = false,
+      tail: ChatTranscript | null = null,
+    ) => {
       if (!alive.current || mine < seq.current.shown) return;
       seq.current.shown = mine;
       setView((previous) => {
         if (sameTurnOnly && previous?.latest?.operation_id !== part.latest?.operation_id)
           return previous;
-        const next = withPart(previous, part);
+        const next = withPart(previous, tail ? { ...part, ...joinTail(previous, tail) } : part);
         if (next && next !== previous) lastViews.set(current.thread_id, next);
         return next;
       });
@@ -447,14 +474,17 @@ export function useAgentThread({
         ]);
         if (!alive.current || mine < seq.current.shown) return;
       }
-      publish({
-        messages: transcript.messages,
-        origin: transcript.origin ?? null,
-        questions: asked,
-        latest: latestTask,
-        queue: waiting.items,
-        finishedAt: current.last_finished_at,
-      });
+      publish(
+        {
+          origin: transcript.origin ?? null,
+          questions: asked,
+          latest: latestTask,
+          queue: waiting.items,
+          finishedAt: current.last_finished_at,
+        },
+        false,
+        transcript,
+      );
       setFresh(true);
       setReadRevision(readingRevision);
       failures.current = 0;
@@ -466,6 +496,33 @@ export function useAgentThread({
         setLoadError(errorMessage(failure));
     }
   }, [readTurnDetail]);
+  /** The oldest shown line an older read is in flight for. */
+  const olderRead = useRef<string | null>(null);
+  const loadOlder = useCallback(async (since?: string) => {
+    const current = threadRef.current;
+    const first = viewRef.current?.older ? viewRef.current.messages[0]?.message_id : undefined;
+    if (!current || !first || olderRead.current === first) return false;
+    olderRead.current = first;
+    try {
+      const page = await loadThreadTranscript(current, undefined, first, since);
+      if (!alive.current) return true;
+      setView((previous) => {
+        if (previous?.messages[0]?.message_id !== first || !page.messages.length) return previous;
+        const next = {
+          ...previous,
+          messages: [...page.messages, ...previous.messages],
+          older: page.older ?? false,
+        };
+        lastViews.set(current.thread_id, next);
+        return next;
+      });
+    } catch (failure) {
+      if (alive.current) setLoadError(errorMessage(failure));
+    } finally {
+      if (olderRead.current === first) olderRead.current = null;
+    }
+    return true;
+  }, []);
   /** Watermark moves reload one at a time; a move during a reload runs it once more after. */
   const reloading = useRef<{ again: boolean } | null>(null);
   const reloadOnce = useCallback(async () => {
@@ -742,6 +799,8 @@ export function useAgentThread({
     endpoints,
     project: snapshot,
     messages,
+    older: view?.older ?? false,
+    loadOlder,
     origin: view?.origin ?? null,
     questions: view?.questions ?? NO_QUESTIONS,
     tasks,

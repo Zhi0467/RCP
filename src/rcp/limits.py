@@ -85,6 +85,7 @@ CLIENT_EVENT_RATE_MAX_EVENTS = 20
 # Durable canonical chat history queries and summary labels.
 CHAT_PAGE_DEFAULT_LIMIT = 50
 CHAT_PAGE_MAX_LIMIT = 200
+TRANSCRIPT_PAGE_TURNS_MAX = 500
 # One cap for a conversation's stored agent name: starting names, self-names, renames.
 AGENT_NAME_MAX_CHARS = 35
 CHAT_PREVIEW_MAX_CHARS = 240

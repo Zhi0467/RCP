@@ -3305,6 +3305,8 @@ export interface ProjectReferenceSource {
 
 export interface ChatTranscript extends ChatSummary {
   messages: ChatMessage[];
+  /** A windowed read left earlier messages unread. */
+  older?: boolean;
 }
 
 export interface AgentTaskEvent {

@@ -8,6 +8,7 @@ import type {
   AgentThread,
   ApprovalCard,
   ChatMessage,
+  ChatTranscript,
 } from "../core/types";
 
 /** How long ago, as the Agents list shows it: now, 12m, 3h, then a date. */
@@ -422,4 +423,19 @@ export function handoffReport(line: {
 /** The browser's IANA zone, sent with each message so schedules default to it. */
 export function browserTimezone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+}
+
+/** The lines an agent window holds, and whether earlier turns exist beyond them. */
+export type ShownTurns = { messages: ChatMessage[]; older: boolean };
+
+/**
+ * The newest turns laid over the lines already shown: lines older than the tail's
+ * first stay, so turns read earlier never drop out while the thread grows.
+ */
+export function joinTail(shown: ShownTurns | null, tail: ChatTranscript): ShownTurns {
+  const first = tail.messages[0]?.message_id;
+  const at = shown && first ? shown.messages.findIndex((line) => line.message_id === first) : -1;
+  return shown && at > 0
+    ? { messages: [...shown.messages.slice(0, at), ...tail.messages], older: shown.older }
+    : { messages: tail.messages, older: tail.older ?? false };
 }

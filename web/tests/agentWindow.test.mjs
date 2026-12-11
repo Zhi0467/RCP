@@ -701,3 +701,19 @@ test("limit decline sends one encoded POST for project and Space threads", async
     ]),
   );
 });
+
+test("a windowed transcript holds back settled questions from unloaded turns", async () => {
+  const { questionsInWindow } = await server.ssrLoadModule(
+    "/src/agentWindow/AgentWindowTranscript.tsx",
+  );
+  const question = (id, state, created_at) => ({ question_id: id, state, created_at });
+  const questions = [
+    question("old-answered", "answered", "2026-12-01T00:00:00Z"),
+    question("old-waiting", "pending", "2026-12-01T00:00:00Z"),
+    question("new-answered", "answered", "2026-12-05T00:00:00Z"),
+  ];
+  const first = { timestamp: "2026-12-03T00:00:00Z" };
+  const ids = (list) => list.map((item) => item.question_id);
+  assert.deepEqual(ids(questionsInWindow(questions, first, true)), ["old-waiting", "new-answered"]);
+  assert.equal(questionsInWindow(questions, first, false), questions);
+});
