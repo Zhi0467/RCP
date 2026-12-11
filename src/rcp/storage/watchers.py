@@ -389,7 +389,7 @@ def _owner_standing(
     if row is None:
         return "ended", ""
     standing = _episode_standing(row)
-    if standing[0] != "live" or row["mode"] != "experiment_loop":
+    if standing[0] != "live":
         return standing
     parent = connection.execute(
         "SELECT episode.* FROM auto_research_child_experiments AS route "

@@ -556,7 +556,15 @@ class WatcherDelivery:
             episode = self._store.live_experiment_episode_for_chat(
                 ready[0].project_id, agent_id
             ) or self._store.auto_research_agent_episode(agent_id)
-            if episode is not None:
+            if episode is None:
+                self._store.close_watcher_delivery(
+                    [watcher.watcher_id for watcher in owned],
+                    reason=(
+                        "The episode that armed this watcher has ended, so it cannot wake "
+                        "the agent. Continue the Run or message the agent to follow up."
+                    ),
+                )
+            else:
                 self._episode_owners[episode.mode](agent_id, episode, owned, fence)
             ready = [watcher for watcher in ready if watcher.watcher_id not in armed]
             ids = [watcher.watcher_id for watcher in ready]
