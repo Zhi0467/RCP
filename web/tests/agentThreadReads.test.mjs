@@ -16,7 +16,8 @@ test("an unchanged transcript read returns the kept body for its tag", async () 
   };
   assert.equal(await loadThreadTranscript(thread, request), body);
   assert.equal(await loadThreadTranscript(thread, request), body);
-  assert.deepEqual(sent, [null, '"one"']);
+  assert.equal(await loadThreadTranscript(thread, request), body);
+  assert.deepEqual(sent, [null, '"one"', '"one"']);
 });
 
 test("a running turn reads newer events, one request per read", async () => {

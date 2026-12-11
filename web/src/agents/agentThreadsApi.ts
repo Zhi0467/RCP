@@ -62,13 +62,15 @@ function keep<V>(entries: Map<string, V>, key: string, value: V | null): void {
 
 /** A read the server answers 304 while unchanged; the kept body comes back instead. */
 async function revalidatedRead<T>(path: string, request: Request): Promise<T> {
+  const kept = keptReads.get(path);
   let etag = null as string | null;
   const body = await request<T>(path, undefined, {
-    kept: keptReads.get(path),
+    kept,
     onEtag: (tag) => {
       etag = tag;
     },
   });
+  etag ??= body === kept?.body ? kept.etag : null;
   keep(keptReads, path, etag === null ? null : { etag, body });
   return body;
 }
