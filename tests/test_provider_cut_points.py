@@ -350,10 +350,12 @@ time.sleep(30)
             control=control,
         )
     )
-    await asyncio.to_thread(wait_until, lambda: pid.exists() or task.done(), timeout=30)
+    await asyncio.to_thread(
+        wait_until, lambda: (pid.exists() and pid.read_text()) or task.done(), timeout=30
+    )
     if task.done():
         await task
-    assert pid.exists()
+    assert pid.read_text()
     if cancel:
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
