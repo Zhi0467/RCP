@@ -3274,9 +3274,19 @@ export interface ChatMessage {
   source?: ChatMessageSource | null;
   /** The member who sent mail, when `source` is `mail`. */
   sender_name?: string | null;
+  /** The started episode's pause, ending, or failed turn, when `source` is `episode`. */
+  episode?: ChatEpisodeNotice | null;
 }
 
-export type ChatMessageSource = "voice" | "handoff" | "slack" | "mail";
+export type ChatMessageSource = "voice" | "handoff" | "slack" | "mail" | "episode";
+
+export interface ChatEpisodeNotice {
+  episode_id: string;
+  title: string;
+  link: string;
+  kind: "pause" | "ending" | "failure";
+  ending: EpisodeEnding | null;
+}
 
 export interface ChatAttachmentDescriptor {
   attachment_id: string;

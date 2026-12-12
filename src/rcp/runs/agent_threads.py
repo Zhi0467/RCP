@@ -6,6 +6,7 @@ import json
 from typing import TYPE_CHECKING, Literal
 
 from rcp.agents.agent_profile import OFFER, PRIVATE_PROJECT, SINGLE_ENTRY, resolve_agent_profile
+from rcp.episode_health import episode_needs_action, load_episode_health
 from rcp.machine_cards import BACKEND_MACHINE_ID
 from rcp.runs.provider_usage import record_provider_usage
 from rcp.storage import AppStore
@@ -223,9 +224,10 @@ def chat_states(
 ) -> dict[tuple[str, str], ChatState]:
     """Each chat's one state, keyed by (scope, chat id); `chats` names each one's turn kind.
 
-    Needs you: an open question or plan card of the chat or of a run it started, a pending
-    Proposal its turns raised (`proposing`), or a latest turn that paused, was
-    interrupted, or failed. A reply alone never counts.
+    Needs you: an open question or plan card of the chat or of a run it started, a run it
+    started whose open chain tip needs action, a pending Proposal its turns raised
+    (`proposing`), or a latest turn that paused, was interrupted, or failed. A reply
+    alone never counts.
     Working: the latest turn is queued or running. Waiting: a live watcher will
     continue the chat, armed by the chat itself or by a run it started. Done: none.
     """
@@ -302,9 +304,35 @@ def _chat_states(
             scopes,
         )
     }
+    open_tips = {
+        row["episode_id"]: row["project_id"]
+        for row in connection.execute(
+            "SELECT e.episode_id, e.project_id FROM episodes AS e "
+            f"WHERE e.project_id IN ({in_scopes}) "
+            "AND e.status NOT IN ('completed', 'stopped', 'failed') "
+            "AND NOT EXISTS (SELECT 1 FROM episodes AS next "
+            "WHERE next.continues_episode_id = e.episode_id) "
+            "AND NOT EXISTS (SELECT 1 FROM episode_archives AS archive "
+            "WHERE archive.episode_id = e.episode_id)",
+            scopes,
+        )
+    }
     started_from = store._episode_started_from_chats(
-        connection, sorted({episode for _scope, episode in episode_asks | episode_watchers})
+        connection,
+        sorted({episode for _scope, episode in episode_asks | episode_watchers} | set(open_tips)),
     )
+    listed = set(chats)
+    children = {
+        episode_id: (project_id, source.chat_id)
+        for episode_id, project_id in open_tips.items()
+        if (source := started_from.get(episode_id)) is not None
+        and (project_id, source.chat_id) in listed
+    }
+    for episode_id, (health, _step, _control, blocked) in load_episode_health(
+        store, list(store.episodes_by_ids(sorted(children)).values())
+    ).items():
+        if episode_needs_action(health, blocked, archived=False):
+            asking.add(children[episode_id])
     for project_id, episode_id in episode_asks:
         if (source := started_from.get(episode_id)) is not None:
             asking.add((project_id, source.chat_id))

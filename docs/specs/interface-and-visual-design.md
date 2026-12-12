@@ -415,7 +415,8 @@ Each chat's group is its one chat state, which the backend computes with the
 conversation inventory and the agent-thread list (`chat_states` in
 `runs/agent_threads.py`). Needs you holds a chat only when something in it needs
 the member: an open question or unparked plan card of the chat or of a run it
-started, an unparked pending Proposal its turns raised, or a latest turn that
+started, an unarchived run it started whose open chain tip needs action (such as a
+pause for its human), an unparked pending Proposal its turns raised, or a latest turn that
 paused, was interrupted, or failed. A reply alone never
 counts. Working holds a chat whose latest turn is queued or running. Waiting
 holds a chat that a live (active or degraded) watcher will continue, armed by

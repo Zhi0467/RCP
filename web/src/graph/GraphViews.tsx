@@ -1271,6 +1271,23 @@ export function ExecutionView({
     )
       ? exactExperimentRoute
       : null;
+  const staleExperimentId = staleMainRoute?.experiment_id ?? null;
+  const currentMainControl = staleExperimentId
+    ? graphTarget.kind === "main"
+      ? experimentControl[staleExperimentId]
+      : experimentEntries.find(
+          (entry) => entry.node.id === staleExperimentId && entry.graph_target.kind === "main",
+        )?.control
+    : undefined;
+  const continuedEpisodeId =
+    staleMainRoute &&
+    currentMainControl?.episode_id &&
+    mainExperimentRouteMatchesControl(
+      { ...staleMainRoute, episode_id: currentMainControl.episode_id },
+      currentMainControl,
+    )
+      ? currentMainControl.episode_id
+      : null;
   const experimentNodes = new Map(
     Object.values(graph.nodes)
       .filter((node) => isControlNode(node.type))
@@ -1380,6 +1397,16 @@ export function ExecutionView({
   ];
 
   useEffect(() => {
+    if (!staleExperimentId || !continuedEpisodeId) return;
+    onSelectExperiment(staleExperimentId, {
+      experiment_id: staleExperimentId,
+      episode_id: continuedEpisodeId,
+      graph_target: { kind: "main" },
+      parent_episode_id: null,
+    });
+  }, [staleExperimentId, continuedEpisodeId, onSelectExperiment]);
+
+  useEffect(() => {
     if (requestedEpisodeArchived) setShowArchived(true);
   }, [requestedEpisodeId, requestedEpisodeArchived]);
 
@@ -1459,94 +1486,92 @@ export function ExecutionView({
           ))}
         </div>
       )}
-      {staleMainRoute ? (
+      {staleMainRoute && !continuedEpisodeId && (
         <div className="run-route-history" role="status">
           <strong>The requested Experiment episode is now in History.</strong>
           <button className="button secondary compact" type="button" onClick={onOpenHistory}>
             Open History
           </button>
-          {showArchived && requestedEpisode?.archived && renderEpisodeCard(requestedEpisode, false)}
-        </div>
-      ) : (
-        <div
-          className="operating-sections episode-ledger-sections"
-          aria-busy={experimentEntriesLoaded ? undefined : true}
-        >
-          <section className="operating-section episode-ledger-section needs-action">
-            <header>
-              <h2>Needs action</h2>
-              <span>{needsAction.length}</span>
-            </header>
-            {needsAction.length > 0 && (
-              <div className="campaign-run-list">
-                {needsAction.map((episode) =>
-                  renderEpisodeCard(episode, episode.episode_id === expandedEpisodeId),
-                )}
-              </div>
-            )}
-          </section>
-          <section className="operating-section episode-ledger-section in-progress">
-            <header>
-              <h2>In progress</h2>
-              <span>{inProgress.length}</span>
-            </header>
-            {inProgress.length > 0 && (
-              <div className="campaign-run-list">
-                {inProgress.map((episode) =>
-                  renderEpisodeCard(episode, episode.episode_id === expandedEpisodeId),
-                )}
-              </div>
-            )}
-          </section>
-          <section className="operating-section episode-ledger-section completed">
-            <header>
-              <h2>Completed</h2>
-              <span>{completed.length}</span>
-            </header>
-            <div className="episode-type-groups">
-              {completedGroups.map((group) => (
-                <details
-                  className="episode-type-group"
-                  open={
-                    group.episodes.some((episode) => episode.episode_id === requestedEpisodeId) ||
-                    undefined
-                  }
-                  key={`${group.mode}:${requestedEpisodeId ?? ""}`}
-                >
-                  <summary>
-                    <strong>{group.title}</strong>
-                    <span>{group.episodes.length}</span>
-                  </summary>
-                  <div className="campaign-run-list">
-                    {group.episodes.map((episode) =>
-                      renderEpisodeCard(
-                        episode,
-                        episode.episode_id === selectedAutoResearchEpisodeId,
-                      ),
-                    )}
-                  </div>
-                </details>
-              ))}
-            </div>
-          </section>
-          {showArchived && (
-            <section
-              className="operating-section episode-ledger-section archived"
-              aria-label="Archived runs"
-            >
-              <header>
-                <h2>Archived</h2>
-                <span>{archivedEpisodes.length}</span>
-              </header>
-              {archivedEpisodes.length > 0 && (
-                <div className="campaign-run-list">
-                  {archivedEpisodes.map((episode) => renderEpisodeCard(episode, false))}
-                </div>
-              )}
-            </section>
-          )}
         </div>
       )}
+      <div
+        className="operating-sections episode-ledger-sections"
+        aria-busy={experimentEntriesLoaded ? undefined : true}
+      >
+        <section className="operating-section episode-ledger-section needs-action">
+          <header>
+            <h2>Needs action</h2>
+            <span>{needsAction.length}</span>
+          </header>
+          {needsAction.length > 0 && (
+            <div className="campaign-run-list">
+              {needsAction.map((episode) =>
+                renderEpisodeCard(episode, episode.episode_id === expandedEpisodeId),
+              )}
+            </div>
+          )}
+        </section>
+        <section className="operating-section episode-ledger-section in-progress">
+          <header>
+            <h2>In progress</h2>
+            <span>{inProgress.length}</span>
+          </header>
+          {inProgress.length > 0 && (
+            <div className="campaign-run-list">
+              {inProgress.map((episode) =>
+                renderEpisodeCard(episode, episode.episode_id === expandedEpisodeId),
+              )}
+            </div>
+          )}
+        </section>
+        <section className="operating-section episode-ledger-section completed">
+          <header>
+            <h2>Completed</h2>
+            <span>{completed.length}</span>
+          </header>
+          <div className="episode-type-groups">
+            {completedGroups.map((group) => (
+              <details
+                className="episode-type-group"
+                open={
+                  group.episodes.some((episode) => episode.episode_id === requestedEpisodeId) ||
+                  undefined
+                }
+                key={`${group.mode}:${requestedEpisodeId ?? ""}`}
+              >
+                <summary>
+                  <strong>{group.title}</strong>
+                  <span>{group.episodes.length}</span>
+                </summary>
+                <div className="campaign-run-list">
+                  {group.episodes.map((episode) =>
+                    renderEpisodeCard(
+                      episode,
+                      episode.episode_id === selectedAutoResearchEpisodeId,
+                    ),
+                  )}
+                </div>
+              </details>
+            ))}
+          </div>
+        </section>
+        {showArchived && (
+          <section
+            className="operating-section episode-ledger-section archived"
+            aria-label="Archived runs"
+          >
+            <header>
+              <h2>Archived</h2>
+              <span>{archivedEpisodes.length}</span>
+            </header>
+            {archivedEpisodes.length > 0 && (
+              <div className="campaign-run-list">
+                {archivedEpisodes.map((episode) => renderEpisodeCard(episode, false))}
+              </div>
+            )}
+          </section>
+        )}
+      </div>
     </section>
   );
 

@@ -597,7 +597,7 @@ test("branch projection replaces colliding main state and filters control resour
   assert.equal(projection.experimentControl[indexed.node.id], branchControl);
 });
 
-test("an explicit main route becomes history when the Experiment advances concurrently", () => {
+test("a stale main route keeps the Runs list and offers History only without a current episode", () => {
   const experiment = node("experiment/main", "active");
   const previousEpisode = episode({
     episode_id: "episode-previous",
@@ -608,10 +608,7 @@ test("an explicit main route becomes history when the Experiment advances concur
     episode_id: "episode-current",
     control_node_id: experiment.id,
     graph_target: { kind: "main" },
-  });
-  const currentControl = control({
-    episode_id: currentEpisode.episode_id,
-    episode: currentEpisode,
+    continues_episode_id: previousEpisode.episode_id,
   });
   const route = {
     experiment_id: experiment.id,
@@ -619,58 +616,51 @@ test("an explicit main route becomes history when the Experiment advances concur
     graph_target: { kind: "main" },
     parent_episode_id: null,
   };
-  const projection = projectExperimentExecution(
-    [experiment],
-    [],
-    [],
-    { [experiment.id]: currentControl },
-    route,
-    null,
-  );
-
-  assert.deepEqual(projection.staleMainRoute, route);
-  const html = renderMarkup(
-    React.createElement(ExecutionView, {
-      graph: {
-        revision: 5,
-        nodes: { [experiment.id]: experiment },
-        edges: {},
-        proposals: {},
-        ambiguities: {},
-        glossary: {},
-        validation_messages: [],
-        belief_transitions: [],
-        replay_status: "complete",
-        replay_failure: null,
-        ontology: { types: [], fields: [], relations: [] },
-      },
-      episodes: [currentEpisode, previousEpisode],
-      episodeMessages: {},
-      episodeAction: null,
-      tasks: [],
-      watchers: [],
-      experimentControl: { [experiment.id]: currentControl },
-      exactExperimentRoute: route,
-      exactExperimentEntry: null,
-      selectedExperimentId: experiment.id,
-      focusExperimentId: experiment.id,
-      runBusy: false,
-      stopBusyIds: new Set(),
-      taskActionId: null,
-      onInspectTask() {},
-      onSelectExperiment() {},
-      onDetailFocused() {},
-      onOpenHistory() {},
-      onRunExperiment() {},
-      onStopExperiment() {},
-      onStopExperimentWatcher() {},
-      onRecoverExperiment() {},
-      onSwitchExperimentProvider() {},
-      episodeReportHref: () => "#",
-    }),
-  );
-
-  assert.doesNotMatch(html, /campaign-run-detail|episode-current/);
+  for (const [currentControl, offersHistory] of [
+    [control({ episode_id: currentEpisode.episode_id, episode: currentEpisode }), false],
+    [control({ episode_id: null, episode: null }), true],
+  ]) {
+    const projection = projectExperimentExecution(
+      [experiment],
+      [],
+      [],
+      { [experiment.id]: currentControl },
+      route,
+      null,
+    );
+    assert.deepEqual(projection.staleMainRoute, route);
+    const html = renderMarkup(
+      React.createElement(ExecutionView, {
+        graph: { nodes: { [experiment.id]: experiment }, edges: {} },
+        episodes: [currentEpisode, previousEpisode],
+        episodeAction: null,
+        tasks: [],
+        watchers: [],
+        experimentControl: { [experiment.id]: currentControl },
+        experimentEntriesLoaded: true,
+        exactExperimentRoute: route,
+        exactExperimentEntry: null,
+        selectedExperimentId: experiment.id,
+        focusExperimentId: experiment.id,
+        runBusy: false,
+        stopBusyIds: new Set(),
+        taskActionId: null,
+        onInspectTask() {},
+        onSelectExperiment() {},
+        onDetailFocused() {},
+        onOpenHistory() {},
+        onRunExperiment() {},
+        onStopExperiment() {},
+        onStopExperimentWatcher() {},
+        onRecoverExperiment() {},
+        onSwitchExperimentProvider() {},
+        episodeReportHref: () => "#",
+      }),
+    );
+    assert.equal(html.includes('class="run-route-history"'), offersHistory);
+    assert.match(html, /class="operating-sections episode-ledger-sections"/);
+    assert.doesNotMatch(html, /campaign-run-detail|data-episode-id="episode-previous"/);
+  }
 });
 
 test("adding turns moves the exact route onto the successor episode", () => {
