@@ -132,6 +132,7 @@ for (const [actionLabel, receiptLabel] of [
           can_steer: false,
           steer_unavailable_reason: "Codex exec has no live input channel.",
           steer_turn_id: null,
+          steer_action_label: "",
           runtime_id: "exec",
         }),
       );
