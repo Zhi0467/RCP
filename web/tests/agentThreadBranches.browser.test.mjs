@@ -61,7 +61,7 @@ async function mockBranches(page, writes) {
       body: JSON.stringify({ archived: [], titles: {}, pinned: [] }),
     });
   });
-  await page.route("**/api/agent-threads/space-grant/transcript", (route) =>
+  await page.route("**/api/agent-threads/space-grant/transcript?*", (route) =>
     route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({
@@ -288,7 +288,7 @@ test("the last turn's branch menu and its failure stay in view at 390px", async 
       message(`e${index}u`, "user", `Earlier question ${index}`, `op-${index}`),
       message(`e${index}a`, "assistant", "An earlier answer.\n\n".repeat(4), `op-${index}`),
     ]).flat();
-    await page.route("**/api/agent-threads/space/transcript", (route) =>
+    await page.route("**/api/agent-threads/space/transcript?*", (route) =>
       route.fulfill({
         contentType: "application/json",
         body: JSON.stringify(
@@ -331,7 +331,7 @@ for (const width of [1440, 390]) {
         const op = new URL(route.request().url()).pathname.split("/").at(-1);
         return route.fulfill({ json: { ...settled(op), can_branch: true } });
       });
-      await page.route("**/api/agent-threads/space/transcript", (route) =>
+      await page.route("**/api/agent-threads/space/transcript?*", (route) =>
         route.fulfill({
           json: transcript("space", [
             message("a1", "user", "First question", "op-a"),

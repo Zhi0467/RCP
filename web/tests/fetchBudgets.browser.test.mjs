@@ -146,7 +146,7 @@ test("an idle open thread only beats over ten seconds", async () => {
 test("a running thread polls only its task, and a hidden tab reads nothing", async () => {
   await withFixture(async (browser, base) => {
     const { page, all, errors, measure, setHidden } = await openPage(browser);
-    await page.route("**/api/agent-threads/moss/transcript", (route) =>
+    await page.route("**/api/agent-threads/moss/transcript?*", (route) =>
       route.fulfill({ json: transcript("moss", [message("n1", "user", "Run it", "op-live")]) }),
     );
     const running = { ...settled("op-live"), active: true, settled: false };
