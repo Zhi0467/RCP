@@ -10,7 +10,7 @@ test("every message copies its own text", async () => {
       const page = await browser.newPage({ viewport: { width, height: 844 } });
       await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
       await mockApi(page, []);
-      await page.route("**/api/agent-threads/moss/transcript", (route) =>
+      await page.route("**/api/agent-threads/moss/transcript?*", (route) =>
         route.fulfill({
           json: transcript("moss", [
             message("q", "user", "How did the sweep end?", "op-1"),

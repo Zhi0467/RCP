@@ -31,7 +31,7 @@ for (const width of [1440, 390]) {
         }
         return route.fulfill({ json: { enabled } });
       });
-      await page.route("**/api/agent-threads/*/transcript", (route) =>
+      await page.route("**/api/agent-threads/*/transcript?*", (route) =>
         route.fulfill({
           json: transcript("space", [message("l1", "user", "Run the ablation", "op-limit")]),
         }),

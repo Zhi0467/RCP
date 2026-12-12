@@ -18,7 +18,7 @@ test("a reader keeps their line through refreshes, the pane, and growth above it
       message(`h${index}u`, "user", `Question ${index}`, `op-h${index}`),
       message(`h${index}a`, "assistant", answer(index), `op-h${index}`),
     ]).flat();
-    await page.route("**/api/agent-threads/moss/transcript", (route) =>
+    await page.route("**/api/agent-threads/moss/transcript?*", (route) =>
       route.fulfill({ json: transcript("moss", history) }),
     );
     await page.goto(`${base}#/agent/moss`);
@@ -94,7 +94,7 @@ test("a reopened place past the bottom is not reapplied once the view grows", as
       message(`h${index}u`, "user", `Question ${index}`, `op-h${index}`),
       message(`h${index}a`, "assistant", answer(index), `op-h${index}`),
     ]).flat();
-    await page.route("**/api/agent-threads/moss/transcript", (route) =>
+    await page.route("**/api/agent-threads/moss/transcript?*", (route) =>
       route.fulfill({ json: transcript("moss", history) }),
     );
     await page.goto(`${base}#/agent/moss`);
@@ -142,7 +142,7 @@ test("a reader who leaves a chat comes back to the same line", async () => {
       message(`h${index}a`, "assistant", answer(index), `op-h${index}`),
     ]).flat();
     let calls = 0;
-    await page.route("**/api/agent-threads/moss/transcript", async (route) => {
+    await page.route("**/api/agent-threads/moss/transcript?*", async (route) => {
       calls += 1;
       await new Promise((resolve) => setTimeout(resolve, 400));
       const shown = history.map((line, index) =>
@@ -201,7 +201,7 @@ test("a view following the bottom keeps following when content above shrinks", a
       message(`h${index}u`, "user", `Question ${index}`, `op-h${index}`),
       message(`h${index}a`, "assistant", answer(index), `op-h${index}`),
     ]).flat();
-    await page.route("**/api/agent-threads/moss/transcript", (route) =>
+    await page.route("**/api/agent-threads/moss/transcript?*", (route) =>
       route.fulfill({ json: transcript("moss", history) }),
     );
     await page.goto(`${base}#/agent/moss`);
@@ -231,7 +231,7 @@ test("a wheel up stops following before the scroll lands, so growth below does n
       message(`h${index}u`, "user", `Question ${index}`, `op-h${index}`),
       message(`h${index}a`, "assistant", `Result ${index}. `.repeat(40), `op-h${index}`),
     ]).flat();
-    await page.route("**/api/agent-threads/moss/transcript", (route) =>
+    await page.route("**/api/agent-threads/moss/transcript?*", (route) =>
       route.fulfill({ json: transcript("moss", history) }),
     );
     await page.goto(`${base}#/agent/moss`);
