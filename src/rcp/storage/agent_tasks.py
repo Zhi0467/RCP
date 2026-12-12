@@ -2988,7 +2988,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
             payload_json = self._bounded_receipt_payload(payload)
             rows = connection.execute(
                 """
-                SELECT receipt.receipt_id, receipt.payload_json
+                SELECT receipt.receipt_id
                 FROM graph_run_receipts AS receipt
                 JOIN graph_runs AS run ON run.operation_id = receipt.operation_id
                 WHERE receipt.category = 'chat_stage_layout'
@@ -3001,10 +3001,6 @@ class AgentTaskStoreMixin(StoreMixinBase):
                 (task["project_id"], task["kind"], task["chat_id"], BACKEND_MACHINE_ID, stage_root),
             ).fetchall()
             if rows:
-                if any(row["payload_json"] != payload_json for row in rows):
-                    raise ValueError(
-                        "The conversation stage layout marker conflicts with its stage."
-                    )
                 duplicate_ids = [row["receipt_id"] for row in rows[1:]]
                 if duplicate_ids:
                     placeholders = ",".join("?" for _ in duplicate_ids)
