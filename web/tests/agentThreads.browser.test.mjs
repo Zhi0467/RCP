@@ -4583,7 +4583,7 @@ test("a queued message shows as the starting turn once the turn before it ends, 
   });
 });
 
-test("a send right after an answer waits for the turn the answer starts, then steers it", async () => {
+test("a send right after an answer waits for the turn the answer starts and steers it", async () => {
   await withFixture(async (browser, base) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const errors = [];
@@ -4664,27 +4664,21 @@ test("a send right after an answer waits for the turn the answer starts, then st
     const question = moss.locator(".question-card[data-question-id='q-own']");
     await question.getByRole("button", { name: "Yes" }).click();
     await question.waitFor({ state: "detached" });
+    await moveWatermark(page);
     await box.fill("Only the fresh near-miss negatives");
     await box.press("Enter");
-    await moss.locator(".thread-queue-row").waitFor();
-    assert.deepEqual(
-      served.posted.map((post) => post.body.message),
-      ["Only the fresh near-miss negatives"],
-    );
+    await page.waitForTimeout(300);
     assert.deepEqual(fresh, []);
+    assert.deepEqual(served.posted, []);
+    assert.deepEqual(steers, []);
 
     releaseFollowUp();
-    await moss.locator(".agent-turn-live").waitFor();
-    served.items = [];
-    await moveWatermark(page);
-    await moss.locator(".thread-queue-row").waitFor({ state: "detached" });
-    await box.fill("Start with S4G");
-    await box.press("Enter");
     await page.waitForFunction(
       () => document.querySelector('textarea[aria-label="Message"]').value === "",
     );
-    assert.deepEqual(steers, ["Start with S4G"]);
+    assert.deepEqual(steers, ["Only the fresh near-miss negatives"]);
     assert.deepEqual(fresh, []);
+    assert.deepEqual(served.posted, []);
     assert.deepEqual(errors, []);
     await page.close();
   });

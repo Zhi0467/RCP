@@ -704,8 +704,9 @@ queued message with Edit and Remove, and a refused one with its reason and Dismi
 which, like Edit, puts its text back in the draft. Rows grow in and collapse out. While a
 running turn can be steered and nothing is staged, Enter steers and Queue sits
 beside it; with an active turn or waiting rows otherwise, Enter queues, so a new
-message never jumps the line. A turn an answer is starting counts as active
-from the answer on, so a send never races it as a fresh turn. A message with files queues because a steer
+message never jumps the line. While a turn of a steering provider is still opening,
+including one an answer just started, Send holds the message and steers it once
+the turn can take it. A message with files queues because a steer
 carries text only. A refused queue send keeps its text and retries under the
 same key. Without a queue the composer keeps steer-or-wait. A provider pick
 moves to that provider's first model; a provider that declares its models lists
