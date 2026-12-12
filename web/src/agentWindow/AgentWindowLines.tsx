@@ -14,6 +14,7 @@ export function AgentWindowLines({
   cards,
   scroll,
   notice,
+  onNearTop,
   children,
 }: {
   scrollKey: string;
@@ -24,12 +25,22 @@ export function AgentWindowLines({
   scroll?: Ref<AgentWindowScroll>;
   /** A failure of the member's own action, held over the transcript's foot. */
   notice?: ReactNode;
+  /** Called while the reader is within one view of the top. */
+  onNearTop?: () => void;
   children: ReactNode;
 }) {
   const handle = useAgentWindowScroll(scrollKey, linesRef, transcript, questions, cards);
   useImperativeHandle(scroll, () => handle);
   return (
-    <div className="agent-chat-view-lines" onScroll={handle.handleChatScroll} ref={linesRef}>
+    <div
+      className="agent-chat-view-lines"
+      onScroll={(event) => {
+        handle.handleChatScroll(event);
+        const element = event.currentTarget;
+        if (onNearTop && element.scrollTop < element.clientHeight) onNearTop();
+      }}
+      ref={linesRef}
+    >
       {children}
       {notice && <div className="agent-chat-view-notice">{notice}</div>}
       <div className="agent-chat-view-jump" data-shown={handle.farFromBottom || undefined}>

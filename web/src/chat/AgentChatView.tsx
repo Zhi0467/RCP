@@ -9,6 +9,7 @@ import {
 import {
   AgentWindowTranscript,
   InlineTaskProgress,
+  questionsInWindow,
   TurnProgress,
 } from "../agentWindow/AgentWindowTranscript";
 import {
@@ -18,6 +19,7 @@ import {
 } from "../agentWindow/useAgentWindowLines";
 import { useAgentWindowArtifacts } from "../agentWindow/useAgentWindowArtifacts";
 import { AgentWindowLines } from "../agentWindow/AgentWindowLines";
+import { useRequestedTurn } from "../agentWindow/useAgentWindowScroll";
 import type { AgentWindowScroll } from "../agentWindow/useAgentWindowScroll";
 import { projectAgentWindowEndpoints } from "../agentWindow/agentWindowEndpoints";
 import { ProviderSwitchHint } from "./ProviderSwitchHint";
@@ -32,7 +34,8 @@ import { TaskActionButton } from "../agents/taskActions";
 import { LimitResumeToggle } from "./LimitResumeToggle";
 import { AgentHeader, AgentPickRow } from "./AgentHeader";
 import type { ChatAgentSetup, ChatOrigin, Episode } from "../core/types";
-import { MAIN_GRAPH, projectViewHash, sameGraphTarget } from "../core/graphTarget";
+import { hashWithTurn, MAIN_GRAPH, projectViewHash, sameGraphTarget } from "../core/graphTarget";
+import { useCommentThreadRequest } from "../comments/commentThreadRequest";
 import { EpisodePlanDraftProvider, nodeLink } from "../agents/EpisodePlanCard";
 import { CardReveal, type CardReveals } from "./CardReveal";
 import { isPlanCardQuestion, planCardAction, planGraphTarget } from "../agents/experimentPlanModel";
@@ -422,6 +425,26 @@ export function AgentChatView({
     onThreadChanged,
     linesRef: chatLinesRef,
   });
+  const requestedTurn = useRequestedTurn();
+  const commentRequest = useCommentThreadRequest();
+  const revealTarget =
+    requestedTurn ?? (commentRequest?.targetKind === "reply" ? commentRequest.targetId : null);
+  const revealTried = useRef(new Set<string>());
+  const loadOlder = feed?.loadOlder;
+  const revealUnread = Boolean(
+    revealTarget &&
+    feed?.older &&
+    feed.messages &&
+    !feed.messages.some((line) => revealTarget === line.operation_id),
+  );
+  useEffect(() => {
+    if (!revealUnread || !revealTarget || !loadOlder || revealTried.current.has(revealTarget))
+      return;
+    revealTried.current.add(revealTarget);
+    void loadOlder(revealTarget).then((read) => {
+      if (!read) revealTried.current.delete(revealTarget);
+    });
+  }, [revealUnread, revealTarget, loadOlder, feed?.messages]);
   const project = feed ? feed.project : requestedProject;
   const isArchived = archived || Boolean(feed?.thread.archived);
   const readOnly = isArchived || requestedReadOnly;
@@ -466,9 +489,16 @@ export function AgentChatView({
     questionEpisodeId ? "episode" : "chat",
     feed ? undefined : (questionEpisodeId ?? chatId),
   );
+  const feedQuestions = feed?.questions;
+  const firstLine = feed?.messages?.[0];
+  const feedOlder = feed?.older ?? false;
+  const windowQuestions = useMemo(
+    () => feedQuestions && questionsInWindow(feedQuestions, firstLine, feedOlder),
+    [feedQuestions, firstLine, feedOlder],
+  );
   const questionState = feed
     ? {
-        questions: feed.questions,
+        questions: windowQuestions ?? feed.questions,
         error: null,
         refresh: () => feed.refresh(),
       }
@@ -805,9 +835,10 @@ export function AgentChatView({
           actorId={actorId}
           glossaryIndex={glossaryIndex}
           onOpenNode={nodeOpener(action.project_id, planGraphTarget(action))}
-          onOpenTurn={(operationId) =>
-            void scrollToCard(`[data-task-id="${CSS.escape(operationId)}"]`)
-          }
+          onOpenTurn={(operationId) => {
+            if (!scrollToCard(`[data-task-id="${CSS.escape(operationId)}"]`))
+              window.location.hash = hashWithTurn(window.location.hash, operationId);
+          }}
           onChanged={cardsChanged}
         />
       </CardReveal>
@@ -2279,6 +2310,7 @@ export function AgentChatView({
         questions={questionState.questions}
         cards={cardsShape}
         scroll={scroll}
+        onNearTop={feed?.older ? feed.loadOlder : undefined}
         notice={
           submitError && (
             <div className="agent-chat-view-line error" role="alert">

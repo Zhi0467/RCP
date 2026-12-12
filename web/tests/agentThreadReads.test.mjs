@@ -58,3 +58,33 @@ test("a running turn reads newer events, one request per read", async () => {
   assert.deepEqual(settled.debug_receipts, ["r", "s"]);
   assert.deepEqual(sent, [null, "1", "2"]);
 });
+
+test("a newer tail keeps the turns read before it and their older flag", async () => {
+  const { joinTail } = await import("../src/agents/agentThreadModel.ts");
+  const line = (id) => ({ message_id: id });
+  const shown = { messages: ["a", "b", "c", "d"].map(line), older: false };
+  assert.deepEqual(joinTail(shown, { messages: ["c", "d", "e"].map(line), older: true }), {
+    messages: ["a", "b", "c", "d", "e"].map(line),
+    older: false,
+  });
+  assert.deepEqual(joinTail(shown, { messages: ["x", "y"].map(line), older: true }), {
+    messages: ["x", "y"].map(line),
+    older: true,
+  });
+  assert.deepEqual(joinTail(null, { messages: [line("a")] }), {
+    messages: [line("a")],
+    older: false,
+  });
+});
+
+test("a transcript read asks for a window, and an older read names its edge", async () => {
+  const paths = [];
+  const request = async (path) => {
+    paths.push(path);
+    return { messages: [] };
+  };
+  await loadThreadTranscript({ ...thread, thread_id: "window" }, request);
+  await loadThreadTranscript({ ...thread, thread_id: "window" }, request, "m1");
+  assert.match(paths[0], /\/transcript\?turns=\d+$/);
+  assert.match(paths[1], /\/transcript\?turns=\d+&before=m1$/);
+});

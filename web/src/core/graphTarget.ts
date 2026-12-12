@@ -101,6 +101,14 @@ export function turnFromHash(hash: string): string | null {
   return new URLSearchParams(hash.split("?")[1] ?? "").get("turn");
 }
 
+/** The location asking its view to show `turn`. */
+export function hashWithTurn(hash: string, turn: string): string {
+  const [path, query = ""] = hash.split("?");
+  const params = new URLSearchParams(query);
+  params.set("turn", turn);
+  return `${path}?${params}`;
+}
+
 export function hashWithoutTurn(hash: string): string {
   const [path, query = ""] = hash.split("?");
   const params = new URLSearchParams(query);

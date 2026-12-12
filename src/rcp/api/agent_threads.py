@@ -49,6 +49,7 @@ from rcp.api.chats import (
     set_chat_browser,
     stamp_shown_at,
     transcript_tasks,
+    transcript_window,
 )
 from rcp.api.conditional_reads import conditional_json
 from rcp.api.dependencies import (
@@ -96,6 +97,7 @@ from rcp.limits import (
     CHAT_ATTACHMENT_MAX_COUNT,
     CHAT_DOCK_ENDED_EPISODE_LIMIT,
     SPACE_RUNNING_MAX_ROWS,
+    TRANSCRIPT_PAGE_TURNS_MAX,
 )
 from rcp.projects import ProjectCatalog
 from rcp.providers import ProviderId
@@ -859,6 +861,9 @@ def thread_transcript(
     identity_access: IdentityDependency,
     catalog: CatalogDependency,
     branch_id: str | None = None,
+    turns: Annotated[int | None, Query(ge=1, le=TRANSCRIPT_PAGE_TURNS_MAX)] = None,
+    before: str | None = None,
+    since: str | None = None,
 ) -> Response:
     return conditional_json(
         request,
@@ -870,6 +875,9 @@ def thread_transcript(
             identity_access=identity_access,
             catalog=catalog,
             branch_id=branch_id,
+            turns=turns,
+            before=before,
+            since=since,
         ),
     )
 
@@ -883,6 +891,9 @@ def read_thread_transcript(
     identity_access: IdentityAccess,
     catalog: ProjectCatalog,
     branch_id: str | None = None,
+    turns: int | None = None,
+    before: str | None = None,
+    since: str | None = None,
 ) -> ChatTranscript:
     """The Space thread's transcript; a project thread's is its project chat's."""
     owner = resolve_agent(
@@ -895,6 +906,9 @@ def read_thread_transcript(
             catalog=catalog,
             store=store,
             branch_id=_recorded_branch_id(store, owner.project_id, thread_id, branch_id),
+            turns=turns,
+            before=before,
+            since=since,
         )
     thread = owned_space_thread(store, thread_id, identity_access.acting_user(request).user_id)
     title = store.chat_name(store.space_id, thread_id, "")
@@ -922,6 +936,7 @@ def read_thread_transcript(
     except ConnectionError as exc:
         raise HTTPException(exc.status, {"code": exc.code, "message": exc.message}) from None
     if transcript is not None:
+        transcript = transcript_window(transcript, turns, before, since)
         tasks = transcript_tasks(store, transcript.messages)
         for message in transcript.messages:
             task = tasks.get(message.operation_id or "")

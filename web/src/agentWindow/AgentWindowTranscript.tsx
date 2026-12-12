@@ -926,6 +926,22 @@ function awaitsMember(question: AgentQuestion): boolean {
   return !question.card || taskCardView(question.card).open;
 }
 
+/**
+ * Questions a window can place: settled ones from turns before its first line wait
+ * until those turns load; one still waiting on the member always shows.
+ */
+export function questionsInWindow(
+  questions: AgentQuestion[],
+  firstLine: { timestamp: string } | undefined,
+  older: boolean,
+): AgentQuestion[] {
+  if (!older || !firstLine) return questions;
+  const from = Date.parse(firstLine.timestamp);
+  return questions.filter(
+    (question) => awaitsMember(question) || !(Date.parse(question.created_at) < from),
+  );
+}
+
 /** Cards remain inside their owning turn, even when settlement stamps both messages together. */
 export function agentWindowEntries(
   lines: TaskTranscriptLine[],

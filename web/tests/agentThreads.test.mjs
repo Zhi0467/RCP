@@ -343,7 +343,7 @@ test("project and Space threads use the same agent route family", async () => {
   assert.deepEqual(await loadThreadQuestions(space, request), []);
   await loadThreadQuestions(project, request);
   assert.deepEqual(
-    calls.map(({ method, path }) => `${method} ${path}`),
+    calls.map(({ method, path }) => `${method} ${path.split("?")[0]}`),
     [
       "GET /api/agent-threads/chat%201/transcript",
       "GET /api/agent-threads/space/transcript",

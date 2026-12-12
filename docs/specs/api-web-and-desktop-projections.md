@@ -44,7 +44,16 @@ scheduler asks for it on its own beat while a thread list
 is shown or a voice session is open, with or without an open project. A changed
 version reloads the thread list and the open thread's transcript, questions,
 and schedules. The transcript, queue and chat question reads carry a strong
-ETag; the client sends the tag it holds and reuses its kept body on a 304. While
+ETag; the client sends the tag it holds and reuses its kept body on a 304.
+An agent window reads its thread's newest 50 turns (`turns`); a turn is the
+lines that share one operation, and a line without one is a turn of its own. The
+server cuts the window before joining task detail, comments and times, so a
+read's cost follows the window, not the thread. `older` says earlier turns exist.
+Each reload lays the new window over the lines already shown, so turns read
+earlier stay. Scrolling within one view of the top reads the turns `before` the
+oldest shown line, and so does a `turn` link to a turn not yet shown. The
+reader's row holds still while older turns are added above it. Without `turns`
+or `before`, the routes return the whole transcript. While
 the open thread's turn
 runs, only that task is read, every 2 s while the page shows, one read at a time.
 After the first read, the task read sends `X-RCP-After-Event` and gets only

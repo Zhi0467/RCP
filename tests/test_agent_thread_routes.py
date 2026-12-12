@@ -1534,3 +1534,60 @@ def test_running_turn_polls_newer_events_and_unchanged_reads_answer_304(
             assert client.get(base + path, headers={"If-None-Match": '"stale"'}).json() == (
                 first.json()
             )
+
+
+def test_space_transcript_reads_a_window_of_turns_and_pages_older(manifest, tmp_path):
+    import uuid
+
+    from rcp.runs.space_chat import append_space_records
+
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    store = app.state.background_tasks.store
+    with signed_in_client(app) as client:
+        listed = client.get("/api/agent-threads").json()["threads"]
+        thread = store.agent_thread(next(t for t in listed if t["kind"] == "space")["thread_id"])
+        records = []
+        for turn in range(3):
+            operation_id = str(uuid.uuid4())
+            for role in ("user", "assistant"):
+                records.append(
+                    {
+                        "sessionId": thread.thread_id,
+                        "privateOwner": thread.user_id,
+                        "chatScope": "space",
+                        "operationId": operation_id,
+                        "uuid": str(uuid.uuid4()),
+                        "timestamp": f"2026-12-0{turn + 1}T00:00:00+00:00",
+                        "type": role,
+                        "role": role,
+                        "text": f"{role} {turn}",
+                    }
+                )
+        append_space_records(store, app.state.catalog.data_dir, thread, records)
+        base = f"/api/agent-threads/{thread.thread_id}/transcript"
+
+        def read(query: str) -> tuple[list[str], bool]:
+            body = client.get(base + query).json()
+            return [line["text"] for line in body["messages"]], body["older"]
+
+        assert read("?turns=2") == (["user 1", "assistant 1", "user 2", "assistant 2"], True)
+        tail = client.get(base + "?turns=1").json()["messages"]
+        assert read(f"?turns=5&before={tail[0]['message_id']}") == (
+            ["user 0", "assistant 0", "user 1", "assistant 1"],
+            False,
+        )
+        assert read(f"?since={tail[0]['operation_id']}&before={tail[0]['message_id']}") == (
+            [],
+            True,
+        )
+        first_turn = client.get(base).json()["messages"][0]["operation_id"]
+        assert read(f"?since={first_turn}&before={tail[0]['message_id']}") == (
+            ["user 0", "assistant 0", "user 1", "assistant 1"],
+            False,
+        )
+        assert read("?before=unknown") == ([], False)
+        assert len(read("")[0]) == 6
+        assert client.get(base + "?turns=0").status_code == 422
+        project = next(t for t in listed if t["kind"] == "project")["thread_id"]
+        windowed = client.get(f"/api/agent-threads/{project}/transcript?turns=1")
+        assert windowed.status_code == 200 and windowed.json()["older"] is False

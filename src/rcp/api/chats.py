@@ -43,7 +43,7 @@ from rcp.conversation_worktrees import (
 )
 from rcp.core.transition_models import GraphTargetRef
 from rcp.history import ReplayHalted
-from rcp.limits import CHAT_PAGE_DEFAULT_LIMIT, CHAT_PAGE_MAX_LIMIT
+from rcp.limits import CHAT_PAGE_DEFAULT_LIMIT, CHAT_PAGE_MAX_LIMIT, TRANSCRIPT_PAGE_TURNS_MAX
 from rcp.projects import ProjectCatalog
 from rcp.runs.agent_threads import chat_states
 from rcp.runs.approval_cards import card_targets, chats_with_pending_proposals
@@ -674,6 +674,9 @@ def chat(
     catalog: CatalogDependency,
     store: StoreDependency,
     branch_id: str | None = None,
+    turns: Annotated[int | None, Query(ge=1, le=TRANSCRIPT_PAGE_TURNS_MAX)] = None,
+    before: str | None = None,
+    since: str | None = None,
 ) -> ChatTranscript:
     service = get_graph_service(catalog, project_id, branch_id, initialize=False)
     try:
@@ -754,6 +757,7 @@ def chat(
             ),
         }
     )
+    transcript = transcript_window(transcript, turns, before, since)
     # An old turn can fall outside the bounded task list the chat polls.
     tasks = transcript_tasks(store, transcript.messages)
     for message in transcript.messages:
@@ -771,6 +775,52 @@ def chat(
                 message.sent_comments = _sent_comments(task.request)
     stamp_shown_at(store, transcript.messages, tasks)
     return transcript
+
+
+def transcript_window(
+    transcript: ChatTranscript,
+    turns: int | None,
+    before: str | None,
+    since: str | None = None,
+) -> ChatTranscript:
+    """The newest `turns` turns ending just before message `before`.
+
+    A turn is the lines sharing one operation; a line without one is its own turn.
+    `since`, an operation or message id, starts the window at its first line
+    instead, so a link to an old turn reads it in one page; an id not found
+    reads nothing. With no bound the whole transcript is read. A `before` no
+    longer shown reads nothing.
+    """
+    if turns is None and before is None and since is None:
+        return transcript
+    messages = transcript.messages
+    end = (
+        next((index for index, line in enumerate(messages) if line.message_id == before), 0)
+        if before is not None
+        else len(messages)
+    )
+    if since is not None:
+        start = next(
+            (
+                index
+                for index, line in enumerate(messages[:end])
+                if since in (line.operation_id, line.message_id)
+            ),
+            end,
+        )
+        if start == end:
+            return transcript.model_copy(update={"messages": [], "older": end > 0})
+        return transcript.model_copy(update={"messages": messages[start:end], "older": start > 0})
+    start = end
+    seen: set[str] = set()
+    while start > 0:
+        line = messages[start - 1]
+        key = line.operation_id or line.message_id
+        if key not in seen and turns is not None and len(seen) == turns:
+            break
+        seen.add(key)
+        start -= 1
+    return transcript.model_copy(update={"messages": messages[start:end], "older": start > 0})
 
 
 def transcript_tasks(store: AppStore, messages: list[ChatMessage]) -> dict[str, AgentTaskRecord]:

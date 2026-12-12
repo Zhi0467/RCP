@@ -434,6 +434,7 @@ class ChatSummaryPage(BaseModel):
 
 class ChatTranscript(ChatSummary):
     messages: list[ChatMessage] = Field(default_factory=list)
+    older: bool = False
 
 
 _Chat = TypeVar("_Chat", bound=ChatSummary)
@@ -1673,7 +1674,9 @@ class ProjectService:
                     if cached is None or cached.fingerprint != fingerprint:
                         transcript = self._read_chat_transcript(path, root)
                         summary = (
-                            ChatSummary.model_validate(transcript.model_dump(exclude={"messages"}))
+                            ChatSummary.model_validate(
+                                transcript.model_dump(exclude={"messages", "older"})
+                            )
                             if transcript is not None
                             else None
                         )
