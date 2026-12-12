@@ -214,7 +214,8 @@ def agent_threads(
             store, catalog, [thread.project_id for thread in shown if thread.project_id]
         ),
     )
-    rows.sort(key=lambda row: str(row["last_activity_at"] or ""), reverse=True)
+    created = {thread.thread_id: thread.created_at for thread in shown}
+    rows.sort(key=lambda row: str(created[str(row["thread_id"])]), reverse=True)
     rows.sort(key=lambda row: row["kind"] != "space")
     return {"threads": rows}
 

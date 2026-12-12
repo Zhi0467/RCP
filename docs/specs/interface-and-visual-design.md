@@ -620,7 +620,7 @@ Agent on the first visit. Explicit Projects, Agent thread, project, and
 project-group links take precedence. The Projects tab opens `#/cards` in every
 space, so it stays an explicit link that never collides with `#/projects/<id>`.
 Agent has a left rail with the member's Space thread first, then each project
-thread. Each place's branch threads sit indented under its original, in the
+thread, newest created first, so a row keeps its place as agents work. Each place's branch threads sit indented under its original, in the
 server's order; an archived branch leaves the rail unless it is open, and an
 All/Archived filter appears while any is archived. Archived lists those branches,
 which open and restore from their chat menu. Rows show
