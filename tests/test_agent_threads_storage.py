@@ -575,8 +575,8 @@ def test_a_chat_waits_on_its_runs_watchers_counted_once_on_the_run_row(tmp_path:
             )
         connection.execute(
             "INSERT INTO episodes (episode_id, project_id, mode, root_operation_id, status, "
-            "invocation_ceiling, created_at, updated_at) "
-            "VALUES ('run', 'project', 'experiment_loop', 'root-run', 'running', 3, ?, ?)",
+            "invocation_ceiling, control_node_id, created_at, updated_at) "
+            "VALUES ('run', 'project', 'experiment_loop', 'root-run', 'running', 3, 'exp', ?, ?)",
             (now, now),
         )
     _insert_watcher(store, "loop", project_id="project", chat_id="run-chat", episode_id="run")

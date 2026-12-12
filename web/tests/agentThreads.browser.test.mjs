@@ -3981,6 +3981,47 @@ test("mail waits in the strip, lands in the transcript, and leaves Steer and Sto
   });
 });
 
+test("a started run's pause shows in its parent thread as a link to that run", async () => {
+  await withFixture(async (browser, base) => {
+    for (const width of [1280, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await mockApi(page, []);
+      const link = "#/projects/p1/targets/main/episode/ep-child";
+      await page.route("**/api/agent-threads/moss/transcript?*", (route) =>
+        route.fulfill({
+          json: transcript("moss", [
+            ...mossTranscript.messages,
+            message("episode:ep-child:pause:ep-child", "user", "Warmup sweep", null, {
+              source: "episode",
+              timestamp: ago(0),
+              episode: {
+                episode_id: "ep-child",
+                title: "Warmup sweep",
+                link,
+                kind: "pause",
+                ending: "human_pause",
+              },
+            }),
+          ]),
+        }),
+      );
+
+      await page.goto(`${base}#/agent/moss`);
+      const moss = page.getByRole("region", { name: "Moss" });
+      const notice = moss.locator(".agent-chat-view-line.episode-notice a.chat-episode-notice");
+      await notice.waitFor();
+      assert.equal(await notice.getAttribute("href"), link);
+      assert.equal(await moss.locator(".chat-human-message", { has: notice }).count(), 0);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      await shoot(page, `thread-episode-notice-${width}`);
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  });
+});
+
 test("a thread's job watchers show in the chat watcher bar, on a phone too", async () => {
   await withFixture(async (browser, base) => {
     const job = (watcher_id, check, purpose, extra = {}) => ({

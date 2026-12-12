@@ -1317,3 +1317,18 @@ test("a started card's run asking one question counts once, and a run needing ac
     await noSidewaysScroll(page);
   });
 });
+
+test("a run that needs its member shows its card in its own pane", async () => {
+  for (const viewport of [WIDE, PHONE])
+    await withPage(viewport, async (page, url) => {
+      const state = { questions: [], graph: graphOf(), episodes: [], run: null };
+      state.run = {
+        ...needsYou("episode/own").episode,
+        started_by: { chat_id: null, operation_id: null, graph_target: null },
+      };
+      await serveTaskCards(page, state);
+      await page.goto(url);
+      await page.locator(".agent-chat-view-lines .episode-run-card").waitFor();
+      await noSidewaysScroll(page);
+    });
+});

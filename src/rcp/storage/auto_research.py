@@ -93,6 +93,18 @@ class AgentMail(BaseModel):
     delivery_operation_id: str | None = None
 
 
+class EpisodeLifecycleMail(BaseModel):
+    """A pause, ending, or failed turn of an episode, as mail to the chat that started it."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    message_id: str
+    episode_id: str
+    item_kind: Literal["pause", "ending", "failure"]
+    ending: EpisodeEnding | None = None
+    created_at: str
+
+
 class AutoResearchStoreMixin(StoreMixinBase):
     """Auto-research policy state attached to the generic episode ledger."""
 
@@ -2957,6 +2969,37 @@ class AutoResearchStoreMixin(StoreMixinBase):
                 created_at=row["created_at"],
                 delivered_at=row["delivered_at"],
                 delivery_operation_id=row["delivery_operation_id"],
+            )
+            for row in rows
+        ]
+
+    def episode_lifecycle_mail(self, project_id: str, chat_id: str) -> list[EpisodeLifecycleMail]:
+        """The lifecycle mail this chat's child episodes sent it, delivered or not, newest
+        window, oldest first."""
+
+        with self.connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT * FROM (
+                    SELECT mail.message_id, mail.episode_id, mail.item_kind, mail.body,
+                           mail.created_at
+                    FROM auto_research_messages AS mail
+                    JOIN episodes AS episode ON episode.episode_id = mail.episode_id
+                    WHERE mail.recipient_kind='chat' AND mail.recipient_chat_id=:chat
+                      AND episode.project_id=:project
+                      AND mail.item_kind IN ('pause', 'ending', 'failure')
+                    ORDER BY mail.created_at DESC, mail.message_id DESC LIMIT :limit
+                ) ORDER BY created_at, message_id
+                """,
+                {"project": project_id, "chat": chat_id, "limit": AGENT_MAIL_DISPLAY_LIMIT},
+            ).fetchall()
+        return [
+            EpisodeLifecycleMail(
+                message_id=row["message_id"],
+                episode_id=row["episode_id"],
+                item_kind=row["item_kind"],
+                ending=json.loads(row["body"]).get("ending"),
+                created_at=row["created_at"],
             )
             for row in rows
         ]

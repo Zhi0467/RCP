@@ -32,7 +32,9 @@ from rcp.api.dependencies import (
     require_project_write_admission,
     require_registered_project,
 )
+from rcp.api.episodes import serialize_episode
 from rcp.api.identity import IdentityAccess
+from rcp.api.index import with_experiment_presentations
 from rcp.attachments import ChatAttachmentStore, ChatAttachmentUpload
 from rcp.comments.render import anchor_quote
 from rcp.conversation_worktrees import (
@@ -42,6 +44,7 @@ from rcp.conversation_worktrees import (
     remove_conversation_worktree,
 )
 from rcp.core.transition_models import GraphTargetRef
+from rcp.digest import deep_link
 from rcp.history import ReplayHalted
 from rcp.limits import CHAT_PAGE_DEFAULT_LIMIT, CHAT_PAGE_MAX_LIMIT, TRANSCRIPT_PAGE_TURNS_MAX
 from rcp.projects import ProjectCatalog
@@ -55,6 +58,7 @@ from rcp.service import (
     ChatAgentSetup,
     ChatArtifactComments,
     ChatArtifactQuote,
+    ChatEpisodeNotice,
     ChatMessage,
     ChatOriginView,
     ChatSentComments,
@@ -614,23 +618,66 @@ def proposing_chats(
     return pairs
 
 
+def _episode_notices(
+    store: AppStore, catalog: ProjectCatalog, project_id: str, chat_id: str
+) -> list[ChatMessage]:
+    """The pauses, endings, and failed turns of the episodes this chat started, each named
+    and linked as Runs shows its episode."""
+    mail = store.episode_lifecycle_mail(project_id, chat_id)
+    if not mail:
+        return []
+    records = store.episodes_by_ids(sorted({item.episode_id for item in mail}))
+    runs = {
+        run.episode_id: run
+        for run in with_experiment_presentations(
+            store,
+            catalog,
+            project_id,
+            [
+                serialize_episode(store, project_id, record, include_graph_branch=False)
+                for record in records.values()
+            ],
+        )
+    }
+    return [
+        ChatMessage(
+            message_id=item.message_id,
+            role="user",
+            source="episode",
+            text=run.presentation.title,
+            timestamp=item.created_at,
+            episode=ChatEpisodeNotice(
+                episode_id=item.episode_id,
+                title=run.presentation.title,
+                link=deep_link(project_id, run.graph_target.key, "episode", item.episode_id),
+                kind=item.item_kind,
+                ending=item.ending,
+            ),
+        )
+        for item in mail
+        if (run := runs.get(item.episode_id)) is not None
+    ]
+
+
 def _with_received_mail(
     store: AppStore,
+    catalog: ProjectCatalog,
     project_id: str,
     chat_id: str,
     summary: dict[str, Any],
     transcript: ChatTranscript | None,
 ) -> ChatTranscript | None:
-    """Interleave the Experiment mail this chat claimed.
+    """Interleave the Experiment mail this chat claimed and its child episodes' notices.
 
     Mail sits just before the first line of the turn that claimed it, or by delivery
-    time when that turn shows no line.
+    time when that turn shows no line. A notice sits at the time its episode sent it.
     """
     delivered = sorted(
         store.agent_mail(project_id, chat_id, delivered=True),
         key=lambda item: item.delivered_at or "",
     )
-    if not delivered:
+    notices = _episode_notices(store, catalog, project_id, chat_id)
+    if not delivered and not notices:
         return transcript
     lines = transcript.messages if transcript is not None else []
     shown_operations = {line.operation_id for line in lines if line.operation_id is not None}
@@ -650,6 +697,9 @@ def _with_received_mail(
             anchored.setdefault(claimed_by, []).append(message)
         else:
             timed.append(message)
+    timed = list(
+        heapq.merge(timed, notices, key=lambda message: datetime.fromisoformat(message.timestamp))
+    )
     messages: list[ChatMessage] = []
     for line in heapq.merge(
         timed, lines, key=lambda message: datetime.fromisoformat(message.timestamp)
@@ -707,7 +757,7 @@ def chat(
                 {**summary, "message_count": len(messages), "messages": messages}
             )
     if summary is not None and summary["graph_target"] == service.history.graph_target.model_dump():
-        transcript = _with_received_mail(store, project_id, chat_id, summary, transcript)
+        transcript = _with_received_mail(store, catalog, project_id, chat_id, summary, transcript)
     if (
         transcript is None
         and summary is not None

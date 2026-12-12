@@ -329,7 +329,7 @@ _WORKER_CHAT = (
 
 
 def _install_auto_research_message_versions(
-    connection: sqlite3.Connection, *, worker_chat: bool = False
+    connection: sqlite3.Connection, *, worker_chat: bool = False, parent_chat: bool = False
 ) -> None:
     scope = "(SELECT project_id FROM episodes WHERE episode_id=ROW.episode_id)"
     _install(
@@ -355,6 +355,18 @@ def _install_auto_research_message_versions(
                 if worker_chat
                 else []
             ),
+            *(
+                [
+                    _bump(
+                        scope,
+                        "chat",
+                        "ROW.recipient_chat_id",
+                        "ROW.recipient_kind='chat' AND ROW.recipient_chat_id IS NOT NULL",
+                    )
+                ]
+                if parent_chat
+                else []
+            ),
         ],
     )
 
@@ -365,19 +377,38 @@ def migrate_agent_mail_chat_versions(connection: sqlite3.Connection) -> None:
     The member who owns that chat's thread or private agent also sees their thread
     rail move, which is what an open thread feed reloads on.
     """
+    _install_mail_chat_versions(connection, parent_chat=False)
+
+
+def migrate_parent_chat_mail_versions(connection: sqlite3.Connection) -> None:
+    """Mail to the chat that started an episode also moves that chat's watermark and its
+    owner's thread rail, which show the episode's pauses, endings, and failed turns."""
+    _install_mail_chat_versions(connection, parent_chat=True)
+
+
+def _install_mail_chat_versions(connection: sqlite3.Connection, *, parent_chat: bool) -> None:
     for event in ("insert", "update", "delete"):
         connection.execute(f"DROP TRIGGER resource_auto_research_messages_{event}")
         connection.execute(
             f"DROP TRIGGER IF EXISTS resource_auto_research_messages_agent_threads_{event}"
         )
-    _install_auto_research_message_versions(connection, worker_chat=True)
+    _install_auto_research_message_versions(connection, worker_chat=True, parent_chat=parent_chat)
+    chat = (
+        f"(CASE WHEN ROW.recipient_kind='chat' THEN ROW.recipient_chat_id ELSE {_WORKER_CHAT} END)"
+        if parent_chat
+        else _WORKER_CHAT
+    )
     install_agent_thread_version(
         connection,
         "auto_research_messages",
         "SELECT coalesce("
-        f"(SELECT t.user_id FROM agent_threads t WHERE t.thread_id={_WORKER_CHAT}), "
-        f"(SELECT a.owner_user_id FROM agents a WHERE a.agent_id={_WORKER_CHAT})) "
-        "WHERE ROW.recipient_kind='episode'",
+        f"(SELECT t.user_id FROM agent_threads t WHERE t.thread_id={chat}), "
+        f"(SELECT a.owner_user_id FROM agents a WHERE a.agent_id={chat})) "
+        + (
+            "WHERE ROW.recipient_kind IN ('episode', 'chat')"
+            if parent_chat
+            else "WHERE ROW.recipient_kind='episode'"
+        ),
     )
 
 
