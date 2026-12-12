@@ -19,6 +19,7 @@ from rcp.agents.agent_profile import (
     AgentTurn,
     resolve_agent_profile,
 )
+from rcp.agents.artifact_contract import workspace_scratch_path
 from rcp.agents.command_mailbox import (
     CommandTurnIdentity,
     StagedCommandMailbox,
@@ -576,6 +577,7 @@ def _compose_child_fresh_prompt(
         local_stage=turn.local_stage,
         remote_stage=turn.remote_stage,
         artifact_path=str(staged.artifact_directory),
+        scratch_path=workspace_scratch_path(str(turn.workspace)),
         master_context=_work_chat_master_context(
             turn,
             staged,

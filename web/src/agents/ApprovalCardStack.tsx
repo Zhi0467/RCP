@@ -10,6 +10,7 @@ import type {
   RelayedQuestion,
 } from "../core/types";
 import { AskedTime, QuestionCard } from "../chat/QuestionCard";
+import { questionNeedsHuman } from "../chat/questions";
 import { sameGraphTarget } from "../core/graphTarget";
 import { episodeReportPreviewUrl } from "../experiments/campaigns";
 import { EpisodeControls } from "../experiments/EpisodeControls";
@@ -272,6 +273,9 @@ function RunCard({
       tabIndex={-1}
       data-state="pending"
       data-phase={presentation.phase}
+      data-needs-you={
+        (presentation.needs_you && !run.questions.some(questionNeedsHuman)) || undefined
+      }
       aria-label={run.title}
     >
       <TaskCardHeader

@@ -889,33 +889,50 @@ test("locked children stay visible without human attention across turn states", 
 
 test("an orchestrator whose chain needs action lights the Agents indicator", () => {
   const orchestrator = { chatId: "b", conversationKind: "auto_research", tasks: [] };
-  const episode = (health) => ({ graph_target: { kind: "branch", branch_id: "b" }, health });
+  const episode = (phase) => ({
+    graph_target: { kind: "branch", branch_id: "b" },
+    presentation: { phase },
+  });
   assert.equal(
-    chatIndicator(withEpisodeAttention([orchestrator], [episode("ok")]), new Set()),
+    chatIndicator(withEpisodeAttention([orchestrator], [episode("running")]), new Set()),
     null,
   );
   assert.equal(
-    chatIndicator(withEpisodeAttention([orchestrator], [episode("needs_action")]), new Set()),
+    chatIndicator(withEpisodeAttention([orchestrator], [episode("needs_you")]), new Set()),
     "active",
   );
 });
 
-test("a runner whose episode needs action is not Done", () => {
+test("a runner row takes its run's published name and phase, not its own name or episode health", () => {
   const runner = {
     chatId: "runner",
     conversationKind: "episode",
-    chatState: "done",
-    tasks: [task({ status: "failed", request: { chat_id: "runner" } })],
+    title: "M06 Residual Adapter",
+    chatState: "working",
+    tasks: [task({ status: "running", request: { chat_id: "runner" } })],
   };
-  const episode = {
-    created_at: "2026-12-01T00:00:00Z",
-    health: "needs_action",
-    run_section: "actionable",
+  const run = (phase, created_at) => ({
+    created_at,
+    health: "ok",
+    run_section: "running",
+    presentation: { phase, title: "M06: Qwen4 steering on RoboLab" },
     tasks: [{ request: { chat_id: "runner" } }],
-  };
-  const groups = groupConversationAgents(withEpisodeAttention([runner], [], [episode]), new Set());
-  assert.equal(groups.done.length, 0);
+  });
+  const shown = withEpisodeAttention(
+    [runner],
+    [],
+    [run("ended", "2026-12-01T00:00:00Z"), run("needs_you", "2026-12-02T00:00:00Z")],
+  );
+  assert.equal(shown[0].title, "M06: Qwen4 steering on RoboLab");
+  const groups = groupConversationAgents(shown, new Set());
+  assert.equal(groups.working.length, 0);
   assert.equal(groups.needs_you.length, 1);
+  const done = { ...runner, chatState: "done" };
+  const running = groupConversationAgents(
+    withEpisodeAttention([done], [], [run("running", "2026-12-02T00:00:00Z")]),
+    new Set(),
+  );
+  assert.equal(running.working.length, 1);
 });
 
 test("node Ask and New session skip archived conversations and drafts", () => {

@@ -228,7 +228,7 @@ function StartedTaskCard({
       className={`plan task${handoffShown ? " open" : ""}${menu.saveReport ? " report-unsaved" : ""}`}
       cardId={question?.question_id ?? episode?.episode_id}
       state={view.state}
-      needsYou={view.phase === "needs_you"}
+      needsYou={view.open && view.phase === "needs_you"}
       stateLabel={view.label}
       tone={view.tone}
       project={null}

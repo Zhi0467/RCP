@@ -678,9 +678,10 @@ export function runnerEpisode(
 }
 
 /**
- * An orchestrator whose chain needs action, or a runner whose episode does, needs
- * the human even with settled, read turns; a runner whose episode still runs is
- * never Done.
+ * Each row as its run's published presentation shows it, the one the Runs page and the
+ * agent pane read: an orchestrator whose chain needs the human, or a runner whose run
+ * does, needs the human even with settled, read turns; a runner whose run still runs is
+ * never Done; a runner is named by its run.
  */
 export function withEpisodeAttention(
   conversations: ChatConversation[],
@@ -688,13 +689,15 @@ export function withEpisodeAttention(
   episodes: readonly Episode[] = [],
 ): ChatConversation[] {
   return conversations.map((conversation) => {
-    if (chainEpisode(conversation, orchestratorEpisodes)?.health === "needs_action")
+    if (chainEpisode(conversation, orchestratorEpisodes)?.presentation.phase === "needs_you")
       return { ...conversation, needsHuman: true };
     const run = runnerEpisode(conversation, episodes);
-    if (run?.health === "needs_action") return { ...conversation, needsHuman: true };
-    if (run?.run_section === "running" && (conversation.chatState ?? "done") === "done")
-      return { ...conversation, chatState: "working" };
-    return conversation;
+    if (!run) return conversation;
+    const named = { ...conversation, title: run.presentation.title };
+    if (run.presentation.phase === "needs_you") return { ...named, needsHuman: true };
+    if (run.presentation.phase === "running" && (conversation.chatState ?? "done") === "done")
+      return { ...named, chatState: "working" };
+    return named;
   });
 }
 

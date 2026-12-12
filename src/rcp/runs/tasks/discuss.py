@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict
 
 from rcp.agents import AgentEvent, AgentLauncher, PromptFactory
 from rcp.agents.agent_profile import AgentTurn, UsageContext, resolve_agent_profile
+from rcp.agents.artifact_contract import workspace_scratch_path
 from rcp.agents.continuation_prompt import (
     LaunchPhase,
     MasterRef,
@@ -178,6 +179,7 @@ def _prepare_discuss_chat_prompt(
     local_stage: Path | None,
     remote_stage: RemoteRunStage | None,
     artifact_path: str,
+    scratch_path: str,
     master_context: str,
     stable_values: dict[str, object],
     skill_pointers: list[dict[str, object]],
@@ -229,6 +231,7 @@ def _prepare_discuss_chat_prompt(
         )
     prompt = PromptFactory.discuss_turn_prompt(
         artifact_path=artifact_path,
+        scratch_path=scratch_path,
         human_message=request.message,
         node=node,
         master=master,
@@ -1312,6 +1315,7 @@ async def stream_discuss_run(
                     local_stage=local_stage,
                     remote_stage=remote_stage,
                     artifact_path=str(artifact_directory),
+                    scratch_path=workspace_scratch_path(str(workspace)),
                     master_context=master_context,
                     stable_values=stable_prompt_values,
                     question_part=question_part,

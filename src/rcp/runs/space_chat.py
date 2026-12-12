@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from rcp.agents import AgentLauncher
+from rcp.agents.artifact_contract import workspace_scratch_path
 from rcp.agents.git_access import ProviderGitAccess
 from rcp.attachments import stage_turn_attachments
 from rcp.background import AgentTaskExecution
@@ -868,6 +869,7 @@ def _space_turn_parts(
         _artifact_comment_part(turn),
         PromptFactory.work_turn_prompt(
             artifact_path=str(turn.artifact_directory),
+            scratch_path=workspace_scratch_path(str(turn.stage)),
             human_message=turn.request.message or "",
             invoked_skill_pointers=invoked_package_pointers(
                 skill_pointers,

@@ -71,6 +71,7 @@ def test_attachment_batch_is_claimed_staged_immutable_and_supplied_by_path(
     assert Path(str(pointers[0]["path"])).stat().st_mode & 0o222 == 0
     prompt = PromptFactory.discuss_turn_prompt(
         artifact_path="/tmp/artifacts",
+        scratch_path="/stage/scratch",
         human_message="Use the note.",
         attachments=pointers,
     )

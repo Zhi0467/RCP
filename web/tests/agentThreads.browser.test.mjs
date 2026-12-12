@@ -4418,10 +4418,18 @@ test("open cards out of view show a counted pill that scrolls to the next one an
         await pill.waitFor();
       }
 
+      await thread.locator(".agent-chat-view-lines").evaluate((lines) => {
+        const copy = lines.querySelector(".approval-card[data-needs-you]").cloneNode(true);
+        copy.style.display = "none";
+        copy.classList.add("unlaid-copy");
+        lines.prepend(copy);
+      });
+      await page.waitForTimeout(100);
+      assert.equal((await pill.innerText()).trim(), "1");
       await pill.click();
       await page.waitForFunction(() => {
         const card = document.querySelector(
-          ".agent-chat-view-lines .approval-card[data-needs-you]",
+          ".agent-chat-view-lines .approval-card[data-needs-you]:not(.unlaid-copy)",
         );
         const lines = card.closest(".agent-chat-view-lines").getBoundingClientRect();
         const box = card.getBoundingClientRect();

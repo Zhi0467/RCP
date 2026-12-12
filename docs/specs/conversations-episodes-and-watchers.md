@@ -756,7 +756,9 @@ So a saved stage outside the current data directory, after the directory moved
 or was copied, cannot resume: that turn fails and records
 `continuation_context_unavailable`, and Retry or the next message starts a
 fresh session with that recorded reason.
-Each logical turn owns `turns/<turn-id>/artifacts`. New turns clear a stale
+Each logical turn owns `turns/<turn-id>/artifacts`. Every file left there
+is a deliverable card, so each turn's envelope names that directory beside the
+workspace's `scratch` directory, where logs and intermediate files go. New turns clear a stale
 `patch.json` fail-closed and restage `watchers/` from the agent's live watchers. Committed native context retains its
 stage and master even while idle.
 

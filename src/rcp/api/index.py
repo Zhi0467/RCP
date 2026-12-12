@@ -1249,6 +1249,23 @@ def experiment_run_presentations(
     return shown
 
 
+def with_experiment_presentations(
+    store: AppStore,
+    catalog: ProjectCatalog,
+    project_id: str,
+    episodes: Sequence[EpisodeResponse],
+) -> list[EpisodeResponse]:
+    """The episodes with each Experiment run shown as `experiment_run_presentations` shows it."""
+
+    refined = experiment_run_presentations(store, catalog, project_id, episodes)
+    return [
+        episode.model_copy(
+            update={"presentation": refined.get(episode.episode_id, episode.presentation)}
+        )
+        for episode in episodes
+    ]
+
+
 def _display_graph_state(
     catalog: ProjectCatalog, project_id: str, target: GraphTargetRef
 ) -> GraphState | None:

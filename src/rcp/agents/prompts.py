@@ -1010,6 +1010,7 @@ class PromptFactory:
     def discuss_turn_prompt(
         *,
         artifact_path: str,
+        scratch_path: str,
         human_message: str,
         node: PromptNode = "session_start",
         master: MasterRef | None = None,
@@ -1023,6 +1024,7 @@ class PromptFactory:
         return PromptFactory._chat_turn_prompt(
             marker="Discuss",
             artifact_path=artifact_path,
+            scratch_path=scratch_path,
             human_message=human_message,
             node=node,
             master=master,
@@ -1038,6 +1040,7 @@ class PromptFactory:
     def work_turn_prompt(
         *,
         artifact_path: str,
+        scratch_path: str,
         human_message: str,
         node: PromptNode = "session_start",
         master: MasterRef | None = None,
@@ -1053,6 +1056,7 @@ class PromptFactory:
             marker="Work",
             message_author=message_author,
             artifact_path=artifact_path,
+            scratch_path=scratch_path,
             human_message=human_message,
             node=node,
             master=master,
@@ -1069,6 +1073,7 @@ class PromptFactory:
         *,
         marker: str,
         artifact_path: str,
+        scratch_path: str,
         human_message: str,
         context_delta: dict[str, object] | None,
         invoked_skill_pointers: list[dict[str, object]] | None,
@@ -1085,7 +1090,11 @@ class PromptFactory:
         The write boundary and launch instructions live in the master.
         """
 
-        parts = [f"This is a {marker} turn.\nArtifact directory for this turn: {artifact_path}"]
+        parts = [
+            f"This is a {marker} turn.\n"
+            f"Artifact directory for this turn, shown to the member: {artifact_path}\n"
+            f"Scratch directory for logs, test output, and intermediate files: {scratch_path}"
+        ]
         if read_context:
             parts.append(read_context)
         if memory_pointer:

@@ -111,6 +111,7 @@ def test_a_continuation_carries_no_master_text() -> None:
 
     prompt = PromptFactory.work_turn_prompt(
         artifact_path="/stage/workspace/turns/op/artifacts",
+        scratch_path="/stage/scratch",
         human_message="Continue the analysis.",
         node="human_turn",
         master=MasterRef(path="/stage/inputs/chat-master.md", bootstrap=False),

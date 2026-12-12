@@ -64,8 +64,8 @@ from rcp.api.index import (
     DisplayCacheDependency,
     SpaceRunMode,
     episode_title,
-    experiment_run_presentations,
     space_run_entries,
+    with_experiment_presentations,
 )
 from rcp.api.questions import (
     _answer_continues,
@@ -482,13 +482,7 @@ def chat_dock(
         )
         for episode, _source, _questions in children
     ]
-    refined = experiment_run_presentations(store, catalog, project_id, episodes)
-    episodes = [
-        episode.model_copy(
-            update={"presentation": refined.get(episode.episode_id, episode.presentation)}
-        )
-        for episode in episodes
-    ]
+    episodes = with_experiment_presentations(store, catalog, project_id, episodes)
     return {
         "asked_cards": asked,
         "next_expiry_at": None,
@@ -529,10 +523,9 @@ def _chat_run(
     if episode is None:
         return None
     run = serialize_episode(store, project_id, episode, include_graph_branch=False)
-    refined = experiment_run_presentations(store, catalog, project_id, [run])
-    return run.model_copy(
-        update={"presentation": refined.get(run.episode_id, run.presentation)}
-    ).model_dump(mode="json")
+    return with_experiment_presentations(store, catalog, project_id, [run])[0].model_dump(
+        mode="json"
+    )
 
 
 def _episode_link(project_id: str, target: GraphTargetRef, episode_id: str) -> str:
