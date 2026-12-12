@@ -729,7 +729,6 @@ export function AgentChatView({
     onComplete: () => setSubmitError(null),
   });
   const desktop = useMemo(() => isDesktopRuntime(), []);
-  const relatedActive = relatedTasks.some(isActiveTask);
   const cards = useAgentCards(
     feed ? feed.cardSource : questionEpisodeId ? null : { projectId: project!.id, chatId },
     feed ? revision : null,
@@ -760,6 +759,7 @@ export function AgentChatView({
     if (followUpStarted) setFollowUp(null);
   }, [followUpStarted]);
   const awaitingFollowUp = followUp !== null && !followUpStarted;
+  const relatedActive = relatedTasks.some(isActiveTask) || awaitingFollowUp;
   const continuesChat = (question: AgentQuestion) =>
     !readOnly &&
     !questionEpisodeId &&
@@ -2393,7 +2393,10 @@ export function AgentChatView({
                       });
                   }}
                   onRollback={() => setFollowUp(null)}
-                  onResolved={() => void cardsChanged()}
+                  onResolved={() => {
+                    void cardsChanged();
+                    void feed?.refresh();
+                  }}
                 />
               ) : null}
             </CardReveal>
