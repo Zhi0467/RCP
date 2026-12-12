@@ -729,7 +729,6 @@ export function AgentChatView({
     onComplete: () => setSubmitError(null),
   });
   const desktop = useMemo(() => isDesktopRuntime(), []);
-  const relatedActive = relatedTasks.some(isActiveTask);
   const cards = useAgentCards(
     feed ? feed.cardSource : questionEpisodeId ? null : { projectId: project!.id, chatId },
     feed ? revision : null,
@@ -760,6 +759,7 @@ export function AgentChatView({
     if (followUpStarted) setFollowUp(null);
   }, [followUpStarted]);
   const awaitingFollowUp = followUp !== null && !followUpStarted;
+  const relatedActive = relatedTasks.some(isActiveTask) || awaitingFollowUp;
   const continuesChat = (question: AgentQuestion) =>
     !readOnly &&
     !questionEpisodeId &&
@@ -847,6 +847,18 @@ export function AgentChatView({
   const steeringTask = [...relatedTasks]
     .reverse()
     .find((task) => task.active && task.steer_visible && task.can_steer && task.steer_turn_id);
+  const startingSteerTask = [...relatedTasks]
+    .reverse()
+    .find((task) => task.active && task.steer_visible && task.steer_action_label && !task.pausing);
+  const startingSteer = !steeringTask && (awaitingFollowUp || Boolean(startingSteerTask));
+  const steerWaiters = useRef<((task: AgentTask | null) => void)[]>([]);
+  const [holdingSteer, setHoldingSteer] = useState(false);
+  useEffect(() => {
+    if (!steerWaiters.current.length || (startingSteer && !steeringTask)) return;
+    const waiters = steerWaiters.current;
+    steerWaiters.current = [];
+    for (const resolve of waiters) resolve(steeringTask ?? null);
+  }, [steeringTask, startingSteer]);
   const awaitingSteerReceipt = (Boolean(steeringTask) && submitting) || Boolean(stop);
   const queue = feed ? feed.queue : (upcoming.state?.queue ?? null);
   const queueable = Boolean(
@@ -1500,6 +1512,16 @@ export function AgentChatView({
       return false;
     }
     if (steeringTask && !queueing) return steer(steeringTask, threads);
+    if (startingSteer && !queueing) {
+      setHoldingSteer(true);
+      const ready = await new Promise<AgentTask | null>((resolve) =>
+        steerWaiters.current.push(resolve),
+      );
+      setHoldingSteer(false);
+      if (ready) return steer(ready, threads);
+      setSubmitError("The turn ended before it could take this message.");
+      return false;
+    }
     return sendNewTurn(threads, queueing, compactFirst);
   };
 
@@ -2041,10 +2063,11 @@ export function AgentChatView({
       : pausedTaskText(bannerTask) || bannerTask.status_label;
   const dockedCount = shownDock.items.length;
   const steerable = steeringTask && !(composer.staged && queue) ? steeringTask : null;
-  const action: "Steer" | "Queue" | "Send" = steerable ? "Steer" : queueable ? "Queue" : "Send";
+  const action: "Steer" | "Queue" | "Send" =
+    steerable || startingSteer ? "Steer" : queueable ? "Queue" : "Send";
   const sendBlocked =
     action !== "Queue" &&
-    (steerable
+    (steerable || startingSteer
       ? Boolean(composer.staged)
       : attachmentsUnready ||
         relatedActive ||
@@ -2065,7 +2088,11 @@ export function AgentChatView({
         ? "Write a message"
         : undefined;
   const sendDisabled =
-    submitting || Boolean(stop) || sendBlocked || !(draftSendable || dictating || dockedCount);
+    submitting ||
+    holdingSteer ||
+    Boolean(stop) ||
+    sendBlocked ||
+    !(draftSendable || dictating || dockedCount);
   const stopSends =
     !submitting &&
     !queue?.some((item) => item.kind !== "mail") &&
@@ -2393,7 +2420,10 @@ export function AgentChatView({
                       });
                   }}
                   onRollback={() => setFollowUp(null)}
-                  onResolved={() => void cardsChanged()}
+                  onResolved={() => {
+                    void cardsChanged();
+                    void feed?.refresh();
+                  }}
                 />
               ) : null}
             </CardReveal>
@@ -2715,10 +2745,12 @@ export function AgentChatView({
                 title={sendReason ?? (action === "Send" ? undefined : action)}
                 onClick={() => void sendMessage()}
                 aria-label={
-                  action === "Steer" ? (steeringTask?.steer_action_label ?? "Steer") : action
+                  action === "Steer"
+                    ? ((steeringTask ?? startingSteerTask)?.steer_action_label ?? "Steer")
+                    : action
                 }
               >
-                {submitting ? (
+                {submitting || holdingSteer ? (
                   <LoaderCircle className="spin" size={16} />
                 ) : action === "Queue" ? (
                   <ListPlus size={16} />

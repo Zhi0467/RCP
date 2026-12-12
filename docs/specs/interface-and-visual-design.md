@@ -624,7 +624,7 @@ Agent on the first visit. Explicit Projects, Agent thread, project, and
 project-group links take precedence. The Projects tab opens `#/cards` in every
 space, so it stays an explicit link that never collides with `#/projects/<id>`.
 Agent has a left rail with the member's Space thread first, then each project
-thread. Each place's branch threads sit indented under its original, in the
+thread, newest created first, so a row keeps its place as agents work. Each place's branch threads sit indented under its original, in the
 server's order; an archived branch leaves the rail unless it is open, and an
 All/Archived filter appears while any is archived. Archived lists those branches,
 which open and restore from their chat menu. Rows show
@@ -708,7 +708,9 @@ queued message with Edit and Remove, and a refused one with its reason and Dismi
 which, like Edit, puts its text back in the draft. Rows grow in and collapse out. While a
 running turn can be steered and nothing is staged, Enter steers and Queue sits
 beside it; with an active turn or waiting rows otherwise, Enter queues, so a new
-message never jumps the line. A message with files queues because a steer
+message never jumps the line. While a turn of a steering provider is still opening,
+including one an answer just started, Send holds the message and steers it once
+the turn can take it. A message with files queues because a steer
 carries text only. A refused queue send keeps its text and retries under the
 same key. Without a queue the composer keeps steer-or-wait. A provider pick
 moves to that provider's first model; a provider that declares its models lists

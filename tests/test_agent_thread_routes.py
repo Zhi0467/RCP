@@ -1591,3 +1591,26 @@ def test_space_transcript_reads_a_window_of_turns_and_pages_older(manifest, tmp_
         project = next(t for t in listed if t["kind"] == "project")["thread_id"]
         windowed = client.get(f"/api/agent-threads/{project}/transcript?turns=1")
         assert windowed.status_code == 200 and windowed.json()["older"] is False
+
+
+def test_rail_keeps_creation_order_when_an_older_agent_works(manifest, tmp_path, monkeypatch):
+    from tests.helpers import fake_launch_admitted
+
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    fake_launch_admitted(monkeypatch, app.state.background_tasks)
+    store = app.state.background_tasks.store
+    with signed_in_client(app) as client:
+        older = client.get("/api/agent-threads").json()["threads"][1]
+        member_projects = store.member_project_ids
+        monkeypatch.setattr(
+            store, "member_project_ids", lambda user_id: {*member_projects(user_id), "later"}
+        )
+        newer = client.get("/api/agent-threads").json()["threads"][1]
+        assert newer["project_id"] == "later"
+        worked = client.post(
+            f"/api/agent-threads/{older['thread_id']}/turns",
+            json={"chat_id": older["thread_id"], "chat_scope": "project", "message": "go"},
+        )
+        assert worked.status_code == 202, worked.text
+        rows = client.get("/api/agent-threads").json()["threads"]
+        assert [row["thread_id"] for row in rows][1:] == [newer["thread_id"], older["thread_id"]]
