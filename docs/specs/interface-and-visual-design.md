@@ -422,9 +422,11 @@ holds a chat that a live (active or degraded) watcher will continue, armed by
 the chat itself or by a run it started, loop-armed watchers included. Done holds
 the rest, unsent drafts included. A draft and an Auto-research orchestrator,
 which the backend does not state, read their loaded turns by the same rules.
-Runs owns episode state: an orchestrator or Experiment runner whose episode's
-`health` is `needs_action` is in Needs you, and a runner whose episode's
-`run_section` is `running` is in Working when its chat state would be Done.
+Runs owns episode state and names. A row reads its run's published
+`presentation`, the one Runs and the agent pane read: an orchestrator or
+Experiment runner whose run's phase is `needs_you` is in Needs you, and a runner
+whose run's phase is `running` is in Working when its chat state would be Done.
+A runner row and its header show the newest run's title and offer no Rename.
 Waiting rows show an eye, with the count of this view's live watchers of that
 chat when it has any, in place of the age; hover lists what each waits for.
 Pins lead only the All view, newest first. Filters and counts ignore pins.
@@ -494,13 +496,15 @@ reader is more than one viewport above the bottom. It fades in and out, is a
 smoothly to the bottom, instantly under reduced motion, and the chat follows new
 content again from the click, even while the scroll is still moving.
 While an open card that needs the member (not parked, not settled) sits outside
-the visible transcript, a pill centered above the composer shows an inbox icon and the count of open cards. Every card labelled
-Needs you counts, and no other. It rises above Jump to latest while that arrow
+the visible transcript, a pill centered above the composer shows an inbox icon and the count of open cards. Every laid-out card
+labelled Needs you counts, and no other. Each thing the member must act on counts
+once: a started plan card leaves the count to its run, whose open questions count
+as their own cards, and whose run card counts only while no question of its own is open. It rises above Jump to latest while that arrow
 shows. It hides while the agent pane covers the
 transcript. It fades in and out
 and names itself only on hover. Clicking it scrolls to the nearest open card
-above the view, else the nearest below, smoothly or instantly under reduced
-motion, and focuses it. It hides once every open card is in view.
+above the view, else the nearest below, else the first one outside the view,
+smoothly or instantly under reduced motion, and focuses it. It hides once every open card is in view.
 On touch phones, Return inserts a newline. Only Send sends.
 In an empty composer, Up and Down scroll the transcript; once it holds text, or
 the package menu is open, they move the caret or the highlight as before.
@@ -620,7 +624,7 @@ Agent on the first visit. Explicit Projects, Agent thread, project, and
 project-group links take precedence. The Projects tab opens `#/cards` in every
 space, so it stays an explicit link that never collides with `#/projects/<id>`.
 Agent has a left rail with the member's Space thread first, then each project
-thread. Each place's branch threads sit indented under its original, in the
+thread, newest created first, so a row keeps its place as agents work. Each place's branch threads sit indented under its original, in the
 server's order; an archived branch leaves the rail unless it is open, and an
 All/Archived filter appears while any is archived. Archived lists those branches,
 which open and restore from their chat menu. Rows show
@@ -704,7 +708,9 @@ queued message with Edit and Remove, and a refused one with its reason and Dismi
 which, like Edit, puts its text back in the draft. Rows grow in and collapse out. While a
 running turn can be steered and nothing is staged, Enter steers and Queue sits
 beside it; with an active turn or waiting rows otherwise, Enter queues, so a new
-message never jumps the line. A message with files queues because a steer
+message never jumps the line. While a turn of a steering provider is still opening,
+including one an answer just started, Send holds the message and steers it once
+the turn can take it. A message with files queues because a steer
 carries text only. A refused queue send keeps its text and retries under the
 same key. Without a queue the composer keeps steer-or-wait. A provider pick
 moves to that provider's first model; a provider that declares its models lists

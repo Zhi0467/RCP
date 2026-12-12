@@ -124,6 +124,7 @@ const episode = {
   graph_target: branch,
   status: running ? "running" : "completed",
   health: "needs_action",
+  presentation: { phase: "needs_you", title: "Root chain" },
   updated_at: "2026-10-01T00:10:00Z",
   can_message: true,
   message_requires_continuation: !running,
@@ -136,6 +137,7 @@ const otherEpisode = {
   episode_id: "other-root",
   graph_target: { kind: "branch", branch_id: "other-root" },
   health: "healthy",
+  presentation: { phase: "running", title: "Other chain" },
 } as unknown as Episode;
 
 function Fixture() {

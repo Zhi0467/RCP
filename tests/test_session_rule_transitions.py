@@ -281,6 +281,7 @@ def test_a_work_turn_that_reopens_the_master_states_the_browser(session):
         local_stage=stage,
         remote_stage=None,
         artifact_path=str(stage / "artifacts"),
+        scratch_path=str(stage / "scratch"),
         master_context="chat contract",
         stable_values={},
         skill_pointers=[],

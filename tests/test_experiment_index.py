@@ -2318,7 +2318,7 @@ def test_runs_keeps_archived_current_episode_projection(manifest, tmp_path, monk
 
 
 def test_node_chat_dock_shows_a_run_as_runs_and_space_runs_do(manifest, tmp_path: Path) -> None:
-    """One presentation reaches the dock, the Experiment index, and Space Runs."""
+    """One presentation reaches the dock, the episode list, the Experiment index, and Space Runs."""
     from .test_storage import _task_record
 
     app = create_app(str(manifest.path), data_dir=tmp_path / "data")
@@ -2343,11 +2343,19 @@ def test_node_chat_dock_shows_a_run_as_runs_and_space_runs_do(manifest, tmp_path
     dock = client.get(f"/api/projects/{project_id}/chats/node-chat/cards").json()["episodes"]
     shown = {row["episode"]["episode_id"]: row for row in dock}
     space = {row["episode_id"]: row for row in client.get("/api/space/runs").json()}
+    listed = {
+        row["episode_id"]: row for row in client.get(f"/api/projects/{project_id}/episodes").json()
+    }
+    single = client.get(
+        f"/api/projects/{project_id}/episodes", params={"episode_id": current_episode}
+    ).json()
 
     presentation = control["presentation"]
     assert shown[current_episode]["source"] == "node"
     assert shown[current_episode]["episode"]["presentation"] == presentation
     assert control["episode"]["presentation"] == presentation
+    assert listed[current_episode]["presentation"] == presentation
+    assert single[0]["presentation"] == presentation
     assert shown[current_episode]["title"] == presentation["title"] == "Launched loop"
     assert space[current_episode]["health_label"] == presentation["label"]
     assert space[current_episode]["health_tone"] == presentation["tone"]

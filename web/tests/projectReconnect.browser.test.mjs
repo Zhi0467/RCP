@@ -1731,6 +1731,7 @@ test(
       status: "running",
       graph_target: orchestrator.graph_target,
       graph_branch: branchRef("b1"),
+      presentation: { phase: "running", title: "Branch orchestrator" },
       tasks: [],
       chain: [],
       started_by: { kind: "human", human: null, auto_research_episode_id: null },

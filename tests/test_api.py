@@ -21,6 +21,7 @@ from pydantic import ValidationError
 import rcp.projects as projects_module
 import rcp.runs.tasks.work as work_module
 from rcp.agents import AgentEvent, AgentPatch, AgentProcessControl, ProviderReadiness
+from rcp.agents.artifact_contract import workspace_scratch_path
 from rcp.agents.context import ChatContext, RepositoryPointer
 from rcp.agents.project_repositories import RepositoryReadScope
 from rcp.api.tasks import _validate_stored_task_request, _validated_task_request
@@ -1985,6 +1986,10 @@ def test_chat_artifacts_are_bounded_sandboxed_and_independent(
             workspace.joinpath("patch.json").write_text(agent_patch_json(refresh_patch()))
             artifact_template = str(workspace / "turns")
             assert artifact_template in _local_task_contract(args[1])
+            scratch = Path(workspace_scratch_path(str(workspace)))
+            assert str(scratch) in args[1]
+            scratch.mkdir(exist_ok=True)
+            scratch.joinpath("ci.log").write_text("passed")
             async for event in super().stream(*args, browser_grant=browser_grant, **kwargs):
                 yield event
 

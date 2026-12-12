@@ -21,6 +21,7 @@ from rcp.agents import (
     validate_work_patch,
 )
 from rcp.agents.agent_profile import UsageContext
+from rcp.agents.artifact_contract import workspace_scratch_path
 from rcp.agents.command_mailbox import (
     StagedCommandMailbox,
 )
@@ -289,6 +290,7 @@ def _prepare_work_chat_prompt(
     local_stage: Path | None,
     remote_stage: RemoteRunStage | None,
     artifact_path: str,
+    scratch_path: str,
     master_context: str,
     stable_values: dict[str, object],
     skill_pointers: list[dict[str, object]],
@@ -320,6 +322,7 @@ def _prepare_work_chat_prompt(
     )
     prompt = PromptFactory.work_turn_prompt(
         artifact_path=artifact_path,
+        scratch_path=scratch_path,
         human_message=request.message,
         node=node,
         master=master,
@@ -1188,6 +1191,7 @@ def _compose_fresh_prompt(
         local_stage=turn.local_stage,
         remote_stage=turn.remote_stage,
         artifact_path=str(staged.artifact_directory),
+        scratch_path=workspace_scratch_path(str(turn.workspace)),
         master_context=_work_chat_master_context(turn, staged),
         stable_values=values,
         skill_pointers=staged.skill_pointers,

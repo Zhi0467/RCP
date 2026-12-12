@@ -4,7 +4,9 @@ import "./openCardsPill.css";
 
 const OPEN_CARD = "[data-needs-you]";
 
-/** The open card to visit next: the nearest one above the view, else the nearest below. */
+type CardPlace = "shown" | "outside" | "unlaid";
+
+/** The open card to visit next: the nearest one above the view, else the nearest below, else the first. */
 export function nextOffscreenCard(
   cards: readonly HTMLElement[],
   view: { top: number; bottom: number },
@@ -18,11 +20,11 @@ export function nextOffscreenCard(
     else if (rect.top >= view.bottom && (!below || rect.top < below.edge))
       below = { card, edge: rect.top };
   }
-  return above?.card ?? below?.card ?? null;
+  return above?.card ?? below?.card ?? cards[0] ?? null;
 }
 
 /**
- * Counts the transcript's open cards while any of them sits outside the view,
+ * Counts the transcript's laid-out open cards while any of them sits outside the view,
  * and visits the next one on a tap. Cards mark themselves with `data-needs-you`.
  * While any card is open it holds its own height at the transcript's end, so the
  * last card scrolls clear of it whether it shows or not.
@@ -37,20 +39,26 @@ export function OpenCardsPill({
   covered: boolean;
 }) {
   const [open, setOpen] = useState<HTMLElement[]>([]);
-  const [hidden, setHidden] = useState<ReadonlySet<HTMLElement>>(() => new Set());
+  const [places, setPlaces] = useState<ReadonlyMap<HTMLElement, CardPlace>>(() => new Map());
   useEffect(() => {
     const lines = linesRef.current;
     if (!lines) return;
-    const outside = new Set<HTMLElement>();
+    const known = new Map<HTMLElement, CardPlace>();
     let watched: HTMLElement[] = [];
     const visibility = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          const card = entry.target as HTMLElement;
-          if (entry.isIntersecting) outside.delete(card);
-          else outside.add(card);
+          const box = entry.boundingClientRect;
+          known.set(
+            entry.target as HTMLElement,
+            box.width === 0 && box.height === 0
+              ? "unlaid"
+              : entry.isIntersecting
+                ? "shown"
+                : "outside",
+          );
         }
-        setHidden(new Set(outside));
+        setPlaces(new Map(known));
       },
       { root: lines },
     );
@@ -61,12 +69,12 @@ export function OpenCardsPill({
       for (const card of watched)
         if (!now.includes(card)) {
           visibility.unobserve(card);
-          outside.delete(card);
+          known.delete(card);
         }
       for (const card of now) if (!watched.includes(card)) visibility.observe(card);
       watched = now;
       setOpen(now);
-      setHidden(new Set(outside));
+      setPlaces(new Map(known));
     };
     const changes = new MutationObserver(collect);
     changes.observe(lines, {
@@ -81,15 +89,13 @@ export function OpenCardsPill({
       visibility.disconnect();
     };
   }, [linesRef]);
-  const shown = !covered && open.some((card) => hidden.has(card));
+  const counted = open.filter((card) => places.has(card) && places.get(card) !== "unlaid");
+  const outside = counted.filter((card) => places.get(card) === "outside");
+  const shown = !covered && outside.length > 0;
   const jump = () => {
     const lines = linesRef.current;
     if (!lines) return;
-    const view = lines.getBoundingClientRect();
-    const next = nextOffscreenCard(
-      open.filter((card) => hidden.has(card)),
-      view,
-    );
+    const next = nextOffscreenCard(outside, lines.getBoundingClientRect());
     if (next) onJump(next);
   };
   return (
@@ -97,13 +103,13 @@ export function OpenCardsPill({
       <button
         type="button"
         className="button secondary"
-        aria-label={`Open cards: ${open.length}`}
+        aria-label={`Open cards: ${counted.length}`}
         title="Go to the next open card"
         tabIndex={shown ? undefined : -1}
         onClick={jump}
       >
         <Inbox size={14} aria-hidden="true" />
-        {open.length}
+        {counted.length}
       </button>
     </div>
   );

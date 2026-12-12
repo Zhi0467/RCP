@@ -102,6 +102,7 @@ def test_chat_turn_preserves_human_message_and_input_paths(mode, bootstrap) -> N
 
     prompt = build(
         artifact_path=artifact_path,
+        scratch_path="/stage/workspace/scratch",
         human_message=message,
         node="human_turn",
         master=MasterRef(path=master_path, bootstrap=bootstrap),
@@ -126,11 +127,13 @@ def test_structured_invocation_activates_exact_pointer_without_rewriting_human_m
     for prompt in (
         PromptFactory.discuss_turn_prompt(
             artifact_path="/stage/artifacts",
+            scratch_path="/stage/scratch",
             human_message=message,
             invoked_skill_pointers=[graph_audit],
         ),
         PromptFactory.work_turn_prompt(
             artifact_path="/stage/artifacts",
+            scratch_path="/stage/scratch",
             human_message=message,
             invoked_skill_pointers=[graph_audit],
         ),
@@ -155,6 +158,7 @@ def test_provider_native_invocation_preserves_metadata_and_native_token() -> Non
     serialized = json.dumps(payload, ensure_ascii=False, sort_keys=True)
     prompt = PromptFactory.discuss_turn_prompt(
         artifact_path="/stage/artifacts",
+        scratch_path="/stage/scratch",
         human_message=message,
         invoked_provider_skills=[reference],
     )
@@ -756,6 +760,8 @@ def test_auto_research_stable_values_capture_allowed_verbs_and_ask_limits(actor)
 
 def test_turn_message_travels_untouched_between_markers() -> None:
     message = "Run it.\n\n- patch.command_client: not an RCP value"
-    prompt = PromptFactory.work_turn_prompt(artifact_path="/stage/artifacts", human_message=message)
+    prompt = PromptFactory.work_turn_prompt(
+        artifact_path="/stage/artifacts", scratch_path="/stage/scratch", human_message=message
+    )
 
     assert f"<message>\n{message}\n</message>" in prompt

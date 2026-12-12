@@ -4418,10 +4418,18 @@ test("open cards out of view show a counted pill that scrolls to the next one an
         await pill.waitFor();
       }
 
+      await thread.locator(".agent-chat-view-lines").evaluate((lines) => {
+        const copy = lines.querySelector(".approval-card[data-needs-you]").cloneNode(true);
+        copy.style.display = "none";
+        copy.classList.add("unlaid-copy");
+        lines.prepend(copy);
+      });
+      await page.waitForTimeout(100);
+      assert.equal((await pill.innerText()).trim(), "1");
       await pill.click();
       await page.waitForFunction(() => {
         const card = document.querySelector(
-          ".agent-chat-view-lines .approval-card[data-needs-you]",
+          ".agent-chat-view-lines .approval-card[data-needs-you]:not(.unlaid-copy)",
         );
         const lines = card.closest(".agent-chat-view-lines").getBoundingClientRect();
         const box = card.getBoundingClientRect();
@@ -4580,5 +4588,106 @@ test("a queued message shows as the starting turn once the turn before it ends, 
       assert.deepEqual(errors, []);
       await page.close();
     }
+  });
+});
+
+test("a send right after an answer waits for the turn the answer starts and steers it", async () => {
+  await withFixture(async (browser, base) => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await mockApi(page, []);
+    const served = { items: [], posted: [], deleted: [] };
+    await serveQueue(page, served);
+    const own = {
+      ...card,
+      question_id: "q-own",
+      question: "Keep the existing baseline?",
+      choices: ["Yes", "No"],
+      state: "parked",
+      card: null,
+    };
+    let questions = [own];
+    await page.route("**/api/projects/p1/chats/moss/questions", (route) =>
+      route.fulfill({ json: questions }),
+    );
+    let mossLatest = "op-moss";
+    const threadRows = () =>
+      threads.map((thread) => ({
+        ...thread,
+        ...(thread.thread_id === "moss" ? { latest_operation_id: mossLatest } : {}),
+        agent: null,
+        capabilities: capabilities[thread.kind],
+        archived: false,
+      }));
+    await page.route(/\/api\/agent-threads$/, (route) =>
+      route.fulfill({ json: { threads: threadRows() } }),
+    );
+    await page.route("**/api/agent-threads/moss/read", (route) =>
+      route.fulfill({ json: threadRows().find((thread) => thread.thread_id === "moss") }),
+    );
+    let releaseFollowUp;
+    const followUpHeld = new Promise((resolve) => (releaseFollowUp = resolve));
+    await page.route("**/api/agent-threads/moss/tasks/op-follow", async (route) => {
+      await followUpHeld;
+      return route.fulfill({
+        json: {
+          ...settled("op-follow"),
+          active: true,
+          settled: false,
+          finished: false,
+          attempt: 1,
+          can_steer: true,
+          steer_visible: true,
+          steer_turn_id: "turn-1",
+          status_message: "Working",
+        },
+      });
+    });
+    const fresh = [];
+    await page.route("**/api/agent-threads/moss/turns", (route) => {
+      fresh.push(route.request().postDataJSON());
+      return route.fulfill({
+        status: 422,
+        json: { detail: "This conversation already has an active turn." },
+      });
+    });
+    const steers = [];
+    await page.route("**/api/agent-threads/moss/tasks/op-follow/steer", (route) => {
+      const body = route.request().postDataJSON();
+      steers.push(body.message);
+      return route.fulfill({ json: message(body.message_id, "user", body.message, "op-follow") });
+    });
+    await page.route("**/api/projects/p1/questions/q-own/answer", (route) => {
+      questions = [];
+      mossLatest = "op-follow";
+      return route.fulfill({
+        json: { ...own, state: "answered", answer: "", chosen_choices: ["Yes"] },
+      });
+    });
+
+    await page.goto(`${base}#/agent/moss`);
+    const moss = page.getByRole("region", { name: "Moss" });
+    const box = moss.getByRole("textbox", { name: "Message" });
+    const question = moss.locator(".question-card[data-question-id='q-own']");
+    await question.getByRole("button", { name: "Yes" }).click();
+    await question.waitFor({ state: "detached" });
+    await moveWatermark(page);
+    await box.fill("Only the fresh near-miss negatives");
+    await box.press("Enter");
+    await page.waitForTimeout(300);
+    assert.deepEqual(fresh, []);
+    assert.deepEqual(served.posted, []);
+    assert.deepEqual(steers, []);
+
+    releaseFollowUp();
+    await page.waitForFunction(
+      () => document.querySelector('textarea[aria-label="Message"]').value === "",
+    );
+    assert.deepEqual(steers, ["Only the fresh near-miss negatives"]);
+    assert.deepEqual(fresh, []);
+    assert.deepEqual(served.posted, []);
+    assert.deepEqual(errors, []);
+    await page.close();
   });
 });

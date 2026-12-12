@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import time
@@ -298,6 +299,53 @@ def test_split_chat_stage_layout_marker_is_idempotent_and_repairs_duplicate_rece
         stage_root=str(stage),
         workspace_root=str(workspace),
     )
+    assert (
+        store.chat_stage_layout(
+            project_id=project_id,
+            kind="project_chat",
+            chat_id=chat_id,
+            stage_machine_id=BACKEND_MACHINE_ID,
+            stage_root=str(stage),
+        )
+        == "split-v1"
+    )
+
+
+def test_fresh_start_accepts_a_layout_marker_an_older_writer_spaced(tmp_path: Path) -> None:
+    store = AppStore(tmp_path / "rcp.sqlite3")
+    project_id = "legacy-project"
+    chat_id = str(uuid.uuid4())
+    stage = tmp_path / "data" / "run-stage" / "chat-layout"
+    workspace = stage / "workspace"
+    workspace.mkdir(parents=True)
+    _register_legacy_project(store, project_id)
+    first = store.create_agent_task(
+        _task(store, "first-turn", project_id, chat_id, stage_root=str(stage))
+    )
+    store.record_chat_stage_layout(
+        first.operation_id, stage_root=str(stage), workspace_root=str(workspace)
+    )
+    spaced = json.dumps(
+        {
+            "layout": "split-v1",
+            "stage_machine_id": BACKEND_MACHINE_ID,
+            "stage_root": str(stage),
+            "workspace_root": str(workspace),
+        }
+    )
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE graph_run_receipts SET payload_json = ? WHERE category = 'chat_stage_layout'",
+            (spaced,),
+        )
+    fresh = store.create_agent_task(
+        _task(store, "fresh-turn", project_id, chat_id, stage_root=str(stage))
+    )
+
+    store.record_chat_stage_layout(
+        fresh.operation_id, stage_root=str(stage), workspace_root=str(workspace)
+    )
+
     assert (
         store.chat_stage_layout(
             project_id=project_id,

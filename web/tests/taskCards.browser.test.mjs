@@ -1288,3 +1288,32 @@ test("Stop on a run card moves it at the tap, and a refusal brings the card back
       );
     });
 });
+
+test("a started card's run asking one question counts once, and a run needing action alone counts its run card", async () => {
+  await withPage(PHONE, async (page, url) => {
+    const state = {
+      ...fullPane(),
+      questions: [started("episode/child")],
+      episodes: [childAsking()],
+    };
+    await serveTaskCards(page, state);
+    await page.goto(url);
+    const lines = page.locator(".agent-chat-view-lines");
+    await lines.locator('.question-card[data-question-id="cq"]').waitFor();
+    await lines.locator(".episode-run-card").waitFor();
+    const counted = () =>
+      lines
+        .locator("[data-needs-you]")
+        .evaluateAll((cards) => cards.map((card) => card.dataset.questionId ?? card.className));
+    assert.deepEqual(await counted(), ["cq"]);
+    await page.waitForFunction(
+      () => document.querySelector(".open-cards-pill button")?.textContent === "1",
+    );
+
+    state.episodes = [needsYou("episode/child")];
+    await page.reload();
+    await lines.locator(".episode-run-card").waitFor();
+    assert.deepEqual(await counted(), ["approval-card open episode-run-card"]);
+    await noSidewaysScroll(page);
+  });
+});

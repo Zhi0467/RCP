@@ -39,6 +39,7 @@ from rcp.api.episodes import (
 )
 from rcp.api.experiments import continue_experiment_episode, stop_bound_experiment_episode
 from rcp.api.identity import IdentityAccess
+from rcp.api.index import with_experiment_presentations
 from rcp.api.tasks import _agent_task_response
 from rcp.artifact_comments import comment_panel, selection_frame_addon
 from rcp.artifact_views import artifact_viewer_document, combined_addon
@@ -428,7 +429,7 @@ def episodes(
         episode = _episode_for_http(store, catalog, project_id, episode_id)
         if mode is not None and episode.mode != mode:
             raise HTTPException(status_code=404, detail="Episode not found")
-        return [
+        listed = [
             serialize_episode(
                 store,
                 project_id,
@@ -438,15 +439,17 @@ def episodes(
                 ),
             )
         ]
-    return serialize_episodes(
-        store,
-        project_id,
-        mode=mode,
-        include_archived_branches=include_archived_branches,
-        branch_summaries=_branch_summaries(
-            store, catalog, REMOTE_STATE_DISPLAY_READ_MAX_AGE_SECONDS
-        ),
-    )
+    else:
+        listed = serialize_episodes(
+            store,
+            project_id,
+            mode=mode,
+            include_archived_branches=include_archived_branches,
+            branch_summaries=_branch_summaries(
+                store, catalog, REMOTE_STATE_DISPLAY_READ_MAX_AGE_SECONDS
+            ),
+        )
+    return with_experiment_presentations(store, catalog, project_id, listed)
 
 
 @router.get(

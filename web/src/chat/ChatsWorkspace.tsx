@@ -43,6 +43,7 @@ import {
   orchestratorChatTurns,
   type StartConversationTask,
   chainEpisode,
+  runnerEpisode,
   withEpisodeAttention,
 } from "./chatWorkspace";
 import { nextTaskAction } from "./agentStatusModel";
@@ -321,7 +322,8 @@ interface AgentMenuProps {
   working: boolean;
   onToggle: () => void;
   onRemove: () => void;
-  onRename: () => void;
+  /** Absent for a row its run names. */
+  onRename?: () => void;
   /** Absent for a row that cannot be pinned, such as the member's own branch. */
   onPin?: () => void;
   onArchive: () => void;
@@ -360,9 +362,11 @@ function AgentMenu({
             </button>
           ) : (
             <>
-              <button type="button" role="menuitem" onClick={onRename}>
-                Rename
-              </button>
+              {onRename && (
+                <button type="button" role="menuitem" onClick={onRename}>
+                  Rename
+                </button>
+              )}
               {!archived && onPin && (
                 <button type="button" role="menuitem" onClick={onPin}>
                   {pinned ? "Unpin" : "Pin"}
@@ -738,10 +742,14 @@ export function ChatsWorkspace({
         setMenuChatId(menuChatId === conversation.chatId ? null : conversation.chatId)
       }
       onRemove={() => removeDraft(conversation.chatId)}
-      onRename={() => {
-        setMenuChatId(null);
-        setRenamingChatId(conversation.chatId);
-      }}
+      onRename={
+        runnerEpisode(conversation, episodes)
+          ? undefined
+          : () => {
+              setMenuChatId(null);
+              setRenamingChatId(conversation.chatId);
+            }
+      }
       onPin={() => void pin(conversation.chatId, !pinnedChatIds.has(conversation.chatId))}
       onArchive={() => void archive(conversation.chatId, !archived)}
     />
@@ -901,7 +909,9 @@ export function ChatsWorkspace({
   const headerActions =
     selected && (selected.tasks.length > 0 || selected.updatedAt)
       ? [
-          { label: "Rename", onSelect: () => setRenamingInHeader(true) },
+          ...(runnerEpisode(selected, episodes)
+            ? []
+            : [{ label: "Rename", onSelect: () => setRenamingInHeader(true) }]),
           {
             label: selectedArchived ? "Restore" : "Archive",
             disabled: !selectedArchived && selectedWorking,
