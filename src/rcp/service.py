@@ -133,7 +133,7 @@ from rcp.sources import (
 from rcp.storage import AppStore
 from rcp.storage.chat_display import chat_agent_setup
 from rcp.storage.chat_forks import ChatForkOrigin
-from rcp.storage.models import MACHINE_LOGIN_ID, SpaceMachineRecord
+from rcp.storage.models import MACHINE_LOGIN_ID, EpisodeEnding, SpaceMachineRecord
 from rcp.transport.state import SSHStateWorkspace
 from rcp.transport.state_transfer import diagnostics as state_transfer_diagnostics
 from rcp.turn_outcomes import TurnOutcome
@@ -175,7 +175,19 @@ ConversationMode = Literal["discuss", "work"]
 TaskTrigger = Literal["human", "orchestrator", "experiment_run", "watcher", "schedule"]
 ChatTrigger = TaskTrigger | Literal["agent"]
 #: Who wrote a member-side message; `handoff_report` is RCP's report, `mail` is received mail.
-ChatMessageSource = Literal["voice", "handoff", "slack", "handoff_report", "mail"]
+ChatMessageSource = Literal["voice", "handoff", "slack", "handoff_report", "mail", "episode"]
+
+
+class ChatEpisodeNotice(BaseModel):
+    """An episode this chat started paused, ended, or had a failed turn."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    episode_id: str
+    title: str
+    link: str
+    kind: Literal["pause", "ending", "failure"]
+    ending: EpisodeEnding | None = None
 
 
 class HandoffReport(BaseModel):
@@ -381,6 +393,7 @@ class ChatMessage(BaseModel):
     handoff_report: HandoffReport | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    episode: ChatEpisodeNotice | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ChatOriginView(ChatForkOrigin):

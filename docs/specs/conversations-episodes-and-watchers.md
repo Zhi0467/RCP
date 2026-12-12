@@ -1199,6 +1199,9 @@ the turn id and its error. The run stays open for the parent to have it retried
 or stopped; a later successful Retry or Resume sends nothing more. Finality is
 decided once, when the turn settles. A sign-in failure that a sign-in release would
 still retry sends no failure item.
+The parent chat's transcript also shows each pause, ending and `failure` item,
+delivered or not, as an `episode` line at its creation time that names the run by
+its Runs title and links to it.
 The mailbox reuses the Auto-research mail table, addressed to an orchestrator
 actor, a chat or an Experiment chain, so it keeps one id space and claim rule.
 Project transfer refuses while any mail is undelivered and imports it delivered.
@@ -1221,8 +1224,9 @@ as live input into that turn, the way Experiment mail steers: RCP claims the bat
 for the running turn, then sends it naming each item's kind, reference and
 episode. A refused or unsupported steer returns the batch, and the chat claims it
 during its next turn's staging. Wakes use a deterministic operation id, a cooldown
-and a per-chain cap equal to the chain root's invocation ceiling. A batch holding a
-question or an ending skips the cooldown. An item never wakes the chat
+and a per-chain cap equal to the chain root's invocation ceiling, which a pending
+parent-held question skips so it is reviewed before its hold ends. A batch holding a
+question, a pause, an ending or a failure skips the cooldown. An item never wakes the chat
 when its question is not pending with the parent, when a wake-caused turn
 wrote it (except a pending parent-held question), or when any turn of the
 recipient chat sent it, such as an ending whose sender is the parent turn that
@@ -1340,7 +1344,8 @@ because they show on their cards.
   or by delivery time when that turn shows no line.
 - Mail rows never affect Steer, queueing or Stop and send.
 - Mail insert and claim bump the chat's `chat:<id>` watermark and the thread owner's
-  `agent_threads` watermark, so open views refresh during a running turn. A shared
+  `agent_threads` watermark, so open views refresh during a running turn. Mail to a
+  parent chat bumps that chat's and its owner's watermarks the same way. A shared
   agent has no owner, so its thread feed refreshes with its turns only. The strip reloads with the transcript.
 
 Add-turns and message requests derive their request ids from the turn and key,

@@ -265,7 +265,7 @@ class _RunStageLifecycleAggregate:
     protect_from_cleanup: bool = False
 
 
-_COOLDOWN_EXEMPT_MAIL = frozenset({"question", "ending"})
+_COOLDOWN_EXEMPT_MAIL = frozenset({"question", "ending", "pause", "failure"})
 
 
 def _within_seconds(earlier: str | None, now: str, seconds: float) -> bool:
@@ -594,7 +594,9 @@ class AgentTaskStoreMixin(StoreMixinBase):
                 and not (row["item_kind"] == "question" and row["source_ref"] in open_questions)
             ):
                 reasons[row["message_id"]] = "chat_wake_self_caused"
-            elif spent[chain_id]:
+            elif spent[chain_id] and not (
+                row["item_kind"] == "question" and row["source_ref"] in open_questions
+            ):
                 reasons[row["message_id"]] = "chat_wake_chain_limit"
             elif row["item_kind"] == "question" and row["source_ref"] not in open_questions:
                 reasons[row["message_id"]] = "chat_wake_question_resolved"

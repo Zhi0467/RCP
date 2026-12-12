@@ -16,6 +16,7 @@ from rcp.runs.episode_mailbox import (
     reconcile_pending_chat_mail,
 )
 from rcp.storage import AppStore, AutoResearchMessageRecord
+from tests.test_auto_research_questions import _question
 from tests.test_episode_mail_storage import _mail, _mailbox
 
 
@@ -173,6 +174,10 @@ def test_spent_chain_is_reported_as_a_cap(tmp_path, monkeypatch):
     assert reconcile_chat_mail_recipient(background, "project", "chat") == "chat_wake_ineligible"
     [child] = store.chat_child_episode_status("chat", "project")
     assert child["undelivered_mail"] == [{"code": "chat_wake_chain_limit", "items": 1}]
+    question = _question(store, episode, root)
+    assert question.held_by == "parent"
+    woken = reconcile_chat_mail_recipient(background, "project", "chat")
+    assert background.launched[-1] == woken
 
 
 def _clock(store, monkeypatch) -> list[datetime]:

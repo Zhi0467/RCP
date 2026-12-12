@@ -254,6 +254,7 @@ export async function serveTaskCards(page, state) {
         .map((question) => ({ ...question, project_name: "Steering" })),
       questions: [],
       episodes: state.episodes ?? [],
+      run: state.run ?? null,
       next_expiry_at: null,
     }),
   );

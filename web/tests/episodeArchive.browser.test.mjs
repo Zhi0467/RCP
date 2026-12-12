@@ -564,7 +564,7 @@ test("active and unresolved episodes archive without stopping work and restore a
     await page.reload();
     await projectCard("main-old").getByRole("button", { name: "Unarchive", exact: true }).waitFor();
     assert.equal(await project.getByRole("checkbox", { name: "Show archived" }).isChecked(), true);
-    assert.equal(await projectCard("main-current").count(), 0);
+    assert.equal(await projectCard("main-current").count(), 1);
     await projectCard("main-old").getByRole("button", { name: "Unarchive", exact: true }).click();
     await projectCard("main-old").waitFor({ state: "detached" });
 

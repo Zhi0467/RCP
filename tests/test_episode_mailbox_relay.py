@@ -12,6 +12,7 @@ from rcp.agents.command_mailbox import CommandTurnIdentity
 from rcp.agents.command_protocol import AskCommandRequest
 from rcp.limits import PARENT_QUESTION_HOLD_SECONDS
 from rcp.machine_cards import BACKEND_MACHINE_ID
+from rcp.runs.agent_threads import chat_states
 from rcp.runs.questions import work_command_handler
 from rcp.storage import AutoResearchMessageRecord, EpisodeNotRunning, EpisodeRecord
 from rcp.storage.question_models import QuestionOrigin
@@ -257,6 +258,63 @@ def test_a_child_pause_wakes_the_idle_parent_chat(manifest, tmp_path: Path, monk
     wait_until(lambda: _chat_wakes(store, THREAD_CHAT))
     [wake] = _chat_wakes(store, THREAD_CHAT)
     assert wake["item_ids"] == [f"episode:{episode_id}:pause:{episode_id}"]
+
+
+def _parent_versions(connection, chat_id: str, user_id: str) -> tuple[int, ...]:
+    return tuple(
+        connection.execute(
+            "SELECT coalesce(max(generation),0) FROM resource_versions "
+            "WHERE resource=? AND entity=?",
+            key,
+        ).fetchone()[0]
+        for key in (("chat", chat_id), ("agent_threads", f"member:{user_id}"))
+    )
+
+
+def test_a_child_pause_shows_in_the_parent_chat_and_needs_its_member(
+    manifest, tmp_path: Path, monkeypatch
+) -> None:
+    member = _Member(manifest, tmp_path, monkeypatch)
+    store = member.store
+    member.provider_ready()
+    member.settling_orchestrator()
+    episode_id = _started(member)
+    root_id = store.episode(episode_id).root_operation_id  # type: ignore[union-attr]
+    assert root_id is not None
+    wait_for_task(store, root_id, expect="succeeded")
+    _settled(member)
+    parent = (member.project_id, THREAD_CHAT)
+    assert chat_states(store, [(*parent, "project_chat")]) != {parent: "needs_you"}
+    thread = next(
+        thread
+        for thread in store.ensure_agent_threads(
+            member.human.user_id, [member.project_id], default_names=("Pip",)
+        )
+        if thread.project_id
+    )
+    with store.connection() as connection:
+        connection.execute("BEGIN")
+        before = _parent_versions(connection, thread.thread_id, member.human.user_id)
+        connection.execute(
+            "INSERT INTO auto_research_messages (message_id,episode_id,sender_role,"
+            "recipient_kind,recipient_chat_id,item_kind,source_ref,body,created_at) "
+            "VALUES ('probe',?,'worker','chat',?,'ending','probe','{}',?)",
+            (episode_id, thread.thread_id, store.now()),
+        )
+        after = _parent_versions(connection, thread.thread_id, member.human.user_id)
+        connection.execute("ROLLBACK")
+    assert all(moved > was for moved, was in zip(after, before, strict=True))
+
+    store.end_episode_without_report(episode_id, ending="human_pause")
+    messages = member.client.get(f"/api/projects/{member.project_id}/chats/{THREAD_CHAT}").json()[
+        "messages"
+    ]
+    [notice] = [message for message in messages if message.get("source") == "episode"]
+    assert notice["episode"]["episode_id"] == episode_id
+    assert notice["episode"]["kind"] == "pause"
+    assert notice["episode"]["ending"] == "human_pause"
+    assert episode_id in notice["episode"]["link"]
+    assert chat_states(store, [(*parent, "project_chat")]) == {parent: "needs_you"}
 
 
 def _chat_ask(member: _Member, operation_id: str, key: str, **arguments: object):

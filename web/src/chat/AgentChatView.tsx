@@ -34,7 +34,13 @@ import { TaskActionButton } from "../agents/taskActions";
 import { LimitResumeToggle } from "./LimitResumeToggle";
 import { AgentHeader, AgentPickRow } from "./AgentHeader";
 import type { ChatAgentSetup, ChatOrigin, Episode } from "../core/types";
-import { hashWithTurn, MAIN_GRAPH, projectViewHash, sameGraphTarget } from "../core/graphTarget";
+import {
+  graphTargetKey,
+  hashWithTurn,
+  MAIN_GRAPH,
+  projectViewHash,
+  sameGraphTarget,
+} from "../core/graphTarget";
 import { useCommentThreadRequest } from "../comments/commentThreadRequest";
 import { EpisodePlanDraftProvider, nodeLink } from "../agents/EpisodePlanCard";
 import { CardReveal, type CardReveals } from "./CardReveal";
@@ -56,11 +62,13 @@ import {
   proposalChatCard,
   relayedChatCards,
 } from "../agents/ApprovalCardStack";
+import type { ChatCard } from "../agents/ApprovalCardStack";
 import { proposalCardKey, useAgentCards } from "../agents/useAgentCards";
 import { AskedApprovalCard, ProposalPaneRow } from "../agents/ApprovalCard";
 import { useComposerAttachments } from "./composerAttachments";
 import { referenceDraftKey } from "../core/projectReferences";
 import { QuestionCard } from "./QuestionCard";
+import { EpisodeNotice } from "./EpisodeNotice";
 import { useQuestions } from "./useQuestions";
 import { ExternalJobRow } from "../experiments/ExternalJobRow";
 import { WatcherCheckIns } from "../experiments/WatcherCheckIns";
@@ -781,6 +789,7 @@ export function AgentChatView({
       .filter((question) => !readsOwnQuestions || question.owner_id !== chatId)
       .map((question) => askedChatCard(question, relayed ? question.project_name : null)),
     ...relayedChatCards(relayedPlans, cards.episodes, cards.questions),
+    ...ownRunCards(runEpisode ?? cards.run, cards.episodes),
   ];
   const cardsShape = [
     cards.unread,
@@ -2448,9 +2457,19 @@ export function AgentChatView({
               ),
           }))}
           lineClassName={(line) =>
-            line.trigger === "schedule" && line.role === "human" ? "agent schedule-wake" : line.role
+            line.episode
+              ? "agent episode-notice"
+              : line.trigger === "schedule" && line.role === "human"
+                ? "agent schedule-wake"
+                : line.role
           }
-          humanBody={(line) => (line.trigger === "schedule" ? <></> : undefined)}
+          humanBody={(line) =>
+            line.episode ? (
+              <EpisodeNotice notice={line.episode} />
+            ) : line.trigger === "schedule" ? (
+              <></>
+            ) : undefined
+          }
           agentBody={(line) => {
             const report = handoffReport(line);
             if (!report) return undefined;
@@ -2925,4 +2944,27 @@ function finishedTurnProgress(line: TaskTranscriptLine, task: AgentTask | undefi
   return task && line.role === "agent" && line.source !== "voice" && !task.active ? (
     <TurnProgress task={task} />
   ) : null;
+}
+
+function ownRunCards(
+  run: Episode | null | undefined,
+  listed: readonly { episode: Episode }[],
+): ChatCard[] {
+  if (!run?.presentation.needs_you) return [];
+  if (listed.some((item) => item.episode.episode_id === run.episode_id)) return [];
+  return [
+    {
+      kind: "run",
+      key: `run:${run.episode_id}`,
+      turnId: null,
+      at: run.ended_at ?? run.created_at,
+      run: {
+        episode: run,
+        title: run.presentation.title,
+        source: "chat",
+        link: `#/projects/${encodeURIComponent(run.project_id)}/targets/${encodeURIComponent(graphTargetKey(run.graph_target))}/episode/${encodeURIComponent(run.episode_id)}`,
+        questions: [],
+      },
+    },
+  ];
 }

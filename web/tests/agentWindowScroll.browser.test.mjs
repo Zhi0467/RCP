@@ -215,11 +215,19 @@ test("a view following the bottom keeps following when content above shrinks", a
       await new Promise((resolve) => setTimeout(resolve));
       rows[rows.length - 1].style.paddingBottom = "600px";
     });
-    await page.waitForTimeout(500);
-    const gap = await lines.evaluate(
-      (root) => root.scrollHeight - root.scrollTop - root.clientHeight,
+    const followed = await lines.evaluate(
+      (root) =>
+        new Promise((resolve) => {
+          const until = performance.now() + 5000;
+          const check = () => {
+            const gap = root.scrollHeight - root.scrollTop - root.clientHeight;
+            if (gap < 2 || performance.now() > until) resolve(gap);
+            else requestAnimationFrame(check);
+          };
+          check();
+        }),
     );
-    assert.ok(gap < 2, `left ${gap}px above the bottom`);
+    assert.ok(followed < 2, `left ${followed}px above the bottom`);
   });
 });
 

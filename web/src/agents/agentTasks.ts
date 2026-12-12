@@ -10,6 +10,7 @@ import type {
   ChatSentComments,
   AgentTaskKind,
   ChatMessage,
+  ChatEpisodeNotice,
   BrowserTurnStatus,
   ChatAttachmentDescriptor,
   ChatTrigger,
@@ -23,6 +24,7 @@ import type {
 export interface TaskTranscriptLine {
   source?: ChatMessage["source"];
   senderName?: string | null;
+  episode?: ChatEpisodeNotice | null;
   questionId?: string | null;
   browserStatus?: BrowserTurnStatus | null;
   lineId: string;
@@ -299,6 +301,7 @@ export function chatMessageTranscriptLine(message: ChatMessage): TaskTranscriptL
     lineId: `message:${message.message_id}`,
     source: message.source,
     senderName: message.sender_name,
+    episode: message.episode,
     questionId: message.question_id,
     role:
       message.role === "user" && message.trigger !== "watcher" && message.trigger !== "agent"

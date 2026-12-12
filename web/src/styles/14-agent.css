@@ -409,9 +409,10 @@
   right: 3px;
   top: calc(100% + 1px);
 }
-.chat-dock.workspace .agent-chat-view-line.human:has(> .chat-line-time) > .chat-answer-annotations {
-  left: 3px;
-  right: auto;
+.chat-dock.workspace
+  .agent-chat-view-line.human:has(> .chat-answer-annotations .chat-line-copy)
+  > .chat-line-time {
+  right: 28px;
 }
 .chat-dock.workspace .chat-answer-annotation-button.chat-turn-branch {
   clip-path: none;
@@ -545,6 +546,47 @@
   font: 700 var(--type-3xs) / 1 var(--mono);
   margin-bottom: 8px;
   padding: 4px 8px;
+}
+.agent-chat-view-line.episode-notice {
+  display: flex;
+}
+.chat-episode-notice {
+  align-items: center;
+  color: var(--ink);
+  display: inline-flex;
+  font-size: var(--type-sm);
+  gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+  text-decoration: none;
+}
+.chat-episode-notice strong {
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-episode-notice:hover strong {
+  text-decoration: underline;
+}
+.chat-turn-trigger.episode {
+  align-items: center;
+  background: var(--amber-soft);
+  border-radius: 999px;
+  color: var(--ink);
+  display: inline-flex;
+  flex: none;
+  font: 700 var(--type-3xs) / 1 var(--mono);
+  margin: 0;
+  padding: 4px 8px;
+}
+.chat-turn-trigger.episode.ending {
+  background: color-mix(in srgb, var(--slate) 12%, transparent);
+  color: var(--slate);
+}
+.chat-turn-trigger.episode.failure {
+  background: var(--red-soft);
+  color: var(--red);
 }
 .chat-mail-lead {
   align-items: center;

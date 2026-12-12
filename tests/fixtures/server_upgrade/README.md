@@ -328,3 +328,8 @@ markers move their own member counter instead of the agent-thread version
 (migration 113). Exact source `9d273f263e08a1ec382c1f08c130654913962754`
 upgrades a copy of `pre-watcher-check-ins-v63-cd8f90d` through the existing
 fixture builder.
+
+`pre-parent-chat-mail-v65-d70c7ad` freezes migration 113 before mail to a parent
+chat moves that chat's and its owner's agent-thread versions (migration 114).
+Exact source `d70c7ad14c0117bece9f6303671f1330df5d6efb` upgrades a copy of
+`pre-agent-thread-reads-v64-9d273f2` through the existing fixture builder.
