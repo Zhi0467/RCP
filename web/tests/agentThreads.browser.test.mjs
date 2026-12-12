@@ -353,7 +353,7 @@ test("a send, a read mark and history reads stay with the thread they belong to"
       await sendHeld;
       await route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
     });
-    await page.route("**/api/agent-threads/moss/transcript?*", async (route) => {
+    await page.route("**/api/agent-threads/moss/transcript", async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 400));
       await route.fallback();
     });
@@ -615,10 +615,10 @@ test("thread windows share artifact rendering, comments, uploads, and in-place c
         );
       return transcript(space ? "space" : "moss", messages);
     };
-    await page.route("**/api/agent-threads/moss/transcript?*", (route) =>
+    await page.route("**/api/agent-threads/moss/transcript", (route) =>
       route.fulfill({ json: windowTranscript(false) }),
     );
-    await page.route("**/api/agent-threads/space/transcript?*", (route) =>
+    await page.route("**/api/agent-threads/space/transcript", (route) =>
       route.fulfill({ json: windowTranscript(true) }),
     );
     await page.route("**/api/projects/p1/chats/moss/questions", (route) =>
@@ -844,7 +844,7 @@ test("a sentence comment beside a table anchors in its own paragraph and the sen
     let sent = false;
     let admit;
     const admitted = new Promise((resolve) => (admit = resolve));
-    await page.route("**/api/agent-threads/moss/transcript?*", (route) =>
+    await page.route("**/api/agent-threads/moss/transcript", (route) =>
       route.fulfill({
         json: transcript("moss", [
           message("request", "user", "Is this CI?", "op-moss", { timestamp: ago(10) }),
@@ -910,8 +910,7 @@ test("a sentence comment beside a table anchors in its own paragraph and the sen
     await bubble.locator("blockquote").waitFor();
     const pending = await bubble.innerText();
     const reread = page.waitForResponse(
-      (response) =>
-        sent && new URL(response.url()).pathname === "/api/agent-threads/moss/transcript",
+      (response) => sent && response.url().endsWith("/api/agent-threads/moss/transcript"),
     );
     admit();
     await reread;
@@ -948,7 +947,7 @@ test("Pip refreshes an inline artifact version and docks a comment drawn on its 
       can_keep: false,
       can_discuss: true,
     };
-    await page.route("**/api/agent-threads/space/transcript?*", (route) =>
+    await page.route("**/api/agent-threads/space/transcript", (route) =>
       route.fulfill({
         json: transcript("space", [
           message("request", "user", "Inspect the report", "op-space", { timestamp: ago(2) }),
@@ -1229,7 +1228,7 @@ test("a failed turn shows its error once, in the transcript column, with Retry",
     for (const width of [1280, 390]) {
       const page = await browser.newPage({ viewport: { width, height: 844 } });
       await mockApi(page, []);
-      await page.route("**/api/agent-threads/moss/transcript?*", (route) =>
+      await page.route("**/api/agent-threads/moss/transcript", (route) =>
         route.fulfill({
           json: transcript("moss", [message("f1", "user", "Run the 64k sweep", "op-fail")]),
         }),
@@ -1307,7 +1306,7 @@ test("a retried turn shows its message once, and a stopped one sits in the colum
           },
         }),
       );
-      await page.route("**/api/agent-threads/space/transcript?*", (route) =>
+      await page.route("**/api/agent-threads/space/transcript", (route) =>
         route.fulfill({
           json: transcript("space", [message("r1", "user", "Say hi in one line", "op-first")]),
         }),
@@ -1371,7 +1370,7 @@ test("a waking watcher turn shows only its live row until it has text", async ()
         },
       }),
     );
-    await page.route("**/api/agent-threads/space/transcript?*", (route) =>
+    await page.route("**/api/agent-threads/space/transcript", (route) =>
       route.fulfill({ json: transcript("space", []) }),
     );
     await page.route("**/api/agent-threads/space/tasks/op-wake", (route) =>
@@ -1474,7 +1473,7 @@ test("thread switches keep the last view, a failed load retries, and notices cle
     // The Space transcript's first read fails; the next is held until released.
     let spaceReads = 0;
     let releaseSpace = () => {};
-    await page.route("**/api/agent-threads/space/transcript?*", async (route) => {
+    await page.route("**/api/agent-threads/space/transcript", async (route) => {
       spaceReads += 1;
       if (spaceReads === 1)
         return route.fulfill({ status: 503, contentType: "application/json", body: "{}" });
@@ -1661,10 +1660,10 @@ test("Space and project replies link and embed repository files and saved artifa
         const errors = [];
         page.on("pageerror", (error) => errors.push(error.message));
         await mockApi(page, []);
-        await page.route("**/api/agent-threads/space/transcript?*", (route) =>
+        await page.route("**/api/agent-threads/space/transcript", (route) =>
           route.fulfill({ json: replyTranscript("space") }),
         );
-        await page.route("**/api/agent-threads/moss/transcript?*", (route) =>
+        await page.route("**/api/agent-threads/moss/transcript", (route) =>
           route.fulfill({ json: replyTranscript("moss") }),
         );
         await page.route("**/api/projects/p1/chats/moss/questions", (route) =>
@@ -1861,7 +1860,7 @@ test("an empty thread welcomes the member until its first turn, and a starter on
       const page = await browser.newPage({ viewport: { width, height: 844 } });
       const writes = [];
       await mockApi(page, writes);
-      await page.route("**/api/agent-threads/space/transcript?*", (route) =>
+      await page.route("**/api/agent-threads/space/transcript", (route) =>
         route.fulfill({ json: transcript("space", []) }),
       );
       await page.goto(`${base}#/agent/space`);
@@ -2070,7 +2069,7 @@ test("handoff results read as one row and browser loss shows on its turn", async
         `op-${id}`,
         { trigger: "watcher", source: "handoff_report", timestamp: ago(minutes) },
       );
-    await page.route("**/api/agent-threads/space/transcript?*", (route) =>
+    await page.route("**/api/agent-threads/space/transcript", (route) =>
       route.fulfill({
         json: transcript("space", [
           wake("w1", "failed", null, 3),
@@ -2079,7 +2078,7 @@ test("handoff results read as one row and browser loss shows on its turn", async
       }),
     );
     const lost = { status: "unavailable", reason_code: "not_installed", detail: "not_installed" };
-    await page.route("**/api/agent-threads/moss/transcript?*", (route) =>
+    await page.route("**/api/agent-threads/moss/transcript", (route) =>
       route.fulfill({
         json: transcript(
           "moss",
@@ -2284,7 +2283,7 @@ test("a live turn polls only its task, pauses while hidden, and reloads on a wat
       message(`h${index}a`, "assistant", answer(index), `op-h${index}`),
     ]).flat();
     const live = transcript("moss", [...history, message("n1", "user", "Run it", "op-live")]);
-    await page.route("**/api/agent-threads/moss/transcript?*", (route) =>
+    await page.route("**/api/agent-threads/moss/transcript", (route) =>
       route.fulfill({ json: live }),
     );
     const running = { ...settled("op-live"), active: true, settled: false };
@@ -2373,7 +2372,7 @@ test("a live turn shows its staged change on one line until the turn ends", asyn
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await mockApi(page, []);
-    await page.route("**/api/agent-threads/moss/transcript?*", (route) =>
+    await page.route("**/api/agent-threads/moss/transcript", (route) =>
       route.fulfill({
         json: transcript("moss", [message("n1", "user", "Record Adam", "op-live")]),
       }),
@@ -3914,7 +3913,7 @@ test("mail waits in the strip, lands in the transcript, and leaves Steer and Sto
         posted: [],
         deleted: [],
       });
-      await page.route("**/api/agent-threads/moss/transcript?*", (route) =>
+      await page.route("**/api/agent-threads/moss/transcript", (route) =>
         route.fulfill({
           json: transcript("moss", [
             ...mossTranscript.messages,
@@ -4368,7 +4367,7 @@ test("open cards out of view show a counted pill that scrolls to the next one an
           { timestamp: ago(7 - index / 2) },
         ),
       ]).flat();
-      await page.route("**/api/agent-threads/moss/transcript?*", (route) =>
+      await page.route("**/api/agent-threads/moss/transcript", (route) =>
         route.fulfill({ json: transcript("moss", [...mossTranscript.messages, ...later]) }),
       );
       await page.goto(`${base}#/agent/moss`);

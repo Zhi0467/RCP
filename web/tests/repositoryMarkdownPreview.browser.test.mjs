@@ -49,7 +49,7 @@ test("a reply's link to a Markdown repository file line opens the viewer on rend
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       await mockApi(page, []);
-      await page.route("**/api/agent-threads/moss/transcript?*", (route) =>
+      await page.route("**/api/agent-threads/moss/transcript", (route) =>
         route.fulfill({
           json: transcript("moss", [
             message("q", "user", "Where are the results?", "op-ref", { timestamp: ago(2) }),

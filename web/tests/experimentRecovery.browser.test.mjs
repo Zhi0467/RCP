@@ -448,7 +448,7 @@ for (const scenario of ["retry", "resume", "switch provider"]) {
         await page.route("**/api/service-connections", (route) =>
           route.fulfill({ json: { dictation: "", connections: [] } }),
         );
-        await page.route("**/api/agent-threads/own-thread/transcript?*", (route) =>
+        await page.route("**/api/agent-threads/own-thread/transcript", (route) =>
           route.fulfill({
             json: {
               chat_id: thread.thread_id,
