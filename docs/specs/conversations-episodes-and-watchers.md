@@ -1207,6 +1207,14 @@ still retry sends no failure item.
 The parent chat's transcript also shows each pause, ending and `failure` item,
 delivered or not, as an `episode` line at its creation time that names the run by
 its Runs title and links to it.
+A pause or ending is RCP's run state, not a verdict on the science. On each one
+the parent checks the child's Experiment: if its goal is not done and going on
+needs no design decision, it resumes the child or adds turns; if it needs one, it
+asks the human that decision first, then resumes.
+
+**Why:** runs stop for operational reasons, such as an exhausted turn ceiling or
+a question wait. A parent that read every stop as finished work left unfinished
+runs waiting on the member.
 The mailbox reuses the Auto-research mail table, addressed to an orchestrator
 actor, a chat or an Experiment chain, so it keeps one id space and claim rule.
 Project transfer refuses while any mail is undelivered and imports it delivered.

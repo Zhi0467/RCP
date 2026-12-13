@@ -1218,7 +1218,7 @@ def test_space_transcript_shows_when_each_message_happened(manifest, tmp_path, m
     store = tasks.store
     fake_launch_admitted(monkeypatch, tasks)
     monkeypatch.setattr(
-        "rcp.api.tasks._queue_undelivered_steer", lambda _s, _b, _r, message, *a, **k: message
+        "rcp.api.tasks._queue_undelivered_steer", lambda _s, _b, _r, _d, message, *a, **k: message
     )
     with signed_in_client(app) as client:
         thread = client.get("/api/agent-threads").json()["threads"][0]

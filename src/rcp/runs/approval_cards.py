@@ -787,7 +787,8 @@ def approval_card_usage(client: str) -> str:
         "Proposal this thread did not raise. Experiment and Auto-research plan cards come "
         "only from plans/ files; asking for one is refused with "
         f"{EXPERIMENT_START_USES_PLAN_FILE} or {AUTO_RESEARCH_USES_PLAN_FILE}. "
-        "The question snapshot shows each card's action and result."
+        "The question snapshot shows each card's action and result. When your reply points "
+        "the member at a card, say in one line what tapping it does."
     )
 
 

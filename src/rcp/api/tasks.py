@@ -86,6 +86,7 @@ from rcp.runs.pending_change import pending_change
 from rcp.runs.session_artifacts import artifact_edit_outcomes
 from rcp.runs.space_chat import SpaceThreadOwner
 from rcp.runs.steering import (
+    SteerDelivery,
     begin_chat_steer,
     chat_steer_action_label,
     chat_steering_state,
@@ -962,6 +963,7 @@ def steer_agent_task(
                 service,
                 background_tasks,
                 record,
+                delivery,
                 message,
                 body,
                 http_request,
@@ -989,6 +991,7 @@ def _queue_undelivered_steer(
     service: ProjectService | SpaceThreadOwner,
     background_tasks: BackgroundAgentTasks,
     record: AgentTaskRecord,
+    delivery: SteerDelivery,
     message: ChatMessage,
     body: SteerAgentTaskRequest,
     http_request: Request,
@@ -1025,7 +1028,7 @@ def _queue_undelivered_steer(
     except HTTPException:
         return message
     http_request.app.state.reconcile_thread_handoffs()
-    return settle_steer_as_queued(service, background_tasks, record, str(body.message_id))
+    return settle_steer_as_queued(service, background_tasks, record, delivery)
 
 
 @router.get("/api/projects/{project_id}/tasks/{operation_id}/artifacts/{artifact_id}/content")

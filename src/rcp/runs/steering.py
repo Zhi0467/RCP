@@ -291,6 +291,9 @@ def _steer_receipt(
     )
 
 
+SteerDelivery = tuple[_StoredChatRecord, Future[ProviderSteerReceipt] | None]
+
+
 def begin_chat_steer(
     service: ProjectService | SpaceThreadOwner,
     background: BackgroundAgentTasks,
@@ -389,16 +392,16 @@ def settle_steer_as_queued(
     service: ProjectService | SpaceThreadOwner,
     background: BackgroundAgentTasks,
     record: AgentTaskRecord,
-    message_id: str,
+    delivery: SteerDelivery,
 ) -> ChatMessage:
     """Mark a steer the live turn could not take as moved to the chat's queue."""
+    stored = delivery[0]
+    assert stored.steering is not None
     with _steering_transaction(service):
         path = _steering_path(
             service,
             load_stored_request(RunRequest, record.request, operation_id=record.operation_id),
         )
-        stored = next(item for item in _chat_records(service, path) if item.uuid == message_id)
-        assert stored.steering is not None
         stored = stored.model_copy(
             update={
                 "steering": _receipt(
