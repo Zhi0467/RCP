@@ -319,7 +319,7 @@ class SteeringReceipt(BaseModel):
 
     attempt: int = Field(ge=1)
     turn_id: str = Field(min_length=1)
-    status: Literal["delivered", "refused", "unknown"]
+    status: Literal["delivered", "refused", "unknown", "queued"]
     label: str
     reason: str | None = None
 
@@ -389,6 +389,7 @@ class ChatMessage(BaseModel):
     turn_outcome: TurnOutcome | None = None
     trigger: ChatTrigger = "human"
     steering: SteeringReceipt | None = None
+    queued: bool = False
     attachments: list[ChatAttachmentDescriptor] = Field(default_factory=list)
     handoff_report: HandoffReport | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -544,6 +545,7 @@ def _chat_message_from_record(record: _StoredChatRecord) -> ChatMessage:
         ),
         trigger=record.trigger,
         steering=record.steering,
+        queued=record.steering is not None and record.steering.status == "queued",
         sent_comments=record.sent_comments,
         attachments=record.attachments,
         handoff_report=record.handoff_report,
@@ -629,7 +631,7 @@ def read_space_chat_transcript(
     records = read_space_chat_records(data_dir, user_id, chat_id)
     if not records:
         return None
-    messages = [_chat_message_from_record(record) for record in records]
+    messages = [_chat_message_from_record(record) for record in _shown_chat_records(records)]
     preview = next((message.text for message in reversed(messages) if message.text.strip()), "")
     return ChatTranscript(
         chat_id=chat_id,
@@ -643,6 +645,24 @@ def read_space_chat_transcript(
         last_message_preview=" ".join(preview.split())[:CHAT_PREVIEW_MAX_CHARS],
         messages=messages,
     )
+
+
+_STEER_RECEIPT_MOVES = {
+    ("unknown", "delivered"),
+    ("unknown", "refused"),
+    ("unknown", "unknown"),
+    ("unknown", "queued"),
+    ("refused", "queued"),
+}
+
+
+def _shown_chat_records(records: list[_StoredChatRecord]) -> list[_StoredChatRecord]:
+    """A steer moved to the chat's queue shows as that queued turn, not as a second line."""
+    return [
+        record
+        for record in records
+        if record.steering is None or record.steering.status != "queued"
+    ]
 
 
 def _fold_chat_receipts(records: list[_StoredChatRecord]) -> list[_StoredChatRecord]:
@@ -664,7 +684,7 @@ def _fold_chat_receipts(records: list[_StoredChatRecord]) -> list[_StoredChatRec
             previous.model_dump(exclude={"steering"}) != record.model_dump(exclude={"steering"})
             or previous.steering.attempt != record.steering.attempt
             or previous.steering.turn_id != record.steering.turn_id
-            or previous.steering.status != "unknown"
+            or (previous.steering.status, record.steering.status) not in _STEER_RECEIPT_MOVES
         ):
             raise ValueError("A steering receipt cannot change its human message or final outcome.")
         result[position] = record
@@ -1817,7 +1837,7 @@ class ProjectService:
             kind = "project_chat"
 
         messages: list[ChatMessage] = []
-        for record in records:
+        for record in _shown_chat_records(records):
             native_session_id = record.native_session_id
             if self._task_continuation_session is not None:
                 native_session_id = (

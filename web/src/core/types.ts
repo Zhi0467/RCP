@@ -3254,6 +3254,7 @@ export interface ChatMessage {
   sent_comments?: ChatSentComments | null;
   message_id: string;
   steering?: SteerReceipt | null;
+  queued?: boolean;
   operation_id?: string | null;
   role: "user" | "assistant";
   text: string;

@@ -597,7 +597,7 @@ def test_space_retry_and_resume_validate_the_stored_request(
         assert started == []
 
 
-def test_space_steer_refusal_is_durable_and_idempotent(manifest, tmp_path, monkeypatch):
+def test_space_steer_queueing_is_durable_and_idempotent(manifest, tmp_path, monkeypatch):
     import uuid
 
     from tests.helpers import fake_launch_admitted
@@ -618,16 +618,14 @@ def test_space_steer_refusal_is_durable_and_idempotent(manifest, tmp_path, monke
         }
         first = client.post(base + "/tasks/" + operation_id + "/steer", json=body)
         assert first.status_code == 200, first.text
-        assert first.json()["steering"]["status"] == "refused"
+        assert first.json()["steering"]["status"] == "queued"
         second = client.post(base + "/tasks/" + operation_id + "/steer", json=body)
         assert second.json() == first.json()
-        transcript = client.get(base + "/transcript").json()
-        assert [message["text"] for message in transcript["messages"]] == ["hello", "new direction"]
+        queue = client.get(base + "/queue").json()["items"]
+        assert [item["message"] for item in queue] == ["new direction"]
 
 
-def test_space_steer_carries_comment_threads_and_a_refusal_keeps_them_open(
-    manifest, tmp_path, monkeypatch
-):
+def test_space_steer_carries_comment_threads_into_the_queued_turn(manifest, tmp_path, monkeypatch):
     import uuid
 
     from tests.helpers import fake_launch_admitted
@@ -653,10 +651,9 @@ def test_space_steer_carries_comment_threads_and_a_refusal_keeps_them_open(
             },
         )
         assert steered.status_code == 200, steered.text
-        assert steered.json()["steering"]["status"] == "refused"
-        assert "Which baseline?" in steered.json()["text"]
-        kept = client.get(f"{base}/comment-threads/{comment['thread_id']}").json()["thread"]
-        assert kept["state"] == "open" and kept["sent_operation_id"] is None
+        assert steered.json()["steering"]["status"] == "queued"
+        queue = client.get(f"{base}/queue").json()["items"]
+        assert [item["comment_thread_ids"] for item in queue] == [[comment["thread_id"]]]
 
 
 def _space_turn_artifact(app, thread_id: str):
@@ -1220,6 +1217,9 @@ def test_space_transcript_shows_when_each_message_happened(manifest, tmp_path, m
     tasks = app.state.background_tasks
     store = tasks.store
     fake_launch_admitted(monkeypatch, tasks)
+    monkeypatch.setattr(
+        "rcp.api.tasks._queue_undelivered_steer", lambda _s, _b, _r, message, *a, **k: message
+    )
     with signed_in_client(app) as client:
         thread = client.get("/api/agent-threads").json()["threads"][0]
         base = "/api/agent-threads/" + thread["thread_id"]

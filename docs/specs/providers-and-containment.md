@@ -1272,7 +1272,9 @@ A dropped connection after writing leaves unknown delivery, except at Claude's
 explicit result fence. `PROVIDER_STEER_ACK_TIMEOUT_SECONDS` bounds receipt wait,
 not the turn. Late responses do not rewrite outcomes. Durable reservation occurs
 before the external write; restart leaves unacknowledged reservations unknown.
-RCP never retries, resends or queues a refused steer. SSH uses the existing stdin
+RCP never retries or resends a steer to the provider; a steer the live turn
+refuses becomes the chat's next queued turn
+([rule](conversations-episodes-and-watchers.md#conversation-scratch-and-human-input)). SSH uses the existing stdin
 pipe. Pause, Retry, Stop and restart retain their normal lifecycle; replacement
 processes do not recover in-flight steering.
 

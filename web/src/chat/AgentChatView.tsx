@@ -1457,7 +1457,8 @@ export function AgentChatView({
     };
     setPendingSteers((current) => [...current, pending]);
     const settled = (receipt: ChatMessage | null) => {
-      if (receipt)
+      if (receipt?.queued) void (feed ? feed.refreshUpcoming() : upcoming.refresh());
+      else if (receipt)
         setSteeringMessages((current) => ({
           chatId,
           messages: [
