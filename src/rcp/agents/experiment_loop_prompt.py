@@ -34,7 +34,7 @@ from rcp.loop_status import LoopOverlap
 
 # Bumped by hand whenever the Experiment-loop policy prose in this module changes, so a live
 # session re-opens its master contract once instead of keeping the old policy.
-EXPERIMENT_LOOP_POLICY_VERSION = "experiment-loop-v38"
+EXPERIMENT_LOOP_POLICY_VERSION = "experiment-loop-v39"
 
 
 def experiment_loop_read_context(context: ChatContext, loops: LoopOverlap) -> str:
@@ -77,7 +77,9 @@ _TRANSIENT_OPERATIONAL_FAILURE_RULES = """Transient operational-failure rule:
   exact next action needed to clear it is unavailable
   under this contract's tools or authority. First exhaust useful, safe in-scope diagnosis and repair;
   cite the evidence, unavailable action, and required human action. An unexplained or plausibly
-  transient failure is uncertainty, not a Blocker."""
+  transient failure is uncertainty, not a Blocker.
+- A Blocker stops this whole episode. Never create one for a later step while work you can do
+  now remains: write that later gate into the Experiment and keep working."""
 
 
 _EXPERIMENT_GRAPH_AUTHORITY = f"""Current Experiment-loop graph authority:

@@ -265,7 +265,8 @@ class _RunStageLifecycleAggregate:
     protect_from_cleanup: bool = False
 
 
-_COOLDOWN_EXEMPT_MAIL = frozenset({"question", "ending", "pause", "failure"})
+_RUN_STOP_MAIL = frozenset({"ending", "pause", "failure"})
+_COOLDOWN_EXEMPT_MAIL = _RUN_STOP_MAIL | {"question"}
 
 
 def _within_seconds(earlier: str | None, now: str, seconds: float) -> bool:
@@ -538,6 +539,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
         """Why each item cannot wake its chat; an item absent from the result may.
 
         Parent-held questions may wake the parent even from wake-caused senders.
+        A run's pause, ending or failure is never held back by its chain's wake cap.
         Member-answer notices, the recipient's own turns, spent chain budgets and
         non-parent-held questions remain suppressed; their mail rides along in the
         next ordinary turn.
@@ -594,8 +596,10 @@ class AgentTaskStoreMixin(StoreMixinBase):
                 and not (row["item_kind"] == "question" and row["source_ref"] in open_questions)
             ):
                 reasons[row["message_id"]] = "chat_wake_self_caused"
-            elif spent[chain_id] and not (
-                row["item_kind"] == "question" and row["source_ref"] in open_questions
+            elif (
+                spent[chain_id]
+                and row["item_kind"] not in _RUN_STOP_MAIL
+                and not (row["item_kind"] == "question" and row["source_ref"] in open_questions)
             ):
                 reasons[row["message_id"]] = "chat_wake_chain_limit"
             elif row["item_kind"] == "question" and row["source_ref"] not in open_questions:

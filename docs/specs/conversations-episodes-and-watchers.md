@@ -1215,6 +1215,11 @@ asks the human that decision first, then resumes.
 **Why:** runs stop for operational reasons, such as an exhausted turn ceiling or
 a question wait. A parent that read every stop as finished work left unfinished
 runs waiting on the member.
+A parent adds no restriction the human did not give when it answers or notes a
+run: what the run's Experiment and budget cover is allowed.
+
+**Why:** a parent's own caution, sent in the member's name, read to the run as the
+member's ban, and the run filed a Blocker that stopped it.
 The mailbox reuses the Auto-research mail table, addressed to an orchestrator
 actor, a chat or an Experiment chain, so it keeps one id space and claim rule.
 Project transfer refuses while any mail is undelivered and imports it delivered.
@@ -1238,7 +1243,10 @@ for the running turn, then sends it naming each item's kind, reference and
 episode. A refused or unsupported steer returns the batch, and the chat claims it
 during its next turn's staging. Wakes use a deterministic operation id, a cooldown
 and a per-chain cap equal to the chain root's invocation ceiling, which a pending
-parent-held question skips so it is reviewed before its hold ends. A batch holding a
+parent-held question skips so it is reviewed before its hold ends. A pause, an
+ending or a failure skips the cap too: a parent that never hears a run stopped
+leaves it waiting on the member. An ordinary turn's mailbox line names each
+stopped run. A batch holding a
 question, a pause, an ending or a failure skips the cooldown. An item never wakes the chat
 when its question is not pending with the parent, when a wake-caused turn
 wrote it (except a pending parent-held question), or when any turn of the
@@ -1389,7 +1397,8 @@ answer directs the work without deciding the Decision. It stops without asking
 only on a blocker it cannot resolve. In a loop, a Patch that queues a Decision
 `ready` or `revisit`, creates a Hypothesis Proposal, or links a same-Patch Blocker
 ends the episode as an authority pause, so the agent makes that exit only when
-the work cannot continue without the human. A run keeps one report: a loop's
+the work cannot continue without the human. A gate on a later step is written into
+the Experiment, not filed as a Blocker, while work the agent can do now remains. A run keeps one report: a loop's
 turns write none and RCP requests the episode's report at its end, and a chat run
 revises its report in place. Why: an agent that stops to report at every gate
 moves the run's attention onto the human.

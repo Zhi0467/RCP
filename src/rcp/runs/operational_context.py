@@ -219,7 +219,13 @@ def stage_episode_mail_pointer(
     )
     mailbox.write_text("episode-mail.json", delivery.model_dump_json() + "\n")
     questions = sum(item.item_kind == "question" for item in records)
+    stops = [
+        f"{item.item_kind} of episode `{item.episode_id}`"
+        for item in records
+        if item.item_kind in {"pause", "ending", "failure"}
+    ]
     return (
         f"Episode mailbox: `{mailbox.workspace / 'episode-mail.json'}` "
         f"({len(records)} items, {questions} questions)."
+        + (f" Runs that stopped: {'; '.join(stops)}." if stops else "")
     )

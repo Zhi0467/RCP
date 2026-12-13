@@ -167,7 +167,10 @@ EPISODE_MAILBOX_RULES = (
     "question. On each one, read the run's Experiment and check whether what it set out to "
     "do is done. If it is not and going on needs no design decision from the human, resume "
     "it or add turns now. If it needs one, ask the human that decision, then resume it. "
-    "Never leave an unfinished run waiting."
+    "Never leave an unfinished run waiting. "
+    "When you answer a run or write it a note, add no restriction the human did not give: "
+    "what the run's Experiment and budget already cover is allowed. Never present your own "
+    "caution as the human's."
 )
 
 
@@ -998,9 +1001,9 @@ _INLINE_CONTINUATION_RULES = {
 
 
 # Bumped by hand when the stable policy prose of `discuss_task_contract` changes.
-DISCUSS_POLICY_VERSION = "discuss-v26"
+DISCUSS_POLICY_VERSION = "discuss-v27"
 # Bumped by hand when the stable policy prose of `work_task_contract` changes.
-WORK_POLICY_VERSION = "work-v65"
+WORK_POLICY_VERSION = "work-v66"
 
 
 class PromptFactory:
