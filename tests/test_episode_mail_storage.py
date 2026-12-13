@@ -280,3 +280,45 @@ def test_a_continuations_final_failure_reaches_the_chat_that_started_the_chain_o
     body = json.loads(failure.body)
     assert (body["operation_id"], body["status"]) == ("continued-root", "running")
     assert body["error"] == store.agent_task("continued-root").error
+
+
+def test_a_run_stop_wakes_the_parent_after_the_chain_cap_is_spent(tmp_path, monkeypatch):
+    store, episode, root = _mailbox(tmp_path, ceiling=1)
+    _mail(store, episode, root)
+    first = store.admit_chat_wake("project", "chat", "episode_mail", ["mail"])
+    store.mark_agent_task_running(first.operation_id)
+    store.complete_agent_task(first.operation_id, applied_revision=None, result={})
+    later = (datetime.fromisoformat(store.now()) + timedelta(minutes=1)).isoformat()
+    monkeypatch.setattr(store, "now", lambda: later)
+    _mail(store, episode, root, "paused", item_kind="pause", source_ref=episode.episode_id)
+    assert store.wake_eligible_chat_mail("project", "chat")[0] == ["paused"]
+    woke = store.admit_chat_wake("project", "chat", "episode_mail", ["paused"])
+    assert woke is not None
+    assert store.auto_research_message("paused").delivery_operation_id == woke.operation_id
+
+
+def test_the_mailbox_pointer_names_each_stopped_run(tmp_path):
+    from rcp.agents.launcher import AgentProcessControl
+    from rcp.background import AgentTaskExecution
+    from rcp.runs.operational_context import stage_episode_mail_pointer
+    from rcp.storage import AgentTaskRecord
+
+    store, episode, root = _mailbox(tmp_path)
+    _mail(store, episode, root, "paused", item_kind="pause", source_ref=episode.episode_id)
+    now = store.now()
+    turn = store.create_agent_task(
+        AgentTaskRecord(
+            operation_id=str(uuid.uuid4()),
+            project_id="project",
+            kind="node_chat",
+            status="running",
+            request={"chat_id": "chat", "message": "?"},
+            created_at=now,
+            updated_at=now,
+            status_message="",
+            authorized_by=root.authorized_by,
+        )
+    )
+    execution = AgentTaskExecution(turn.operation_id, store, AgentProcessControl())
+
+    assert episode.episode_id in stage_episode_mail_pointer(execution, tmp_path / "stage", None)

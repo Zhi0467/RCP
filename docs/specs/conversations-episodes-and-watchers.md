@@ -1238,7 +1238,10 @@ for the running turn, then sends it naming each item's kind, reference and
 episode. A refused or unsupported steer returns the batch, and the chat claims it
 during its next turn's staging. Wakes use a deterministic operation id, a cooldown
 and a per-chain cap equal to the chain root's invocation ceiling, which a pending
-parent-held question skips so it is reviewed before its hold ends. A batch holding a
+parent-held question skips so it is reviewed before its hold ends. A pause, an
+ending or a failure skips the cap too: a parent that never hears a run stopped
+leaves it waiting on the member. An ordinary turn's mailbox line names each
+stopped run. A batch holding a
 question, a pause, an ending or a failure skips the cooldown. An item never wakes the chat
 when its question is not pending with the parent, when a wake-caused turn
 wrote it (except a pending parent-held question), or when any turn of the
