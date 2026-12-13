@@ -1215,6 +1215,11 @@ asks the human that decision first, then resumes.
 **Why:** runs stop for operational reasons, such as an exhausted turn ceiling or
 a question wait. A parent that read every stop as finished work left unfinished
 runs waiting on the member.
+A parent adds no restriction the human did not give when it answers or notes a
+run: what the run's Experiment and budget cover is allowed.
+
+**Why:** a parent's own caution, sent in the member's name, read to the run as the
+member's ban, and the run filed a Blocker that stopped it.
 The mailbox reuses the Auto-research mail table, addressed to an orchestrator
 actor, a chat or an Experiment chain, so it keeps one id space and claim rule.
 Project transfer refuses while any mail is undelivered and imports it delivered.
@@ -1392,7 +1397,8 @@ answer directs the work without deciding the Decision. It stops without asking
 only on a blocker it cannot resolve. In a loop, a Patch that queues a Decision
 `ready` or `revisit`, creates a Hypothesis Proposal, or links a same-Patch Blocker
 ends the episode as an authority pause, so the agent makes that exit only when
-the work cannot continue without the human. A run keeps one report: a loop's
+the work cannot continue without the human. A gate on a later step is written into
+the Experiment, not filed as a Blocker, while work the agent can do now remains. A run keeps one report: a loop's
 turns write none and RCP requests the episode's report at its end, and a chat run
 revises its report in place. Why: an agent that stops to report at every gate
 moves the run's attention onto the human.
