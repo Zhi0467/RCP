@@ -32,6 +32,7 @@ from rcp.api.dependencies import (
     get_identity_access,
     get_store,
     get_watcher_delivery,
+    project_write_admission,
     require_agent_project_membership,
     require_project_membership,
     require_project_write_admission,
@@ -85,11 +86,13 @@ from rcp.runs.pending_change import pending_change
 from rcp.runs.session_artifacts import artifact_edit_outcomes
 from rcp.runs.space_chat import SpaceThreadOwner
 from rcp.runs.steering import (
+    SteerDelivery,
     begin_chat_steer,
     chat_steer_action_label,
     chat_steering_state,
     chat_steering_visible,
     finish_chat_steer,
+    settle_steer_as_queued,
 )
 from rcp.runs.task_policy import load_stored_request, task_graph_capable
 from rcp.runs.tasks.work_apply_again import apply_again_refusal, apply_work_graph_update_again
@@ -916,6 +919,7 @@ def steer_agent_task(
     store: StoreDependency,
     identity_access: IdentityDependency,
     background_tasks: BackgroundTasksDependency,
+    attachment_store: AttachmentStoreDependency,
 ) -> ChatMessage:
     author = identity_access.require_patch_capable_identity(http_request)
     record = resolve_agent_task(
@@ -954,10 +958,24 @@ def steer_agent_task(
                 sent_comments=sent.shown if sent is not None else None,
             )
         message = finish_chat_steer(service, background_tasks, record, delivery)
+        if message.steering is not None and message.steering.status == "refused":
+            message = _queue_undelivered_steer(
+                service,
+                background_tasks,
+                record,
+                delivery,
+                message,
+                body,
+                http_request,
+                store=store,
+                catalog=catalog,
+                attachment_store=attachment_store,
+                user_id=author.user_id,
+            )
         if (
             sent is not None
             and message.steering is not None
-            and message.steering.status != "refused"
+            and message.steering.status not in {"refused", "queued"}
         ):
             store.mark_threads_sent(
                 sent.rendered_through, operation_id, str(body.message_id), author.user_id
@@ -967,6 +985,50 @@ def steer_agent_task(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (OSError, StateUnavailable) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+def _queue_undelivered_steer(
+    service: ProjectService | SpaceThreadOwner,
+    background_tasks: BackgroundAgentTasks,
+    record: AgentTaskRecord,
+    delivery: SteerDelivery,
+    message: ChatMessage,
+    body: SteerAgentTaskRequest,
+    http_request: Request,
+    *,
+    store: AppStore,
+    catalog: ProjectCatalog,
+    attachment_store: ChatAttachmentStore,
+    user_id: str,
+) -> ChatMessage:
+    """A steer the live turn cannot take becomes the chat's next queued message."""
+    from rcp.api.agent_threads import QueuedMessageBody, queue_message
+
+    thread = store.agent(str(record.request.get("chat_id") or ""))
+    if thread is None:
+        return message
+    try:
+        with (
+            project_write_admission(thread.project_id, http_request)
+            if thread.project_id
+            else nullcontext(store.space_id)
+        ) as project_id:
+            queue_message(
+                store,
+                catalog,
+                attachment_store,
+                thread,
+                project_id,
+                user_id,
+                QueuedMessageBody(
+                    message=body.message, comment_thread_ids=list(body.comment_thread_ids)
+                ),
+                str(body.message_id),
+            )
+    except HTTPException:
+        return message
+    http_request.app.state.reconcile_thread_handoffs()
+    return settle_steer_as_queued(service, background_tasks, record, delivery)
 
 
 @router.get("/api/projects/{project_id}/tasks/{operation_id}/artifacts/{artifact_id}/content")

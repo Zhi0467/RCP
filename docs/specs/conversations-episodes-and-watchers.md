@@ -828,7 +828,12 @@ The ordinary composer addresses the watched attempt while it can receive input.
 The backend supplies capability, button label and disabled reason from its actual
 runtime. No hint line or separate steering control is shown. Episode workers use
 orchestrator mail instead. Steers persist as human messages with delivered,
-refused or unknown receipts. A steer's bubble appears at Enter in its final form
+refused, unknown or queued receipts. A human steer is never turned away: one the
+live turn cannot take, because the process ended or its turn or attempt moved on,
+goes onto the chat's queue under the steer's message id and becomes the next
+turn. That receipt is `queued`; the transcript omits the steer and the queue row,
+then the next turn's prompt, shows the text once. Only a chat that cannot take a
+turn at all keeps the refusal. A steer's bubble appears at Enter in its final form
 and place; a turn's reply always sorts after the steers sent into it, so no bubble
 moves when the receipt or reply lands. Only a receipt with a reason (refused or
 unknown) shows under the bubble. Reload never infers acknowledgement from reply text
@@ -1202,6 +1207,14 @@ still retry sends no failure item.
 The parent chat's transcript also shows each pause, ending and `failure` item,
 delivered or not, as an `episode` line at its creation time that names the run by
 its Runs title and links to it.
+A pause or ending is RCP's run state, not a verdict on the science. On each one
+the parent checks the child's Experiment: if its goal is not done and going on
+needs no design decision, it resumes the child or adds turns; if it needs one, it
+asks the human that decision first, then resumes.
+
+**Why:** runs stop for operational reasons, such as an exhausted turn ceiling or
+a question wait. A parent that read every stop as finished work left unfinished
+runs waiting on the member.
 The mailbox reuses the Auto-research mail table, addressed to an orchestrator
 actor, a chat or an Experiment chain, so it keeps one id space and claim rule.
 Project transfer refuses while any mail is undelivered and imports it delivered.

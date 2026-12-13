@@ -226,35 +226,47 @@ def test_steer_reaches_another_members_page_while_the_turn_runs(running_chat):
 
 
 @pytest.mark.parametrize(
-    "changes,reason",
-    [
-        ({"attempt": 2}, "attempt does not match"),
-        ({"expected_turn_id": "other-turn"}, "turn does not match"),
-    ],
+    "changes",
+    [{"attempt": 2}, {"expected_turn_id": "other-turn"}],
 )
-def test_stale_attempt_or_turn_is_stored_as_refused(running_chat, changes, reason):
+def test_stale_attempt_or_turn_is_queued_for_the_next_turn(running_chat, changes):
     run = running_chat
     body = _body(**changes)
     response = run.client.post(run.url + "/steer", json=body)
     assert response.status_code == 200
-    assert response.json()["steering"]["status"] == "refused"
-    assert reason in response.json()["steering"]["reason"]
+    assert response.json()["steering"]["status"] == "queued"
     assert run.receipts == []
-    assert (
-        run.app.state.service.chat_transcript(run.chat_id).messages[-1].message_id
-        == body["message_id"]
-    )
 
 
-def test_completed_attempt_refuses_without_starting_a_turn(running_chat):
+def test_a_steer_after_the_turn_ends_becomes_the_next_turn(running_chat):
     run = running_chat
+    store = run.background.store
     run.finish()
-    response = run.client.post(run.url + "/steer", json=_body())
-    assert response.status_code == 200
-    assert response.json()["steering"]["status"] == "refused"
-    assert "not running" in response.json()["steering"]["reason"]
+    body = _body()
+    response = run.client.post(run.url + "/steer", json=body)
+    assert response.status_code == 200, response.text
+    assert response.json()["steering"]["status"] == "queued"
     assert run.receipts == []
-    assert len(run.background.store.agent_tasks(run.project_id)) == 1
+    assert response.json()["queued"]
+    shown = run.app.state.service.chat_transcript(run.chat_id).messages
+    assert body["message_id"] not in {message.message_id for message in shown}
+    retried = run.client.post(run.url + "/steer", json=body)
+    assert retried.status_code == 200, retried.text
+    assert retried.json()["steering"]["status"] == "queued"
+    next_turn = wait_until(
+        lambda: next(
+            (
+                task
+                for task in store.agent_tasks(run.project_id)
+                if task.operation_id != run.operation_id
+            ),
+            None,
+        ),
+        timeout=TASK_SETTLE_TIMEOUT,
+        detail="the steer did not start the next turn",
+    )
+    assert next_turn.request["message"] == body["message"]
+    assert len(store.agent_tasks(run.project_id)) == 2
 
 
 def test_message_uuid_reuse_with_changed_payload_is_rejected(running_chat):
@@ -798,7 +810,7 @@ def test_steer_saved_threads_and_replay(running_chat):
     assert len(run.receipts) == 1
 
 
-def test_refused_steer_does_not_resolve_threads(running_chat):
+def test_queued_steer_sends_its_threads_with_the_queued_turn(running_chat):
     run = running_chat
     store = run.background.store
     thread = store.create_comment_thread(
@@ -820,5 +832,5 @@ def test_refused_steer_does_not_resolve_threads(running_chat):
         json=_body(expected_turn_id="stale-turn", comment_thread_ids=[thread["thread_id"]]),
     )
     assert response.status_code == 200, response.text
-    assert response.json()["steering"]["status"] == "refused"
-    assert store.get_comment_thread(run.project_id, thread["thread_id"])["state"] == "open"
+    assert response.json()["steering"]["status"] == "queued"
+    assert store.get_comment_thread(run.project_id, thread["thread_id"])["sent_operation_id"]

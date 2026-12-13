@@ -161,7 +161,13 @@ EPISODE_MAILBOX_RULES = (
     "asks you with its own `ask`; when a goal you write needs an answer from you, tell "
     "the run to ask, and never forbid it to ask the human. "
     "A run you started asks you first. Answer it or escalate the same question under the "
-    "episode decision rule; never create a second question for it."
+    "episode decision rule; never create a second question for it. "
+    "A pause or an ending is RCP's run state, not a verdict on the science: a run stops "
+    "for operational reasons too, such as running out of turns, a failure or waiting on a "
+    "question. On each one, read the run's Experiment and check whether what it set out to "
+    "do is done. If it is not and going on needs no design decision from the human, resume "
+    "it or add turns now. If it needs one, ask the human that decision, then resume it. "
+    "Never leave an unfinished run waiting."
 )
 
 
@@ -560,6 +566,9 @@ def ask_contract(how_it_returns: str) -> str:
   The question is at most {ASK_QUESTION_MAX_LENGTH} characters, with at most
   {ASK_CHOICE_MAX_COUNT} choices of at most {ASK_CHOICE_MAX_LENGTH} characters; `--multiple`
   needs choices. Put longer background in a Markdown details file in this turn workspace; RCP reads it once. The human may always answer in free text.
+- Write the question and its choices in plain words the human can act on without opening the
+  details file: what is being decided and what each choice does. Leave out internal labels and
+  run vocabulary. When the human says they do not understand, ask again in simpler words.
 - Repeat a key only with identical arguments; a key names one question across turns.
 - The response's `result.state` is `pending`, `parked`, `answered` (with `answer` and the
   chosen `choices`), `dismissed`, or `withdrawn`. Dismissed means continue without that answer,
@@ -989,9 +998,9 @@ _INLINE_CONTINUATION_RULES = {
 
 
 # Bumped by hand when the stable policy prose of `discuss_task_contract` changes.
-DISCUSS_POLICY_VERSION = "discuss-v25"
+DISCUSS_POLICY_VERSION = "discuss-v26"
 # Bumped by hand when the stable policy prose of `work_task_contract` changes.
-WORK_POLICY_VERSION = "work-v64"
+WORK_POLICY_VERSION = "work-v65"
 
 
 class PromptFactory:

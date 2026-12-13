@@ -98,9 +98,12 @@ def _receipt(attempt: int, turn_id: str, status: str, reason: str | None) -> Ste
         attempt=attempt,
         turn_id=turn_id,
         status=status,
-        label={"delivered": "Delivered", "refused": "Refused", "unknown": "Delivery unknown"}[
-            status
-        ],
+        label={
+            "delivered": "Delivered",
+            "refused": "Refused",
+            "unknown": "Delivery unknown",
+            "queued": "Queued",
+        }[status],
         reason=reason,
     )
 
@@ -288,6 +291,9 @@ def _steer_receipt(
     )
 
 
+SteerDelivery = tuple[_StoredChatRecord, Future[ProviderSteerReceipt] | None]
+
+
 def begin_chat_steer(
     service: ProjectService | SpaceThreadOwner,
     background: BackgroundAgentTasks,
@@ -380,6 +386,32 @@ def finish_chat_steer(
     # The final receipt replaces the queued one other members may already show.
     background.bump_steer_revision(record.operation_id)
     return message
+
+
+def settle_steer_as_queued(
+    service: ProjectService | SpaceThreadOwner,
+    background: BackgroundAgentTasks,
+    record: AgentTaskRecord,
+    delivery: SteerDelivery,
+) -> ChatMessage:
+    """Mark a steer the live turn could not take as moved to the chat's queue."""
+    stored = delivery[0]
+    assert stored.steering is not None
+    with _steering_transaction(service):
+        path = _steering_path(
+            service,
+            load_stored_request(RunRequest, record.request, operation_id=record.operation_id),
+        )
+        stored = stored.model_copy(
+            update={
+                "steering": _receipt(
+                    stored.steering.attempt, stored.steering.turn_id, "queued", None
+                )
+            }
+        )
+        _append_steering_records(service, path, [stored.model_dump(mode="json", by_alias=True)])
+    background.bump_steer_revision(record.operation_id)
+    return _chat_message_from_record(stored)
 
 
 _ANSWER_STEERS_LOCK = threading.Lock()

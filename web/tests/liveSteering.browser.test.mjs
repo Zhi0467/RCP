@@ -41,12 +41,13 @@ for (const [actionLabel, receiptLabel] of [
           mode: "discuss",
           trigger: "human",
           attachments: [],
+          queued: outcome === "queued",
           steering: {
             attempt: request.attempt,
             turn_id: request.expected_turn_id,
             status: outcome,
-            label: outcome === "delivered" ? receiptLabel : "Refused",
-            reason: outcome === "delivered" ? null : "Completed before delivery",
+            label: outcome === "delivered" ? receiptLabel : "Queued",
+            reason: null,
           },
         };
         await route.fulfill({ json: receipt });
@@ -92,10 +93,12 @@ for (const [actionLabel, receiptLabel] of [
       assert.equal(await page.getByText(receiptLabel, { exact: true }).count(), 0);
       assert.equal(requests.length, 1);
 
-      outcome = "refused";
+      outcome = "queued";
       await composer.fill("A steer racing completion");
       await sendSteer.click();
-      await page.getByText("Completed before delivery", { exact: true }).waitFor();
+      await page
+        .getByText("A steer racing completion", { exact: true })
+        .waitFor({ state: "detached" });
       assert.equal(requests.length, 2);
       assert.notEqual(requests[0].message_id, requests[1].message_id);
 
