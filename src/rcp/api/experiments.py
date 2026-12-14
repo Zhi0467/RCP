@@ -41,6 +41,7 @@ from rcp.runs.experiment_admission import (
     PlanChanged,
     WorkExperimentResume,
     WorkExperimentStart,
+    continuation_control,
     experiment_control,
     experiment_operational_state,
     start_experiment_continuation,
@@ -632,12 +633,13 @@ def _prepare_experiment_continuation(
     node = state.nodes.get(node_id)
     if not isinstance(node, Experiment):
         raise HTTPException(status_code=404, detail="Experiment not found")
-    _, control = experiment_control(
+    control = continuation_control(
         store,
         project_id,
         state,
         node_id,
         graph_target=source.graph_target,
+        source_episode_id=source.episode_id,
     )
     pinned = RunRequest.model_validate(last_turn.request)
     # The saved stage is frozen on one card; a turn on another card cannot reach it.

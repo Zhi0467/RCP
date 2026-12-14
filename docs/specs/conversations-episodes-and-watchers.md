@@ -1006,7 +1006,9 @@ The control says **Start episode**, then **Start new episode** once history exis
 Run defaults to the node's `invocation_ceiling`; a human override pins only the
 episode without changing graph state. A terminal episode with no live turn may
 **Add N turns**, creating a continuation on the same node, target and session via
-`continues_episode_id`. The session it resumes is the source's own committed
+`continues_episode_id`. Jobs the source left running do not block it: the
+continuation keeps the chat that owns their watchers, so their finish wakes it. Only
+a start in another chat waits for them. The session it resumes is the source's own committed
 binding or, while the source never committed one, the binding the source was
 created to resume, following `continues_episode_id` back
 (`experiment_resumable_binding`). A continuation whose first turn failed before
