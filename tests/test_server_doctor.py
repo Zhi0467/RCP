@@ -513,6 +513,19 @@ def test_doctor_accepts_a_drop_in_that_only_waits_for_mounts(tmp_path: Path) -> 
     assert problems == []
 
 
+def test_doctor_accepts_drop_ins_that_only_limit_device_access(tmp_path: Path) -> None:
+    reload_mode, problems = _inspect_with_drop_ins(
+        tmp_path,
+        {
+            "50-DevicePolicy.conf": "[Service]\nDevicePolicy=closed\n",
+            "50-DeviceAllow.conf": "[Service]\nDeviceAllow=\nDeviceAllow=char-[!n]* rwm\n",
+        },
+    )
+
+    assert reload_mode == "disabled"
+    assert problems == []
+
+
 @pytest.mark.parametrize("linger", ["no", None])
 def test_doctor_reports_service_account_without_linger(tmp_path: Path, linger: str | None) -> None:
     layout = _layout(tmp_path)

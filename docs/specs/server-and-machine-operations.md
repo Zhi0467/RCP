@@ -290,7 +290,9 @@ this boundary.
 Doctor expects systemd to run RCP's own `rcp.service` without reload. A drop-in
 that only orders startup passes: a `[Unit]` section with `After`, `Requires`,
 `RequiresMountsFor` or `Wants`, such as one that makes RCP wait for a data mount.
-Any other drop-in key is a problem, because it can change how the service runs.
+A drop-in that only limits device access also passes: a `[Service]` section with
+`DeviceAllow` or `DevicePolicy`, such as one that keeps agents off GPUs outside
+Slurm. Any other drop-in key is a problem, because it can change how the service runs.
 [server_ops/doctor.py](../../src/rcp/server_ops/doctor.py) owns the check.
 
 ### Recurring service errors

@@ -101,11 +101,14 @@ DoctorBackupState = Literal[
 ]
 
 
-_STARTUP_ORDERING_KEYS = frozenset({"After", "Requires", "RequiresMountsFor", "Wants"})
+_CONTRACT_KEEPING_DROP_IN_KEYS = {
+    "[Unit]": frozenset({"After", "Requires", "RequiresMountsFor", "Wants"}),
+    "[Service]": frozenset({"DeviceAllow", "DevicePolicy"}),
+}
 
 
-def _only_orders_startup(path: Path) -> bool:
-    """A drop-in that only orders startup, such as waiting for a mount, keeps the service contract."""
+def _keeps_service_contract(path: Path) -> bool:
+    """A drop-in that only orders startup or limits device access keeps the service contract."""
 
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
@@ -120,7 +123,7 @@ def _only_orders_startup(path: Path) -> bool:
             section = line
             continue
         key = line.partition("=")[0].strip()
-        if section != "[Unit]" or key not in _STARTUP_ORDERING_KEYS:
+        if key not in _CONTRACT_KEEPING_DROP_IN_KEYS.get(section or "", frozenset()):
             return False
     return True
 
@@ -1139,7 +1142,7 @@ class LinuxServerDoctorMachine:
             reload_needed == "no"
             and fragment_path == str(self.layout.systemd_unit)
             and drop_ins is not None
-            and all(_only_orders_startup(Path(path)) for path in drop_ins.split())
+            and all(_keeps_service_contract(Path(path)) for path in drop_ins.split())
         )
         if not loaded_unit_matches:
             add_problem("systemd has not loaded the exact unit without overrides")
