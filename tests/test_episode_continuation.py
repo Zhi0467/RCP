@@ -706,6 +706,39 @@ def test_resume_refuses_an_open_blocker_unless_the_member_overrides_it(
         ]
 
 
+def test_adding_turns_while_jobs_run_hands_their_watcher_to_the_continuation(
+    manifest, tmp_path: Path
+) -> None:
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    loop = _Loop(app, invocation_ceiling=1)
+    loop.start_episode()
+    stage = tmp_path / "loop-stage"
+    loop.bind_session(stage, native_session_id="native-session-abc")
+    loop.arm_watcher("queued-jobs")
+    loop.settle_exhausted_ending()
+    tasks = app.state.background_tasks
+    tasks.stream = _session_resuming_stream(
+        kind="node_chat", session_id="native-session-abc", stage_root=str(stage), seen=[]
+    )
+    url = f"/api/projects/{loop.project_id}/episodes/{loop.episode_id}/continue"
+
+    response = loop.client.post(
+        url, json={"invocation_ceiling": 3, "request_id": str(uuid.uuid4())}
+    )
+
+    assert response.status_code == 202, response.text
+    continuation_id = response.json()["episode_id"]
+    root = wait_for_task(tasks.store, response.json()["root_operation_id"], expect="succeeded")
+    loop.episode_id = continuation_id
+    loop.bind_session(stage, operation_id=root.operation_id)
+    tasks.store.record_watcher_check("queued-jobs", status="completed", exit_code=0, error=None)
+    before = loop.loop_task_ids()
+    loop.deliver("queued-jobs")
+    [woken] = loop.loop_task_ids() - before
+    wake = RunRequest.model_validate(wait_for_task(tasks.store, woken, expect="succeeded").request)
+    assert (wake.control_episode_id, wake.watcher_ids) == (continuation_id, ["queued-jobs"])
+
+
 def test_a_note_on_continuing_an_ended_experiment_reaches_its_first_turn(
     manifest, tmp_path: Path
 ) -> None:

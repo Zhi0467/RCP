@@ -57,6 +57,36 @@ def experiment_control(
     return runtime, experiment_control_from_runtime(state, experiment_id, runtime)
 
 
+def continuation_control(
+    store: AppStore,
+    project_id: str,
+    state: GraphState,
+    experiment_id: str,
+    *,
+    graph_target: GraphTargetRef,
+    source_episode_id: str,
+) -> ExperimentControlState:
+    """Control for continuing ``source_episode_id`` in its own chat.
+
+    Watchers belong to the chat, so continuing the ended newest episode inherits
+    the jobs its turns left running, and their finish wakes the continuation.
+    Only a start in another chat has to wait for them.
+    """
+
+    runtime, control = experiment_control(
+        store, project_id, state, experiment_id, graph_target=graph_target
+    )
+    if not (
+        runtime.detached_work_active
+        and runtime.episode_exited
+        and runtime.episode_id == source_episode_id
+    ):
+        return control
+    return experiment_control_from_runtime(
+        state, experiment_id, runtime.model_copy(update={"detached_work_active": False})
+    )
+
+
 def experiment_control_from_runtime(
     state: GraphState,
     experiment_id: str,
