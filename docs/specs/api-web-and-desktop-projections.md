@@ -1796,7 +1796,9 @@ failed probe only logs a warning. An Antigravity sign-in verification also write
 it, because its request is the usage probe. The provider profile normalizes its snapshot
 into windows of label, used fraction, and reset time when known. A task carries
 the reading of the sign-in it ran on as `provider_limits`; a turn without one, such as
-a queued turn, shows the chat's last reading for the same provider. A chat with limits
+a queued turn, shows the chat's last reading for the same provider. A window whose
+reset time has passed is not shown, because the use it reports is over; it returns
+with the sign-in's next reading. A chat with limits
 but no context shows its most-used window in the chip. The popover then adds
 one limits row per window under Context, each showing the percent used. While any window is above 90% used, the
 context chip turns amber and names that window and its reset on hover. Without a

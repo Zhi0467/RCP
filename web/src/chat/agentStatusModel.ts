@@ -135,6 +135,14 @@ export function agentContextTokens(task: StatusTask, tasks: StatusTask[]): numbe
   return match?.agent_status?.context_tokens ?? null;
 }
 
+/** The reading's windows whose reset is still ahead or unknown; null when none is left. */
+function openWindows(reading: ProviderLimitReading | null | undefined, now = Date.now()) {
+  const windows = (reading?.windows ?? []).filter(
+    (window) => !window.resets_at || new Date(window.resets_at).getTime() > now,
+  );
+  return reading && windows.length ? { ...reading, windows } : null;
+}
+
 /** The task's sign-in reading, else the newest one an earlier turn on the same
  *  provider carried; a queued turn has no sign-in yet. */
 export function agentProviderLimits(
@@ -142,7 +150,7 @@ export function agentProviderLimits(
   tasks: StatusTask[],
 ): ProviderLimitReading | null {
   const known = (candidate: StatusTask) => Boolean(candidate.provider_limits?.windows.length);
-  if (known(task)) return task.provider_limits!;
+  if (known(task)) return openWindows(task.provider_limits);
   const provider = task.request.provider ?? null;
   const match = lastEarlier(
     task,
@@ -150,7 +158,7 @@ export function agentProviderLimits(
     (candidate) =>
       known(candidate) && (provider === null || candidate.request.provider === provider),
   );
-  return match?.provider_limits ?? null;
+  return openWindows(match?.provider_limits);
 }
 
 /** The turns up to this one that share its session: none before a fresh start, and
