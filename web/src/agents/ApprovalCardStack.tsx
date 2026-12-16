@@ -8,9 +8,11 @@ import type {
   GraphTargetRef,
   ProposalCardView,
   RelayedQuestion,
+  RunPresentation,
 } from "../core/types";
 import { AskedTime, QuestionCard } from "../chat/QuestionCard";
 import { questionNeedsHuman } from "../chat/questions";
+import { errorMessage } from "../core/errors";
 import { sameGraphTarget } from "../core/graphTarget";
 import { episodeReportPreviewUrl } from "../experiments/campaigns";
 import { EpisodeControls } from "../experiments/EpisodeControls";
@@ -223,15 +225,14 @@ function RunCard({
   const perform = async (
     field: "busyAction" | "taskActionId",
     key: string,
-    predicted: "running" | "stopping" | null,
+    predicted: RunPresentation | null,
     act: () => Promise<Episode | AgentTask>,
   ) => {
     if (pending.current) return;
     pending.current = true;
     update({ [field]: key, error: null });
     const source = run.episode;
-    if (predicted)
-      predictAgentRun(source, predictedRunPresentation(source.presentation, predicted));
+    if (predicted) predictAgentRun(source, predicted);
     try {
       let result: Episode | AgentTask;
       try {
@@ -266,6 +267,13 @@ function RunCard({
   const episode = state.updated?.source === run.episode ? state.updated.episode : run.episode;
   const presentation = episode.presentation;
   const setError = (error: string | null) => update({ error });
+  const archive = () =>
+    perform(
+      "busyAction",
+      `archive:${runId}`,
+      { ...presentation, phase: presentation.section, needs_you: false },
+      () => actions.archive(runId, true),
+    ).catch((failure: unknown) => setError(errorMessage(failure)));
   const report = presentation.actions.find((action) => action.kind === "open_report");
   return (
     <section
@@ -304,6 +312,16 @@ function RunCard({
             Report
           </EpisodeReportLink>
         )}
+        {presentation.needs_you && (
+          <button
+            className="button secondary compact"
+            type="button"
+            disabled={state.busyAction !== null || state.taskActionId !== null}
+            onClick={() => void archive()}
+          >
+            Archive
+          </button>
+        )}
         <EpisodeControls
           presentation={presentation}
           episode={episode}
@@ -312,18 +330,27 @@ function RunCard({
           additionalTurns={state.additionalTurns}
           onAdditionalTurnsChange={(additionalTurns) => update({ additionalTurns })}
           onOperateTask={(task, action) =>
-            perform("taskActionId", task.operation_id, action === "pause" ? null : "running", () =>
-              actions.operateTask(task, action),
+            perform(
+              "taskActionId",
+              task.operation_id,
+              action === "pause" ? null : predictedRunPresentation(presentation, "running"),
+              () => actions.operateTask(task, action),
             )
           }
           onContinue={(id, turns, overrideBlockerIds) =>
-            perform("busyAction", `continue:${id}`, "running", () =>
-              actions.addTurns(id, turns, overrideBlockerIds),
+            perform(
+              "busyAction",
+              `continue:${id}`,
+              predictedRunPresentation(presentation, "running"),
+              () => actions.addTurns(id, turns, overrideBlockerIds),
             )
           }
           onStop={(id) =>
-            perform("busyAction", `stop:${id}`, "stopping", () =>
-              actions.stop(id, run.episode.tasks),
+            perform(
+              "busyAction",
+              `stop:${id}`,
+              predictedRunPresentation(presentation, "stopping"),
+              () => actions.stop(id, run.episode.tasks),
             )
           }
           onError={setError}

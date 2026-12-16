@@ -1289,6 +1289,50 @@ test("Stop on a run card moves it at the tap, and a refusal brings the card back
     });
 });
 
+test("a run paused at its limit archives from its card, and a refusal brings the card back", async () => {
+  const atLimit = () => {
+    const run = needsYou("episode/limit");
+    Object.assign(run.episode.presentation, {
+      label: "Paused at invocation limit",
+      state_line: "Paused at invocation limit · 12 turns",
+      actions: [
+        { kind: "continue", episode_id: "episode/limit", operation_id: null },
+        { kind: "open_report", report_episode_id: "episode/limit", operation_id: null },
+      ],
+    });
+    return run;
+  };
+  for (const viewport of [WIDE, PHONE])
+    await withPage(viewport, async (page, url) => {
+      const state = { ...fullPane(), questions: [], episodes: [atLimit()] };
+      await serveTaskCards(page, state);
+      const held = await holdWrites(page, "**/api/projects/p/episodes/*/archive");
+      await page.goto(url);
+      const runCard = page.locator(".agent-chat-view-lines .episode-run-card");
+      const archive = runCard.getByRole("button", { name: "Archive", exact: true });
+      await archive.waitFor();
+      await noSidewaysScroll(page);
+      const shots = process.env.RCP_AGENT_SHOTS;
+      if (shots) await runCard.screenshot({ path: `${shots}/limit-card-${viewport.width}.png` });
+
+      await archive.click();
+      await runCard.waitFor({ state: "detached", timeout: 1000 });
+      await answerHeld(page, held, REFUSED);
+      await runCard.getByRole("alert").waitFor({ state: "attached" });
+
+      await archive.click();
+      await until(page, () => held.length === 1);
+      assert.deepEqual(held[0].request().postDataJSON(), { archived: true });
+      const archived = atLimit();
+      archived.episode.archived = true;
+      Object.assign(archived.episode.presentation, { phase: "ended", needs_you: false });
+      state.episodes = [archived];
+      await answerHeld(page, held, { json: archived.episode });
+      await page.waitForTimeout(800);
+      assert.equal(await runCard.count(), 0);
+    });
+});
+
 test("a started card's run asking one question counts once, and a run needing action alone counts its run card", async () => {
   await withPage(PHONE, async (page, url) => {
     const state = {
