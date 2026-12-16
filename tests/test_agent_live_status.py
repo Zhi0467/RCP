@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from uuid import uuid4
 
 import pytest
@@ -13,6 +14,7 @@ from rcp.limits import (
     AGENT_STATUS_MESSAGE_MAX_CHARS,
     AGENT_STATUS_WRITE_SECONDS,
 )
+from rcp.providers import profile_for
 from rcp.providers.base import AgentCompaction, AgentStatusDelta, AgentSubagent
 from rcp.providers.live_status import AgentStatus
 from rcp.runs.shared import _sse
@@ -92,6 +94,16 @@ def test_live_status_folds_into_the_task_and_ends_with_the_last_observation(
     assert [(item.kind, item.tokens) for item in status.subagents] == [("explore", 42)]
     payload = signed_in_client(app).get(f"/api/projects/{project_id}/tasks/turn").json()
     assert payload["agent_status"]["context_tokens"] == 900
+
+
+def test_a_claude_refusal_reports_no_context() -> None:
+    line = {
+        "type": "assistant",
+        "parent_tool_use_id": None,
+        "message": {"usage": {"input_tokens": 0, "cache_read_input_tokens": 0}},
+    }
+    event = profile_for("claude").decode_event(line, json.dumps(line))
+    assert event.status is None
 
 
 def test_a_compaction_without_its_size_takes_the_next_context() -> None:
