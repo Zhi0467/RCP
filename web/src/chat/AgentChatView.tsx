@@ -2590,6 +2590,14 @@ export function AgentChatView({
             </div>
           )
         )}
+        {feed?.catchingUp && (
+          <div className="catching-up-pill" role="status">
+            <span>
+              <LoaderCircle className="spin" size={14} aria-hidden="true" />
+              Loading new messages
+            </span>
+          </div>
+        )}
         <OpenCardsPill
           linesRef={chatLinesRef}
           onJump={showCard}

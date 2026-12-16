@@ -38,12 +38,56 @@
 .open-cards-pill:has(~ .agent-chat-view-jump[data-shown]) > .button {
   bottom: calc(12px + var(--pill-size) + 8px);
 }
+.catching-up-pill {
+  --card-lift: 0px;
+  --jump-lift: 0px;
+  --pill-size: 34px;
+  animation: catching-up-in 150ms ease 250ms both;
+  bottom: 0;
+  height: calc(var(--pill-size) + 20px);
+  margin-bottom: calc(-1 * (var(--pill-size) + 20px));
+  pointer-events: none;
+  position: sticky;
+  z-index: 3;
+}
+.catching-up-pill > span {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  bottom: calc(12px + var(--card-lift) + var(--jump-lift));
+  box-shadow: 0 2px 8px rgb(var(--shadow-rgb) / 16%);
+  display: flex;
+  font-size: 13px;
+  gap: 6px;
+  height: var(--pill-size);
+  left: 50%;
+  padding: 0 12px;
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.catching-up-pill:has(~ .open-cards-pill[data-shown]) {
+  --card-lift: calc(var(--pill-size) + 8px);
+}
+.catching-up-pill:has(~ .agent-chat-view-jump[data-shown]) {
+  --jump-lift: calc(var(--pill-size) + 8px);
+}
+@keyframes catching-up-in {
+  from {
+    opacity: 0;
+  }
+}
 @media (max-width: 700px), (pointer: coarse) {
+  .catching-up-pill,
   .open-cards-pill {
     --pill-size: 44px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .catching-up-pill {
+    animation: none;
+  }
   .open-cards-pill,
   .open-cards-pill[data-shown],
   .open-cards-pill > .button {
