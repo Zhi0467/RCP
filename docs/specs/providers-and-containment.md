@@ -1141,7 +1141,8 @@ deltas into one `agent_status` snapshot on the task row with
 `fold_agent_status`, writing at most once per `AGENT_STATUS_WRITE_SECONDS` and
 at once for a compaction or subagent change; the task watermark carries it to
 the chat. Claude reports context per assistant message and its window only in
-the final result. Codex app-server reports both on every token-usage update,
+the final result. A refusal is an assistant message with zero usage that measured
+nothing, so it reports no context. Codex app-server reports both on every token-usage update,
 compactions as `contextCompaction` items, and subagents as
 `subAgentActivity` and `collabAgentToolCall` items. Codex exec reports none of these, so its chats show
 no context. When the machine card's auto-compact value is a token count, the

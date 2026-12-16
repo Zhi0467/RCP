@@ -138,6 +138,8 @@ def test_provider_switch_seed(manifest, tmp_path, monkeypatch, kind, result):
                 "UPDATE graph_runs SET login_id=?, authorized_user_id=? WHERE operation_id=?",
                 (login.login_id, owner_id, old.operation_id),
             )
+    assert store.mark_agent_task_running(task.operation_id)
+    starting = store.agent_task(task.operation_id).status_message
     preparations, launches = [], []
 
     async def prepare(old_request, source):
@@ -148,6 +150,7 @@ def test_provider_switch_seed(manifest, tmp_path, monkeypatch, kind, result):
     async def provider(provider, prompt, **kwargs):
         launches.append((provider, kwargs))
         assert kwargs["capability"] == "session_summary"
+        assert store.agent_task(task.operation_id).status_message != starting
         assert kwargs["write_dirs"] == [] and kwargs["write_scope"] is None
         assert kwargs.get("invocation_gate") is None and kwargs.get("browser_grant") is None
         assert kwargs["hidden_read_scope"] is policy

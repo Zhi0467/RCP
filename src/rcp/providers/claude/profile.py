@@ -879,11 +879,12 @@ def _claude_status(value: dict[str, object]) -> AgentStatusDelta | None:
         # A subagent's own calls fill its context, not the parent's.
         if value.get("parent_tool_use_id") is not None or not isinstance(usage, dict):
             return None
-        return AgentStatusDelta(
-            context_tokens=_usage_int(usage.get("input_tokens"))
+        context = (
+            _usage_int(usage.get("input_tokens"))
             + _usage_int(usage.get("cache_read_input_tokens"))
             + _usage_int(usage.get("cache_creation_input_tokens"))
         )
+        return AgentStatusDelta(context_tokens=context) if context else None
     if event_type == "result" or (event_type == "system" and subtype == "init"):
         window = _claude_context_window(value.get("modelUsage"), None)
         fast_state = value.get("fast_mode_state")

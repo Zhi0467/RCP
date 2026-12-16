@@ -1784,8 +1784,10 @@ The chat route joins each assistant turn's status
 into the transcript, so an older turn outside the bounded task list still
 counts. A compaction also leaves a divider with its before and
 after tokens in the turn where it happened. A turn that has not reported context
-yet, or never will, shows the chat's last known context, so the ring stays put while
-a turn is queued, running, or finished.
+yet, or never will, shows its session's last known context, so the ring stays put while
+a turn is queued, running, or finished. A fresh start or provider switch begins at a
+dash, because the earlier session's context is gone. This turn names its runtime only
+once its session has started, because the task holds a placeholder until then.
 
 The backend stores each provider sign-in's latest usage-limit reading, keyed by
 machine, provider, and login, so it survives a restart. A rate-limit event during a turn writes it. A turn that ends without one runs the

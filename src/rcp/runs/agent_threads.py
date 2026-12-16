@@ -557,6 +557,9 @@ async def provider_switch_seed(
     source = store.agent_task(source_id) if isinstance(source_id, str) else None
     summary = ""
     failure = ""
+    store.update_agent_task_message(
+        execution.operation_id, "Summarizing the earlier conversation for the new agent."
+    )
     try:
         if source is None or not source.native_session_id or not source.stage_root:
             raise _SessionSummaryUnavailable("session_missing")

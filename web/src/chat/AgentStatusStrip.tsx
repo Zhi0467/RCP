@@ -148,6 +148,7 @@ const EMPTY_VIEW: AgentStatusView = {
   runningSubagents: 0,
   compactions: [],
   limits: null,
+  runtime: null,
 };
 
 /** Width the panel needs, matching `.agent-status-panel` in 08-chat.css. */
@@ -169,7 +170,7 @@ function AgentStatusPanel({
   fraction: number | null;
   opensLeft: boolean;
 }) {
-  const runtime = view.task?.runtime_label;
+  const runtime = view.runtime;
   return (
     <div
       className="agent-status-panel"
