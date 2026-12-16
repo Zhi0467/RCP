@@ -41,6 +41,7 @@ export type StatusTask = Pick<
   | "agent_status"
   | "parent_operation_id"
   | "provider_limits"
+  | "chat_session_resolution"
 > & { request: Pick<AgentTaskRequest, "provider" | "model" | "session_id"> };
 
 /** The chat's tasks and the turns that fell outside the bounded task list, known
@@ -119,14 +120,14 @@ export function agentContextWindow(task: StatusTask, tasks: StatusTask[]): numbe
   return match?.agent_status?.context_window ?? null;
 }
 
-/** The task's own context, else the newest one an earlier turn of the chat
+/** The task's own context, else the newest one an earlier turn of the same session
  *  reported, so the ring stays while a turn waits, starts, or ends without one. */
 export function agentContextTokens(task: StatusTask, tasks: StatusTask[]): number | null {
   const own = task.agent_status?.context_tokens;
   if (own != null) return own;
   const match = lastEarlier(
     task,
-    tasks,
+    sessionTasks(task, tasks),
     (candidate) => candidate.agent_status?.context_tokens != null,
   );
   return match?.agent_status?.context_tokens ?? null;
@@ -148,6 +149,20 @@ export function agentProviderLimits(
       known(candidate) && (provider === null || candidate.request.provider === provider),
   );
   return match?.provider_limits ?? null;
+}
+
+/** The turns up to this one that share its session: none before a fresh start, and
+ *  none on another provider, which a turn still waiting for its session already shows. */
+function sessionTasks(task: StatusTask, tasks: StatusTask[]): StatusTask[] {
+  const provider = task.request.provider;
+  const end = tasks.indexOf(task);
+  let start = end;
+  while (start > 0 && tasks[start].chat_session_resolution?.outcome !== "fresh") {
+    const earlier = tasks[start - 1].request.provider;
+    if (provider && earlier && earlier !== provider) break;
+    start -= 1;
+  }
+  return tasks.slice(start, end + 1);
 }
 
 function lastEarlier(

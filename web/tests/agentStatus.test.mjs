@@ -82,6 +82,19 @@ test("a turn shows the chat's last known context until it reports its own", () =
   assert.equal(agentContextTokens(previous, [previous, reported]), 36_000);
 });
 
+test("a fresh session never shows the context of the session before it", () => {
+  const before = task("a", { agent_status: status({ context_tokens: 136_000 }) });
+  const fresh = { outcome: "fresh", reason_code: "provider_switch_compacted" };
+  const unresolved = task("b", { active: true, request: { provider: "codex" } });
+  assert.equal(agentContextTokens(unresolved, [before, unresolved]), null);
+  const started = task("c", { active: true, chat_session_resolution: fresh });
+  assert.equal(agentContextTokens(started, [before, started]), null);
+  const next = task("d", { active: true });
+  assert.equal(agentContextTokens(next, [before, started, next]), null);
+  const reported = { ...started, agent_status: status({ context_tokens: 9_000 }) };
+  assert.equal(agentContextTokens(next, [before, reported, next]), 9_000);
+});
+
 test("a turn without a sign-in reading shows the last one for its provider", () => {
   const reading = (used) => ({
     provider_label: "Claude",
