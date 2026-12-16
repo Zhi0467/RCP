@@ -94,6 +94,8 @@ export interface AgentStatusView {
   runningSubagents: number;
   compactions: ChatCompaction[];
   limits: ProviderLimitReading | null;
+  /** The runtime the turn's session started on; a task names a placeholder before that. */
+  runtime: string | null;
 }
 
 /** The chat's running or queued turn, else its newest turn; a paused turn leads only while newest. */
@@ -208,6 +210,7 @@ export function agentStatusView(tasks: StatusTask[]): AgentStatusView | null {
     runningSubagents: runningSubagentCount(status),
     compactions: chatCompactions(tasks),
     limits: agentProviderLimits(task, tasks),
+    runtime: (task.native_session_id && task.runtime_label) || null,
   };
 }
 

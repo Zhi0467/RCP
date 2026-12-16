@@ -315,7 +315,8 @@ wakes, and handoffs sent from a wake do not.
 
 Each thread keeps one native session, which the provider compacts. Before a
 provider switch's first turn, every chat, private thread or not, asks the old provider to
-summarize its captured native session in one read-only turn, using the existing
+summarize its captured native session in one read-only turn, which the task's status
+line names while the new agent waits, using the existing
 branched-chat fork path in a temporary working directory for local Claude and
 Codex launches. Remote summaries resume the original session and append their
 prompt and answer because this unsupervised launch cannot use the remote fork path. A completed, nonempty

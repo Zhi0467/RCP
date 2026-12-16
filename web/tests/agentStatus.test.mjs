@@ -95,6 +95,13 @@ test("a fresh session never shows the context of the session before it", () => {
   assert.equal(agentContextTokens(next, [before, reported, next]), 9_000);
 });
 
+test("a turn names its runtime only once its session started", () => {
+  const starting = task("a", { runtime_label: "Codex exec", native_session_id: null });
+  assert.equal(agentStatusView([starting]).runtime, null);
+  const started = { ...starting, runtime_label: "Codex app server", native_session_id: "s" };
+  assert.equal(agentStatusView([started]).runtime, "Codex app server");
+});
+
 test("a turn without a sign-in reading shows the last one for its provider", () => {
   const reading = (used) => ({
     provider_label: "Claude",
