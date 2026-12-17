@@ -394,6 +394,13 @@ and leaving or closing a project still saves its route and draft. A transcript n
 refreshing until it is opened again, and listed chats
 on the current graph whose message count or update time changes after the list
 first loads (`CHAT_PREFETCH_TRANSCRIPTS`) are read before they are opened. A new backend epoch hides cached transcripts until they are reread.
+On the space Agent page, the same number of most recently active threads are read
+ahead, one at a time, when they are unread or were opened before and have a newer
+turn. A failed read ahead waits for the thread's next change. If an opened thread
+still shows its kept transcript while a newer turn, or a running turn's newer text,
+is being read, a small loading pill stays at the bottom of the scroll until that
+read ends. It takes no space of its own, so nothing moves when it leaves. If the
+read fails, the header shows the refresh failure at once.
 Display ownership and admission follow
 [Agents](api-web-and-desktop-projections.md#agents).
 Use the shipped provider logos, with Claude in orange, Antigravity's Gemini mark in

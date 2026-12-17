@@ -17,13 +17,15 @@ const { AgentStatusStrip, ProviderLimitsSection } = await server.ssrLoadModule(
 
 after(() => server.close());
 
+const ahead = (hours) => new Date(Date.now() + hours * 60 * 60 * 1000).toISOString();
+
 function reading(weekUsed) {
   return {
     provider_label: "Codex",
-    observed_at: "2026-12-05T10:00:00Z",
+    observed_at: ahead(-1),
     windows: [
-      { label: "5-hour", used: 0.42, resets_at: "2026-12-05T14:10:00Z" },
-      { label: "Week", used: weekUsed, resets_at: "2026-12-08T09:00:00Z" },
+      { label: "5-hour", used: 0.42, resets_at: ahead(4) },
+      { label: "Week", used: weekUsed, resets_at: ahead(72) },
     ],
   };
 }
@@ -69,6 +71,27 @@ test("the context chip stays as it is until a window passes 90%", () => {
   const near = strip(reading(0.94));
   assert.match(near, /data-near-limit="true"/);
   assert.match(near, /title="[^"]+"/);
+});
+
+test("a window past its reset is no longer shown as used", async () => {
+  const { agentStatusView } = await server.ssrLoadModule("/src/chat/agentStatusModel.ts");
+  const limits = (resets) => {
+    const windows = resets.map((resets_at, index) => ({ label: `${index}`, used: 1, resets_at }));
+    const task = {
+      operation_id: "turn",
+      active: true,
+      request: { provider: "agy" },
+      provider_limits: { provider_label: "Antigravity", observed_at: ahead(-99), windows },
+    };
+    return agentStatusView([task]).limits;
+  };
+  assert.deepEqual(
+    limits([ahead(-1), ahead(1), null]).windows.map((window) => window.label),
+    ["1", "2"],
+  );
+  assert.equal(limits([ahead(-1)]), null);
+  const past = { ...reading(1), windows: [{ label: "Week", used: 1, resets_at: ahead(-1) }] };
+  assert.doesNotMatch(strip(past), /data-near-limit/);
 });
 
 test("the limits section has one row per window with its bar, percent and reset", () => {

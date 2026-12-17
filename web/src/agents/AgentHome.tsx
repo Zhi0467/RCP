@@ -11,6 +11,7 @@ import { useMinuteClock } from "../core/useMinuteClock";
 import { isChatListToggleShortcut } from "../chat/chatLayout";
 import { readPref, writePref } from "../core/prefStorage";
 import type { AgentThread } from "../core/types";
+import { useThreadReadAhead } from "./useAgentThread";
 import { useAgentThreads } from "./useAgentThreads";
 import { useNarrowViewport } from "../ui/useNarrowViewport";
 import type { VoiceAgent } from "../voice/useVoiceAgent";
@@ -117,6 +118,7 @@ export function AgentHome({
           rows.map((row) => row.thread),
           threadId,
         );
+  useThreadReadAhead(threads, open?.thread_id ?? null);
   const [showArchived, setShowArchived] = useState(false);
   const archivedCount = rows.filter((row) => row.branch && row.thread.archived).length;
   const filtered = archivedCount > 0 || showArchived;

@@ -11,6 +11,7 @@ import type { SkillSource } from "../core/SkillPicker";
 import { memberDraftKey } from "../core/draftStorage";
 import { errorMessage } from "../core/errors";
 import { EMPTY_SKILL_SELECTION, skillInvocationFields } from "../core/skillPickerModel";
+import { CHAT_PREFETCH_TRANSCRIPTS } from "../core/uiConstants";
 import { useRefreshRuntime, useResource } from "../core/useResource";
 import { graphProfile } from "../graph/graphResources";
 import { providerChange } from "../projects/providers";
@@ -82,6 +83,8 @@ type LoadedThread = {
   queue: AgentThreadQueueItem[];
   /** The finish of the thread's newest turn when this transcript was read. */
   finishedAt: string | null;
+  /** The thread row this view was read for; a row past it has turns the view lacks. */
+  row: string;
   /** Earlier turns exist that `messages` does not hold yet. */
   older: boolean;
 };
@@ -124,6 +127,8 @@ export interface AgentThreadFeed {
   /** The thread's project, when it has one. */
   project: ProjectSnapshot | null;
   messages: ChatMessage[] | null;
+  /** The kept view shows while newer turns, or a running turn's newer text, are being read. */
+  catchingUp: boolean;
   /** Earlier turns exist that `messages` does not hold yet. */
   older: boolean;
   /** Reads the turns before the oldest shown one; `since` reads back to that turn or message. */
@@ -183,6 +188,7 @@ const VIEW_PARTS = [
   "latest",
   "queue",
   "finishedAt",
+  "row",
 ] as const;
 
 /**
@@ -201,6 +207,7 @@ function withPart(previous: LoadedThread | null, part: Partial<LoadedThread>): L
         latest: null,
         queue: [],
         finishedAt: null,
+        row: "",
       };
   let moved = !previous;
   for (const key of VIEW_PARTS) {
@@ -215,6 +222,96 @@ function withPart(previous: LoadedThread | null, part: Partial<LoadedThread>): L
 
 function rowToken(row: Pick<AgentThread, "latest_operation_id" | "last_finished_at">): string {
   return `${row.latest_operation_id ?? ""}|${row.last_finished_at ?? ""}`;
+}
+
+/** The newest turns of a read whose detail is not read yet, newest first. */
+function undetailedTurns(
+  threadId: string,
+  transcript: ChatTranscript,
+  latestId: string | null,
+): string[] {
+  const known = cachedTurnTasks(threadId);
+  return [...new Set(transcript.messages.flatMap((item) => item.operation_id ?? []))]
+    .filter((id) => id !== latestId && !known.has(id))
+    .slice(-FIRST_DETAIL_TURNS)
+    .reverse();
+}
+
+/** Reads a thread that is not open into its kept view, unless opening it read it first. */
+async function readAhead(thread: AgentThread): Promise<void> {
+  const id = thread.thread_id;
+  const before = lastViews.get(id) ?? null;
+  const owner = threadAgentWindowEndpoints(thread);
+  const [transcript, questions, waiting] = await Promise.all([
+    loadThreadTranscript(thread),
+    loadThreadQuestions(thread),
+    loadThreadQueue(thread),
+  ]);
+  const latestId = thread.latest_operation_id ?? latestTurnId(transcript.messages);
+  const latest = latestId ? await owner.loadTask(latestId) : null;
+  await readEach(undetailedTurns(id, transcript, latestId), TURN_DETAIL_READS, async (turnId) => {
+    const task = await owner.loadTask(turnId).catch(() => null);
+    if (task?.settled) cachedTurnTasks(id).set(turnId, task);
+  });
+  if ((lastViews.get(id) ?? null) !== before) return;
+  const next = withPart(before, {
+    origin: transcript.origin ?? null,
+    questions,
+    latest,
+    queue: waiting.items,
+    finishedAt: thread.last_finished_at,
+    row: rowToken(thread),
+    ...joinTail(before, transcript),
+  });
+  if (next) lastViews.set(id, next);
+}
+
+/**
+ * Reads the most recently active threads before the member opens them, one at a time:
+ * those opened before or unread whose row moved past the kept view. A failed read waits
+ * for the next move; opening the thread reads it anyway.
+ */
+export function useThreadReadAhead(threads: AgentThread[] | null, openId: string | null) {
+  const current = useRef({ threads, openId });
+  current.current = { threads, openId };
+  const tried = useRef(new Map<string, string>());
+  const reading = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (reading.current) return;
+    const next = () =>
+      [...(current.current.threads ?? [])]
+        .filter((thread) => !thread.archived && thread.thread_id !== current.current.openId)
+        .sort((left, right) =>
+          (right.last_activity_at ?? "").localeCompare(left.last_activity_at ?? ""),
+        )
+        .slice(0, CHAT_PREFETCH_TRANSCRIPTS)
+        .find((thread) => {
+          const kept = lastViews.get(thread.thread_id);
+          const row = rowToken(thread);
+          return (
+            (kept || thread.unread) &&
+            kept?.row !== row &&
+            tried.current.get(thread.thread_id) !== row
+          );
+        });
+    const run = async () => {
+      for (let thread = next(); thread && mounted.current; thread = next()) {
+        tried.current.set(thread.thread_id, rowToken(thread));
+        await readAhead(thread).catch(() => undefined);
+      }
+    };
+    reading.current = true;
+    void run().finally(() => {
+      reading.current = false;
+    });
+  }, [threads, openId]);
 }
 
 /** A thread turn's request from the composer's submission; the thread stores its own session. */
@@ -408,6 +505,8 @@ export function useAgentThread({
     if (alive.current) setTurnTasks((known) => new Map(known).set(operationId, task));
   }, []);
   const failures = useRef(0);
+  /** A reload of this mount has answered, so the view is no longer only the kept one. */
+  const opened = useRef(false);
   /** The thread row a reload last read, so the row's own change does not read it twice. */
   const readRow = useRef<string | null>(null);
 
@@ -461,12 +560,8 @@ export function useAgentThread({
       ]);
       if (!alive.current || mine < seq.current.shown) return;
       if (!viewRef.current) {
-        const known = cachedTurnTasks(current.thread_id);
         const latestId = latestTask?.operation_id ?? null;
-        const newest = [...new Set(transcript.messages.flatMap((item) => item.operation_id ?? []))]
-          .filter((id) => id !== latestId && !known.has(id))
-          .slice(-FIRST_DETAIL_TURNS)
-          .reverse();
+        const newest = undetailedTurns(current.thread_id, transcript, latestId);
         for (const id of newest) readAtLatest.current.set(id, latestId);
         await Promise.race([
           readEach(newest, TURN_DETAIL_READS, readTurnDetail),
@@ -481,18 +576,21 @@ export function useAgentThread({
           latest: latestTask,
           queue: waiting.items,
           finishedAt: current.last_finished_at,
+          row: rowToken(current),
         },
         false,
         transcript,
       );
       setFresh(true);
+      opened.current = true;
       setReadRevision(readingRevision);
       failures.current = 0;
       setLoadError(null);
     } catch (failure) {
       if (!alive.current || mine < seq.current.shown) return;
       failures.current += 1;
-      if (!viewRef.current || failures.current >= REFRESH_FAILURES_SHOWN)
+      const behind = !opened.current && viewRef.current?.row !== rowToken(current);
+      if (!viewRef.current || behind || failures.current >= REFRESH_FAILURES_SHOWN)
         setLoadError(errorMessage(failure));
     }
   }, [readTurnDetail]);
@@ -799,6 +897,11 @@ export function useAgentThread({
     endpoints,
     project: snapshot,
     messages,
+    catchingUp:
+      view !== null &&
+      !fresh &&
+      !loadError &&
+      (view.row !== rowToken(thread) || Boolean(view.latest?.active)),
     older: view?.older ?? false,
     loadOlder,
     origin: view?.origin ?? null,

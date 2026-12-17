@@ -1556,6 +1556,91 @@ test("thread switches keep the last view, a failed load retries, and notices cle
   });
 });
 
+test("a new reply is read before its thread opens, and a slow or failed read says so", async () => {
+  await withFixture(async (browser, base) => {
+    for (const width of [1280, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 844 } });
+      await mockApi(page, []);
+      const replies = [];
+      let version = 1;
+      await page.route("**/api/agent-threads", (route) =>
+        route.fulfill({
+          json: {
+            threads: threads.map((item) => ({
+              ...item,
+              archived: false,
+              agent: null,
+              capabilities: capabilities[item.kind],
+              ...(item.thread_id === "moss" ? { last_finished_at: ago(6 - version) } : {}),
+            })),
+          },
+        }),
+      );
+      let mode = "open";
+      let release = () => {};
+      await page.route("**/api/agent-threads/moss/transcript?*", async (route) => {
+        const lines = [...mossTranscript.messages, ...replies];
+        if (mode === "held") await new Promise((resolve) => (release = resolve));
+        if (mode === "failed")
+          return route.fulfill({ status: 503, contentType: "application/json", body: "{}" });
+        await route.fulfill({ json: transcript("moss", lines) });
+      });
+      const reply = async (text) => {
+        replies.push(message(text, "assistant", text, `op-${text}`));
+        version += 1;
+        await page.evaluate((value) => (window.agentThreadsVersion = value), String(version));
+      };
+      const open = (name) => page.evaluate((id) => (window.location.hash = `#/agent/${id}`), name);
+      const moss = page.getByRole("region", { name: "Moss" });
+      const cue = moss.locator(".catching-up-pill > span");
+
+      await page.goto(`${base}#/agent/moss`);
+      await moss.getByText("Started the 64k run").waitFor();
+      await open("space");
+      await page.getByRole("region", { name: "Pip" }).waitFor();
+      await page.waitForTimeout(500);
+
+      const readAhead = page.waitForResponse((response) =>
+        response.url().includes("/moss/transcript"),
+      );
+      await reply("First");
+      await readAhead;
+      await page.waitForTimeout(500);
+      mode = "held";
+      await open("moss");
+      await moss.getByText("First", { exact: true }).waitFor({ timeout: 300 });
+      assert.equal(await cue.count(), 0);
+      mode = "open";
+      release();
+
+      await open("space");
+      await page.waitForTimeout(500);
+      mode = "held";
+      await reply("Second");
+      await page.waitForTimeout(2500);
+      await open("moss");
+      await cue.waitFor({ timeout: 1000 });
+      await page.waitForTimeout(500);
+      if (shots) await page.screenshot({ path: `${shots}/catching-up-${width}.png` });
+      assert.equal(await moss.getByText("Second", { exact: true }).count(), 0);
+      mode = "open";
+      release();
+      await moss.getByText("Second", { exact: true }).waitFor();
+      await cue.waitFor({ state: "detached" });
+
+      await open("space");
+      await page.waitForTimeout(500);
+      mode = "failed";
+      await reply("Third");
+      await page.waitForTimeout(2500);
+      await open("moss");
+      await moss.locator(".agent-refresh-trouble").waitFor();
+      assert.equal(await cue.count(), 0);
+      await page.close();
+    }
+  });
+});
+
 test("reopening the Agent tab or a thread shows the list and the newest streamed text at once", async () => {
   await withFixture(async (browser, base) => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 844 } });
