@@ -113,6 +113,7 @@ from rcp.runs.agent_thread_queue import (
     release_queued_message,
 )
 from rcp.runs.agent_threads import (
+    agent_turn_busy,
     episode_watching,
     thread_projection,
     thread_projections,
@@ -1599,7 +1600,7 @@ def space_turn(
             or refused.status_code not in {409, 422}
             or body.get("supersedes")
             or body.get("worktree_integration")
-            or not _turn_running(store, owner, thread_id)
+            or not agent_turn_busy(store, thread_id)
         ):
             raise
     thread = owner.agent
@@ -1620,13 +1621,6 @@ def space_turn(
         )
     request.app.state.reconcile_thread_handoffs()
     return _queued_turn(queued)
-
-
-def _turn_running(store: AppStore, owner: AgentOwner, thread_id: str) -> bool:
-    kinds: tuple[Literal["node_chat", "project_chat", "space_chat"], ...] = (
-        ("node_chat", "project_chat") if owner.project_id is not None else ("space_chat",)
-    )
-    return any(store.has_active_chat_task(owner.scope_id, kind, thread_id) for kind in kinds)
 
 
 def _queued_send(body: dict[str, object]) -> QueuedMessageBody:
