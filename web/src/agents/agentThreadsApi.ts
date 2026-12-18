@@ -122,17 +122,18 @@ function spaceTurn({
   ) as unknown as AgentThreadTurnRequest;
 }
 
-/** Starts one Work turn; the request id makes a resend safe. */
+/** Starts one Work turn, or queues it as the next turn when one is running; the
+ *  request id makes a resend safe. */
 export async function sendThreadTurn(
   thread: AgentThread,
   turn: AgentThreadTurnRequest,
   requestId: string,
   request: Request = api,
-): Promise<{ operation_id: string }> {
+): Promise<{ operation_id: string } | { operation_id: null; queue_id: string }> {
   const body = thread.project_id
     ? { chat_scope: "project", chat_id: thread.thread_id, mode: "work", ...turn }
     : spaceTurn(turn);
-  const task = await request<{ operation_id: string }>(
+  return request<{ operation_id: string } | { operation_id: null; queue_id: string }>(
     `${threadPath(thread.thread_id)}/turns`,
     {
       method: "POST",
@@ -141,7 +142,6 @@ export async function sendThreadTurn(
     },
     { retryIdentity: false },
   );
-  return { operation_id: task.operation_id };
 }
 
 export async function loadThreadQueue(

@@ -539,6 +539,7 @@ def test_plain_wake_continues_the_newest_turn_and_claims_its_watchers_once(store
         session_id="new-session",
         provider="claude",
         model="m",
+        sent_comments={"message": "Why?", "quotes": []},
     )
     watcher = armed(store, "done", completed=True)
     tasks = _plain_tasks(store)
@@ -547,6 +548,7 @@ def test_plain_wake_continues_the_newest_turn_and_claims_its_watchers_once(store
 
     assert wake is not None and wake.status == "queued"
     assert (wake.request["provider"], wake.request["model"]) == ("claude", "m")
+    assert wake.request.get("sent_comments") is None
     assert wake.kind == kind
     assert wake.request["trigger"] == "watcher"
     assert wake.request["watcher_ids"] == ["done"]

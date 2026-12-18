@@ -199,6 +199,19 @@ def test_delivered_steer_is_one_durable_human_message_without_changing_mode(runn
     assert transferred[2]["operationId"] == target_operation
 
 
+def test_a_steer_keeps_a_watcher_turns_prompt_out_of_the_members_messages(running_chat):
+    run = running_chat
+    with run.background.store.connection() as connection:
+        connection.execute(
+            "UPDATE graph_runs SET request_json=json_set(request_json,'$.trigger','watcher') "
+            "WHERE operation_id=?",
+            (run.operation_id,),
+        )
+    assert run.client.post(run.url + "/steer", json=_body()).status_code == 200
+    prompt, steer = run.app.state.service.chat_transcript(run.chat_id).messages
+    assert (prompt.trigger, steer.trigger) == ("watcher", "human")
+
+
 def test_steer_reaches_another_members_page_while_the_turn_runs(running_chat):
     """The queued record and the final receipt each move the task list's revision, and the summary
     moves too.

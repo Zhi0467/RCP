@@ -165,7 +165,7 @@ export interface AgentThreadFeed {
     submission: ConversationTurnSubmission,
     requestId: string,
     queue: boolean,
-  ) => Promise<string | null>;
+  ) => Promise<string | { queue_id: string } | null>;
   control: (action: "pause" | "resume" | "retry", task: AgentTask) => Promise<void>;
   removeQueued: (item: QueuedMessage) => Promise<void>;
   rename: (title: string) => Promise<void>;
@@ -978,6 +978,10 @@ export function useAgentThread({
         const sent = queue
           ? await queueThreadTurn(target, request, requestId)
           : await sendThreadTurn(target, request, requestId);
+        if ("queue_id" in sent && !queue) {
+          void after();
+          return { queue_id: sent.queue_id };
+        }
         if ("queue_id" in sent)
           showQueue((items) =>
             items.map((item) => (isMine(item) ? { ...item, queue_id: sent.queue_id } : item)),
