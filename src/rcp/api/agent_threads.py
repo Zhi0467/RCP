@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import uuid
 from collections import defaultdict
@@ -26,7 +27,7 @@ from fastapi import (
 )
 from pydantic import UUID4, BaseModel, ConfigDict, Field, model_validator
 
-from rcp.agents.agent_owner import resolve_agent
+from rcp.agents.agent_owner import AgentOwner, resolve_agent
 from rcp.api import tasks as task_routes
 from rcp.api.chats import (
     AttachmentStoreDependency,
@@ -86,8 +87,10 @@ from rcp.api.tasks import (
 from rcp.artifact_comments import supports_comments
 from rcp.artifact_views import ViewerPresentation
 from rcp.attachments import ChatAttachmentStore, ChatAttachmentUpload, ProjectReferenceSelector
+from rcp.background import BackgroundAgentTasks
 from rcp.comments.send import chat_turn_send
 from rcp.config import load_manifest
+from rcp.core.models import AuthorizedHuman
 from rcp.core.transition_models import GraphTargetRef
 from rcp.history import ReplayHalted
 from rcp.limits import (
@@ -1569,8 +1572,106 @@ def space_turn(
     idempotency_key: Annotated[UUID4 | None, Header()] = None,
     branch_id: str | None = None,
 ):
+    """Start the member's turn; a send that meets a running turn becomes its next queued turn."""
     authorized = identity_access.require_patch_capable_identity(request)
     owner = resolve_agent(store, thread_id, authorized.user_id, project_id)
+    key = str(idempotency_key) if idempotency_key is not None else None
+    if key is not None and (held := store.agent_thread_queue_for_key(thread_id, key)) is not None:
+        return _queued_turn(held)
+    try:
+        return _start_turn(
+            thread_id,
+            body,
+            request,
+            owner,
+            authorized,
+            store=store,
+            catalog=catalog,
+            identity_access=identity_access,
+            background_tasks=background_tasks,
+            attachment_store=attachment_store,
+            idempotency_key=idempotency_key,
+            branch_id=branch_id,
+        )
+    except HTTPException as refused:
+        if (
+            key is None
+            or refused.status_code not in {409, 422}
+            or body.get("supersedes")
+            or body.get("worktree_integration")
+            or not _turn_running(store, owner, thread_id)
+        ):
+            raise
+    thread = owner.agent
+    with (
+        project_write_admission(thread.project_id, request)
+        if thread.project_id
+        else nullcontext(store.space_id)
+    ) as scope_id:
+        queued = queue_message(
+            store,
+            catalog,
+            attachment_store,
+            thread,
+            scope_id,
+            authorized.user_id,
+            _queued_send(body),
+            key,
+        )
+    request.app.state.reconcile_thread_handoffs()
+    return _queued_turn(queued)
+
+
+def _turn_running(store: AppStore, owner: AgentOwner, thread_id: str) -> bool:
+    kinds: tuple[Literal["node_chat", "project_chat", "space_chat"], ...] = (
+        ("node_chat", "project_chat") if owner.project_id is not None else ("space_chat",)
+    )
+    return any(store.has_active_chat_task(owner.scope_id, kind, thread_id) for kind in kinds)
+
+
+def _queued_send(body: dict[str, object]) -> QueuedMessageBody:
+    """The turn's message, files, references, agent pick and skills as a queued message."""
+    picked = isinstance(body.get("provider"), str)
+    fields = {
+        name: body[name]
+        for name in (
+            "message",
+            "attachment_set_id",
+            "attachment_client_id",
+            "references",
+            "invoked_workflow_ids",
+            "invoked_skill_ids",
+            "invoked_provider_skill_names",
+            "comment_thread_ids",
+            *(("provider", "model", "reasoning", "fast") if picked else ()),
+        )
+        if body.get(name) not in (None, [], "")
+    }
+    try:
+        return QueuedMessageBody.model_validate_json(json.dumps(fields))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def _queued_turn(queued: AgentThreadQueueRecord) -> dict[str, object]:
+    return {"operation_id": None, "queue_id": queued.queue_id}
+
+
+def _start_turn(
+    thread_id: str,
+    body: dict[str, object],
+    request: Request,
+    owner: AgentOwner,
+    authorized: AuthorizedHuman,
+    *,
+    store: AppStore,
+    catalog: ProjectCatalog,
+    identity_access: IdentityAccess,
+    background_tasks: BackgroundAgentTasks,
+    attachment_store: ChatAttachmentStore,
+    idempotency_key: UUID4 | None,
+    branch_id: str | None,
+) -> dict[str, object]:
     if owner.project_id is not None:
         if body.get("chat_id") not in (None, thread_id):
             raise HTTPException(status_code=422, detail="Turn belongs to another agent")

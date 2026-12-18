@@ -833,8 +833,10 @@ refused, unknown or queued receipts. A human steer is never turned away: one the
 live turn cannot take, because the process ended or its turn or attempt moved on,
 goes onto the chat's queue under the steer's message id and becomes the next
 turn. That receipt is `queued`; the transcript omits the steer and the queue row,
-then the next turn's prompt, shows the text once. Only a chat that cannot take a
-turn at all keeps the refusal. A steer's bubble appears at Enter in its final form
+then the next turn's prompt, shows the text once. A new-turn send that meets a
+running turn, such as one a watcher just started, is queued the same way under its
+request key, and a watcher turn's prompt keeps its watcher trigger and carries no
+earlier comment send. Only a chat that cannot take a turn at all keeps the refusal. A steer's bubble appears at Enter in its final form
 and place; a turn's reply always sorts after the steers sent into it, so no bubble
 moves when the receipt or reply lands. Only a receipt with a reason (refused or
 unknown) shows under the bubble. Reload never infers acknowledgement from reply text

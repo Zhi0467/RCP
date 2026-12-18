@@ -1666,6 +1666,8 @@ export function AgentChatView({
     setSubmitting(true);
     try {
       const started = await startTurn(turn.submission, turn.requestId, Boolean(turn.queue));
+      if (started && typeof started === "object" && "queue_id" in started)
+        setPendingTurn((current) => (current?.clientId === turn.clientId ? null : current));
       if (
         started &&
         typeof started === "object" &&

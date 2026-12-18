@@ -237,6 +237,7 @@ def _record_steer(
             [
                 {
                     **common,
+                    "trigger": request.trigger,
                     "uuid": str(uuid.uuid4()),
                     "text": request.message,
                     "timestamp": record.created_at,

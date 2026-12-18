@@ -63,6 +63,7 @@ def start_plain_watcher_wake(
             "attachment_batch_id": None,
             "artifact_context": None,
             "artifact_edit": None,
+            "sent_comments": None,
             "browser_requested": store.chat_browser_requested(project_id, agent_id),
         }
     )

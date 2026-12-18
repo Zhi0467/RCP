@@ -472,6 +472,79 @@ def test_queued_message_with_a_file_starts_as_the_members_turn_after_the_running
         assert client.get(base).json()["items"] == []
 
 
+def test_a_send_that_meets_a_running_turn_becomes_its_next_turn(manifest, tmp_path):
+    import asyncio
+    import threading
+    import uuid
+    from typing import cast
+
+    from rcp.agents import AgentLauncher
+    from rcp.runs.agent_thread_queue import queued_turn_operation_id
+    from rcp.runs.tasks.work import stream_work_run
+    from tests.helpers import append_fixture_patch, seed_patch, wait_for_task, wait_until
+    from tests.test_chat_prompt_protocol import _RecordingLauncher
+
+    class HeldLauncher(_RecordingLauncher):
+        def __init__(self) -> None:
+            super().__init__("busy-session")
+            self.started = threading.Event()
+            self.release = threading.Event()
+
+        async def stream(self, _provider, prompt, **kwargs):
+            if not self.prompts:
+                self.started.set()
+                while not self.release.is_set():
+                    await asyncio.sleep(0.01)
+            async for event in super().stream(_provider, prompt, **kwargs):
+                yield event
+
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    service = app.state.service
+    store = app.state.background_tasks.store
+    append_fixture_patch(service, seed_patch())
+    launcher = HeldLauncher()
+
+    async def stream(_project_id, _kind, request, execution):
+        async for frame in stream_work_run(
+            service, cast(AgentLauncher, launcher), request, tmp_path / "data", execution=execution
+        ):
+            yield frame
+
+    app.state.background_tasks.stream = stream
+    with signed_in_client(app) as client:
+        thread_id = client.get("/api/agent-threads").json()["threads"][1]["thread_id"]
+        turns = f"/api/agent-threads/{thread_id}/turns"
+        running = client.post(
+            turns,
+            json={
+                "chat_scope": "project",
+                "chat_id": thread_id,
+                "mode": "work",
+                "message": "Start",
+            },
+            headers={"Idempotency-Key": str(uuid.uuid4())},
+        )
+        assert running.status_code == 202, running.text
+        assert launcher.started.wait(10)
+        key = {"Idempotency-Key": str(uuid.uuid4())}
+        sent = {"chat_scope": "project", "chat_id": thread_id, "mode": "work", "message": "Late"}
+        busy = client.post(turns, json=sent, headers=key)
+        assert busy.status_code == 202, busy.text
+        assert busy.json()["operation_id"] is None
+        assert client.post(turns, json=sent, headers=key).json() == busy.json()
+        (waiting,) = client.get(f"/api/agent-threads/{thread_id}/queue").json()["items"]
+        assert waiting["queue_id"] == busy.json()["queue_id"]
+        launcher.release.set()
+        wait_for_task(app, running.json()["operation_id"], expect="succeeded")
+        operation_id = wait_until(
+            lambda: (
+                (row := store.agent_thread_queue_item(busy.json()["queue_id"])) and row.operation_id
+            )
+        )
+        assert operation_id == queued_turn_operation_id(busy.json()["queue_id"])
+        assert wait_for_task(app, operation_id, expect="succeeded").request["message"] == "Late"
+
+
 def test_space_turn_route_captures_member_work(manifest, tmp_path, monkeypatch):
     """The row names the turn before its member message reaches the transcript."""
     import uuid
