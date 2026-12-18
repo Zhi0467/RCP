@@ -5,8 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import tempfile
+import threading
 from contextlib import nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -17,6 +19,13 @@ if TYPE_CHECKING or "TurnFence" not in globals():
 
 if TYPE_CHECKING or "HomeLayout" not in globals():
     from rcp.providers.login_homes import HomeLayout, run_home
+
+if "AGY_SESSION_FORK_TIMEOUT_SECONDS" not in globals():
+    from rcp.limits import AGY_SESSION_FORK_TIMEOUT_SECONDS
+else:
+    AGY_SESSION_FORK_TIMEOUT_SECONDS = globals()["AGY_SESSION_FORK_TIMEOUT_SECONDS"]
+
+FORK_SESSION_MARKER = ".rcp-agy-fork-session"
 
 
 AGY_HOME_LAYOUT = HomeLayout(
@@ -159,7 +168,9 @@ def _agy_host_policy(
 
 def _agy_arguments(
     arguments: list[str],
-) -> tuple[list[str], tuple[str, ...], bool, Path | None, Path | None]:
+) -> tuple[
+    list[str], tuple[str, ...], bool, Path | None, Path | None, tuple[str, str | None] | None
+]:
     boundary = arguments.index("--")
     options = arguments[:boundary]
     data_dir = None
@@ -183,17 +194,97 @@ def _agy_arguments(
             raise ValueError("Invalid Antigravity tool list")
         tools = tuple(value)
         del command[1:3]
+    fork: tuple[str, str | None] | None = None
+    if command[1:2] == ["--rcp-agy-fork"]:
+        fork = (command[2], None)
+        del command[1:3]
+        if command[1:2] == ["--rcp-agy-fork-cut"]:
+            fork = (fork[0], command[2])
+            del command[1:3]
     probe = command[1:2] == ["--rcp-agy-probe"]
     if probe:
         del command[1]
     if command.count("--settings") > 1 or command.count("--agent") > 1:
         raise ValueError("Antigravity launch repeats a policy option")
-    return command, tools, probe, data_dir, home
+    return command, tools, probe, data_dir, home, fork
+
+
+def _acp_reply(process: subprocess.Popen[str], request_id: int) -> dict:
+    assert process.stdin is not None and process.stdout is not None
+    for line in process.stdout:
+        message = json.loads(line)
+        if "method" in message and "id" in message:
+            refusal = {"code": -32601, "message": "RCP answers no client requests"}
+            process.stdin.write(
+                json.dumps({"jsonrpc": "2.0", "id": message["id"], "error": refusal}) + "\n"
+            )
+            process.stdin.flush()
+        elif message.get("id") == request_id:
+            if "error" in message:
+                raise ValueError(str(message["error"].get("message") or message["error"]))
+            return message.get("result") or {}
+    raise ValueError("Antigravity stopped before answering")
+
+
+def _acp_fork(binary: str, source: str, cut: str | None, environment: dict[str, str]) -> str:
+    fork: dict[str, object] = {"sessionId": source, "cwd": str(Path.cwd()), "mcpServers": []}
+    if cut is not None:
+        fork["_meta"] = {"jetbrains": {"air": {"fork": {"messageId": cut}}}}
+    process = subprocess.Popen(
+        [binary, "acp"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env=environment,
+        text=True,
+    )
+    timer = threading.Timer(AGY_SESSION_FORK_TIMEOUT_SECONDS, process.kill)
+    timer.start()
+    try:
+        assert process.stdin is not None
+        result: dict = {}
+        for request_id, method, params in (
+            (1, "initialize", {"protocolVersion": 1, "clientCapabilities": {}}),
+            (2, "session/fork", fork),
+        ):
+            process.stdin.write(
+                json.dumps({"jsonrpc": "2.0", "id": request_id, "method": method, "params": params})
+                + "\n"
+            )
+            process.stdin.flush()
+            result = _acp_reply(process, request_id)
+    finally:
+        timer.cancel()
+        process.kill()
+        process.wait()
+    child = result.get("sessionId")
+    if not isinstance(child, str) or not child or child == source:
+        raise ValueError("Antigravity did not create a distinct fork")
+    return child
+
+
+def _prepared_fork(binary: str, source: str, cut: str | None, environment: dict[str, str]) -> str:
+    """The fork's conversation id, made once per turn directory and reused on Retry."""
+    marker = Path(FORK_SESSION_MARKER)
+    origin = Path(FORK_SESSION_MARKER + "-origin")
+    identity = {"source": source, "cut": cut}
+    if marker.exists() and origin.exists():
+        if json.loads(origin.read_text()) != identity:
+            raise ValueError("The prepared fork names a different source or cut")
+        child = marker.read_text().strip()
+        if child:
+            return child
+    child = _acp_fork(binary, source, cut, environment)
+    origin.write_text(json.dumps(identity))
+    temporary = marker.with_name(marker.name + ".tmp")
+    temporary.write_text(child)
+    temporary.replace(marker)
+    return child
 
 
 def agy_run(arguments: list[str]) -> None:
     """Stage host-owned policy and replace this process with the provider."""
-    command, tools, probe, data_dir, home = _agy_arguments(arguments)
+    command, tools, probe, data_dir, home, fork = _agy_arguments(arguments)
     environment = dict(os.environ)
     environment.update(agy_browser_environment(Path.home() / ".rcp" / "agy-browser-shims"))
     if probe:
@@ -207,6 +298,12 @@ def agy_run(arguments: list[str]) -> None:
     with run_home(home, Path.home(), AGY_HOME_LAYOUT) if home is not None else nullcontext():
         if home is not None:
             environment["HOME"] = str(home)
+        if fork is not None:
+            try:
+                command += ["--conversation", _prepared_fork(command[0], *fork, environment)]
+            except (OSError, ValueError) as exc:
+                print(f"Antigravity fork failed: {exc}", file=sys.stderr, flush=True)
+                raise SystemExit(1) from exc
         os.execvpe(command[0], command, environment)
 
 

@@ -729,7 +729,7 @@ def test_branch_route_refusal_contract(manifest, tmp_path, kind):
     assert refused.json()["detail"]["code"] == "chat_turn_not_branchable"
 
 
-def test_agy_task_does_not_offer_branch(manifest, tmp_path):
+def test_agy_task_offers_branch(manifest, tmp_path):
     app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
     store = app.state.background_tasks.store
     client = signed_in_client(app)
@@ -749,7 +749,7 @@ def test_agy_task_does_not_offer_branch(manifest, tmp_path):
         )
     detail = client.get(f"/api/projects/{project_id}/tasks/{source.operation_id}")
     assert detail.status_code == 200, detail.text
-    assert detail.json()["can_branch"] is False
+    assert detail.json()["can_branch"] is True
 
 
 def test_private_parent_owns_send_back_and_its_wording(manifest, tmp_path):

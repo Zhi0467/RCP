@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from rcp.limits import AGY_SESSION_FORK_TIMEOUT_SECONDS
 from rcp.machine_cards import BACKEND_MACHINE_ID
 from rcp.provider_auth import DeviceLogin, DeviceLoginStep, ProviderAuthentication
 
@@ -52,7 +53,10 @@ def process_prefix(
         ),
     )
     program = "\n".join(
-        f"exec(compile({source!r}, {module!r}, 'exec'))" for module, source in sources
+        (
+            f"AGY_SESSION_FORK_TIMEOUT_SECONDS = {AGY_SESSION_FORK_TIMEOUT_SECONDS!r}",
+            *(f"exec(compile({source!r}, {module!r}, 'exec'))" for module, source in sources),
+        )
     )
     options = ["--home", home] if home is not None else []
     return ["python3", "-c", program, "--agy-run", *options, "--"]

@@ -111,9 +111,12 @@ def remote_bundle(driver: str) -> str:
     names = [cls.__name__ for cls in {*session_formats.values(), *fences.values()}]
     if len(names) != len(set(names)):
         raise ValueError("Shipped provider classes must have distinct names.")
-    from rcp.limits import OPENCODE_SESSION_FORK_TIMEOUT_SECONDS
+    from rcp.limits import AGY_SESSION_FORK_TIMEOUT_SECONDS, OPENCODE_SESSION_FORK_TIMEOUT_SECONDS
 
-    parts = [f"OPENCODE_SESSION_FORK_TIMEOUT_SECONDS = {OPENCODE_SESSION_FORK_TIMEOUT_SECONDS!r}"]
+    parts = [
+        f"OPENCODE_SESSION_FORK_TIMEOUT_SECONDS = {OPENCODE_SESSION_FORK_TIMEOUT_SECONDS!r}",
+        f"AGY_SESSION_FORK_TIMEOUT_SECONDS = {AGY_SESSION_FORK_TIMEOUT_SECONDS!r}",
+    ]
     parts.extend(
         [
             f"exec(compile({_module_source(module)!r}, {module!r}, 'exec'))"

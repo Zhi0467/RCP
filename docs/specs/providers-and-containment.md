@@ -214,6 +214,14 @@ the frozen backend; remotely the host supervisor owns it. Stop and shutdown end
 preparation before a prompt launches. Without a cut, ordinary provider fork
 arguments remain available.
 
+Antigravity captures each finished `agent_response` step as cut `step-<index>`.
+Its stream-JSON mode refuses `/fork`, so a fork launch passes the source and cut
+to the agy host wrapper. Inside the login home, the wrapper runs `agy acp`,
+calls `session/fork` with the cut as `_meta.jetbrains.air.fork.messageId`, and
+resumes the child with `--conversation`. It stages the child id in the turn
+directory and reuses it on Retry. A refused fork or a child equal to its source
+fails the launch before the provider starts.
+
 A child session must differ from its source. Failure before naming it preserves
 the source binding and cut for Retry, including encrypted-content refusal; refusal
 recovery never adopts the source as the child's session. After naming the child,
@@ -715,8 +723,7 @@ a browser on any desktop.
 
 An agy conversation keeps the tools it started with when resumed under another
 agent, so artifact edits on agy (`resume_keeps_tools`) always start a recorded
-fresh session instead of resuming the master. agy has no fork; branching an agy
-chat starts a fresh session with the tail-transcript fallback. agy history is
+fresh session instead of resuming the master. agy history is
 SQLite, so RCP indexes no agy sessions, and session summaries refuse because
 the profile does not support that capability. agy's auto-compact is the
 `AGY_CLI_AUTO_COMPACT_OVERRIDE` variable on the turn's process, a token count of

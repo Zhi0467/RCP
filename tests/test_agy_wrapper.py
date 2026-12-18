@@ -159,10 +159,70 @@ def test_local_wrapper_preserves_provider_pid(tmp_path):
 def test_wrapper_honours_private_options_only_beside_the_executable():
     from rcp.providers.agy.remote import _agy_arguments
 
-    command, tools, probe, _, _ = _agy_arguments(
+    command, tools, probe, _, _, _ = _agy_arguments(
         ["--", "agy", "--rcp-agy-tools", "[]", "--add-dir", "--rcp-agy-probe"]
     )
     assert command == ["agy", "--add-dir", "--rcp-agy-probe"]
     assert tools == () and not probe
     with pytest.raises(ValueError):
         _agy_arguments(["--", "agy", "--settings", "{}", "--settings", "{}"])
+
+
+def _fake_acp(tmp_path: Path, answer: str) -> tuple[Path, Path]:
+    log = tmp_path / "acp.log"
+    binary = tmp_path / "agy"
+    binary.write_text(
+        f"#!{sys.executable}\n"
+        "import json, sys\n"
+        "assert sys.argv[1:] == ['acp']\n"
+        "for line in sys.stdin:\n"
+        "    request = json.loads(line)\n"
+        f"    open({str(log)!r}, 'a').write(line)\n"
+        "    if request['method'] == 'initialize':\n"
+        "        print(json.dumps({'jsonrpc': '2.0', 'method': 'session/update', 'params': {}}))\n"
+        "        print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': {}}), flush=True)\n"
+        "    else:\n"
+        f"        print(json.dumps({{'jsonrpc': '2.0', 'id': request['id'], **{answer}}}), flush=True)\n"
+    )
+    binary.chmod(0o755)
+    return binary, log
+
+
+def _fork_requests(log: Path) -> list[dict]:
+    lines = log.read_text().splitlines() if log.exists() else []
+    return [
+        request["params"]
+        for request in map(json.loads, lines)
+        if request["method"] == "session/fork"
+    ]
+
+
+def test_wrapper_forks_at_the_cut_once_and_resumes_the_child(execution, tmp_path):
+    _, workspace, captured = execution
+    binary, log = _fake_acp(tmp_path, "{'result': {'sessionId': 'child-1'}}")
+    command = [str(binary), "--rcp-agy-fork", "source-1", "--rcp-agy-fork-cut", "step-3", "--x"]
+
+    for _ in range(2):
+        with pytest.raises(Executed):
+            agy_run(["--", *command])
+        argv = captured["argv"]
+        assert argv[argv.index("--conversation") + 1] == "child-1"
+        assert not {"--rcp-agy-fork", "--rcp-agy-fork-cut", "source-1"} & set(argv)
+
+    (fork,) = _fork_requests(log)
+    assert fork["sessionId"] == "source-1"
+    assert fork["cwd"] == str(workspace)
+    assert fork["_meta"]["jetbrains"]["air"]["fork"]["messageId"] == "step-3"
+
+
+def test_wrapper_refuses_to_start_when_antigravity_does_not_fork(execution, tmp_path):
+    _, _, captured = execution
+    binary, log = _fake_acp(tmp_path, "{'error': {'code': -32602, 'message': 'no step 99'}}")
+
+    with pytest.raises(SystemExit) as stopped:
+        agy_run(["--", str(binary), "--rcp-agy-fork", "source-1", "--x"])
+
+    assert stopped.value.code != 0
+    assert captured == {}
+    (fork,) = _fork_requests(log)
+    assert "_meta" not in fork

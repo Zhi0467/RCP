@@ -479,3 +479,35 @@ def test_a_response_without_a_following_tool_stays_only_the_answer(tmp_path):
     events = [event for line in lines for event in turn.receive_line(line).events]
     assert not [event for event in events if event.status and event.status.message]
     assert len([event for event in events if event.event == "answer"]) == 2
+
+
+def test_a_fork_turn_names_its_source_and_cut_to_the_wrapper_instead_of_resuming(tmp_path):
+    turn = AGY.runtime(AGY.legacy_runtime_id).turn(
+        replace(
+            request(tmp_path),
+            session_id="source-1",
+            fork_session_id="source-1",
+            fork_cut_point="step-7",
+        )
+    )
+
+    assert AGY.supports_session_fork
+    assert turn.command[1:5] == ["--rcp-agy-tools", turn.command[2], "--rcp-agy-fork", "source-1"]
+    assert turn.command[5:7] == ["--rcp-agy-fork-cut", "step-7"]
+    assert "--conversation" not in turn.command
+
+
+def test_each_finished_answer_step_is_a_fork_cut():
+    records = [
+        json.loads(line) for line in (FIXTURES / "success_two_turns.jsonl").read_text().splitlines()
+    ]
+    cuts = [AGY.decode_event(value, json.dumps(value)).cut_point for value in records]
+    answered = [
+        f"step-{value['step_update']['step_index']}"
+        for value in records
+        if value["event"] == "step_update"
+        and value["step_update"]["step_type"] == "agent_response"
+        and value["step_update"]["state"] == "DONE"
+    ]
+    assert [cut for cut in cuts if cut] == answered
+    assert answered

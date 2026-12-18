@@ -336,7 +336,6 @@ _AGY_WINDOW_LABELS = {"5h": "5-hour", "weekly": "Week"}
 class AgyProfile(ProviderProfile):
     id = "agy"
     label = "Antigravity"
-    supports_session_fork = False
     install_paths = (".local/bin/agy",)
     native_update = ProviderNativeUpdate(
         self_update_args=("update",),
@@ -553,6 +552,7 @@ class AgyProfile(ProviderProfile):
                 hidden_read_scope=hidden_read_scope,
                 autocompact=autocompact,
                 fork_session_id=fork_session_id,
+                fork_cut_point=fork_cut_point,
             )
         )
 
@@ -561,8 +561,6 @@ class AgyProfile(ProviderProfile):
             raise ValueError("Antigravity does not support fast mode")
         if request.capability == "session_summary":
             raise ValueError("Antigravity does not support read-only session summaries")
-        if request.fork_session_id:
-            raise ValueError("Antigravity does not support native session forks")
         if request.capability in {"work_auto", "orchestrate"}:
             _require_project_write_scope(
                 request.write_scope, capability=request.capability, write_dirs=request.write_dirs
@@ -579,6 +577,10 @@ class AgyProfile(ProviderProfile):
             request.invocation_gate,
         )
         head, agent = _policy_head(request.binary, policy, _tools(request.capability))
+        if request.fork_session_id:
+            head += ["--rcp-agy-fork", request.fork_session_id]
+            if request.fork_cut_point:
+                head += ["--rcp-agy-fork-cut", request.fork_cut_point]
         command = [
             *head,
             "--input-format",
@@ -593,7 +595,7 @@ class AgyProfile(ProviderProfile):
         ]
         if request.model:
             command += ["--model", request.model]
-        if request.session_id:
+        if request.session_id and not request.fork_session_id:
             command += ["--conversation", request.session_id]
         command.extend(_additional_workspace_args(request))
         return command
@@ -621,7 +623,15 @@ class AgyProfile(ProviderProfile):
                         trigger="auto", before_tokens=usage.processed_input_tokens
                     )
                 )
-            return ProviderStreamEvent(event="raw", text=raw, usage=usage, status=status)
+            cut = step.get("step_index")
+            answered = step.get("step_type") == "agent_response" and step.get("state") == "DONE"
+            return ProviderStreamEvent(
+                event="raw",
+                text=raw,
+                usage=usage,
+                status=status,
+                cut_point=f"step-{cut}" if answered and isinstance(cut, int) else None,
+            )
         return ProviderStreamEvent(event="raw", text=raw)
 
     def decode_usage(self, value: dict[str, object], raw: str) -> ProviderUsage | None:
