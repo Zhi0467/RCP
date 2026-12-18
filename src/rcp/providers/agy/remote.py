@@ -35,6 +35,7 @@ class AgyStreamTurnFence(TurnFence):
     def __init__(self, runtime_id: str):
         super().__init__(runtime_id)
         self.results = 0
+        self.checkpointed = False
 
     @property
     def prompt_started(self) -> bool:
@@ -48,6 +49,9 @@ class AgyStreamTurnFence(TurnFence):
             self.message_ids[str(len(self.message_ids))] = None
 
     def _output(self, value: dict) -> None:
+        step = value.get("step_update")
+        if isinstance(step, dict) and step.get("step_type") == "checkpoint":
+            self.checkpointed = self.checkpointed or step.get("state") == "DONE"
         if value.get("event") != "result":
             return
         self.results += 1
@@ -56,8 +60,12 @@ class AgyStreamTurnFence(TurnFence):
             self.terminal = True
             return
         succeeded = result.get("status") == "SUCCESS" and not result.get("denied_actions")
-        compacted = self.compact_first and self.results == 1
-        self.terminal = not succeeded or (not compacted and self.results >= len(self.message_ids))
+        compacting = self.compact_first and self.results == 1
+        self.terminal = (
+            not succeeded
+            or (compacting and not self.checkpointed)
+            or (not compacting and self.results >= len(self.message_ids))
+        )
 
 
 def agy_browser_environment(directory: Path) -> dict[str, str]:

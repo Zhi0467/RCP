@@ -275,24 +275,20 @@ class _AgyStreamTurn(ProviderTurn):
         )
 
     def _compacted(self, event: ProviderStreamEvent) -> ProviderRuntimeStep:
-        """The compaction input's result: write the held prompt, or fail without it."""
+        """The compaction input's result: write the held prompt once a checkpoint came, or fail."""
 
         self.compacting = False
-        if event.event == "error":
-            self.completed = True
-            self.last_error = compaction_failed_text(event.text)
-            return ProviderRuntimeStep(
-                events=(replace(event, text=self.last_error),),
-                complete=True,
-                explicit_terminal=True,
-                stop_process=True,
-            )
-        if self.compaction_reported:
+        if event.event != "error" and self.compaction_reported:
             return ProviderRuntimeStep(outgoing=(self._input(self.prompt),))
-        compacted = AgentStatusDelta(compaction=AgentCompaction(trigger="manual"))
+        self.completed = True
+        self.last_error = compaction_failed_text(
+            event.text if event.event == "error" else "Antigravity reported no compaction"
+        )
         return ProviderRuntimeStep(
-            outgoing=(self._input(self.prompt),),
-            events=(ProviderStreamEvent(event="raw", status=compacted),),
+            events=(ProviderStreamEvent(event="error", text=self.last_error),),
+            complete=True,
+            explicit_terminal=True,
+            stop_process=True,
         )
 
     def _hold_text(self, value: dict[str, object]) -> str | None:
