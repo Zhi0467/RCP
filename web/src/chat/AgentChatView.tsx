@@ -721,16 +721,13 @@ export function AgentChatView({
   const [repairingTaskId, setRepairingTaskId] = useState<string | null>(null);
   const [repairErrors, setRepairErrors] = useState<Map<string, string>>(() => new Map());
   const [watchersOpen, setWatchersOpen] = useState(false);
-  const steersNow = relatedTasks.some(
-    (task) => task.active && task.steer_visible && task.can_steer && task.steer_turn_id,
-  );
   const [queueFailure, setQueueFailure] = useState<{
     requestId: string;
     request: string;
     reason: string;
   } | null>(null);
   const skills = useSkillPicker({
-    source: steersNow ? null : feed ? feed.skillSource : project,
+    source: feed ? feed.skillSource : project,
     target: config,
     message: draft,
     input: textareaRef,
@@ -2072,9 +2069,15 @@ export function AgentChatView({
         (bannerTask.status_message || bannerTask.status_label))
       : pausedTaskText(bannerTask) || bannerTask.status_label;
   const dockedCount = shownDock.items.length;
-  const steerable = steeringTask && !(composer.staged && queue) ? steeringTask : null;
+  const skillPicked = Object.values(skills.fields).some((names) => names.length > 0);
+  const steerable =
+    steeringTask && !((composer.staged || skillPicked) && queue) ? steeringTask : null;
   const action: "Steer" | "Queue" | "Send" =
-    steerable || startingSteer ? "Steer" : queueable ? "Queue" : "Send";
+    steerable || (startingSteer && !(skillPicked && queue))
+      ? "Steer"
+      : queueable
+        ? "Queue"
+        : "Send";
   const sendBlocked =
     action !== "Queue" &&
     (steerable || startingSteer
