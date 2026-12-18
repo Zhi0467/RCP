@@ -274,8 +274,10 @@ stream-json input and write the message when its result arrives; Claude's
 result names the input and says `local_command: "compact"`. Antigravity marks
 every compaction, automatic or `/compact`, with a completed `checkpoint` step,
 read as a compaction whose before count is that step's input; during compact-first
-it is the manual one, and the runtime marks one itself only if no checkpoint came
-(agy 1.5.18). The compaction input starts the
+it is the manual one. A `/compact` result with no checkpoint before it fails the
+turn as a failed compaction, and the turn fence ends there too: agy 1.6.0 reads the
+first input of a process that sets a permission mode as plain text, so the model
+answers `/compact` instead of compacting, and RCP always sets accept-edits. The compaction input starts the
 turn, so the launch never falls back to another runtime. A runtime that cannot
 compact (Codex exec, OpenCode) fails the turn instead. A failed compaction ends
 the turn with `Compaction failed: … Your message was not sent.` and the message

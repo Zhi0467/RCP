@@ -152,6 +152,34 @@ def test_agy_compaction_failure_never_writes_the_prompt(tmp_path: Path) -> None:
     assert step.events[0].text.startswith("Compaction failed:")
 
 
+def test_agy_compact_answered_as_a_message_fails_without_a_compaction_or_the_prompt(
+    tmp_path: Path,
+) -> None:
+    turn = _turn(tmp_path, "agy")
+    fence = turn_fence(profile_for("agy").legacy_runtime_id)
+    fence.input(json.loads(turn.initial_input()))
+    answered = {
+        "event": "step_update",
+        "step_update": {
+            "step_type": "agent_response",
+            "state": "DONE",
+            "usage": {"input_tokens": 2358, "cache_read_tokens": 379332, "output_tokens": 764},
+        },
+    }
+    replied = turn.receive_line(json.dumps(answered))
+    fence.output(answered)
+    result = _agy_result("Context compacted. Ready for your next request.\n")
+    step = turn.receive_line(json.dumps(result))
+    fence.output(result)
+
+    assert step.complete and step.stop_process and not step.outgoing
+    assert fence.terminal
+    assert not [status for status in _status(replied) + _status(step) if status.compaction]
+    (error,) = [event for event in step.events if event.event == "error"]
+    assert error.text.startswith("Compaction failed:")
+    assert not [event for event in step.events if event.event == "answer"]
+
+
 def _codex_resumed(turn, fence):
     for request_id, method, result in (
         (1, "initialize", {}),
