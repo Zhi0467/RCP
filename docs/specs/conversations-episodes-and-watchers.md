@@ -646,7 +646,7 @@ node on the current target makes the new conversation project-scoped.
 
 The pinned turn must have a usable native session and stage, must not be an
 origin-bound artifact edit, imported history or recovery-abandoned, and its
-provider must support session forks (Antigravity does not). A recorded cut point permits branching even after the source
+provider must support session forks. A recorded cut point permits branching even after the source
 continues. Without a cut, the pinned turn must remain the session's last turn,
 including queued and running continuations, ordered by creation time and row id.
 Artifact edits and rows naming the session only as a fork source do not advance

@@ -733,7 +733,7 @@ def test_cut_migration_unarchives_only_defaults(manifest, tmp_path):
         )
 
 
-def test_antigravity_turn_cannot_branch(manifest, tmp_path):
+def test_antigravity_turn_branches(manifest, tmp_path):
     app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
     store = app.state.catalog.store
     profile = {"provider": "codex", "model": "", "reasoning": "medium", "run_on": "backend"}
@@ -742,8 +742,10 @@ def test_antigravity_turn_cannot_branch(manifest, tmp_path):
         connection.execute(
             "UPDATE graph_runs SET request_json=json_set(request_json, '$.provider', 'agy') WHERE operation_id='source-turn'"
         )
-    with pytest.raises(ValueError):
-        store.create_chat_fork(app.state.default_project_id, source_id, "source-turn", str(uuid4()))
+    fork = store.create_chat_fork(
+        app.state.default_project_id, source_id, "source-turn", str(uuid4())
+    )
+    assert fork.chat_id != source_id
 
 
 def test_fake_agent_three_turns_branch_at_first_turn(manifest, tmp_path):
