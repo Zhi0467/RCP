@@ -3905,15 +3905,29 @@ test("Enter steers a steerable text-only run and otherwise queues behind the tur
     const pip = page.getByRole("region", { name: "Pip" });
     await pip.locator(".agent-turn-live").waitFor();
     await pip.getByRole("button", { name: "Steer", exact: true }).waitFor();
-    await pip.getByRole("textbox", { name: "Message" }).fill("Check it /");
-    await page.waitForTimeout(100);
-    assert.equal(
-      await page.getByRole("listbox", { name: "Select a skill or workflow" }).count(),
-      0,
+    const pipQueued = [];
+    await page.route("**/api/agent-threads/space/queue", (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      pipQueued.push(route.request().postDataJSON());
+      return route.fulfill({ status: 202, json: { queue_id: "pip-q", operation_id: null } });
+    });
+    const pipBox = pip.getByRole("textbox", { name: "Message" });
+    await pipBox.fill("Check it /");
+    const skillList = page.getByRole("listbox", { name: "Select a skill or workflow" });
+    await skillList.getByRole("option").first().waitFor();
+    await pipBox.press("Enter");
+    await pip.locator('.chat-send-actions button[aria-label="Queue"]').waitFor();
+    assert.equal(await pip.locator('.chat-send-actions button[aria-label="Steer"]').count(), 0);
+    await pipBox.press("Enter");
+    await page.waitForFunction(
+      () => document.querySelector('textarea[aria-label="Message"]').value === "",
     );
-    await pip.getByRole("textbox", { name: "Message" }).fill("");
-    await pip.getByRole("button", { name: "Queue", exact: true }).waitFor();
-    assert.equal(await pip.locator(".thread-queue").count(), 0);
+    assert.equal(steers.length, 1);
+    assert.deepEqual(
+      pipQueued.map((body) => body.invoked_skill_ids),
+      [["graph-audit"]],
+    );
+    await pip.getByRole("button", { name: "Steer", exact: true }).waitFor();
     assert.deepEqual(errors, []);
     await page.close();
   });

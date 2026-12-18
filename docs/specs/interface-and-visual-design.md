@@ -518,7 +518,9 @@ In an empty composer, Up and Down scroll the transcript; once it holds text, or
 the package menu is open, they move the caret or the highlight as before.
 
 `/` selects packages. Arrow keys highlight a package, Enter chooses it,
-and Escape dismisses the picker. Selections are per turn.
+and Escape dismisses the picker. Selections are per turn. A steer carries no
+package, so while the agent runs a message with a chosen package queues for the
+next turn, and the send button shows Queue.
 Settings supplies fresh-chat defaults. Sessions retain their profile.
 The + menu holds Upload file and From RCP, then the turn's options.
 From RCP stays open while the reader picks several items. Click or Enter picks a
