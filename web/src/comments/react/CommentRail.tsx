@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { MessageSquarePlus, PanelRight, X } from "lucide-react";
+import { MessageSquarePlus, PanelRight } from "lucide-react";
 import { railState } from "../model.ts";
 import type { CommentThread } from "../types.ts";
 import { CommentThreadCard } from "./CommentThreadCard";
@@ -71,7 +71,6 @@ export function CommentList({ comments, wholeLabel, selected, onLocate, note }: 
 export function CommentRail({
   className = "",
   onWhole,
-  onClose,
   onFold,
   commentMode,
   children,
@@ -82,7 +81,6 @@ export function CommentRail({
   onWhole?: () => void;
   /** Present where parts can be picked; off leaves the page its own clicks. */
   commentMode?: { on: boolean; toggle: () => void };
-  onClose?: () => void;
   /** Folds the rail away; the host shows its own control to bring it back. */
   onFold?: () => void;
   children?: ReactNode;
@@ -123,16 +121,6 @@ export function CommentRail({
               onClick={onFold}
             >
               <PanelRight size={14} />
-            </button>
-          )}
-          {onClose && (
-            <button
-              type="button"
-              className="rcp-comments-close"
-              aria-label="Close comments"
-              onClick={onClose}
-            >
-              <X size={14} />
             </button>
           )}
         </span>

@@ -169,7 +169,11 @@ test("a preview selection starts a shared thread, which docks at the coach and s
   await composer.getByRole("button", { name: "Comment", exact: true }).click();
   await composer.waitFor({ state: "detached" });
   const rail = page.getByRole("complementary", { name: "Comments" });
+  assert.equal(await rail.count(), 0);
+  await page.getByRole("button", { name: "Comments", exact: true }).first().click();
   await rail.getByText("Tighten this claim").waitFor();
+  await rail.getByRole("button", { name: "Hide comments" }).click();
+  await rail.waitFor({ state: "detached" });
   const created = await page.evaluate(() =>
     fetch("/api/projects/p/comment-threads?target_kind=paper&target_id=f1")
       .then((response) => response.json())

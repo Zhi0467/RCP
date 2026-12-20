@@ -349,7 +349,6 @@ export function usePaperComments({
     if (!fileId || !comments.loaded) return;
     const threadId = takeCommentThreadRequest(projectId, "paper", fileId);
     if (!threadId) return;
-    setRailOpen(true);
     setSelected(threadId);
     const thread = comments.threads.find((item) => item.thread_id === threadId);
     if (thread) locateRef.current(thread);
@@ -378,7 +377,7 @@ export function usePaperComments({
           onWhole={() =>
             open({ kind: "whole", comment: "", where: file.path }, { x: window.innerWidth, y: 72 })
           }
-          onClose={() => setRailOpen(false)}
+          onFold={() => setRailOpen(false)}
         />
       )}
       <CommentPins
@@ -415,10 +414,7 @@ export function usePaperComments({
           offer={offer}
           comments={comments}
           onClose={closeOffer}
-          onCreated={(thread) => {
-            setRailOpen(true);
-            setSelected(thread.thread_id);
-          }}
+          onCreated={(thread) => setSelected(thread.thread_id)}
         />
       )}
     </>
