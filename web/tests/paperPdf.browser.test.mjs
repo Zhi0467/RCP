@@ -100,7 +100,7 @@ test("PDF keeps its reading position and old canvases during replacement, render
   assert.deepEqual(errors, []);
 });
 
-test("preview returns from Markdown, retains root scroll, and keeps failed actions on one row", async (t) => {
+test("preview returns from Markdown, retains root scroll, and shows a failure over the kept PDF", async (t) => {
   const { server, close } = await createPaperViteServer([
     {
       name: "preview-lifecycle-test",
@@ -152,7 +152,7 @@ test("preview returns from Markdown, retains root scroll, and keeps failed actio
                 data: {
                   id: request.id,
                   ...(broken
-                    ? { error: "main.typ:1: Unknown variable" }
+                    ? { log: "main.typ:1: Unknown variable" }
                     : { pdf: new Uint8Array(pdf) }),
                 },
               }),
@@ -208,12 +208,13 @@ test("preview returns from Markdown, retains root scroll, and keeps failed actio
   });
   const before = await page.locator(".paper-pdf-pages").boundingBox();
   await page.evaluate(() => window.show("part", true));
-  await page.getByLabel("View compile log").waitFor();
+  const failure = page.getByRole("alert");
+  await failure.waitFor();
   const after = await page.locator(".paper-pdf-pages").boundingBox();
   assert.equal(after.y, before.y);
-  const log = await page.getByLabel("View compile log").boundingBox();
-  const download = await page.getByLabel("Download PDF").boundingBox();
-  assert.equal(log.y + log.height / 2, download.y + download.height / 2);
+  const shown = await failure.boundingBox();
+  const pane = await page.locator(".paper-compiled-preview").boundingBox();
+  assert.ok(shown.y >= pane.y && shown.y + shown.height <= pane.y + pane.height);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, []);
 });

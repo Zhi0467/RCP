@@ -47,6 +47,7 @@ export function PaperCoach({
   actions,
   toolbar,
   threadSender,
+  messageSender,
   opening,
   onOpening,
   diff,
@@ -62,6 +63,8 @@ export function PaperCoach({
   toolbar: HTMLElement | null;
   /** Set to the chat composer's sender, which Paper's comment threads ride. */
   threadSender: RefObject<DockThreads | null>;
+  /** Set to the chat composer's text sender, which Fix with Coach uses. */
+  messageSender: RefObject<((text: string) => Promise<boolean>) | null>;
   opening?: CoachOpening;
   onOpening: (opening: CoachOpening) => void;
   diff: CoachDiff | null;
@@ -201,6 +204,7 @@ export function PaperCoach({
           onClose={() => undefined}
           turnTrail={turnTrail}
           threadSender={threadSender}
+          messageSender={messageSender}
         />
         {inlineDiff && diff && (
           <PaperTurnDiff

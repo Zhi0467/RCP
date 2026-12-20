@@ -271,8 +271,7 @@ test("superseded LaTeX compilation keeps the existing PDF and offers Retry", asy
   const download = page.getByRole("link", { name: "Download PDF" });
   assert.match(await download.getAttribute("href"), /compile\/good1\/pdf$/);
   await page.locator(".paper-compiled-preview.paper-failed").waitFor();
-  await page.getByRole("button", { name: "View compile log" }).click();
-  await page.getByRole("button", { name: "Retry preview" }).click();
+  await page.getByRole("alert").getByRole("button", { name: "Retry" }).click();
   await page.locator(".paper-compiled-preview:not(.paper-failed)").waitFor();
   assert.match(await download.getAttribute("href"), /compile\/good3\/pdf$/);
 });
@@ -413,7 +412,7 @@ test("Markdown preview waits for idle but updates during continuous typing", asy
   );
 });
 
-test("compile diagnostics open a readable phone dialog with retry", async (t) => {
+test("a compile error shows its log in the phone pane with no Retry", async (t) => {
   const { page, context } = await openPaper(t, {
     width: 390,
     configure: ({ tree }) =>
@@ -421,20 +420,17 @@ test("compile diagnostics open a readable phone dialog with retry", async (t) =>
   });
   await context.route("**/paper/compile", (route) =>
     route.fulfill({
-      json: { status: "error", log_tail: "Undefined control sequence at line 4", pdf_url: null },
+      json: { status: "error", log_tail: "paper.tex:4: Undefined control sequence", pdf_url: null },
     }),
   );
   await page.getByRole("button", { name: "Show files", exact: true }).click();
   await page.getByRole("button", { name: "paper.tex", exact: true }).click();
   await page.getByRole("button", { name: "Preview", exact: true }).first().click();
-  const opener = page.getByRole("button", { name: "View compile log" });
-  await opener.click();
-  const dialog = page.getByRole("dialog", { name: "Compile log" });
-  assert.match(await dialog.locator("pre").textContent(), /Undefined control sequence/);
-  assert.equal(await dialog.locator("textarea, input, [contenteditable=true]").count(), 0);
-  assert.ok(await dialog.getByRole("button", { name: "Retry preview" }).isVisible());
-  await page.keyboard.press("Escape");
-  assert.ok(await opener.evaluate((element) => document.activeElement === element));
+  const failure = page.locator(".paper-compiled-preview.paper-failed").getByRole("alert");
+  await failure.waitFor();
+  assert.equal(await failure.locator("pre b").textContent(), "paper.tex:4");
+  assert.equal(await failure.getByRole("button", { name: "Retry" }).count(), 0);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });
 
 const secondFile = ({ tree }) =>
@@ -567,33 +563,42 @@ test("a deleted file can be recreated without losing its unsent text", async (t)
   assert.equal(fixture.rooms.get(restored.file_id).doc.getText("text").toString(), "draft unsent");
 });
 
-test("a failed engine install shows as the compile error with its log and retry", async (t) => {
+test("opening a preview installs a missing engine once, in the pane, and a failure offers Retry", async (t) => {
   const { page, context } = await openPaper(t, {
     width: 390,
     configure: ({ tree }) =>
       tree.files.push({ ...tree.files[0], file_id: "f2", path: "paper.tex", format: "latex" }),
   });
+  let latex = "unavailable";
+  let failure = "";
   await context.route("**/paper/engines", (route) =>
     route.fulfill({
-      json: {
-        latex: "unavailable",
-        typst: "ready",
-        errors: { latex: "engine download failed", typst: null },
-      },
+      json: { latex, typst: "ready", errors: { latex: failure, typst: "" } },
     }),
   );
+  const installs = [];
+  await context.route("**/paper/engines/latex/install", (route) => {
+    installs.push(route.request().method());
+    latex = "installing";
+    failure = "";
+    route.fulfill({ status: 202, json: { name: "latex", status: "installing", error: "" } });
+  });
   await page.getByRole("button", { name: "Show files", exact: true }).click();
   await page.getByRole("button", { name: "paper.tex", exact: true }).click();
   await page.getByRole("button", { name: "Preview", exact: true }).first().click();
-  await page.locator(".paper-compiled-preview.paper-failed").waitFor();
-  await page.getByRole("button", { name: "View compile log" }).click();
-  const dialog = page.getByRole("dialog", { name: "Compile log" });
-  assert.equal(await dialog.locator("pre").textContent(), "engine download failed");
-  const install = page.waitForRequest(
-    (request) => request.url().endsWith("/engines/latex/install") && request.method() === "POST",
-  );
-  await dialog.getByRole("button", { name: "Retry preview" }).click();
-  await install;
+  const pane = page.locator(".paper-compiled-preview");
+  await pane.getByRole("status").waitFor();
+  assert.deepEqual(installs, ["POST"]);
+  latex = "unavailable";
+  failure = "engine download failed";
+  const alert = pane.getByRole("alert");
+  await alert.waitFor();
+  assert.equal(await alert.locator("pre").textContent(), "engine download failed");
+  assert.equal(await pane.getByRole("status").count(), 0);
+  assert.deepEqual(installs, ["POST"]);
+  await alert.getByRole("button", { name: "Retry" }).click();
+  await pane.getByRole("status").waitFor();
+  assert.deepEqual(installs, ["POST", "POST"]);
 });
 
 test("named versions can be deleted from history; automatic versions cannot", async (t) => {

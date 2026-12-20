@@ -560,42 +560,11 @@
 .paper-reference-entry .paper-reference-warning {
   color: var(--paper-danger);
 }
-.paper-reference-page {
-  background: var(--paper-sheet);
-  box-shadow: var(--paper-inset);
-  border-radius: 9px;
-  margin: 0 10px 10px;
-  padding: 22px 24px;
-  overflow: auto;
-  overflow-wrap: anywhere;
-  flex: 1;
-  min-height: 0;
-}
-.paper-reference-page h2,
 .paper-cite-tooltip h3 {
   font-family: var(--paper-serif);
   font-weight: 400;
   line-height: 1.18;
   margin: 10px 0 6px;
-}
-.paper-reference-page h2 {
-  font-size: 24px;
-}
-.paper-reference-page p {
-  font-size: 13px;
-  margin: 0 0 16px;
-}
-.paper-reference-page .paper-reference-abstract {
-  line-height: 1.62;
-}
-.paper-reference-page nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin: 16px 0;
-}
-.paper-reference-page a {
-  color: var(--paper-accent);
 }
 .paper-reference-source {
   max-width: 100%;

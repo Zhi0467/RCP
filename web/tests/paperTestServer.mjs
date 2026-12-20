@@ -231,6 +231,9 @@ export function createPaperFixture({ room = new PaperTestRoom() } = {}) {
         return {
           json: { latex: "ready", typst: "ready", errors: { latex: null, typst: null } },
         };
+      const install = path.match(/\/engines\/(latex|typst)\/install$/);
+      if (method === "POST" && install)
+        return { json: { name: install[1], status: "installing", error: "" } };
       if (method === "POST" && (path.endsWith("/files") || path.endsWith("/uploads"))) {
         const file_id = `f${nextFile++}`;
         const text = body.text ?? "";

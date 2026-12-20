@@ -551,9 +551,6 @@
     flex: 1;
     max-height: none;
   }
-  .paper-reference-page {
-    padding: 16px;
-  }
   .paper-reference-entry {
     min-height: 44px;
   }

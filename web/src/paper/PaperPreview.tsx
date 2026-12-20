@@ -5,6 +5,7 @@ import {
   lazy,
   Suspense,
   memo,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -16,9 +17,8 @@ import {
   FileWarning,
   LoaderCircle,
   MessageSquarePlus,
-  PackagePlus,
   RotateCcw,
-  X,
+  Wrench,
 } from "lucide-react";
 import { api } from "../core/api";
 import ReactMarkdown from "react-markdown";
@@ -27,6 +27,7 @@ import { ANSWER_SYNTAX_PLUGINS, KATEX_OPTIONS } from "../core/markdownSyntax";
 import { MarkdownCodeBlock } from "../core/MarkdownCodeBlock";
 import type { PaperFile, PaperTree } from "../core/types";
 import {
+  CompileError,
   TypstCompiler,
   paperRawUrl,
   markdownPaperPath,
@@ -36,7 +37,6 @@ import {
 import { PaperDownload } from "./PaperDownload";
 import { storedFile } from "./paperDownloadModel";
 
-import { PaperDialog } from "./PaperDialog";
 import { panelTools } from "./panelTools";
 import { synctexSpot, type SyncTexMap } from "./synctex";
 import { usePreviewText } from "./usePreviewText";
@@ -66,6 +66,37 @@ interface CompileResult {
   log_tail: string;
   pdf_url: string | null;
   synctex?: SyncTexMap;
+}
+
+/** A failed preview and its one way forward: the Coach fixes the source, Retry
+ *  reinstalls the engine or repeats a compile that never reached the compiler. */
+interface PreviewFailure {
+  log: string;
+  fix: "coach" | "install" | "retry";
+}
+const ENGINE_NAMES = { latex: "LaTeX", typst: "Typst" } as const;
+
+function CompileLog({ log }: { log: string }) {
+  return (
+    <pre>
+      {log.split("\n").map((line, index) => {
+        const located = /^([^:\s][^:\n]*:\d+)(:.*)$/.exec(line);
+        return (
+          <span key={index}>
+            {index > 0 && "\n"}
+            {located ? (
+              <>
+                <b>{located[1]}</b>
+                {located[2]}
+              </>
+            ) : (
+              line
+            )}
+          </span>
+        );
+      })}
+    </pre>
+  );
 }
 
 const PAPER_IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i;
@@ -450,6 +481,7 @@ export function PaperPreview({
   onAnchorCancel,
   onSourceSpot,
   onSelectionOffer,
+  onFixWithCoach,
 }: {
   projectId: string;
   file: PaperFile;
@@ -470,19 +502,22 @@ export function PaperPreview({
   onSourceSpot?: (spot: PreviewSourceSpot) => void;
   /** Text selected inside an HTML page, offered Comment as a native selection is. */
   onSelectionOffer?: (drawn: PreviewAnchor | null) => void;
+  /** Sends a compile log to the Coach as the member's message. */
+  onFixWithCoach?: (log: string) => void;
 }) {
   const previewText = usePreviewText(file.format === "markdown" ? text : "", file.file_id, active);
   const compiled = useRef<string | null>(null);
   const compiler = useRef(new TypstCompiler());
   const bytesCache = useRef(new Map<string, Uint8Array>());
-  const [showLog, setShowLog] = useState(false);
   useEffect(() => () => compiler.current.dispose(), []);
   const [engines, setEngines] = useState<Engines | null>(null);
   const [pdfRoot, setPdfRoot] = useState("");
   const [pdf, setPdf] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<string[]>([]);
   const [selectedRoot, setSelectedRoot] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<PreviewFailure | null>(null);
+  const [installing, setInstalling] = useState(false);
+  const autoInstalled = useRef(new Set<string>());
   const [loading, setLoading] = useState(false);
   const [retry, setRetry] = useState(0);
   const [synctex, setSynctex] = useState<SyncTexMap>({});
@@ -511,8 +546,7 @@ export function PaperPreview({
     setSelectedRoot("");
     setCandidates([]);
     setPdf(null);
-    setError(null);
-    setShowLog(false);
+    setFailure(null);
   }, [projectId, file.file_id]);
   useEffect(() => {
     if (!engine) return;
@@ -522,10 +556,11 @@ export function PaperPreview({
       try {
         const value = await api<Engines>(`${base}/engines`, { signal: controller.signal });
         setEngines(value);
-        if (value.errors[engine]) setError(value.errors[engine]);
+        const installError = value.errors[engine];
+        if (installError) setFailure({ log: installError, fix: "install" });
         if (value[engine] === "installing") timer = setTimeout(() => void check(), 1500);
       } catch (reason) {
-        if (!controller.signal.aborted) setError(String(reason));
+        if (!controller.signal.aborted) setFailure({ log: String(reason), fix: "retry" });
       }
     };
     void check();
@@ -543,7 +578,7 @@ export function PaperPreview({
     if (key === compiled.current) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      setError(null);
+      setFailure(null);
       setLoading(true);
       void (async () => {
         const files = filesRef.current;
@@ -565,7 +600,7 @@ export function PaperPreview({
           } else if (result.status === "unavailable") {
             setEngines((value) => value && { ...value, latex: "unavailable" });
           } else if (result.status === "error" && !result.candidates?.length) {
-            throw new Error(result.log_tail || "Compilation failed");
+            throw new CompileError(result.log_tail || "Compilation failed");
           } else if (result.status === "superseded") {
             // Another viewer's different compile replaced this one: offer Retry.
             throw new Error("Another preview of this paper replaced this compile.");
@@ -612,7 +647,10 @@ export function PaperPreview({
       })()
         .catch((reason: unknown) => {
           if (!controller.signal.aborted)
-            setError(reason instanceof Error ? reason.message : String(reason));
+            setFailure({
+              log: reason instanceof Error ? reason.message : String(reason),
+              fix: reason instanceof CompileError ? "coach" : "retry",
+            });
         })
         .finally(() => {
           if (controller.signal.aborted) return;
@@ -646,16 +684,40 @@ export function PaperPreview({
         rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
       }));
 
-  async function install() {
+  const install = useCallback(async () => {
     if (!engine) return;
-    setError(null);
+    setFailure(null);
+    setInstalling(true);
     try {
-      await api(`${base}/engines/${engine}/install`, { method: "POST" });
+      const reply = await api<{ status: EngineState; error: string }>(
+        `${base}/engines/${engine}/install`,
+        { method: "POST" },
+      );
+      setEngines((value) => value && { ...value, [engine]: reply.status });
+      if (reply.error) setFailure({ log: reply.error, fix: "install" });
       setRetry((value) => value + 1);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      setFailure({
+        log: reason instanceof Error ? reason.message : String(reason),
+        fix: "install",
+      });
+    } finally {
+      setInstalling(false);
     }
-  }
+  }, [base, engine]);
+  const engineState = engine ? engines?.[engine] : undefined;
+  const awaitingInstall =
+    Boolean(engine) &&
+    engineState === "unavailable" &&
+    !engines?.errors[engine!] &&
+    !failure &&
+    !installing;
+  const autoInstall = awaitingInstall && active && !autoInstalled.current.has(engine!);
+  useEffect(() => {
+    if (!autoInstall || !engine) return;
+    autoInstalled.current.add(engine);
+    void install();
+  }, [autoInstall, engine, install]);
 
   if (file.format === "markdown")
     return (
@@ -737,65 +799,48 @@ export function PaperPreview({
           ))}
         </select>
       )}
-      {(loading || engines?.[engine] === "installing") && (
-        <LoaderCircle
-          className="spin"
-          size={16}
-          aria-label={loading ? "Compiling" : "Installing engine"}
-        />
-      )}
-      {engines?.[engine] === "unavailable" && !error && (
-        <button
-          className="icon-button"
-          aria-label={`Install ${engine}`}
-          title={`Install ${engine}`}
-          onClick={() => void install()}
-        >
-          <PackagePlus size={16} />
-        </button>
-      )}
-      {error && (
-        <button
-          className="icon-button"
-          aria-label="View compile log"
-          onClick={() => setShowLog(true)}
-        >
-          <FileWarning size={16} />
-        </button>
-      )}
+      {loading && <LoaderCircle className="spin" size={16} aria-label="Compiling" />}
     </>
   );
+  const shownFailure: PreviewFailure | null =
+    failure ??
+    (awaitingInstall && !autoInstall
+      ? { log: `${ENGINE_NAMES[engine]} is not installed`, fix: "install" }
+      : null);
+  const retryFailure = () => {
+    if (shownFailure?.fix === "install") void install();
+    else setRetry((value) => value + 1);
+  };
 
   return (
-    <div className={`paper-compiled-preview${error ? " paper-failed" : ""}`} aria-busy={loading}>
+    <div
+      className={`paper-compiled-preview${shownFailure ? " paper-failed" : ""}`}
+      aria-busy={loading}
+    >
       {!pdf && panelTools(toolbar, actions)}
-      {showLog && error && (
-        <PaperDialog label="Compile log" onClose={() => setShowLog(false)}>
-          <header className="paper-bar">
-            <strong>Compile log</strong>
-            <button
-              className="icon-button"
-              aria-label="Retry preview"
-              onClick={() => {
-                setShowLog(false);
-                if (engines?.[engine] === "unavailable") void install();
-                else setRetry((value) => value + 1);
-              }}
-            >
-              <RotateCcw size={16} />
+      {(installing || engineState === "installing" || autoInstall) && !pdf && (
+        <div className="paper-preview-status" role="status">
+          <LoaderCircle className="spin" size={18} aria-hidden="true" />
+          <span>Installing {ENGINE_NAMES[engine]}</span>
+        </div>
+      )}
+      {shownFailure && (
+        <div className={`paper-preview-failure${pdf ? " over" : ""}`} role="alert">
+          <CompileLog log={shownFailure.log} />
+          {shownFailure.fix === "coach" ? (
+            onFixWithCoach && (
+              <button className="button compact" onClick={() => onFixWithCoach(shownFailure.log)}>
+                <Wrench size={15} />
+                Fix with Coach
+              </button>
+            )
+          ) : (
+            <button className="button compact" onClick={retryFailure}>
+              <RotateCcw size={15} />
+              Retry
             </button>
-            <button
-              className="icon-button"
-              aria-label="Close compile log"
-              onClick={() => setShowLog(false)}
-            >
-              <X size={16} />
-            </button>
-          </header>
-          <pre className="paper-plain-preview" tabIndex={0}>
-            {error}
-          </pre>
-        </PaperDialog>
+          )}
+        </div>
       )}
       {pdf && (
         <Suspense fallback={<LoaderCircle className="spin" size={16} />}>

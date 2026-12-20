@@ -1,7 +1,8 @@
 """Checksum-pinned, backend-owned preview runtimes; never discover engines on PATH.
 
-The typst.ts 0.7.0 bundle's defaultAssets is ['text']: its 17 fonts come from
-typst-assets v0.13.1. Clients must pass these same-origin font URLs explicitly
+The typst.ts 0.8.0-rc4 bundle's defaultAssets is ['text']: its 17 fonts come from
+typst-assets v0.13.1. Its compiler is built with Typst's HTML feature, so `target()`
+and the `html` module resolve in a PDF compile. Clients must pass these same-origin font URLs explicitly
 (and the two WASM URLs), so the upstream defaults never fetch from a CDN.
 """
 
@@ -39,18 +40,18 @@ class Asset:
 TYPST_ASSETS = (
     Asset(
         "all-in-one-lite.bundle.js",
-        "https://cdn.jsdelivr.net/npm/@myriaddreamin/typst.ts@0.7.0/dist/esm/contrib/all-in-one-lite.bundle.js",
-        "9999a19a74f27810e8d951849f208a9b556fa36b5c0a726c052f1e5bb8ba9200",
+        "https://cdn.jsdelivr.net/npm/@myriaddreamin/typst.ts@0.8.0-rc4/dist/esm/contrib/all-in-one-lite.bundle.js",
+        "3682c3a8f460fdd4331c119b8358285ab2cdc92ce0271f14c613beaca70da641",
     ),
     Asset(
         "typst_ts_web_compiler_bg.wasm",
-        "https://cdn.jsdelivr.net/npm/@myriaddreamin/typst-ts-web-compiler@0.7.0/pkg/typst_ts_web_compiler_bg.wasm",
-        "1fc968438a672366dfec39c96c842c26ed29caff4eb1bcaab19a6c60867de5fd",
+        "https://cdn.jsdelivr.net/npm/@myriaddreamin/typst-ts-web-compiler@0.8.0-rc4/pkg/typst_ts_web_compiler_bg.wasm",
+        "4a502451683cfde21bd002c925cde0eeafc4d110ede25cd2189ad4b2368c0330",
     ),
     Asset(
         "typst_ts_renderer_bg.wasm",
-        "https://cdn.jsdelivr.net/npm/@myriaddreamin/typst-ts-renderer@0.7.0/pkg/typst_ts_renderer_bg.wasm",
-        "5a93d7a8b3b7b43b0e679f3dafed966f74fc1653cc7ed6623f04a8a6550da725",
+        "https://cdn.jsdelivr.net/npm/@myriaddreamin/typst-ts-renderer@0.8.0-rc4/pkg/typst_ts_renderer_bg.wasm",
+        "5adc3495447c54614235ee074570fb2da04429949b9e32a149d4d346292ea9d0",
     ),
     Asset(
         "DejaVuSansMono-Bold.ttf",
@@ -204,7 +205,7 @@ class EngineStore:
 
     def _directory(self, name: str) -> Path:
         if name == "typst":
-            return self.root / "typst-0.7.0-v1"
+            return self.root / "typst-0.8.0-rc4-v1"
         if name == "latex":
             asset = self._tectonic()
             return self.root / asset.name.removesuffix(".tar.gz")

@@ -271,6 +271,8 @@ interface Props {
   turnTrail?: (taskId: string) => ReactNode;
   /** Set to this composer's thread sender, which the host's own comment threads ride. */
   threadSender?: RefObject<DockThreads | null>;
+  /** Set to a sender that sends text as if typed here; a typed draft returns after it. */
+  messageSender?: RefObject<((text: string) => Promise<boolean>) | null>;
   /** A member's own agent thread, which loads its own transcript and turns. */
   thread?: AgentThread | null;
   /** The member's threads, which name the agent a handoff came from. */
@@ -411,6 +413,7 @@ export function AgentChatView({
   onComposerRetryTaken,
   turnTrail,
   threadSender,
+  messageSender,
   profileName,
   thread = null,
   threads,
@@ -1769,14 +1772,23 @@ export function AgentChatView({
     ],
     [transcript],
   );
+  const sendText = async (text: string) => {
+    const typed = draft.get();
+    draft.set(text);
+    const sent = await send(null, action === "Queue");
+    if (sent && typed) draft.set(typed);
+    return sent;
+  };
   useLayoutEffect(() => {
     if (threadSender) threadSender.current = readOnly ? null : commentDock.dock;
+    if (messageSender) messageSender.current = readOnly ? null : sendText;
   });
   useLayoutEffect(
     () => () => {
       if (threadSender) threadSender.current = null;
+      if (messageSender) messageSender.current = null;
     },
-    [threadSender],
+    [threadSender, messageSender],
   );
   const lastTurnLines = useMemo(
     () => new Map(transcript.map((line) => [line.taskId, line.lineId])),

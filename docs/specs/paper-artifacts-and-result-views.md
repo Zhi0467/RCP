@@ -179,11 +179,15 @@ GitHub and scripts, styles, and event handlers are dropped. Paper links open
 the editor. HTTP(S) links open a new tab. A `#heading` link scrolls to the heading
 with that GitHub anchor. Other links are inert. Large files render
 after typing pauses. Typst runs in the browser with a compiler and fonts downloaded
-by the backend and pinned by hash. LaTeX runs hash-pinned Tectonic on the backend
-with `--untrusted` and bounded time, output, and concurrency. Paper installs its compiler
-on first use. The machine Dependencies panel reports host programs only. Compilation changes
+by the backend and pinned by hash. The compiler includes Typst's HTML feature, so a
+paper that branches on `target()` or uses the `html` module still compiles to PDF.
+LaTeX runs hash-pinned Tectonic on the backend
+with `--untrusted` and bounded time, output, and concurrency. Opening a Typst or LaTeX
+preview installs a missing compiler once, with progress shown in the pane. A failed
+install shows its error in the pane with Retry, the only way to install again. The machine Dependencies panel reports host programs only. Compilation changes
 no state and is available to members. Identical concurrent requests join. A newer,
-different request cancels the project's older request and shows Retry. Previous
+different request cancels the project's older request and shows Retry, as does a
+failure that never reached the compiler. Previous
 PDFs remain readable within retention. An uploaded PDF renders in the in-app PDF
 viewer, with Download in the panel header and area comments, but without SyncTeX.
 
@@ -207,9 +211,12 @@ how often its text showed that word before; the editor takes the same occurrence
 the source with markup and scripts blanked. Text a script writes can shift the
 count, and a missing occurrence takes the last one. While the editor holds unsaved
 edits the page shows an older text, so a double-click does nothing. The preview's actions
-(engine install, root choice, compile log, Download) sit in the panel header
-beside the Preview and Coach switch, so the PDF starts under it. Typst errors identify
-the path, line, and message. Tectonic has no OS sandbox. Its `--untrusted` option
+(root choice, Download) sit in the panel header beside the Preview and Coach switch,
+so the PDF starts under it. A compile error shows its log in the pane, each location in
+bold, over the last good PDF when there is one so the pages do not move. Its one action,
+Fix with Coach, sends the log and the open file's path to the open Coach chat as the
+member's message, exactly as if typed there, and switches to the Coach. Typst errors
+identify the path, line, and message. Tectonic has no OS sandbox. Its `--untrusted` option
 disables shell escape, but absolute inputs may expose any server-user-readable
 file in the member-only PDF, including agent-hidden files. This follows the
 [team trust model](server-and-machine-operations.md). Agent launches cannot read
@@ -475,14 +482,16 @@ and reloads one when its content changes. A malformed entry shows as unreadable
 and never hides the rest of its file. A key defined twice is marked duplicate.
 
 The References panel is read-only. It folds under Files with a count, groups
-entries by file, and filters by search. Choosing an entry opens it in the
-Reference tab and inserts a cite at the cursor in the open file's syntax:
+entries by file, and filters by search. Choosing an entry opens its card beside
+the row and inserts a cite at the cursor in the open file's syntax:
 `\cite{key}` in LaTeX, `[@key]` in Markdown, `#cite(<key>)` in Typst. On a
-phone, choosing an entry only opens it. Hovering a cite key in the editor shows
-the reference's title, authors, venue, and year, or says the key is unknown.
-Clicking a cite key opens that reference. The Reference tab shows one reference
-as a page, with its abstract and its DOI, URL, and eprint links when present.
-It names the `.bib` file and opens it at the entry.
+phone the list is the Refs view, the card opens full width under the row, and
+choosing an entry only opens it. The card shows the reference's title, authors,
+venue, and year, as the editor's hover card does, and names the `.bib` file, which
+opens at the entry. The chosen row stays highlighted while the card is open;
+Escape, a press outside, or the row again closes it. Hovering a cite key in the
+editor shows the same card, or says the key is unknown. Clicking a known cite key
+opens its card in the list.
 
 Adding, fixing, deleting, and checking references is [Coach](#coach) work.
 The edits show in the turn's [change list](#a-turns-change-list).

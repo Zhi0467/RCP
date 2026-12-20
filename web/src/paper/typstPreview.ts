@@ -148,6 +148,9 @@ export async function readTypstTree(
   );
 }
 
+/** The document failed to compile; its message is the compiler's log. */
+export class CompileError extends Error {}
+
 /** One compiler per mounted preview. Request ids fence superseded results. */
 export class TypstCompiler {
   private worker: Worker | null = null;
@@ -188,11 +191,12 @@ export class TypstCompiler {
       signal.addEventListener("abort", abort, { once: true });
       worker.onmessage = ({
         data,
-      }: MessageEvent<{ id: number; pdf?: Uint8Array; error?: string }>) => {
+      }: MessageEvent<{ id: number; pdf?: Uint8Array; log?: string; error?: string }>) => {
         if (data.id !== id) return;
         finish();
         // A source error leaves the warm worker usable for the next edit.
         if (data.pdf) resolve(data.pdf);
+        else if (data.log !== undefined) reject(new CompileError(data.log));
         else reject(new Error(data.error ?? "Typst compilation failed"));
       };
       worker.onerror = (event) => fail(event.message);
