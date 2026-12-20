@@ -218,6 +218,7 @@ export function createPaperFixture({ room = new PaperTestRoom() } = {}) {
             state: "none",
             repository: "",
             branch: "",
+            folder: "",
             public_key: "",
             head: { commit: "", author: "" },
             unpushed: false,

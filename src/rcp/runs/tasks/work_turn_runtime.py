@@ -37,6 +37,7 @@ from rcp.limits import COMMAND_CLIENT_WAIT_SECONDS
 from rcp.machine_cards import BACKEND_MACHINE_ID, host_of
 from rcp.providers.browser_grant import BrowserGrant
 from rcp.runs.chat import _ChatPatchInputs
+from rcp.runs.paper_turns import paper_git_facts
 from rcp.runs.patch_validator import (
     PatchValidationBudget,
     PatchValidationResult,
@@ -210,6 +211,14 @@ class WorkTurn:
     @cached_property
     def graph_read_prompt(self) -> GraphReadPrompt:
         return GraphReadPrompt(self.graph_read_scope, self.service.paper.store)
+
+    @cached_property
+    def paper_git(self) -> dict[str, str] | None:
+        if not self.write_scope.paper_root:
+            return None
+        return paper_git_facts(
+            self.service.paper.store, self.write_scope.project_id, self.context.repositories
+        )
 
     @property
     def run_truth_scope(self) -> list[str]:

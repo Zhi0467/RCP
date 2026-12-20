@@ -255,7 +255,7 @@ def test_pausing_a_holder_that_never_launched_starts_the_waiting_turn(tmp_path: 
         tasks.shutdown()
 
 
-def _work_contract(scope: ProjectWriteScope) -> str:
+def _work_contract(scope: ProjectWriteScope, paper_git: dict[str, str] | None = None) -> str:
     from rcp.agents.prompts import PromptFactory
 
     return PromptFactory.work_task_contract(
@@ -274,6 +274,7 @@ def _work_contract(scope: ProjectWriteScope) -> str:
         output_schema_path="/stage/schema.json",
         command_client="client",
         write_scope=scope,
+        paper_git=paper_git,
     )
 
 
@@ -286,6 +287,48 @@ def test_only_a_paper_scope_names_the_paper_writable_and_carries_its_guidance(pa
     assert (PAPER in write_scope_section(scope)) is (paper_root is not None)
     assert PAPER in plain
     assert (_work_contract(scope).count(PAPER) > plain.count(PAPER)) is (paper_root is not None)
+
+
+def test_a_paper_linked_to_a_project_repository_names_that_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rcp.agents.context import RepositoryPointer
+    from rcp.runs.paper_turns import paper_git_facts
+    from rcp.storage import AppStore
+    from rcp.storage.paper_git_links import PaperGitLink
+
+    store = AppStore(tmp_path / "state.sqlite")
+    sources = {
+        "code": SimpleNamespace(repository=SimpleNamespace(identity="owner/repo")),
+        "local": SimpleNamespace(repository=None),
+    }
+    monkeypatch.setattr("rcp.provisioning_repositories.team_repository_sources", lambda *_: sources)
+    pointers = [
+        RepositoryPointer(alias="local", machine="m", path="/repos/local"),
+        RepositoryPointer(alias="code", machine="m", path="/repos/code"),
+    ]
+    link = PaperGitLink(project_id="p", repository="Owner/Repo", folder="paper", linked_by="m")
+    store.save_paper_git_link(link)
+    assert paper_git_facts(store, "p", pointers) is None
+    store.save_paper_git_link(link.model_copy(update={"state": "linked"}))
+    facts = paper_git_facts(store, "p", pointers)
+    assert facts == {
+        "repository": "Owner/Repo",
+        "branch": "main",
+        "folder": "paper",
+        "alias": "code",
+        "host": "",
+        "path": "/repos/code",
+    }
+    linked = _work_contract(_scope(PAPER), facts)
+    assert all(value in linked for value in ("Owner/Repo", "`paper`", "`code`", "/repos/code"))
+    assert "/repos/code" not in _work_contract(_scope(), facts)
+    store.save_paper_git_link(
+        link.model_copy(update={"state": "linked", "repository": "owner/other"})
+    )
+    other = paper_git_facts(store, "p", pointers)
+    assert other is not None and "alias" not in other
+    assert "/repos/code" not in _work_contract(_scope(PAPER), other)
 
 
 def test_the_auto_research_orchestrator_names_the_paper() -> None:

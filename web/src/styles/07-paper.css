@@ -864,6 +864,86 @@
   gap: 8px;
   justify-content: flex-end;
 }
+.paper-git-folder-button {
+  background: var(--paper-sheet);
+  border-color: var(--paper-rule);
+  font-weight: 500;
+  justify-content: flex-start;
+  width: 100%;
+}
+.paper-git-folder-button > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.paper-git-folder-button .lucide-chevron-down {
+  transition: transform 160ms ease;
+}
+.paper-git-folder-button[aria-expanded="true"] .lucide-chevron-down {
+  transform: rotate(180deg);
+}
+.paper-git-browser {
+  animation: paper-pane-enter 160ms ease;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.paper-git-crumbs {
+  align-items: center;
+  border-bottom: 1px solid var(--paper-rule);
+  color: var(--paper-muted);
+  display: flex;
+  font-size: 12px;
+  gap: 1px;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 6px 8px;
+  white-space: nowrap;
+}
+.paper-git-crumb {
+  align-items: center;
+  display: inline-flex;
+  gap: 1px;
+}
+.paper-git-crumbs button {
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  color: inherit;
+  font: inherit;
+  padding: 3px 5px;
+}
+.paper-git-crumbs button:hover {
+  background: color-mix(in srgb, var(--paper-accent) 10%, transparent);
+}
+.paper-git-crumbs button[aria-current="true"] {
+  color: var(--paper-ink);
+  font-weight: 650;
+}
+.paper-git-crumbs svg {
+  flex: none;
+  opacity: 0.6;
+}
+.paper-git-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  height: 196px;
+}
+.paper-git-column {
+  min-width: 0;
+  overflow: auto;
+  padding: 4px;
+}
+.paper-git-column + .paper-git-column {
+  border-left: 1px solid var(--paper-rule);
+}
+.paper-git-column .paper-folder .lucide-chevron-right {
+  margin-left: auto;
+  opacity: 0.55;
+}
 .paper-git-failure {
   color: var(--coral);
   flex: 1;
@@ -878,6 +958,7 @@
     display: none;
   }
   .paper-git-dialog .button,
+  .paper-git-column .paper-folder,
   .paper-git-body input,
   .paper-git-commit .button,
   .paper-git-list .paper-git-file {
@@ -896,9 +977,11 @@
   animation: paper-pane-enter 160ms ease;
 }
 @media (prefers-reduced-motion: reduce) {
-  .paper-right-pane:not([hidden]) {
+  .paper-right-pane:not([hidden]),
+  .paper-git-browser {
     animation: none;
   }
+  .paper-git-folder-button .lucide-chevron-down,
   .paper-reference-list,
   .paper-reference-fold-body,
   .paper-reference-fold svg {
