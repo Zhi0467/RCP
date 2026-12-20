@@ -333,3 +333,8 @@ fixture builder.
 chat moves that chat's and its owner's agent-thread versions (migration 114).
 Exact source `d70c7ad14c0117bece9f6303671f1330df5d6efb` upgrades a copy of
 `pre-agent-thread-reads-v64-9d273f2` through the existing fixture builder.
+
+`pre-paper-git-folders-v66-aec47b9` freezes migration 114 before a Paper's GitHub
+link gains a repository folder (migration 115). Exact source
+`aec47b909306d6eaaf829254813f629a7901b3d1` upgrades a copy of
+`pre-parent-chat-mail-v65-d70c7ad` through the existing fixture builder.
