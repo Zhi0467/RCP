@@ -684,6 +684,10 @@ fn bind_listener(address: SocketAddr, ipv6_only: bool) -> Result<TcpListener, St
     };
     let socket = Socket::new(domain, Type::STREAM, Some(Protocol::TCP))
         .map_err(|error| format!("could not create the local HTTPS listener: {error}"))?;
+    #[cfg(unix)]
+    socket
+        .set_reuse_address(true)
+        .map_err(|error| format!("could not reuse the local HTTPS address: {error}"))?;
     if address.is_ipv6() {
         socket
             .set_only_v6(ipv6_only)
@@ -955,6 +959,22 @@ mod tests {
                 .await
                 .unwrap_err();
             assert_eq!(retry, first);
+        });
+    }
+
+    #[test]
+    fn a_saved_port_rebinds_while_its_closed_connections_linger() {
+        tauri::async_runtime::block_on(async {
+            let listeners = bind_local_https(0).unwrap();
+            let port = listeners[1].local_addr().unwrap().port();
+            let client = std::net::TcpStream::connect((Ipv6Addr::LOCALHOST, port)).unwrap();
+            let (accepted, _) = listeners[1].accept().await.unwrap();
+            drop(accepted);
+            drop(listeners);
+            drop(client);
+            let rebound = bind_local_https(port).unwrap();
+            assert_eq!(rebound[0].local_addr().unwrap().port(), port);
+            assert!(bind_local_https(port).is_err());
         });
     }
 
