@@ -294,6 +294,10 @@ signal; the quote is what names the text. Recording a revision was rejected:
 the Coach reads only the current folder, so it could flag drift but not find the
 old place.
 
+The comments pane opens only from the toolbar's Comments button or a clicked pin,
+and its header's fold button hides it again. Posting a comment or following a
+comment link selects that thread and leaves the pane as it was.
+
 A PDF area quotes the text-layer text inside it. An HTML area quotes the label, or
 else the text, of up to eight elements mostly inside it, or of the element that
 holds it, which can reach past the area. One with neither quotes "Selected area",

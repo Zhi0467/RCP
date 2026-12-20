@@ -2,7 +2,7 @@
   display: inline-flex;
   gap: 6px;
 }
-.rcp-comments .rcp-comments-close {
+.rcp-comments .rcp-comments-fold {
   display: inline-grid;
   place-items: center;
   padding: 4px;
