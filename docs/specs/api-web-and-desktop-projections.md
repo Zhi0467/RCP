@@ -1054,6 +1054,9 @@ The main window admits the personal backend, applicable Vite origin, and exact
 validated saved HTTPS origins. A bounded Tauri hostname capability is not
 navigation authority. The backend recognizes only the corresponding generated
 HTTPS Origin over its private HTTP tunnel boundary.
+A reconnect rebinds that same local port at once, even while the closed
+connections of the last tunnel linger in TIME_WAIT; a live listener still refuses
+the bind.
 
 One desktop certificate/private-key pair lives in an authenticated encrypted
 0600 file; only its 32-byte AES-256-GCM sealing key is in Keychain. Apple's signed
