@@ -179,11 +179,16 @@ GitHub and scripts, styles, and event handlers are dropped. Paper links open
 the editor. HTTP(S) links open a new tab. A `#heading` link scrolls to the heading
 with that GitHub anchor. Other links are inert. Large files render
 after typing pauses. Typst runs in the browser with a compiler and fonts downloaded
-by the backend and pinned by hash. LaTeX runs hash-pinned Tectonic on the backend
-with `--untrusted` and bounded time, output, and concurrency. Paper installs its compiler
-on first use. The machine Dependencies panel reports host programs only. Compilation changes
+by the backend and pinned by hash. The compiler includes Typst's HTML feature, so a
+paper that branches on `target()` or uses the `html` module still compiles to PDF. The Coach is told to
+check Typst with the same feature on, so its own check matches the preview.
+LaTeX runs hash-pinned Tectonic on the backend
+with `--untrusted` and bounded time, output, and concurrency. Opening a Typst or LaTeX
+preview installs a missing compiler once, with progress shown in the pane. A failed
+install shows its error in the pane with Retry, the only way to install again. The machine Dependencies panel reports host programs only. Compilation changes
 no state and is available to members. Identical concurrent requests join. A newer,
-different request cancels the project's older request and shows Retry. Previous
+different request cancels the project's older request and shows Retry, as does a
+failure that never reached the compiler. Previous
 PDFs remain readable within retention. An uploaded PDF renders in the in-app PDF
 viewer, with Download in the panel header and area comments, but without SyncTeX.
 
@@ -207,9 +212,12 @@ how often its text showed that word before; the editor takes the same occurrence
 the source with markup and scripts blanked. Text a script writes can shift the
 count, and a missing occurrence takes the last one. While the editor holds unsaved
 edits the page shows an older text, so a double-click does nothing. The preview's actions
-(engine install, root choice, compile log, Download) sit in the panel header
-beside the Preview and Coach switch, so the PDF starts under it. Typst errors identify
-the path, line, and message. Tectonic has no OS sandbox. Its `--untrusted` option
+(root choice, Download) sit in the panel header beside the Preview and Coach switch,
+so the PDF starts under it. A compile error shows its log in the pane, each location in
+bold, over the last good PDF when there is one so the pages do not move. Its one action,
+Fix with Coach, sends the log and the open file's path to the open Coach chat as the
+member's message, exactly as if typed there, and switches to the Coach. Typst errors
+identify the path, line, and message. Tectonic has no OS sandbox. Its `--untrusted` option
 disables shell escape, but absolute inputs may expose any server-user-readable
 file in the member-only PDF, including agent-hidden files. This follows the
 [team trust model](server-and-machine-operations.md). Agent launches cannot read
@@ -314,7 +322,7 @@ itself.
 
 ### GitHub sync
 
-A paper may link one GitHub repository and branch. The link belongs to the
+A paper may link one GitHub repository, branch, and folder. The link belongs to the
 project, and any member may push. The Paper folder stays the truth. The
 repository is a transport copy. It lets a
 co-author work from a clone, or from an Overleaf project linked to the same
@@ -338,11 +346,28 @@ Changing them, or keying a linked paper, needs Unlink first. A relink always
 makes a new key, because GitHub refuses a deploy key already attached to
 another repository. Without `ssh-keygen`, linking is refused with the reason.
 
+**Folder.** A link syncs the whole branch, or one folder of it that becomes
+the Paper root. The second step of the dialog picks it, after the key is on
+GitHub, because listing needs the key. A full-width button names the folder,
+or the repository for the whole branch, and opens a two-column browser of the
+branch's folders with a breadcrumb path; clicking a folder chooses it. The
+backend fetches the branch with the pending link's key and lists one folder's
+subfolders, bounded by `PAPER_GIT_FOLDER_ENTRIES`. Link carries the choice. The
+folder is a repository-relative POSIX path with no empty, `.`, or `..` part
+([`folder_path`](../../src/rcp/paper/git_sync.py)). A branch head must hold it
+as a directory whenever the head is new to the paper; an empty repository
+counts as an empty folder, which the first push creates. Changing the folder
+of a linked paper needs Unlink first. A link from before folders syncs the
+whole branch.
+**Why:** a paper written in the project's code repository would otherwise put
+the code tree in the Paper, and pushing Coach's edits to those copies would
+collide with the checkout other agents work in.
+
 When the repository is one of the team project's own repositories, ready,
 write-verified and checked out on the backend's machine, the paper borrows
 that repository's deploy key instead
 ([`shared_deploy_key`](../../src/rcp/paper/git_sync.py)). Linking then skips
-the key step and probes at once. The link records the repository alias, not
+the key step and goes straight to the folder and Link. The link records the repository alias, not
 the key, so a re-keyed repository keeps working, and Unlink never removes the
 shared key. A repository on another machine, a different repository, and
 personal projects keep the paper's own key.
@@ -380,8 +405,12 @@ slow remote never blocks Paper work. The merge and the link writes of a successf
 An empty repository counts as the empty tree, and the first push creates the
 branch. Before the first sync, a branch missing from a repository that has other
 branches refuses the pull and names them; the branch menu switches to one. A
-branch that vanishes after a sync refuses the pull and keeps the Paper.
-**Why:** treating a vanished branch as empty would delete every synced file.
+branch that vanishes after a sync refuses the pull and keeps the Paper, and so
+does a new head without the linked folder.
+**Why:** treating a vanished branch or folder as empty would delete every synced file.
+
+Every sync reads only the linked folder. Paths in the merge, the skipped
+list, the Changes list, and diffs are relative to it.
 
 **Merge.** The merge is path-wise over three versions of each file: the base
 both sides last agreed on, the remote head, and the live Paper file. It never
@@ -424,7 +453,8 @@ the commit message and Commit & push. Commit and push are one step, because Pape
 keeps no local commits. Clicking a changed file shows its line diff against the
 synced commit in the editor pane, bounded in `limits.py`; a binary file shows
 none. The commit holds every Paper file plus the skipped
-entries. Its author and committer are that member. Its parent is the synced
+entries. A folder link writes them under the folder and keeps everything
+outside it as the remote head has it; an empty Paper removes the folder. Its author and committer are that member. Its parent is the synced
 commit, and it is never forced. Push sends what Paper holds. After a restore
 to a version from before a pull, the changed-file list shows the co-author's
 edits as removals, and pushing removes them on GitHub.
@@ -475,14 +505,16 @@ and reloads one when its content changes. A malformed entry shows as unreadable
 and never hides the rest of its file. A key defined twice is marked duplicate.
 
 The References panel is read-only. It folds under Files with a count, groups
-entries by file, and filters by search. Choosing an entry opens it in the
-Reference tab and inserts a cite at the cursor in the open file's syntax:
+entries by file, and filters by search. Choosing an entry opens its card beside
+the row and inserts a cite at the cursor in the open file's syntax:
 `\cite{key}` in LaTeX, `[@key]` in Markdown, `#cite(<key>)` in Typst. On a
-phone, choosing an entry only opens it. Hovering a cite key in the editor shows
-the reference's title, authors, venue, and year, or says the key is unknown.
-Clicking a cite key opens that reference. The Reference tab shows one reference
-as a page, with its abstract and its DOI, URL, and eprint links when present.
-It names the `.bib` file and opens it at the entry.
+phone the list is the Refs view, the card opens full width under the row, and
+choosing an entry only opens it. The card shows the reference's title, authors,
+venue, and year, as the editor's hover card does, and names the `.bib` file, which
+opens at the entry. The chosen row stays highlighted while the card is open;
+Escape, a press outside, or the row again closes it. Hovering a cite key in the
+editor shows the same card, or says the key is unknown. Clicking a known cite key
+opens its card in the list.
 
 Adding, fixing, deleting, and checking references is [Coach](#coach) work.
 The edits show in the turn's [change list](#a-turns-change-list).
@@ -527,6 +559,13 @@ says the Paper preview builds no sites, so the agent builds in the turn's
 artifact folder and makes a self-contained HTML page or an artifact when
 something does not render. Every other launch names the folder as the Paper,
 read-only. There is no Undo on a turn; History restore is the undo.
+
+A linked Paper's contract names its repository, branch, and folder from the
+link ([`paper_git_facts`](../../src/rcp/runs/paper_turns.py)). When that
+repository is also one of the team project's repositories, it names the alias
+and checkout path, and says code is read and changed there, never in the
+Paper. A personal project records no GitHub source for its repositories, so it
+names only the link.
 
 ### A turn's change list
 

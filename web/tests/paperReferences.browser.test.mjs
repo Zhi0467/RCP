@@ -47,51 +47,77 @@ async function open(
     },
   });
 }
-test("reference list inserts at the cursor, hover opens a reference and source navigation locates its entry", async (t) => {
+async function citePoint(page) {
+  return page
+    .locator(".cm-line")
+    .first()
+    .evaluate((element) => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        const at = node.textContent.indexOf("one");
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + 3);
+        const rect = range.getBoundingClientRect();
+        return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+      }
+    });
+}
+test("a reference row inserts its cite and toggles a popover that opens its source", async (t) => {
   const { page, room, errors } = await open(t);
+  const popover = page.getByRole("dialog", { name: "Reference" });
+  const row = page.locator(".paper-reference-entry");
   await page.locator(".paper-reference-fold").click({ timeout: 5000 });
   await page.locator(".cm-content").click();
   await page.keyboard.press("ControlOrMeta+End");
-  await page.locator(".paper-reference-entry").click();
+  await row.click();
   await room.waitForText("See [@one][@one]");
-  const line = page.locator(".cm-line").first();
-  const point = await line.evaluate((element) => {
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-    let node;
-    while ((node = walker.nextNode())) {
-      const at = node.textContent.indexOf("one");
-      if (at < 0) continue;
-      const range = document.createRange();
-      range.setStart(node, at);
-      range.setEnd(node, at + 3);
-      const rect = range.getBoundingClientRect();
-      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-    }
-  });
+  assert.equal(await popover.locator("h3").textContent(), "A Reference");
+  assert.equal(await row.getAttribute("aria-expanded"), "true");
+  const [rowBox, popoverBox] = [await row.boundingBox(), await popover.boundingBox()];
+  assert.ok(popoverBox.x >= rowBox.x + rowBox.width);
+  await row.click();
+  await popover.waitFor({ state: "detached" });
+  assert.equal(await row.getAttribute("aria-expanded"), "false");
+  assert.equal(room.doc.getText("text").toString(), "See [@one][@one]");
+
+  const point = await citePoint(page);
   await page.mouse.move(point.x, point.y);
   await page.locator(".paper-cite-tooltip").waitFor();
   assert.equal(await page.locator(".paper-cite-tooltip h3").textContent(), "A Reference");
   await page.mouse.click(point.x, point.y);
-  await page.locator(".paper-reference-page").waitFor();
-  assert.equal(
-    await page.locator(".paper-reference-page a").getAttribute("href"),
-    "https://doi.org/10.123/example",
-  );
-  await page.locator(".paper-reference-source").click();
+  await popover.waitFor();
+  await page.keyboard.press("Escape");
+  await popover.waitFor({ state: "detached" });
+  await page.mouse.click(point.x, point.y);
+  await popover.waitFor();
+  await page.locator(".paper-document-header").click({ position: { x: 5, y: 5 } });
+  await popover.waitFor({ state: "detached" });
+  await page.mouse.click(point.x, point.y);
+  await popover.getByRole("button", { name: "references.bib" }).click();
   await page.waitForFunction(() =>
     document.querySelector(".cm-content")?.textContent.includes("@article"),
   );
+  assert.equal(await popover.count(), 0);
   assert.deepEqual(errors, []);
 });
-test("390px Refs lists entries, opens a page and returns without overflow", async (t) => {
+test("390px Refs opens a full-width card under the tapped row without overflow", async (t) => {
   const { page, errors } = await open(t, 390);
   await page.getByRole("button", { name: "Refs", exact: true }).click({ timeout: 5000 });
-  await page.locator(".paper-reference-entry:visible").click();
-  await page.locator(".paper-reference-page:visible").waitFor();
+  const row = page.locator(".paper-reference-entry:visible");
+  await row.click();
+  const popover = page.getByRole("dialog", { name: "Reference" });
+  await popover.waitFor();
+  const [rowBox, popoverBox] = await popover.evaluate((card) =>
+    [card.previousElementSibling, card].map((element) => element.getBoundingClientRect().toJSON()),
+  );
+  assert.ok(popoverBox.top >= rowBox.bottom);
+  assert.ok(Math.abs(popoverBox.width - rowBox.width) < 2);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390));
-  await page.getByRole("button", { name: "Back to references" }).click();
-  await page.locator(".paper-reference-entry:visible").waitFor();
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390));
+  await row.click();
+  await popover.waitFor({ state: "detached" });
   assert.deepEqual(errors, []);
 });
 
@@ -163,21 +189,21 @@ test("citation clicks require glyph bounds, empty selection and no modifiers", a
     });
   const x = (bounds.left + bounds.right) / 2;
   await page.mouse.click(bounds.right + 40, bounds.y);
-  assert.equal(await page.locator(".paper-reference-page:visible").count(), 0);
+  assert.equal(await page.locator(".paper-reference-popover").count(), 0);
   for (const modifier of ["Alt", "Control", "Meta", "Shift"]) {
     await page.keyboard.down(modifier);
     await page.mouse.click(x, bounds.y);
     await page.keyboard.up(modifier);
-    assert.equal(await page.locator(".paper-reference-page:visible").count(), 0);
+    assert.equal(await page.locator(".paper-reference-popover").count(), 0);
   }
   await page.mouse.click(bounds.left - 20, bounds.y);
   await page.mouse.down();
   await page.mouse.move(x, bounds.y, { steps: 5 });
   await page.mouse.up();
   assert.ok(await page.evaluate(() => !!window.getSelection()?.toString()));
-  assert.equal(await page.locator(".paper-reference-page:visible").count(), 0);
+  assert.equal(await page.locator(".paper-reference-popover").count(), 0);
   await page.mouse.click(x, bounds.y);
-  await page.locator(".paper-reference-page").waitFor();
+  await page.locator(".paper-reference-popover").waitFor();
   assert.deepEqual(errors, []);
 });
 

@@ -367,6 +367,7 @@ _FROZEN_ROUTE_INVENTORY: tuple[RouteEntry, ...] = (
     (("GET",), "/api/projects/{project_id}/paper/git"),
     (("POST",), "/api/projects/{project_id}/paper/git/key"),
     (("POST",), "/api/projects/{project_id}/paper/git/link"),
+    (("GET",), "/api/projects/{project_id}/paper/git/folders"),
     (("DELETE",), "/api/projects/{project_id}/paper/git"),
     (("POST",), "/api/projects/{project_id}/paper/git/fetch"),
     (("GET",), "/api/projects/{project_id}/paper/git/changes"),
@@ -530,8 +531,8 @@ def test_frozen_route_inventory(route_app: FastAPI) -> None:
     entries = tuple(_route_entry(route) for route in routes)
 
     assert len(entries) == len(_FROZEN_ROUTE_INVENTORY)
-    assert len(_FROZEN_ROUTE_INVENTORY) == 369
+    assert len(_FROZEN_ROUTE_INVENTORY) == 370
     assert frozenset(entries) == frozenset(_FROZEN_ROUTE_INVENTORY)
 
-    assert sum(isinstance(route, APIRoute) for route in routes) == 365
+    assert sum(isinstance(route, APIRoute) for route in routes) == 366
     assert len(routes) - sum(isinstance(route, APIRoute) for route in routes) == 4

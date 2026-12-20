@@ -61,8 +61,8 @@ rail labels. Long research text reads slower in a pixel face, so
 questions, node text, chat, Paper, and data stay in Figtree. All three fonts are
 pinned packages bundled into the web build, so the desktop app needs no font
 install. Paper has one exception in every theme: `--paper-serif`, a system
-serif stack with no bundled font, sets the heading of the cite hover card and
-of the Reference tab, and nothing else.
+serif stack with no bundled font, sets the heading of the cite card, in the
+editor's hover and beside a reference row, and nothing else.
 
 ## No commentary lines
 
@@ -933,21 +933,22 @@ belongs to [Providers and containment](providers-and-containment.md#member-termi
 
 ## Paper
 
-The file tree folds beside a live editor and a pane for Preview, Coach, or
-Reference, chosen by a segmented control. The three are floating rounded panels
+The file tree folds beside a live editor and a pane for Preview or Coach,
+chosen by a segmented control. The three are floating rounded panels
 on a darker ground.
 Files retain their identity across renames. Copy links open that file.
 The editor shows durable save coverage. Markdown previews use the
 chat renderer. LaTeX and Typst previews show a PDF.
 HTML previews put the zoom percentage, its hover slider, and Comment in the
-panel header. Their loading and error states occupy that same preview surface.
+panel header. Their loading and error states occupy that same preview surface, as
+a LaTeX or Typst engine install and compile log do.
 At phone width, Write, Preview, Coach, and Refs occupy one pane selected by the
 segmented control. HTML tools occupy a second row so warnings do not displace
 Comment or change the toolbar height. Files and History open as panels.
 
-References fold under Files as one row with a count. The Reference tab shows
-one reference as a page. At phone width, Refs shows the list, and a chosen
-entry shows its page with a back control.
+References fold under Files as one row with a count. A chosen entry opens its
+cite card beside the row. At phone width, Refs shows the list, and the card opens
+full width under the chosen row.
 
 The Git pill sits in the file header and shows only the branch. Its hover shows
 the last error, or else the repository. On a linked paper it opens the branch

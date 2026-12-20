@@ -15,12 +15,13 @@ def test_verified_install_is_atomic_and_reusable_offline(tmp_path, monkeypatch):
         "runtime.js", "https://example.invalid/runtime", hashlib.sha256(data).hexdigest()
     )
     monkeypatch.setattr(engines, "TYPST_ASSETS", (asset,))
+    installed = engines.EngineStore(tmp_path)._directory("typst")
     calls = []
 
     def download(url: str, path: Path):
         calls.append(url)
         path.write_bytes(data)
-        assert not (tmp_path / "paper-engines" / "typst-0.7.0-v1").exists()
+        assert not installed.exists()
 
     async def run():
         monkeypatch.setattr(engines, "_download", download)
@@ -59,7 +60,7 @@ def test_hash_mismatch_never_publishes_and_reports_failure(tmp_path, monkeypatch
         assert not await store.ensure("typst")
         assert store.status("typst") == "unavailable"
         assert "checksum" in store.error("typst")
-        assert not (tmp_path / "paper-engines" / "typst-0.7.0-v1").exists()
+        assert not store._directory("typst").exists()
         assert not list((tmp_path / "paper-engines").glob(".install-*"))
 
     asyncio.run(run())

@@ -1,0 +1,27 @@
+.paper-reference-entry[aria-expanded="true"] {
+  background: var(--paper-selected);
+  box-shadow: var(--paper-raised);
+}
+.paper-reference-popover {
+  position: fixed;
+  z-index: 170;
+  width: 340px;
+  animation: paper-pane-enter 160ms ease;
+}
+.paper-reference-popover.under-row {
+  position: static;
+  width: auto;
+  max-width: none;
+  margin: 6px 0 8px;
+}
+.paper-reference-popover .paper-reference-source {
+  margin-top: 12px;
+  min-height: 28px;
+  font-size: 12px;
+  font-weight: 600;
+}
+@media (prefers-reduced-motion: reduce) {
+  .paper-reference-popover {
+    animation: none;
+  }
+}

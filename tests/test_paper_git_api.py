@@ -25,6 +25,7 @@ def test_git_routes_require_member_and_create_pending_link(manifest, tmp_path: P
             "state",
             "repository",
             "branch",
+            "folder",
             "public_key",
             "key_source",
             "head",
@@ -37,6 +38,7 @@ def test_git_routes_require_member_and_create_pending_link(manifest, tmp_path: P
         assert response.status_code == 200, response.text
         assert response.json()["state"] == "pending"
         assert client.get(base + "/branches").status_code == 409
+        assert client.get(base + "/folders", params={"path": "../x"}).status_code == 409
         assert client.post(base + "/branch", json={"branch": "draft"}).status_code == 409
         assert client.delete(base).status_code == 204
         assert client.get(base).json()["state"] == "none"

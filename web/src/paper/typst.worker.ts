@@ -2,7 +2,7 @@ import type { TypstSource } from "./typstPreview";
 
 interface TypstRuntime {
   $typst: {
-    setCompilerInitOptions(options: { getModule: () => string }): void;
+    setCompilerInitOptions(options: { getModule: () => { module_or_path: string } }): void;
     use(provider: unknown): void;
     resetShadow(): Promise<void>;
     mapShadow(path: string, bytes: Uint8Array): Promise<void>;
@@ -29,7 +29,9 @@ async function compiler() {
   Object.assign(globalThis, { window: globalThis });
   const moduleUrl = `${assets}all-in-one-lite.bundle.js`;
   const { $typst, TypstSnippet } = (await import(/* @vite-ignore */ moduleUrl)) as TypstRuntime;
-  $typst.setCompilerInitOptions({ getModule: () => `${assets}typst_ts_web_compiler_bg.wasm` });
+  $typst.setCompilerInitOptions({
+    getModule: () => ({ module_or_path: `${assets}typst_ts_web_compiler_bg.wasm` }),
+  });
   $typst.use(TypstSnippet.preloadFontAssets({ assetUrlPrefix: assets, assets: ["text"] }));
   return $typst;
 }
@@ -61,17 +63,18 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
           diagnostics: "full",
         });
         const pdf = result.result;
-        if (!pdf) {
-          throw new Error(
-            result.diagnostics
-              ?.map(({ path, range, message }) => {
-                const line = range ? Number.parseInt(range, 10) + 1 : null;
-                return path && line ? `${path}:${line}: ${message}` : message;
-              })
-              .join("\n") || "Typst compilation failed",
-          );
-        }
-        self.postMessage({ id: request.id, pdf });
+        if (pdf) self.postMessage({ id: request.id, pdf });
+        else
+          self.postMessage({
+            id: request.id,
+            log:
+              result.diagnostics
+                ?.map(({ path, range, message }) => {
+                  const line = range ? Number.parseInt(range, 10) + 1 : null;
+                  return path && line ? `${path.replace(/^\//, "")}:${line}: ${message}` : message;
+                })
+                .join("\n") || "Typst compilation failed",
+          });
       } catch (error) {
         // The error belongs to this tree; a newer queued tree still compiles.
         self.postMessage({

@@ -34,12 +34,7 @@ import {
   type PaperDocument,
 } from "./paperDocuments";
 import { carryPaperSelection, PaperEditor, type PaperFocus } from "./PaperEditor";
-import {
-  PaperReferences,
-  PaperReferencePage,
-  usePaperReferences,
-  type PaperReference,
-} from "./PaperReferences";
+import { PaperReferences, usePaperReferences, type PaperReference } from "./PaperReferences";
 import { PaperExport } from "./PaperExport";
 import { PaperGitChanges, PaperGitDiff, PaperGitPill, usePaperGit } from "./PaperGit";
 import { findReference } from "./referenceFiles";
@@ -62,7 +57,7 @@ import type { DockThreads } from "../comments/react/useComments";
 export interface PaperEditorState {
   fileId?: string;
   view?: "write" | "preview" | "coach" | "refs";
-  right?: "preview" | "coach" | "reference";
+  right?: "preview" | "coach";
   coach?: CoachOpening;
 }
 interface Props {
@@ -134,7 +129,9 @@ export function PaperWorkspace({
   const [folded, setFolded] = useState(() => readPref(FOLD_KEY) === "true");
   const [filesOpen, setFilesOpen] = useState(false);
   const [view, setView] = useState(editorState?.view ?? "write");
-  const [right, setRight] = useState(editorState?.right ?? "preview");
+  const [right, setRight] = useState<"preview" | "coach">(
+    editorState?.right === "coach" ? "coach" : "preview",
+  );
   useEffect(() => remember({ view, right }), [view, right, remember]);
   const rememberCoach = useCallback((coach: CoachOpening) => remember({ coach }), [remember]);
   const [phone, setPhone] = useState(() => window.matchMedia("(max-width: 700px)").matches);
@@ -162,6 +159,7 @@ export function PaperWorkspace({
   /** The Coach composer's dock, which Paper threads join; the coach sets it while mounted. */
   const coachThreads = useRef<DockThreads | null>(null);
   const dockThreads = useCallback<DockThreads>((threads) => coachThreads.current?.(threads), []);
+  const coachMessages = useRef<((text: string) => Promise<boolean>) | null>(null);
   const refresh = useCallback(
     () => store.invalidate(resourceKeyId(paperProfile(project.id).key)),
     [store, project.id],
@@ -379,19 +377,18 @@ export function PaperWorkspace({
     setView(next);
     if (next !== "write") {
       focusPending.current = null;
-      setRight(next === "refs" ? "reference" : next);
+      if (next !== "refs") setRight(next);
     } else focusEditor(id);
   };
   const openReference = (key: string) => {
     const entry = findReference(references.entries, { key });
-    setReference({ key, fileId: entry?.file.file_id });
-    setRight("reference");
-    setView("refs");
+    if (!entry) return;
+    setReference({ key, fileId: entry.file.file_id });
+    if (phone) switchView("refs");
   };
   const chooseReference = (entry: PaperReference) => {
     setReference({ key: entry.key, fileId: entry.file.file_id });
     if (phone) return;
-    setRight("reference");
     const dom = writingPane.current?.querySelector<HTMLElement>(".cm-editor");
     const editor = dom && EditorView.findFromDOM(dom);
     const insert = citation(entry.key, file?.format ?? "");
@@ -409,6 +406,23 @@ export function PaperWorkspace({
     const source = spot && tree?.files.find((item) => item.path === spot.path);
     if (spot && source) locate({ kind: "source", file_id: source.file_id, spot });
   };
+  const referenceProps = {
+    ...references,
+    selected: referenceEntry,
+    onChoose: chooseReference,
+    onClose: () => setReference(null),
+    onSource: (entry: PaperReference) => {
+      setReference(null);
+      locate({ kind: "reference", file_id: entry.file.file_id, from: entry.from });
+    },
+  };
+  const fixWithCoach = (log: string) => {
+    switchView("coach");
+    void coachMessages.current?.(
+      `The preview of ${file?.path ?? "this file"} fails to compile. Fix it.\n\n${log}`,
+    );
+  };
+  const shownPane = phone && view === "refs" ? "refs" : right;
   const locateSource = (event: React.MouseEvent) =>
     locateSpot(previewSourceSpot(event.target as Element, window.getSelection(), event.clientY));
   const previewActive = right === "preview" && (!phone || view === "preview");
@@ -484,7 +498,7 @@ export function PaperWorkspace({
             exportControl={phone ? <PaperExport projectId={project.id} file={file} /> : undefined}
           />
         )}
-        {!phone && <PaperReferences {...references} folded onChoose={chooseReference} />}
+        {!phone && <PaperReferences {...referenceProps} folded />}
       </div>
       <main className="paper-box paper-editor-box" id="paper-editor-pane" ref={split.editor}>
         <header className="paper-bar paper-document-header">
@@ -675,12 +689,8 @@ export function PaperWorkspace({
       <aside className="paper-box paper-right-box" id="paper-right-pane" ref={split.right}>
         <header className="paper-bar paper-desktop-segments">
           <div className="segmented" role="group" aria-label="Paper panel">
-            {(["preview", "coach", "reference"] as const).map((panel) => (
-              <button
-                key={panel}
-                aria-pressed={right === panel}
-                onClick={() => switchView(panel === "reference" ? "refs" : panel)}
-              >
+            {(["preview", "coach"] as const).map((panel) => (
+              <button key={panel} aria-pressed={right === panel} onClick={() => switchView(panel)}>
                 {panel[0].toUpperCase() + panel.slice(1)}
               </button>
             ))}
@@ -689,7 +699,7 @@ export function PaperWorkspace({
         </header>
         <div
           className="paper-right-pane"
-          hidden={right !== "preview"}
+          hidden={shownPane !== "preview"}
           ref={previewPane}
           tabIndex={-1}
           onDoubleClick={locateSource}
@@ -711,6 +721,7 @@ export function PaperWorkspace({
                 onAnchorCancel={paperComments.cancelAnchor}
                 onSourceSpot={locateSpot}
                 onSelectionOffer={paperComments.offerFrameSelection}
+                onFixWithCoach={fixWithCoach}
               />
             ) : (
               <PaperPreview
@@ -726,24 +737,16 @@ export function PaperWorkspace({
                 onAnchorCancel={paperComments.cancelAnchor}
                 onSourceSpot={locateSpot}
                 onSelectionOffer={paperComments.offerFrameSelection}
+                onFixWithCoach={fixWithCoach}
               />
             ))}
         </div>
-        <div className="paper-right-pane" hidden={right !== "reference"}>
-          {phone && !reference ? (
-            <PaperReferences {...references} onChoose={chooseReference} />
-          ) : (
-            <PaperReferencePage
-              entry={referenceEntry}
-              unknown={reference?.key ?? null}
-              onBack={phone ? () => setReference(null) : undefined}
-              onSource={(entry) =>
-                locate({ kind: "reference", file_id: entry.file.file_id, from: entry.from })
-              }
-            />
-          )}
-        </div>
-        <div className="paper-right-pane" hidden={right !== "coach"}>
+        {phone && (
+          <div className="paper-right-pane" hidden={shownPane !== "refs"}>
+            <PaperReferences {...referenceProps} inline />
+          </div>
+        )}
+        <div className="paper-right-pane" hidden={shownPane !== "coach"}>
           <PaperCoach
             apiBase={apiBase}
             project={project}
@@ -752,6 +755,7 @@ export function PaperWorkspace({
             actions={coachActions}
             toolbar={(phone ? view : right) === "coach" ? panelBar : null}
             threadSender={coachThreads}
+            messageSender={coachMessages}
             opening={editorState?.coach}
             onOpening={rememberCoach}
             diff={coachDiff}

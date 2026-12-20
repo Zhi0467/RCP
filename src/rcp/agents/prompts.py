@@ -4,7 +4,7 @@ import json
 import re
 import shlex
 import textwrap
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Literal
 from urllib.parse import quote
@@ -442,14 +442,39 @@ An omitted range can mean the earlier head is unknown. It never means the human 
 anything; read the live graph for the records you rely on."""
 
 
-def _paper_writing_section(paper_root: str, artifact_path: str, workspace_path: str) -> str:
+def _paper_git_lines(paper_git: Mapping[str, str] | None) -> str:
+    """The Paper's GitHub link and the project checkout of that repository, when linked."""
+
+    if not paper_git:
+        return ""
+    folder = f"its folder `{paper_git['folder']}`" if paper_git["folder"] else "the whole branch"
+    lines = (
+        f"- The Paper syncs with GitHub `{paper_git['repository']}`, branch "
+        f"`{paper_git['branch']}`, {folder}. Members pull and push it; you only edit the Paper.\n"
+    )
+    if "alias" in paper_git:
+        where = f" on `{paper_git['host']}`" if paper_git["host"] else ""
+        lines += (
+            f"- That repository is also this project's repository `{paper_git['alias']}`, checked "
+            f"out at `{paper_git['path']}`{where}. Read code there. Code changes belong in that "
+            "checkout, never in the Paper.\n"
+        )
+    return lines
+
+
+def _paper_writing_section(
+    paper_root: str,
+    artifact_path: str,
+    workspace_path: str,
+    paper_git: Mapping[str, str] | None = None,
+) -> str:
     """The writing guidance a Paper chat's Work turn follows, named from its resolved scope."""
 
     return f"""
 Paper chat:
 - This chat writes the Paper, the project's shared writing folder: `{paper_root}`. Edit its files
   in place, as you would a repository's. Name files in your reply by their Paper-relative paths.
-- Critique structure, logic, claims, literature coverage, and communication.
+{_paper_git_lines(paper_git)}- Critique structure, logic, claims, literature coverage, and communication.
 - For reference work, add entries to the `.bib` file the document already uses, verify and fix
   entries against their sources, delete an entry only when no Paper file cites it, and check that
   every cited key exists and every entry is real.
@@ -461,6 +486,8 @@ Paper chat:
   belongs in it.
 - The Paper preview cannot build sites. When something does not render, make a self-contained
   HTML version or an artifact.
+- The preview compiles Typst to PDF with Typst's HTML feature on, so `target()` and `html` are
+  valid there. Check Typst with `typst compile --features html`.
 - Files change under you. Re-read before each edit. If a person reverted your change, keep their
   text and mention it.
 - The Paper is a shared draft, not canonical graph truth. Distinguish its claims from each graph
@@ -1003,7 +1030,7 @@ _INLINE_CONTINUATION_RULES = {
 # Bumped by hand when the stable policy prose of `discuss_task_contract` changes.
 DISCUSS_POLICY_VERSION = "discuss-v27"
 # Bumped by hand when the stable policy prose of `work_task_contract` changes.
-WORK_POLICY_VERSION = "work-v67"
+WORK_POLICY_VERSION = "work-v68"
 
 
 class PromptFactory:
@@ -1149,6 +1176,7 @@ class PromptFactory:
         skill_pointers: list[dict[str, object]] | None = None,
         compute_connections: list[dict[str, str]] | None = None,
         write_scope: ProjectWriteScope | None = None,
+        paper_git: Mapping[str, str] | None = None,
         execution_instructions: str = "",
         auto_research_child_boundary: str = "",
         discuss_execution_instructions: str = "",
@@ -1201,6 +1229,7 @@ class PromptFactory:
             command_client=command_client,
             execution_instructions=execution_instructions,
             write_scope=write_scope,
+            paper_git=paper_git,
             embedded=True,
         )
         context = _chat_context_section(
@@ -1354,6 +1383,7 @@ Boundary:
         command_client: str,
         execution_instructions: str = "",
         write_scope: ProjectWriteScope | None = None,
+        paper_git: Mapping[str, str] | None = None,
         skill_pointers: list[dict[str, object]] | None = None,
         invoked_skill_pointers: list[dict[str, object]] | None = None,
         invoked_provider_skills: list[ProviderSkillReference] | None = None,
@@ -1390,7 +1420,7 @@ Boundary:
         )
         write_boundary = "\n" + _work_write_boundary(write_scope) + "\n"
         paper_writing = (
-            _paper_writing_section(write_scope.paper_root, artifact_path, workspace_path)
+            _paper_writing_section(write_scope.paper_root, artifact_path, workspace_path, paper_git)
             if write_scope is not None and write_scope.paper_root
             else ""
         )

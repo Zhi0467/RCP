@@ -301,6 +301,10 @@ EXPECTED_BOUNDARIES: dict[str, tuple[str, str]] = {
         "d70c7ad14c0117bece9f6303671f1330df5d6efb",
         "9e944df18179527c7d8caa308186b11ebbdfcb6b347add03a028097fd11e3bf6",
     ),
+    "pre-paper-git-folders-v66-aec47b9": (
+        "aec47b909306d6eaaf829254813f629a7901b3d1",
+        "9a1ca2e758aabab2b80d61c712cb4d09b6f0e028299b2e77288cb4ad991e648f",
+    ),
 }
 
 

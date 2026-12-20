@@ -28,7 +28,9 @@ def test_previous_schema_opens_and_edits_unlinked(tmp_path: Path):
     store = AppStore(path)
     with store.connection() as connection:
         connection.execute("DROP TABLE paper_git_links")
-        connection.execute("DELETE FROM storage_schema_migrations WHERE migration_version=82")
+        connection.execute(
+            "DELETE FROM storage_schema_migrations WHERE migration_version IN (82, 115)"
+        )
     assert store.paper_git_link("p") is None
     root = tmp_path / "paper"
     root.mkdir()
@@ -58,3 +60,21 @@ def test_delete_removes_machine_local_link_and_transport(tmp_path: Path):
     store.delete_project_records("delete-me")
     assert store.paper_git_link("delete-me") is None
     assert not directory.exists()
+
+
+def test_a_link_written_before_folders_reads_as_the_whole_branch(tmp_path: Path):
+    path = tmp_path / "old.sqlite"
+    store = AppStore(path)
+    link = PaperGitLink(project_id="p", repository="owner/paper", linked_by="member")
+    with store.connection() as connection:
+        connection.execute("ALTER TABLE paper_git_links DROP COLUMN folder")
+        connection.execute("DELETE FROM storage_schema_migrations WHERE migration_version=115")
+        row = link.model_dump(exclude={"folder"}) | {"held": "[]", "skipped": "[]"}
+        connection.execute(
+            f"INSERT INTO paper_git_links ({','.join(row)}) VALUES ({','.join('?' for _ in row)})",
+            tuple(row.values()),
+        )
+    store.close()
+    upgraded = AppStore(path)
+    assert upgraded.paper_git_link("p") == link
+    assert upgraded.paper_git_link("p").folder == ""

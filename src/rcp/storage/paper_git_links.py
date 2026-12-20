@@ -29,6 +29,7 @@ class PaperGitLink(BaseModel):
     state: Literal["pending", "linked"] = "pending"
     repository: str
     branch: str = "main"
+    folder: str = ""
     key_fingerprint: str = ""
     linked_by: str
     linked_at: str = ""
@@ -48,6 +49,11 @@ def migrate_paper_git_links(connection: sqlite3.Connection) -> None:
         linked_by TEXT NOT NULL, linked_at TEXT NOT NULL, synced_commit TEXT NOT NULL,
         synced_revision INTEGER NOT NULL, held TEXT NOT NULL, skipped TEXT NOT NULL,
         last_error TEXT NOT NULL, checked_at TEXT NOT NULL)""")
+
+
+def migrate_paper_git_link_folders(connection: sqlite3.Connection) -> None:
+    if "folder" not in {row[1] for row in connection.execute("PRAGMA table_info(paper_git_links)")}:
+        connection.execute("ALTER TABLE paper_git_links ADD COLUMN folder TEXT NOT NULL DEFAULT ''")
 
 
 def _link(row: sqlite3.Row) -> PaperGitLink:

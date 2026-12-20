@@ -1,5 +1,16 @@
-import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
+import { createPortal } from "react-dom";
+import { ChevronRight } from "lucide-react";
+import { useLayerDismiss } from "../core/useLayerDismiss";
+import "./paper-references.css";
 import type { PaperTree } from "../core/types";
 import { readReferenceFiles, type PaperReference } from "./referenceFiles";
 export type { PaperReference } from "./referenceFiles";
@@ -24,19 +35,101 @@ export function usePaperReferences(projectId: string, tree: PaperTree | undefine
   return result;
 }
 
+function ReferencePopover({
+  entry,
+  inline,
+  anchor,
+  popover,
+  onSource,
+}: {
+  entry: PaperReference;
+  inline: boolean;
+  anchor: RefObject<HTMLElement | null>;
+  popover: RefObject<HTMLDivElement | null>;
+  onSource: (entry: PaperReference) => void;
+}) {
+  const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    if (inline) return;
+    const measure = () => {
+      const row = anchor.current?.getBoundingClientRect();
+      const height = popover.current?.offsetHeight ?? 0;
+      if (row)
+        setPlace({
+          left: row.right + 10,
+          top: Math.max(8, Math.min(row.top - 4, window.innerHeight - height - 8)),
+        });
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    document.addEventListener("scroll", measure, true);
+    document.addEventListener("transitionend", measure, true);
+    return () => {
+      window.removeEventListener("resize", measure);
+      document.removeEventListener("scroll", measure, true);
+      document.removeEventListener("transitionend", measure, true);
+    };
+  }, [inline, anchor, popover, entry]);
+  const { fields } = entry;
+  const card = (
+    <div
+      ref={popover}
+      className={`paper-cite-tooltip paper-reference-popover${inline ? " under-row" : ""}`}
+      role="dialog"
+      aria-label="Reference"
+      style={inline ? undefined : { ...place, visibility: place ? undefined : "hidden" }}
+    >
+      <h3>{fields.title || entry.key || "Unreadable entry"}</h3>
+      {fields.author && <p>{fields.author}</p>}
+      <p>
+        {[fields.journal || fields.booktitle || fields.publisher, fields.year]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+      <button
+        className="paper-reference-source button"
+        title="Open in editor"
+        onClick={() => onSource(entry)}
+      >
+        {entry.file.path}
+      </button>
+    </div>
+  );
+  return inline ? card : createPortal(card, document.body);
+}
+
 export function PaperReferences({
   entries,
   error,
   folded = false,
+  inline = false,
+  selected,
   onChoose,
+  onClose,
+  onSource,
 }: {
   entries: PaperReference[];
   error: string | null;
   folded?: boolean;
+  /** The chosen entry's card opens under its row, as on a phone, not beside the list. */
+  inline?: boolean;
+  selected: PaperReference | undefined;
   onChoose: (entry: PaperReference) => void;
+  onClose: () => void;
+  onSource: (entry: PaperReference) => void;
 }) {
   const [open, setOpen] = useState(!folded);
   const [search, setSearch] = useState("");
+  const list = useRef<HTMLDivElement>(null);
+  const row = useRef<HTMLButtonElement>(null);
+  const popover = useRef<HTMLDivElement>(null);
+  const inside = useMemo(() => [list, popover], []);
+  useLayerDismiss(Boolean(selected), onClose, inside, row);
+  useEffect(() => {
+    if (!selected) return;
+    setOpen(true);
+    row.current?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
   const groups = new Map<string, PaperReference[]>();
   for (const entry of entries) {
     if (
@@ -62,7 +155,7 @@ export function PaperReferences({
         <ChevronRight size={15} className={open ? "open" : ""} />
       </button>
       <div className="paper-reference-fold-body" inert={!open}>
-        <div className="paper-reference-list paper-well">
+        <div className="paper-reference-list paper-well" ref={list}>
           <input
             aria-label="Search references"
             placeholder="Search"
@@ -75,92 +168,40 @@ export function PaperReferences({
             <div key={path}>
               <div className="paper-reference-group">{path}</div>
               {group.map((entry) => (
-                <button
-                  className="paper-reference-entry"
-                  key={entry.from}
-                  onClick={() => onChoose(entry)}
-                  title={entry.key}
-                >
-                  <strong>{entry.fields.title || entry.key || "Unreadable entry"}</strong>
-                  <span>
-                    {[entry.fields.author, entry.fields.year].filter(Boolean).join(" · ")}
-                  </span>
-                  {entry.unreadable && <span className="paper-reference-warning">Unreadable</span>}
-                  {(counts.get(entry.key) ?? 0) > 1 && (
-                    <span className="paper-reference-warning">Duplicate</span>
+                <Fragment key={entry.from}>
+                  <button
+                    ref={entry === selected ? row : undefined}
+                    className="paper-reference-entry"
+                    aria-expanded={entry === selected}
+                    onClick={() => (entry === selected ? onClose() : onChoose(entry))}
+                    title={entry.key}
+                  >
+                    <strong>{entry.fields.title || entry.key || "Unreadable entry"}</strong>
+                    <span>
+                      {[entry.fields.author, entry.fields.year].filter(Boolean).join(" · ")}
+                    </span>
+                    {entry.unreadable && (
+                      <span className="paper-reference-warning">Unreadable</span>
+                    )}
+                    {(counts.get(entry.key) ?? 0) > 1 && (
+                      <span className="paper-reference-warning">Duplicate</span>
+                    )}
+                  </button>
+                  {entry === selected && (
+                    <ReferencePopover
+                      entry={entry}
+                      inline={inline}
+                      anchor={row}
+                      popover={popover}
+                      onSource={onSource}
+                    />
                   )}
-                </button>
+                </Fragment>
               ))}
             </div>
           ))}
         </div>
       </div>
     </section>
-  );
-}
-
-function referenceUrl(value: string | undefined, prefix = ""): string | null {
-  if (!value) return null;
-  try {
-    const url = new URL(/^https?:\/\//i.test(value) ? value : prefix + value);
-    return ["http:", "https:"].includes(url.protocol) ? url.href : null;
-  } catch {
-    return null;
-  }
-}
-
-export function PaperReferencePage({
-  entry,
-  unknown,
-  onSource,
-  onBack,
-}: {
-  entry: PaperReference | undefined;
-  unknown: string | null;
-  onSource: (entry: PaperReference) => void;
-  onBack?: () => void;
-}) {
-  const fields = entry?.fields ?? {};
-  const links = [
-    ["DOI", referenceUrl(fields.doi, "https://doi.org/")],
-    ["URL", referenceUrl(fields.url)],
-    ["eprint", referenceUrl(fields.eprint, "https://arxiv.org/abs/")],
-  ];
-  return (
-    <article className="paper-reference-page">
-      {onBack && (
-        <button className="icon-button" aria-label="Back to references" onClick={onBack}>
-          <ChevronLeft size={16} />
-        </button>
-      )}
-      {entry ? (
-        <>
-          <h2>{fields.title || entry.key}</h2>
-          <p>{fields.author}</p>
-          <p>
-            {[fields.journal || fields.booktitle || fields.publisher, fields.year]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-          {fields.abstract && <p className="paper-reference-abstract">{fields.abstract}</p>}
-          <nav>
-            {links.map(
-              ([label, href]) =>
-                href && (
-                  <a key={label} href={href} target="_blank" rel="noopener noreferrer">
-                    {label}
-                  </a>
-                ),
-            )}
-          </nav>
-          <button className="paper-reference-source button" onClick={() => onSource(entry)}>
-            {entry.file.path}
-          </button>
-          {entry.unreadable && <p role="status">Unreadable entry</p>}
-        </>
-      ) : unknown ? (
-        <p>{`Unknown reference: ${unknown}`}</p>
-      ) : null}
-    </article>
   );
 }

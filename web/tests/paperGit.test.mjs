@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ApiError } from "../src/core/api.ts";
 import {
+  childFolder,
   deployKeyUrl,
+  folderLabel,
   gitPill,
+  parentFolder,
   paperGit,
   repositoryFromInput,
   validRepository,
@@ -81,4 +84,12 @@ test("requests reach the project's Git routes and keep a refusal's reason", asyn
   );
   reply = () => new Response(null, { status: 204 });
   assert.equal(await paperGit("/api/projects/p", "", "DELETE"), undefined);
+});
+test("a folder path walks up and down by segment, and names the repository when empty", () => {
+  assert.equal(parentFolder("paper/sections"), "paper");
+  assert.equal(parentFolder("paper"), "");
+  assert.equal(childFolder("", "paper"), "paper");
+  assert.equal(childFolder("paper", "sections"), "paper/sections");
+  assert.equal(folderLabel("", "lab/agent-backdoors"), "agent-backdoors");
+  assert.equal(folderLabel("paper/sections", "lab/agent-backdoors"), "paper/sections");
 });

@@ -43,6 +43,17 @@ def remote_url(repository: str) -> str:
     return f"git@github.com:{repository}.git"
 
 
+def folder_path(value: str) -> str:
+    """A repository folder as Git names it: relative POSIX parts, "" for the whole branch."""
+    if value and (
+        value.startswith("/")
+        or "\0" in value
+        or any(part in {"", ".", ".."} for part in value.split("/"))
+    ):
+        raise ValueError("Folder must be a path inside the repository")
+    return value
+
+
 def _git(
     project: Path,
     argv: list[str],
@@ -216,8 +227,49 @@ def write_tree(
         return _git(project, ["write-tree"], environment=env).decode().strip()
 
 
-def build_commit(
-    project: Path, tree: dict[str, GitEntry], parent: str, message: str, name: str, user_id: str
+def is_folder(project: Path, commit: str, folder: str) -> bool:
+    try:
+        kind = _git(project, ["cat-file", "-t", f"{commit}:{folder}"])
+    except GitError:
+        return False
+    return kind.strip() == b"tree"
+
+
+def replace_subtree(project: Path, commit: str, folder: str, tree: str | None) -> str:
+    """The root tree of `commit` with `folder` replaced by `tree`; None removes it."""
+    parts = folder.split("/")
+    for depth in range(len(parts), 0, -1):
+        parent = "/".join(parts[: depth - 1])
+        name = parts[depth - 1].encode("utf-8", errors="surrogateescape")
+        records = [
+            record
+            for record in (
+                _git(project, ["ls-tree", "-z", f"{commit}:{parent}"])
+                if commit and is_folder(project, commit, parent)
+                else b""
+            ).split(b"\0")
+            if record and record.split(b"\t", 1)[1] != name
+        ]
+        if tree is not None:
+            records.append(b"040000 tree " + tree.encode() + b"\t" + name)
+        if not records and depth > 1:
+            tree = None
+            continue
+        tree = (
+            _git(
+                project,
+                ["mktree", "-z"],
+                data=b"".join(record + b"\0" for record in records),
+            )
+            .decode()
+            .strip()
+        )
+    assert tree is not None
+    return tree
+
+
+def commit_tree(
+    project: Path, tree: str, parent: str, message: str, name: str, user_id: str
 ) -> str:
     env = {
         f"GIT_{role}_{key}": value
@@ -227,13 +279,19 @@ def build_commit(
     return (
         _git(
             project,
-            ["commit-tree", write_tree(project, tree), *(["-p", parent] if parent else [])],
+            ["commit-tree", tree, *(["-p", parent] if parent else [])],
             data=message.encode(),
             environment=env,
         )
         .decode()
         .strip()
     )
+
+
+def build_commit(
+    project: Path, tree: dict[str, GitEntry], parent: str, message: str, name: str, user_id: str
+) -> str:
+    return commit_tree(project, write_tree(project, tree), parent, message, name, user_id)
 
 
 def snapshot_tree(snapshot):
@@ -243,19 +301,24 @@ def snapshot_tree(snapshot):
     }
 
 
+def project_repositories_of(store, project_id: str, repository: str):
+    """The project's repositories, by alias, whose GitHub source is `repository`."""
+    from rcp.provisioning_repositories import team_repository_sources
+
+    return {
+        alias: record
+        for alias, record in sorted((team_repository_sources(store, project_id) or {}).items())
+        if record.repository is not None and record.repository.identity == repository.lower()
+    }
+
+
 def shared_deploy_key(store, layout, project_id: str, repository: str) -> tuple[str, Path] | None:
     """A ready, write-verified project repository on the backend's own machine
     that is the same GitHub repository lends its deploy key to Paper."""
     from rcp.machine_cards import host_of
-    from rcp.provisioning_repositories import team_repository_sources
 
-    sources = team_repository_sources(store, project_id)
-    for alias, record in sorted((sources or {}).items()):
-        if (
-            record.repository is None
-            or record.repository.identity != repository.lower()
-            or not record.git_check.write_verified
-        ):
+    for alias, record in project_repositories_of(store, project_id, repository).items():
+        if not record.git_check.write_verified:
             continue
         try:
             if host_of(store, record.machine_id):
@@ -305,6 +368,7 @@ class PaperGit:
                     "state": "none",
                     "repository": "",
                     "branch": "",
+                    "folder": "",
                     "public_key": "",
                     "key_source": "",
                     "head": {"commit": "", "author": ""},
@@ -329,6 +393,7 @@ class PaperGit:
                 "state": link.state,
                 "repository": link.repository,
                 "branch": link.branch,
+                "folder": link.folder,
                 "public_key": "" if source or not key.exists() else key.read_text(),
                 "key_source": source,
                 "head": {"commit": link.synced_commit, "author": author},
@@ -374,8 +439,6 @@ class PaperGit:
                     linked_at=self.store.now(),
                 )
             )
-        if shared is not None:
-            return self.link(project_id)
         return self.status(project_id)
 
     def _unlink(self, project_id: str) -> None:
@@ -425,9 +488,13 @@ class PaperGit:
     def _head(self, link) -> str:
         return self._remote_heads(link)[0].get(link.branch, "")
 
-    def link(self, project_id: str):
+    def link(self, project_id: str, folder: str = ""):
+        folder = folder_path(folder)
         with self.lock(project_id):
             link = self._record(project_id)
+            if link.state == "linked" and folder != link.folder:
+                raise GitError("Unlink first")
+            link.folder = folder
             try:
                 directory = self.directory(project_id)
                 probe = build_commit(directory, {}, "", "Paper link probe", "RCP", "paper")
@@ -457,6 +524,37 @@ class PaperGit:
         if link.state != "linked":
             raise GitError("Paper link is pending")
         return link
+
+    def folders(self, project_id: str, path: str):
+        """The folders directly inside `path` on the link's branch, fetched with its key."""
+        path = folder_path(path)
+        with self.lock(project_id):
+            link = self._record(project_id)
+            directory = self.directory(project_id)
+            branch = link.branch or self._remote_heads(link)[1] or "main"
+            head = self._fetch(link.model_copy(update={"branch": branch, "folder": ""}))
+            listing = {"branch": branch, "path": path, "folders": [], "more": 0}
+            if not head:
+                return listing
+            if path and not is_folder(directory, head, path):
+                raise GitError(f"Folder {path} is not on branch {branch}")
+            names = []
+            for raw in _git(
+                directory,
+                ["ls-tree", "-r", "-d", "--name-only", "-z", f"{head}:{path}"],
+            ).split(b"\0"):
+                try:
+                    names.append(raw.decode())
+                except UnicodeDecodeError:
+                    continue
+            nested = {name.split("/", 1)[0] for name in names if "/" in name}
+            children = sorted(name for name in names if name and "/" not in name)
+            listing["folders"] = [
+                {"name": name, "folders": name in nested}
+                for name in children[: limits.PAPER_GIT_FOLDER_ENTRIES]
+            ]
+            listing["more"] = max(0, len(children) - limits.PAPER_GIT_FOLDER_ENTRIES)
+            return listing
 
     def branches(self, project_id: str) -> list[str]:
         with self.lock(project_id):
@@ -578,10 +676,30 @@ class PaperGit:
                 _git(directory, ["update-ref", "-d", "refs/rcp/incoming"])
                 _git(directory, ["gc", "--prune=now"])
                 raise
+            if link.folder and not is_folder(directory, head, link.folder):
+                raise GitError(f"Folder {link.folder} is not on branch {link.branch}")
         return head
 
+    def _tree_ish(self, link, commit: str) -> str:
+        """The synced subtree of `commit`: "" when there is none."""
+        if not commit or not link.folder:
+            return commit
+        if not is_folder(self.directory(link.project_id), commit, link.folder):
+            return ""
+        return f"{commit}:{link.folder}"
+
+    def _read(self, link, commit: str) -> dict[str, GitEntry]:
+        return read_tree(self.directory(link.project_id), self._tree_ish(link, commit))
+
+    def _root_tree(self, link, tree: dict[str, GitEntry]) -> str:
+        directory = self.directory(link.project_id)
+        paper = write_tree(directory, tree)
+        if not link.folder:
+            return paper
+        return replace_subtree(directory, link.synced_commit, link.folder, paper if tree else None)
+
     def _base(self, link) -> dict[str, GitEntry]:
-        base = read_tree(self.directory(link.project_id), link.synced_commit)
+        base = self._read(link, link.synced_commit)
         for item in link.skipped:
             base.pop(item["path"], None)
         return base
@@ -598,7 +716,7 @@ class PaperGit:
         if head == link.synced_commit:
             self._checked(link)
             return
-        theirs = read_tree(self.directory(link.project_id), head)
+        theirs = self._read(link, head)
         before = self.live.run_sync(self.live.snapshot(link.project_id))
         merged = merge_trees(self._base(link), theirs, snapshot_tree(before))
         if merged.ops:
@@ -614,7 +732,7 @@ class PaperGit:
         self._pin(link)
 
     def _push_tree(self, link, snapshot):
-        remote = read_tree(self.directory(link.project_id), link.synced_commit)
+        remote = self._read(link, link.synced_commit)
         skipped = {item["path"] for item in link.skipped}
         ours = snapshot_tree(snapshot)
         for path in ours:
@@ -633,7 +751,7 @@ class PaperGit:
             ours = self._push_tree(link, snapshot)
         except GitError:
             return True
-        return ours != read_tree(self.directory(link.project_id), link.synced_commit)
+        return ours != self._read(link, link.synced_commit)
 
     @contextmanager
     def _diff_range(self, project_id: str):
@@ -648,7 +766,7 @@ class PaperGit:
                     "GIT_ALTERNATE_OBJECT_DIRECTORIES": str(directory / "repo.git" / "objects"),
                 }
                 target = write_tree(directory, tree, env)
-                base = link.synced_commit or write_tree(directory, {}, env)
+                base = self._tree_ish(link, link.synced_commit) or write_tree(directory, {}, env)
                 yield (
                     link,
                     tree,
@@ -662,7 +780,7 @@ class PaperGit:
     def changed_files(self, project_id: str):
         with self._diff_range(project_id) as (link, tree, diff):
             output = diff(["--numstat", "-z"])
-            remote = read_tree(self.directory(project_id), link.synced_commit)
+            remote = self._read(link, link.synced_commit)
         changed = []
         for record in output.split(b"\0"):
             if not record:
@@ -718,8 +836,13 @@ class PaperGit:
                     link = self._record(project_id)
                     snapshot = self.live.run_sync(self.live.snapshot(project_id))
                     tree = self._push_tree(link, snapshot)
-                    commit = build_commit(
-                        directory, tree, link.synced_commit, message, name, user_id
+                    commit = commit_tree(
+                        directory,
+                        self._root_tree(link, tree),
+                        link.synced_commit,
+                        message,
+                        name,
+                        user_id,
                     )
                 try:
                     _git(

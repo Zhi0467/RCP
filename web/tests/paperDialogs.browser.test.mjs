@@ -146,6 +146,7 @@ test("a link on the project's own repository asks for no deploy key", async (t) 
               state: "pending",
               repository: "owner/repo",
               branch: "main",
+              folder: "",
               public_key: "",
               key_source: "code",
               head: { commit: "", author: "" },
@@ -164,5 +165,79 @@ test("a link on the project's own repository asks for no deploy key", async (t) 
   await page.getByRole("button", { name: "Link", exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Copy key" }).count(), 0);
   assert.equal(await page.locator(".paper-git-key").count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test("a pending link chooses its folder from the branch's folders", async (t) => {
+  const links = [];
+  const tree = {
+    "": [
+      { name: "paper", folders: true },
+      { name: "src", folders: false },
+    ],
+    paper: [{ name: "sections", folders: false }],
+    "paper/sections": [],
+  };
+  const { page, errors } = await openPaper(t, {
+    browser,
+    origin: server.origin,
+    width: 390,
+    height: 844,
+    configure(fixture) {
+      const respond = fixture.respond;
+      fixture.respond = (path, method, body, query) => {
+        if (path.endsWith("/paper/git"))
+          return {
+            json: {
+              state: "pending",
+              repository: "owner/repo",
+              branch: "main",
+              folder: "",
+              public_key: "ssh-ed25519 AAAA",
+              key_source: "",
+              head: { commit: "", author: "" },
+              unpushed: false,
+              skipped: [],
+              last_error: "",
+              checked_at: "",
+            },
+          };
+        if (path.endsWith("/paper/git/folders")) {
+          const folder = query.get("path");
+          return { json: { branch: "main", path: folder, folders: tree[folder], more: 0 } };
+        }
+        if (path.endsWith("/paper/git/link")) {
+          links.push(body);
+          return { json: { state: "pending" } };
+        }
+        return respond(path, method, body, query);
+      };
+    },
+  });
+  await page.getByRole("button", { name: "Paper Git" }).click();
+  const picker = page.getByRole("button", { name: "Folder", exact: true });
+  assert.equal(await picker.textContent(), "repo");
+  await picker.click();
+  const folders = page.getByRole("group", { name: "Repository folders" });
+  await folders.getByRole("button", { name: "paper", exact: true }).click();
+  await folders.getByRole("button", { name: "sections", exact: true }).click();
+  assert.equal(await picker.textContent(), "paper/sections");
+  const crumbs = folders.getByRole("navigation", { name: "Folder path" });
+  assert.deepEqual(await crumbs.getByRole("button").allTextContents(), [
+    "repo",
+    "paper",
+    "sections",
+  ]);
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    true,
+  );
+  await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith("/paper/git/link")),
+    page.getByRole("button", { name: "Link", exact: true }).click(),
+  ]);
+  await crumbs.getByRole("button", { name: "paper", exact: true }).click();
+  assert.equal(await picker.textContent(), "paper");
+  assert.deepEqual(links, [{ folder: "paper/sections" }]);
   assert.deepEqual(errors, []);
 });

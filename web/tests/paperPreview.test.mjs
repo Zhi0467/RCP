@@ -268,7 +268,7 @@ test("Typst worker requests resolved diagnostics and formats source locations", 
     );
     await globalThis.self.onmessage({ data: { id: 1, root: "main.typ", sources: [] } });
     assert.deepEqual(options, [{ mainFilePath: "/main.typ", format: 1, diagnostics: "full" }]);
-    assert.deepEqual(replies, [{ id: 1, error: "/sections/part.typ:4: bad input\nno location" }]);
+    assert.deepEqual(replies, [{ id: 1, log: "sections/part.typ:4: bad input\nno location" }]);
     // A tree queued behind a failing compile is still compiled and answered under its own id.
     const running = globalThis.self.onmessage({ data: { id: 2, root: "main.typ", sources: [] } });
     await globalThis.self.onmessage({ data: { id: 3, root: "main.typ", sources: [] } });

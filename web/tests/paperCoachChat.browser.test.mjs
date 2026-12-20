@@ -176,3 +176,38 @@ test("a failed action on a diff-line comment reports inside its popover", async 
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/turn-comment-error-390.png` });
 });
+
+test("Fix with Coach sends the compile log as the member's Coach message", async (t) => {
+  const log = "paper.tex:4: Undefined control sequence";
+  const { page, context, errors } = await openPaper(t, {
+    browser,
+    origin: server.origin,
+    init: `window.paperCoachFixture = { tasks: [${JSON.stringify(turn)}], started: [] };`,
+    configure: (fixture) => {
+      seed(fixture);
+      fixture.tree.files.push({
+        ...fixture.tree.files[0],
+        file_id: "f2",
+        path: "paper.tex",
+        format: "latex",
+      });
+    },
+  });
+  await context.route("**/paper/compile", (route) =>
+    route.fulfill({ json: { status: "error", log_tail: log, pdf_url: null } }),
+  );
+  await page.getByTestId("paper-files").getByText("paper.tex").click();
+  const fix = page.getByRole("alert").getByRole("button", { name: "Fix with Coach" });
+  await fix.click();
+  await page.waitForFunction(() => window.paperCoachFixture.started.length === 1);
+  const [started] = await page.evaluate(() => window.paperCoachFixture.started);
+  assert.equal(started.request.focus, "paper");
+  assert.equal(started.request.chat_id, "coach-1");
+  assert.ok(started.request.message.includes(log));
+  assert.ok(started.request.message.includes("paper.tex"));
+  const coach = page.getByRole("group", { name: "Paper panel" }).getByRole("button", {
+    name: "Coach",
+  });
+  assert.equal(await coach.getAttribute("aria-pressed"), "true");
+  assert.deepEqual(errors, []);
+});
