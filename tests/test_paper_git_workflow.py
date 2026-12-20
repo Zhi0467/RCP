@@ -399,7 +399,7 @@ def test_switch_refusals_keep_the_current_branch(sync):
     assert saved(live).files[0].text == "draft\n"
 
 
-def test_same_repository_reuses_the_project_key_and_links_at_once(tmp_path: Path, sync):
+def test_same_repository_reuses_the_project_key_and_skips_the_key_step(tmp_path: Path, sync):
     manager, live, remote = sync
     commit_remote(remote, {"paper.md": GitEntry(b"from github\n")})
     shared = tmp_path / "credentials" / "code" / "id_ed25519"
@@ -408,7 +408,8 @@ def test_same_repository_reuses_the_project_key_and_links_at_once(tmp_path: Path
         ("code", shared) if (project, repository) == ("p", "Owner/Repo") else None
     )
     status = manager.key("p", "Owner/Repo", "main", "member")
-    assert (status["state"], status["key_source"], status["public_key"]) == ("linked", "code", "")
+    assert (status["state"], status["key_source"], status["public_key"]) == ("pending", "code", "")
+    assert manager.link("p")["state"] == "linked"
     assert saved(live).files[0].text == "from github\n"
     assert (manager.directory("p") / "id_ed25519").resolve() == shared.resolve()
     manager.disconnect("p")
@@ -558,3 +559,96 @@ def test_reconcile_removes_key_folders_without_a_link(sync, caplog: pytest.LogCa
     assert not manager.directory("p").exists()
     assert manager.store.paper_git_link("p") is None
     assert any(record.name == git_sync.__name__ for record in caplog.records)
+
+
+CODE = {
+    "README.md": GitEntry(b"code readme\n"),
+    "src/train.py": GitEntry(b"print('train')\n"),
+    "paper/main.tex": GitEntry(b"draft\n"),
+    "paper/sections/intro.tex": GitEntry(b"intro\n"),
+}
+
+
+def test_a_folder_link_syncs_only_its_subtree_and_keeps_the_rest_on_push(sync):
+    manager, live, remote = sync
+    first = commit_remote(remote, CODE)
+    manager.key("p", "owner/repo", "main", "member")
+    assert manager.link("p", "paper")["folder"] == "paper"
+    assert {file.path for file in saved(live).files} == {"main.tex", "sections/intro.tex"}
+    main = next(file for file in saved(live).files if file.path == "main.tex")
+    human_edit(live, main.file_id, "edited\n")
+    assert [item["path"] for item in manager.changed_files("p")] == ["main.tex"]
+    assert manager.file_diff("p", "main.tex")["lines"]
+    pushed = manager.push("p", "message", "Member", "member")
+    assert read_tree(remote, pushed) == CODE | {"paper/main.tex": GitEntry(b"edited\n")}
+    assert _git(remote, ["rev-parse", f"{pushed}^"]).decode().strip() == first
+    commit_remote(
+        remote,
+        CODE
+        | {
+            "paper/main.tex": GitEntry(b"edited\n"),
+            "paper/sections/intro.tex": GitEntry(b"coauthor\n"),
+            "src/train.py": GitEntry(b"changed\n"),
+        },
+        pushed,
+    )
+    manager.pull("p")
+    assert {file.path: file.text for file in saved(live).files} == {
+        "main.tex": "edited\n",
+        "sections/intro.tex": "coauthor\n",
+    }
+    assert not manager.status("p")["unpushed"]
+
+
+def test_a_folder_must_be_on_the_branch_and_stays_fixed_once_linked(sync):
+    from rcp.paper.git_sync import GitError
+
+    manager, live, remote = sync
+    first = commit_remote(remote, CODE)
+    manager.key("p", "owner/repo", "main", "member")
+    for folder in ("/paper", "../paper", "paper/", "a//b"):
+        with pytest.raises(ValueError):
+            manager.link("p", folder)
+    with pytest.raises(GitError):
+        manager.link("p", "missing")
+    assert manager.status("p")["state"] == "pending"
+    manager.link("p", "paper")
+    with pytest.raises(GitError):
+        manager.link("p", "")
+    commit_remote(remote, {"README.md": GitEntry(b"moved\n")}, first)
+    with pytest.raises(GitError):
+        manager.pull("p")
+    assert {file.path for file in saved(live).files} == {"main.tex", "sections/intro.tex"}
+
+
+def test_a_folder_on_an_empty_repository_is_created_by_the_first_push(sync):
+    from tests.paper_helpers import create
+
+    manager, live, remote = sync
+    manager.key("p", "owner/repo", "main", "member")
+    manager.link("p", "paper/draft")
+    create(live, "main.tex", "first\n")
+    pushed = manager.push("p", "message", "Member", "member")
+    assert read_tree(remote, pushed) == {"paper/draft/main.tex": GitEntry(b"first\n")}
+
+
+def test_folder_listing_reads_the_pending_branch_with_its_key(sync):
+    from rcp.paper.git_sync import GitError
+
+    manager, _live, remote = sync
+    commit_remote(remote, CODE | {"paper/figures/plot.png": GitEntry(b"png")})
+    manager.key("p", "owner/repo", "", "member")
+    root = manager.folders("p", "")
+    assert (root["branch"], root["more"]) == ("main", 0)
+    assert root["folders"] == [
+        {"name": "paper", "folders": True},
+        {"name": "src", "folders": False},
+    ]
+    assert [item["name"] for item in manager.folders("p", "paper")["folders"]] == [
+        "figures",
+        "sections",
+    ]
+    with pytest.raises(GitError):
+        manager.folders("p", "missing")
+    with pytest.raises(ValueError):
+        manager.folders("p", "../etc")

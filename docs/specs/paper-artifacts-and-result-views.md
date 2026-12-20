@@ -321,7 +321,7 @@ itself.
 
 ### GitHub sync
 
-A paper may link one GitHub repository and branch. The link belongs to the
+A paper may link one GitHub repository, branch, and folder. The link belongs to the
 project, and any member may push. The Paper folder stays the truth. The
 repository is a transport copy. It lets a
 co-author work from a clone, or from an Overleaf project linked to the same
@@ -345,11 +345,28 @@ Changing them, or keying a linked paper, needs Unlink first. A relink always
 makes a new key, because GitHub refuses a deploy key already attached to
 another repository. Without `ssh-keygen`, linking is refused with the reason.
 
+**Folder.** A link syncs the whole branch, or one folder of it that becomes
+the Paper root. The second step of the dialog picks it, after the key is on
+GitHub, because listing needs the key. A full-width button names the folder,
+or the repository for the whole branch, and opens a two-column browser of the
+branch's folders with a breadcrumb path; clicking a folder chooses it. The
+backend fetches the branch with the pending link's key and lists one folder's
+subfolders, bounded by `PAPER_GIT_FOLDER_ENTRIES`. Link carries the choice. The
+folder is a repository-relative POSIX path with no empty, `.`, or `..` part
+([`folder_path`](../../src/rcp/paper/git_sync.py)). A branch head must hold it
+as a directory whenever the head is new to the paper; an empty repository
+counts as an empty folder, which the first push creates. Changing the folder
+of a linked paper needs Unlink first. A link from before folders syncs the
+whole branch.
+**Why:** a paper written in the project's code repository would otherwise put
+the code tree in the Paper, and pushing Coach's edits to those copies would
+collide with the checkout other agents work in.
+
 When the repository is one of the team project's own repositories, ready,
 write-verified and checked out on the backend's machine, the paper borrows
 that repository's deploy key instead
 ([`shared_deploy_key`](../../src/rcp/paper/git_sync.py)). Linking then skips
-the key step and probes at once. The link records the repository alias, not
+the key step and goes straight to the folder and Link. The link records the repository alias, not
 the key, so a re-keyed repository keeps working, and Unlink never removes the
 shared key. A repository on another machine, a different repository, and
 personal projects keep the paper's own key.
@@ -387,8 +404,12 @@ slow remote never blocks Paper work. The merge and the link writes of a successf
 An empty repository counts as the empty tree, and the first push creates the
 branch. Before the first sync, a branch missing from a repository that has other
 branches refuses the pull and names them; the branch menu switches to one. A
-branch that vanishes after a sync refuses the pull and keeps the Paper.
-**Why:** treating a vanished branch as empty would delete every synced file.
+branch that vanishes after a sync refuses the pull and keeps the Paper, and so
+does a new head without the linked folder.
+**Why:** treating a vanished branch or folder as empty would delete every synced file.
+
+Every sync reads only the linked folder. Paths in the merge, the skipped
+list, the Changes list, and diffs are relative to it.
 
 **Merge.** The merge is path-wise over three versions of each file: the base
 both sides last agreed on, the remote head, and the live Paper file. It never
@@ -431,7 +452,8 @@ the commit message and Commit & push. Commit and push are one step, because Pape
 keeps no local commits. Clicking a changed file shows its line diff against the
 synced commit in the editor pane, bounded in `limits.py`; a binary file shows
 none. The commit holds every Paper file plus the skipped
-entries. Its author and committer are that member. Its parent is the synced
+entries. A folder link writes them under the folder and keeps everything
+outside it as the remote head has it; an empty Paper removes the folder. Its author and committer are that member. Its parent is the synced
 commit, and it is never forced. Push sends what Paper holds. After a restore
 to a version from before a pull, the changed-file list shows the co-author's
 edits as removals, and pushing removes them on GitHub.
@@ -536,6 +558,13 @@ says the Paper preview builds no sites, so the agent builds in the turn's
 artifact folder and makes a self-contained HTML page or an artifact when
 something does not render. Every other launch names the folder as the Paper,
 read-only. There is no Undo on a turn; History restore is the undo.
+
+A linked Paper's contract names its repository, branch, and folder from the
+link ([`paper_git_facts`](../../src/rcp/runs/paper_turns.py)). When that
+repository is also one of the team project's repositories, it names the alias
+and checkout path, and says code is read and changed there, never in the
+Paper. A personal project records no GitHub source for its repositories, so it
+names only the link.
 
 ### A turn's change list
 

@@ -6,6 +6,7 @@ export interface PaperGitStatus {
   state: "none" | "pending" | "linked";
   repository: string;
   branch: string;
+  folder: string;
   public_key: string;
   key_source: string;
   head: { commit: string; author: string };
@@ -25,6 +26,24 @@ export interface PaperGitFileDiff {
   more: number;
   binary: boolean;
 }
+export interface PaperGitFolderListing {
+  branch: string;
+  path: string;
+  folders: { name: string; folders: boolean }[];
+  more: number;
+}
+export function parentFolder(folder: string): string {
+  return folder.includes("/") ? folder.slice(0, folder.lastIndexOf("/")) : "";
+}
+
+export function childFolder(parent: string, name: string): string {
+  return parent ? `${parent}/${name}` : name;
+}
+
+export function folderLabel(folder: string, repository: string): string {
+  return folder || repository.slice(repository.indexOf("/") + 1);
+}
+
 export function repositoryFromInput(input: string): string {
   const text = input.trim();
   const match =

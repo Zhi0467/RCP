@@ -1,6 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, GitBranch, Github, Plus, RefreshCw, Unlink, X } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Folder,
+  FolderOpen,
+  GitBranch,
+  Github,
+  Plus,
+  RefreshCw,
+  Unlink,
+  X,
+} from "lucide-react";
 import { CopyButton } from "../core/CopyButton";
 import { useLayerDismiss } from "../core/useLayerDismiss";
 import { popoverPlacement, type PopoverPlacement } from "../ui/popoverPlacement";
@@ -9,13 +21,17 @@ import { PaperConfirm } from "./PaperConfirm";
 import "./paper-coach.css";
 import { PaperDialog } from "./PaperDialog";
 import {
+  childFolder,
   deployKeyUrl,
+  folderLabel,
   gitPill,
   paperGit,
+  parentFolder,
   repositoryFromInput,
   validRepository,
   type PaperGitChangedFile,
   type PaperGitFileDiff,
+  type PaperGitFolderListing,
   type PaperGitStatus,
 } from "./gitSync";
 
@@ -121,7 +137,7 @@ export function PaperGitPill({ git }: { git: PaperGitState }) {
           pill.failed
             ? pill.hover
             : linked
-              ? status.repository
+              ? [status.repository, status.folder].filter(Boolean).join(" · ")
               : status.state === "pending"
                 ? `Finish linking ${status.repository}`
                 : "Link to GitHub"
@@ -269,6 +285,7 @@ function LinkDialog({ git, onClose }: { git: PaperGitState; onClose: () => void 
   const [repositoryInput, setRepositoryInput] = useState("");
   const repository = repositoryFromInput(repositoryInput);
   const [branch, setBranch] = useState("");
+  const [folder, setFolder] = useState(status.folder);
   return (
     <PaperDialog label="Paper Git" className="paper-box paper-git-dialog" onClose={onClose}>
       <header className="paper-bar">
@@ -339,6 +356,7 @@ function LinkDialog({ git, onClose }: { git: PaperGitState; onClose: () => void 
               <code className="paper-well paper-git-key">{status.public_key}</code>
             </>
           )}
+          <FolderPicker git={git} folder={folder} onChoose={setFolder} />
           <div className="paper-git-actions">
             {failure && <Failure text={failure} />}
             {!status.key_source && (
@@ -353,7 +371,7 @@ function LinkDialog({ git, onClose }: { git: PaperGitState; onClose: () => void 
             <button
               className="button primary"
               disabled={busy}
-              onClick={() => void git.run(() => paperGit(apiBase, "/link", "POST"))}
+              onClick={() => void git.run(() => paperGit(apiBase, "/link", "POST", { folder }))}
             >
               Link
             </button>
@@ -361,6 +379,104 @@ function LinkDialog({ git, onClose }: { git: PaperGitState; onClose: () => void 
         </div>
       )}
     </PaperDialog>
+  );
+}
+
+/** The repository folder a pending link syncs, chosen from the branch's folders. */
+function FolderPicker({
+  git,
+  folder,
+  onChoose,
+}: {
+  git: PaperGitState;
+  folder: string;
+  onChoose: (folder: string) => void;
+}) {
+  const { apiBase, setFailure } = git;
+  const repository = git.status!.repository;
+  const [open, setOpen] = useState(false);
+  const [listings, setListings] = useState<Record<string, PaperGitFolderListing>>({});
+  const requested = useRef(new Set<string>());
+  const parent = parentFolder(folder);
+  useEffect(() => {
+    if (!open) return;
+    for (const path of folder ? [parentFolder(folder), folder] : [""]) {
+      if (requested.current.has(path)) continue;
+      requested.current.add(path);
+      paperGit<PaperGitFolderListing>(apiBase, `/folders?path=${encodeURIComponent(path)}`)
+        .then((listing) => setListings((current) => ({ ...current, [path]: listing })))
+        .catch((error) => {
+          requested.current.delete(path);
+          setFailure(String(error instanceof Error ? error.message : error));
+        });
+    }
+  }, [apiBase, folder, open, setFailure]);
+  const segments = folder ? folder.split("/") : [];
+  const column = (path: string, selected: string) => {
+    const listing = listings[path];
+    return (
+      <div className="paper-git-column">
+        {listing?.folders.map((child) => {
+          const chosen = child.name === selected;
+          return (
+            <div key={child.name} className={chosen ? "paper-row selected" : "paper-row"}>
+              <button
+                type="button"
+                className="paper-folder"
+                aria-pressed={chosen}
+                onClick={() => onChoose(childFolder(path, child.name))}
+              >
+                {chosen ? <FolderOpen size={15} /> : <Folder size={15} />}
+                <span>{child.name}</span>
+                {child.folders && <ChevronRight size={14} />}
+              </button>
+            </div>
+          );
+        })}
+        {Boolean(listing?.more) && <div className="paper-change-more">+{listing!.more}</div>}
+      </div>
+    );
+  };
+  return (
+    <>
+      <button
+        type="button"
+        className="button paper-git-folder-button"
+        aria-label="Folder"
+        title="Folder in the repository this Paper syncs"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <Folder size={15} />
+        <span>{folderLabel(folder, repository)}</span>
+        <ChevronDown size={14} />
+      </button>
+      {open && (
+        <div className="paper-well paper-git-browser" role="group" aria-label="Repository folders">
+          <nav className="paper-git-crumbs" aria-label="Folder path">
+            <button type="button" aria-current={!folder} onClick={() => onChoose("")}>
+              {folderLabel("", repository)}
+            </button>
+            {segments.map((segment, index) => (
+              <span key={index} className="paper-git-crumb">
+                <ChevronRight size={14} />
+                <button
+                  type="button"
+                  aria-current={index === segments.length - 1}
+                  onClick={() => onChoose(segments.slice(0, index + 1).join("/"))}
+                >
+                  {segment}
+                </button>
+              </span>
+            ))}
+          </nav>
+          <div className="paper-git-columns">
+            {column(folder ? parent : "", segments.at(-1) ?? "")}
+            {folder ? column(folder, "") : <div className="paper-git-column" />}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

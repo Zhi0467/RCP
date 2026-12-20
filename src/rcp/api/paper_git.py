@@ -21,6 +21,10 @@ class KeyRequest(BaseModel):
     branch: str = ""
 
 
+class LinkRequest(BaseModel):
+    folder: str = ""
+
+
 class PushRequest(BaseModel):
     message: str
 
@@ -65,8 +69,14 @@ def key(project_id: str, body: KeyRequest, request: Request):
 
 
 @router.post("/link")
-def link(project_id: str, request: Request):
-    return _call(project_id, request, lambda manager, project: manager.link(project))
+def link(project_id: str, request: Request, body: LinkRequest | None = None):
+    folder = body.folder if body is not None else ""
+    return _call(project_id, request, lambda manager, project: manager.link(project, folder))
+
+
+@router.get("/folders")
+def folders(project_id: str, request: Request, path: str = ""):
+    return _call(project_id, request, lambda manager, project: manager.folders(project, path))
 
 
 @router.delete("")

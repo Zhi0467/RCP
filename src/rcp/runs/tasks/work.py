@@ -411,6 +411,7 @@ def _work_launch_values(turn: WorkTurn) -> dict[str, object]:
         "write_roots": list(turn.write_scope.writable_roots),
         "denied_paths": list(turn.write_scope.protected_write_paths),
         "helper_owner": helper.id if helper is not None else None,
+        **({"paper_git": turn.paper_git} if turn.write_scope.paper_root else {}),
     }
 
 
@@ -884,6 +885,7 @@ def _work_contract_text(
         command_client=turn.patch_inputs.command_client,
         graph_read_prompt=turn.graph_read_prompt,
         write_scope=turn.write_scope,
+        paper_git=turn.paper_git,
         skill_pointers=staged.skill_pointers,
         attachments=staged.attachment_pointers,
         compute_connections=compute_profiles,
@@ -1126,6 +1128,7 @@ def _work_chat_master_context(
         skill_pointers=staged.skill_pointers,
         compute_connections=turn.compute_profiles,
         write_scope=turn.write_scope,
+        paper_git=turn.paper_git,
         execution_instructions=_work_execution_instructions(turn, COMMAND_CLIENT),
         auto_research_child_boundary=auto_research_child_boundary,
     )

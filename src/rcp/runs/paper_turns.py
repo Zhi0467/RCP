@@ -16,6 +16,7 @@ from rcp.paper.folder_io import paper_root, safe_component
 from rcp.transport.run_stage import RemoteRunStage
 
 if TYPE_CHECKING:
+    from rcp.agents.context import RepositoryPointer
     from rcp.background import BackgroundAgentTasks
     from rcp.paper import PaperLive
     from rcp.storage import AppStore
@@ -31,6 +32,23 @@ def paper_root_for(store: AppStore, project_id: str, remote_stage: RemoteRunStag
     if remote_stage is not None:
         return remote_stage.paper_folder({"op": "root", "project_id": project_id})["root"]
     return str(paper_root(store.path.parent.expanduser().resolve(), project_id))
+
+
+def paper_git_facts(
+    store: AppStore, project_id: str, repositories: list[RepositoryPointer]
+) -> dict[str, str] | None:
+    """The Paper's GitHub link, plus the project checkout of that repository when it has one."""
+    from rcp.paper.git_sync import project_repositories_of
+
+    link = store.paper_git_link(project_id)
+    if link is None or link.state != "linked":
+        return None
+    facts = {"repository": link.repository, "branch": link.branch, "folder": link.folder}
+    aliases = project_repositories_of(store, project_id, link.repository)
+    checkout = next((pointer for pointer in repositories if pointer.alias in aliases), None)
+    if checkout is not None:
+        facts |= {"alias": checkout.alias, "host": checkout.host, "path": checkout.path}
+    return facts
 
 
 def paper_folder_path(store: AppStore, project_id: str, *, remote: bool) -> str:
