@@ -486,6 +486,8 @@ Paper chat:
   belongs in it.
 - The Paper preview cannot build sites. When something does not render, make a self-contained
   HTML version or an artifact.
+- The preview compiles Typst to PDF with Typst's HTML feature on, so `target()` and `html` are
+  valid there. Check Typst with `typst compile --features html`.
 - Files change under you. Re-read before each edit. If a person reverted your change, keep their
   text and mention it.
 - The Paper is a shared draft, not canonical graph truth. Distinguish its claims from each graph

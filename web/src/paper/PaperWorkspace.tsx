@@ -419,7 +419,7 @@ export function PaperWorkspace({
   const fixWithCoach = (log: string) => {
     switchView("coach");
     void coachMessages.current?.(
-      `The preview of ${file?.path ?? "this file"} fails to compile. Fix it.\n\n\`\`\`\n${log}\n\`\`\``,
+      `The preview of ${file?.path ?? "this file"} fails to compile. Fix it.\n\n${log}`,
     );
   };
   const shownPane = phone && view === "refs" ? "refs" : right;

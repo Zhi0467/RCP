@@ -180,7 +180,8 @@ the editor. HTTP(S) links open a new tab. A `#heading` link scrolls to the headi
 with that GitHub anchor. Other links are inert. Large files render
 after typing pauses. Typst runs in the browser with a compiler and fonts downloaded
 by the backend and pinned by hash. The compiler includes Typst's HTML feature, so a
-paper that branches on `target()` or uses the `html` module still compiles to PDF.
+paper that branches on `target()` or uses the `html` module still compiles to PDF. The Coach is told to
+check Typst with the same feature on, so its own check matches the preview.
 LaTeX runs hash-pinned Tectonic on the backend
 with `--untrusted` and bounded time, output, and concurrency. Opening a Typst or LaTeX
 preview installs a missing compiler once, with progress shown in the pane. A failed

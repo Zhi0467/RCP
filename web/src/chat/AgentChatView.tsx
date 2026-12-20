@@ -1776,7 +1776,7 @@ export function AgentChatView({
     const typed = draft.get();
     draft.set(text);
     const sent = await send(null, action === "Queue");
-    if (sent && typed) draft.set(typed);
+    if (typed) draft.set(typed);
     return sent;
   };
   useLayoutEffect(() => {
