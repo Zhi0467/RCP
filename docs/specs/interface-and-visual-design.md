@@ -512,7 +512,9 @@ shows. It hides while the agent pane covers the
 transcript. It fades in and out
 and names itself only on hover. Clicking it scrolls to the nearest open card
 above the view, else the nearest below, else the first one outside the view,
-smoothly or instantly under reduced motion, and focuses it. It hides once every open card is in view.
+smoothly or instantly under reduced motion, and focuses it. Lines that load or resize
+while the scroll moves re-aim it at the same card until the scroll settles or the
+reader scrolls. It hides once every open card is in view.
 On touch phones, Return inserts a newline. Only Send sends.
 In an empty composer, Up and Down scroll the transcript; once it holds text, or
 the package menu is open, they move the caret or the highlight as before.

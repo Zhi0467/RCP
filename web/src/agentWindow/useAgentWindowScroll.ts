@@ -20,7 +20,11 @@ import {
 } from "../chat/chatLayout";
 import { flashRect, toRect } from "../comments/react/domText";
 import { hashWithoutTurn, turnFromHash } from "../core/graphTarget";
-import { CHAT_SCROLL_BOTTOM_TOLERANCE_PX, READER_SCROLL_GRACE_MS } from "../core/uiConstants";
+import {
+  CHAT_REVEAL_HOLD_MS,
+  CHAT_SCROLL_BOTTOM_TOLERANCE_PX,
+  READER_SCROLL_GRACE_MS,
+} from "../core/uiConstants";
 const CHAT_SCROLL_STORAGE_KEY = "rcp:chat-scroll";
 const CHAT_SCROLL_STORE_DELAY_MS = 250;
 const TURN_FLASH_DELAY_MS = 350;
@@ -186,6 +190,12 @@ function readerActedSince(openedAt: number): boolean {
   return readerHolding || performance.now() - readerInputAt < READER_SCROLL_GRACE_MS;
 }
 
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function aimAt(target: Element) {
+  target.scrollIntoView({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+}
+
 function rememberFollowing(scrollKey: string, top: number) {
   setChatScroll(scrollKey, { atBottom: true, lineId: null, offset: 0, top });
 }
@@ -251,6 +261,19 @@ export function useAgentWindowScroll(
   const requestedTurn = useRequestedTurn();
   const pendingTurnRef = useRef<string | null>(null);
   const flashTimerRef = useRef<number | undefined>(undefined);
+  const revealRef = useRef<{ target: Element; until: number } | null>(null);
+  const reveal = (target: Element) => {
+    shouldStickToBottomRef.current = false;
+    restoreRef.current = null;
+    revealRef.current = { target, until: performance.now() + CHAT_REVEAL_HOLD_MS };
+    aimAt(target);
+  };
+  const revealing = () => {
+    const trip = revealRef.current;
+    if (trip && trip.target.isConnected && performance.now() < trip.until) return trip.target;
+    revealRef.current = null;
+    return null;
+  };
   useEffect(() => {
     if (!requestedTurn) return;
     pendingTurnRef.current = requestedTurn;
@@ -281,7 +304,7 @@ export function useAgentWindowScroll(
     if (reply) {
       pendingTurnRef.current = null;
       window.history.replaceState(window.history.state, "", hashWithoutTurn(window.location.hash));
-      reply.scrollIntoView({ behavior: "smooth", block: "center" });
+      reveal(reply);
       window.clearTimeout(flashTimerRef.current);
       flashTimerRef.current = window.setTimeout(
         () => flashRect(toRect(reply.getBoundingClientRect())),
@@ -298,11 +321,17 @@ export function useAgentWindowScroll(
       settle();
       return;
     }
-    hold(element, Boolean(reply));
+    hold(element);
     rememberChatScroll(lastChatIdRef.current, element);
     settle();
   };
-  const hold = (element: HTMLElement, moving: boolean) => {
+  const hold = (element: HTMLElement) => {
+    const target = revealing();
+    if (target) {
+      aimAt(target);
+      lastScrollHeightRef.current = element.scrollHeight;
+      return;
+    }
     // A refresh can render between the reader's scroll and its scroll event; their
     // position wins over a follow decided before they moved.
     if (readerMoved(chatScrollObservation(element, lastScrollTopRef.current)))
@@ -313,7 +342,7 @@ export function useAgentWindowScroll(
     if (shouldStickToBottomRef.current) {
       element.scrollTop = element.scrollHeight;
       observed(element);
-    } else if (!moving && anchor && element.clientHeight > 0) {
+    } else if (anchor && element.clientHeight > 0) {
       const moved = anchorShift(element, anchor);
       if (moved !== null && Math.abs(moved) >= 1) {
         element.scrollTop += moved;
@@ -336,7 +365,7 @@ export function useAgentWindowScroll(
       pendingTurnRef.current
     )
       return;
-    holdRef.current(element, false);
+    holdRef.current(element);
   }, [scrollKey, chatLinesRef, transcript, questions, cards]);
   useEffect(() => {
     if (lastChatIdRef.current !== scrollKey) {
@@ -395,6 +424,10 @@ export function useAgentWindowScroll(
     const leaveBottom = () => {
       shouldStickToBottomRef.current = false;
       restoreRef.current = null;
+      revealRef.current = null;
+    };
+    const arrive = () => {
+      revealRef.current = null;
     };
     const wheel = (event: WheelEvent) => {
       if (event.deltaY < 0) leaveBottom();
@@ -406,12 +439,14 @@ export function useAgentWindowScroll(
     element.addEventListener("wheel", wheel, options);
     element.addEventListener("touchstart", leaveBottom, options);
     element.addEventListener("keydown", key);
+    element.addEventListener("scrollend", arrive);
     return () => {
       lines.disconnect();
       observer.disconnect();
       element.removeEventListener("wheel", wheel);
       element.removeEventListener("touchstart", leaveBottom);
       element.removeEventListener("keydown", key);
+      element.removeEventListener("scrollend", arrive);
     };
   }, [chatLinesRef]);
   const frameRef = useRef(0);
@@ -441,6 +476,7 @@ export function useAgentWindowScroll(
   };
 
   const follow = () => {
+    revealRef.current = null;
     shouldStickToBottomRef.current = true;
     restoreRef.current = null;
     rememberFollowing(scrollKey, chatLinesRef.current?.scrollTop ?? 0);
@@ -450,13 +486,13 @@ export function useAgentWindowScroll(
     const element = chatLinesRef.current;
     if (!element) return;
     follow();
-    const instant = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    element.scrollTo({ top: element.scrollHeight, behavior: instant ? "auto" : "smooth" });
+    element.scrollTo({ top: element.scrollHeight, behavior: reducedMotion() ? "auto" : "smooth" });
   };
 
   return {
     handleChatScroll,
     follow,
+    reveal,
     farFromBottom,
     jumpToLatest,
   };

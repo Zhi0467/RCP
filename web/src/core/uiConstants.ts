@@ -6,6 +6,8 @@ export const CHAT_SCROLL_BOTTOM_TOLERANCE_PX = 48;
 /** How long after the reader's last input a lower chat scroll top counts as their move. */
 export const READER_SCROLL_GRACE_MS = 1000;
 export const CHAT_ARROW_SCROLL_STEP_PX = 40;
+/** How long a chat keeps re-aiming at a revealed line while content around it settles. */
+export const CHAT_REVEAL_HOLD_MS = 1500;
 /** Listed chats with new replies whose transcripts are read before the member opens them. */
 export const CHAT_PREFETCH_TRANSCRIPTS = 5;
 /** A thread shows a time divider after a quiet gap this long. */

@@ -4831,3 +4831,66 @@ test("a send right after an answer waits for the turn the answer starts and stee
     await page.close();
   });
 });
+
+test("an open-cards pill tap lands on its card when lines above load during the scroll", async () => {
+  await withFixture(async (browser, base) => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await mockApi(page, []);
+    await page.route("**/api/projects/p1/chats/moss/questions", (route) =>
+      route.fulfill({ json: [] }),
+    );
+    await serveCards(page, {
+      proposals: [proposalCard("proposal/a", "H2 standing → supported")],
+      asked: [],
+    });
+    const later = Array.from({ length: 24 }, (_, index) => [
+      message(`l${index}u`, "user", `Check run ${index} again`, `op-later-${index}`, {
+        timestamp: ago(7 - index / 2),
+      }),
+      message(`l${index}a`, "assistant", "Validation loss is flat.", `op-later-${index}`, {
+        timestamp: ago(7 - index / 2),
+      }),
+    ]).flat();
+    await page.route("**/api/agent-threads/moss/transcript?*", (route) =>
+      route.fulfill({ json: transcript("moss", [...mossTranscript.messages, ...later]) }),
+    );
+    await page.goto(`${base}#/agent/moss`);
+    const thread = page.getByRole("region", { name: "Moss" });
+    const pill = thread.locator(".open-cards-pill[data-shown] button");
+    await pill.waitFor();
+    const settled = thread.locator(".agent-chat-view-lines").evaluate(
+      (lines) =>
+        new Promise((resolve) => {
+          const start = lines.scrollTop;
+          let last = start;
+          let still = 0;
+          const settle = () => {
+            still = lines.scrollTop === last ? still + 1 : 0;
+            last = lines.scrollTop;
+            if (still < 10) return requestAnimationFrame(settle);
+            const card = lines.querySelector(".approval-card[data-needs-you]");
+            const view = lines.getBoundingClientRect();
+            const box = card.getBoundingClientRect();
+            resolve(
+              card === document.activeElement && box.bottom > view.top && box.top < view.bottom,
+            );
+          };
+          const watch = () => {
+            if (lines.scrollTop > start - lines.clientHeight) return requestAnimationFrame(watch);
+            const older = document.createElement("div");
+            older.style.height = `${lines.clientHeight}px`;
+            lines.prepend(older);
+            requestAnimationFrame(settle);
+          };
+          requestAnimationFrame(watch);
+        }),
+    );
+    await pill.click();
+    assert.ok(await settled);
+    await thread.locator(".open-cards-pill:not([data-shown])").waitFor({ state: "attached" });
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+});
