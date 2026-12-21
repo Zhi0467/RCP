@@ -33,7 +33,10 @@ if TYPE_CHECKING:
 
 _WATCHING = (
     f"{_OPEN} AND w.agent_id NOT IN (SELECT actor_operation_id FROM auto_research_invocations "
-    "WHERE role = 'worker')"
+    "WHERE role = 'worker') AND NOT EXISTS (SELECT 1 FROM episodes AS armed "
+    "WHERE armed.episode_id = origin.episode_id AND armed.ending IS NOT NULL "
+    "AND NOT EXISTS (SELECT 1 FROM episodes AS later "
+    "WHERE later.continues_episode_id = armed.episode_id))"
 )
 _WATCHER_ORIGIN = (
     "FROM watchers AS w LEFT JOIN graph_runs AS origin ON origin.operation_id = w.origin_turn_id "
@@ -229,7 +232,9 @@ def chat_states(
     (`proposing`), or a latest turn that paused, was interrupted, or failed. A reply
     alone never counts.
     Working: the latest turn is queued or running. Waiting: a live watcher will
-    continue the chat, armed by the chat itself or by a run it started. Done: none.
+    continue the chat, armed by the chat itself or by a run it started. A watcher
+    armed by a run that ended and was not continued waits for that run's Continue,
+    so it never counts. Done: none.
     """
     if not chats:
         return {}
