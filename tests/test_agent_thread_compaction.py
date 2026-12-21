@@ -40,6 +40,7 @@ from tests.test_storage import _task_record
         "stale_error",
         "remote_summary",
         "missing_transcript",
+        "no_summary_provider",
     ],
 )
 def test_provider_switch_seed(manifest, tmp_path, monkeypatch, kind, result):
@@ -57,7 +58,12 @@ def test_provider_switch_seed(manifest, tmp_path, monkeypatch, kind, result):
         )
         if item.kind == ("space" if kind == "space_chat" else "project")
     )
-    request = _work_request().model_copy(update={"chat_id": thread.thread_id, "provider": "claude"})
+    request = _work_request().model_copy(
+        update={
+            "chat_id": thread.thread_id,
+            "provider": "agy" if result == "no_summary_provider" else "claude",
+        }
+    )
     stage = tmp_path / "old-stage"
     stage.mkdir()
     native_session = str(uuid.uuid4())
@@ -73,7 +79,9 @@ def test_provider_switch_seed(manifest, tmp_path, monkeypatch, kind, result):
             dispatch_authority=_work_authority(request),
             native_session_id=native_session,
             stage_root=str(stage),
-            runtime_id="claude.stream-json.v1",
+            runtime_id="agy.stream-json.v1"
+            if result == "no_summary_provider"
+            else "claude.stream-json.v1",
             login_id="",
         )
     )
@@ -287,7 +295,13 @@ def test_provider_switch_seed(manifest, tmp_path, monkeypatch, kind, result):
         if success
         else "provider_switch_tail"
     )
-    skipped = result in {"same", "signed_out", "source_missing", "other_members_login"}
+    skipped = result in {
+        "same",
+        "signed_out",
+        "source_missing",
+        "other_members_login",
+        "no_summary_provider",
+    }
     assert len(preparations) == len(launches) == (0 if skipped else 1)
     assert store.agent_task(task.operation_id).native_session_id == task.native_session_id
     usage = store.agent_usage(task.project_id)
@@ -301,6 +315,7 @@ def test_provider_switch_seed(manifest, tmp_path, monkeypatch, kind, result):
             "source_missing",
             "wrong_session",
             "missing_transcript",
+            "no_summary_provider",
         }
         else 1
     )

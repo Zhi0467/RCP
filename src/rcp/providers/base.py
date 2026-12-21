@@ -476,6 +476,7 @@ class ProviderProfile:
     hidden_read_gaps: tuple[str, ...] = ()
     resume_keeps_tools: bool = False
     supports_session_fork: bool = True
+    supports_session_summary: bool = True
     shell_timeout_default_seconds: int | None = SHELL_TIMEOUT_DEFAULT_SECONDS
 
     def canonical_shell_timeout(self, value: str) -> str:

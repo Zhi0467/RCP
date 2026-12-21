@@ -354,6 +354,7 @@ class AgyProfile(ProviderProfile):
     autocompact_hint = f"{_AUTOCOMPACT_MIN_TOKENS} or more tokens"
     hidden_read_gaps = ("shell_wrapper", "glob_rules")
     resume_keeps_tools = True
+    supports_session_summary = False
     login_credential_files = ("agy-home/.gemini/antigravity-cli/antigravity-oauth-token",)
     remote_login_credential_files = (
         ".rcp/provider-homes/agy/{login_id}/.gemini/antigravity-cli/antigravity-oauth-token",
