@@ -815,10 +815,7 @@ export function AgentChatView({
   };
   const showCard = (target: HTMLElement) => {
     if (!paneLayout.beside) setPaneOpen(false);
-    target.scrollIntoView({
-      block: "center",
-      behavior: prefersReducedMotion() ? "auto" : "smooth",
-    });
+    scroll.current?.reveal(target);
     target.focus({ preventScroll: true });
   };
   const showTaskCard = (id: string | undefined) =>

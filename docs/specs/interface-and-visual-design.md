@@ -427,7 +427,9 @@ pause for its human), an unparked pending Proposal its turns raised, or a latest
 paused, was interrupted, or failed. A reply alone never
 counts. Working holds a chat whose latest turn is queued or running. Waiting
 holds a chat that a live (active or degraded) watcher will continue, armed by
-the chat itself or by a run it started, loop-armed watchers included. Done holds
+the chat itself or by a run it started, loop-armed watchers included. A watcher
+armed by a run that ended and was not continued, such as one at its turn limit,
+waits for that run's Continue and does not count. Done holds
 the rest, unsent drafts included. A draft and an Auto-research orchestrator,
 which the backend does not state, read their loaded turns by the same rules.
 Runs owns episode state and names. A row reads its run's published
@@ -512,7 +514,9 @@ shows. It hides while the agent pane covers the
 transcript. It fades in and out
 and names itself only on hover. Clicking it scrolls to the nearest open card
 above the view, else the nearest below, else the first one outside the view,
-smoothly or instantly under reduced motion, and focuses it. It hides once every open card is in view.
+smoothly or instantly under reduced motion, and focuses it. Lines that load or resize
+while the scroll moves re-aim it at the same card until the scroll settles or the
+reader scrolls. It hides once every open card is in view.
 On touch phones, Return inserts a newline. Only Send sends.
 In an empty composer, Up and Down scroll the transcript; once it holds text, or
 the package menu is open, they move the caret or the highlight as before.
