@@ -733,6 +733,8 @@ async def _summarize_thread_session(
     from rcp.transport.run_stage import run_stage_partition
 
     assert source.stage_root and source.native_session_id and request.provider
+    if not profile_for(request.provider).supports_session_summary:
+        raise _SessionSummaryUnavailable("provider_error")
     machine_id = source.stage_machine_id or BACKEND_MACHINE_ID
     host = host_of(execution.store, machine_id)
     # A switch may not silently change the old session's sign-in as well.
@@ -751,8 +753,6 @@ async def _summarize_thread_session(
     )
     if resolved != login or accounts.refusal(login):
         raise _SessionSummaryUnavailable("sign_in")
-    if request.provider == "opencode":
-        raise _SessionSummaryUnavailable("provider_error")
     scope = await prepare_scope(request, source)
     if scope.machine_id != machine_id:
         raise _SessionSummaryUnavailable("provider_error")

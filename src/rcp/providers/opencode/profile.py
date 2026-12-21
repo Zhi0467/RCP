@@ -191,6 +191,7 @@ class OpenCodeProfile(ProviderProfile):
     runtime_choices = (ProviderRuntimeChoice(id="run-json", label="OpenCode run JSON"),)
     # The version whose edit-rule matching RCP's rules were probed against.
     work_like_minimum_version = (1, 18, 30)
+    supports_session_summary = False
 
     def validate_readiness_version(
         self,
