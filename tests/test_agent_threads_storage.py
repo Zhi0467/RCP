@@ -589,6 +589,61 @@ def test_a_chat_waits_on_its_runs_watchers_counted_once_on_the_run_row(tmp_path:
     }
 
 
+def test_a_watcher_held_by_an_ended_uncontinued_run_does_not_keep_its_chat_waiting(
+    tmp_path: Path,
+) -> None:
+    from rcp.runs.agent_threads import chat_states, episode_watching
+
+    store = AppStore(tmp_path / "rcp.sqlite3")
+    store.upsert_project(_project("project"))
+    now = store.now()
+    with store.connection() as connection:
+        for episode_id, ending, continues in [
+            ("exhausted", "exhausted", None),
+            ("continued", "exhausted", None),
+            ("continuation", None, "continued"),
+            ("live", None, None),
+        ]:
+            connection.execute(
+                "INSERT INTO episodes (episode_id, project_id, mode, root_operation_id, status, "
+                "ending, continues_episode_id, invocation_ceiling, control_node_id, "
+                "created_at, updated_at) VALUES (?, 'project', 'experiment_loop', ?, "
+                "'needs_action', ?, ?, 3, 'exp', ?, ?)",
+                (episode_id, f"root-{episode_id}", ending, continues, now, now),
+            )
+    for watcher_id, chat_id, episode_id, status in [
+        ("fired", "held-chat", "exhausted", "completed"),
+        ("unfired", "held-chat", "exhausted", "active"),
+        ("handed-on", "continued-chat", "continued", "completed"),
+        ("running", "live-chat", "live", "active"),
+    ]:
+        _insert_watcher(
+            store,
+            watcher_id,
+            project_id="project",
+            chat_id=chat_id,
+            episode_id=episode_id,
+            status=status,
+        )
+
+    assert chat_states(
+        store,
+        [
+            ("project", "held-chat", "node_chat"),
+            ("project", "continued-chat", "node_chat"),
+            ("project", "live-chat", "node_chat"),
+        ],
+    ) == {
+        ("project", "held-chat"): "done",
+        ("project", "continued-chat"): "waiting",
+        ("project", "live-chat"): "waiting",
+    }
+    assert episode_watching(store, ["exhausted", "continued", "live"]) == {
+        "continued": 1,
+        "live": 1,
+    }
+
+
 def test_thread_projection_reports_failure_and_its_own_live_watchers(tmp_path: Path) -> None:
     """A failed latest turn is its own state until a retry starts; only a live watcher that the
     thread itself owns counts as watching it."""
