@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { graphTargetKey } from "../core/graphTarget";
 import {
   RESOURCE_STALE_AFTER_FAILURES,
@@ -126,6 +126,24 @@ function withPrediction(episode: Episode, predicted: ReadonlyMap<string, RunPred
   return prediction ? { ...episode, presentation: prediction.presentation } : episode;
 }
 
+/**
+ * Orders overlapping reads by when they started. An answer lands unless a read started
+ * later has already landed, so a read that the next version move outruns still shows
+ * its cards instead of waiting for a quiet moment.
+ */
+export function readOrder() {
+  let started = 0;
+  let landed = 0;
+  return {
+    begin: () => ++started,
+    lands: (ticket: number) => {
+      if (ticket < landed) return false;
+      landed = ticket;
+      return true;
+    },
+  };
+}
+
 async function readInboxCards(projectId: string): Promise<AgentCardList | null> {
   const list = await readProjectCards(projectId);
   return list && { ...list, next_expiry_at: null };
@@ -134,8 +152,9 @@ async function readInboxCards(projectId: string): Promise<AgentCardList | null> 
 /**
  * The member's open cards for one project thread, for every thread when `threadId`
  * is null, for one shared or node chat, or for a project's Inbox. They reload when the
- * open-card version or the revision moves, and after each tap. Only the newest fetch's
- * answer counts. A failed read keeps the last cards and backs off before reading again;
+ * open-card version or the revision moves, and after each tap. An answer counts unless a
+ * later read already landed (`readOrder`), or its scope is no longer shown. A failed
+ * read keeps the last cards and backs off before reading again;
  * they show unavailable after RESOURCE_STALE_AFTER_FAILURES failures in a row. A card
  * decided or answered here leaves at once and stays gone until a read no longer lists it,
  * unless `unsettleAgentCard` brings it back after its decision failed. A run's predicted
@@ -165,21 +184,25 @@ export function useAgentCards(source: CardSource, revision: string | null) {
   const [readScope, setReadScope] = useState<string | null>(null);
   const [settled, setSettled] = useState<ReadonlySet<string>>(() => new Set());
   const [predicted, setPredicted] = useState<ReadonlyMap<string, RunPrediction>>(() => new Map());
-  const latest = useRef(0);
+  const order = useRef(readOrder());
+  const shownScope = useRef(scope);
+  useLayoutEffect(() => {
+    shownScope.current = scope;
+  }, [scope]);
   const failures = useRef(0);
   const retry = useRef<number | undefined>(undefined);
   const [retryTick, setRetryTick] = useState(0);
   const refetch = useCallback(async () => {
     window.clearTimeout(retry.current);
     if (scope === null) return;
-    const mine = ++latest.current;
+    const mine = order.current.begin();
     const epoch = store.currentEpoch();
     const list = inboxProject
       ? await readInboxCards(inboxProject)
       : chatProject && chatId
         ? await readChatCards(chatProject, chatId)
         : await readAgentCards(threadId ?? undefined);
-    if (mine !== latest.current) return;
+    if (shownScope.current !== scope || !order.current.lands(mine)) return;
     failures.current = list ? 0 : failures.current + 1;
     if (!list) {
       retry.current = window.setTimeout(

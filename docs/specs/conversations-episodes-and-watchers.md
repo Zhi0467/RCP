@@ -144,6 +144,10 @@ raised them.
 Both reads refresh on the member's `agent_cards` version, which never moves on
 another member's private work
 ([fields](api-web-and-desktop-projections.md#agent-thread-api)).
+A read's answer shows unless a read started later has already shown.
+**Why:** the version moves with every running agent in the member's projects. A
+read that kept only the newest request's answer dropped every answer slower than
+those moves, so a new card waited for a quiet moment.
 
 A Space turn is a `space_chat` task. Its bookkeeping project id is the space id
 from `space_identity`, which never names a project. That id appears only in
