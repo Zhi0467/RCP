@@ -1420,7 +1420,9 @@ def test_queue_routes_store_list_start_and_remove_member_messages(manifest, tmp_
         first = store.agent_thread_queue_item(queued.json()["queue_id"])
         assert first is not None and first.operation_id is not None
         assert later.json()["operation_id"] is None
-        assert client.delete(f"{base}/{queued.json()['queue_id']}").status_code == 409
+        started = client.delete(f"{base}/{queued.json()['queue_id']}")
+        assert started.status_code == 409
+        assert started.json()["detail"]["code"] == "queued_message_started"
         store.fail_agent_task(first.operation_id, "stopped")
         with store.connection() as connection:
             connection.execute(

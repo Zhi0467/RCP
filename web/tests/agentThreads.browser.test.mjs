@@ -3716,6 +3716,67 @@ test("waiting turns show one line each above the composer; remove and dismiss le
   });
 });
 
+test("a queued message that already started says so briefly; a failed removal stays until dismissed", async () => {
+  await withFixture(async (browser, base) => {
+    await Promise.all(
+      [1440, 390].map(async (width) => {
+        const page = await browser.newPage({
+          viewport: { width, height: width === 390 ? 844 : 900 },
+        });
+        const errors = [];
+        page.on("pageerror", (error) => errors.push(error.message));
+        await mockApi(page, []);
+        const served = {
+          items: [queuedMessage("q1", "Then plot the loss"), queuedMessage("q2", "Then stop")],
+          posted: [],
+          deleted: [],
+        };
+        await serveQueue(page, served);
+        await page.route(/\/api\/agent-threads\/moss\/queue\/q1$/, (route) => {
+          served.items = served.items.filter((item) => item.queue_id !== "q1");
+          return route.fulfill({
+            status: 409,
+            json: {
+              detail: { code: "queued_message_started", message: "This message already started" },
+            },
+          });
+        });
+        await page.route(/\/api\/agent-threads\/moss\/queue\/q2$/, (route) =>
+          route.fulfill({ status: 500, json: { detail: "The queue could not be written" } }),
+        );
+        await page.goto(`${base}#/agent/moss`);
+        const moss = page.getByRole("region", { name: "Moss" });
+        const rows = moss.locator(".thread-queue-row");
+        const notice = moss.locator(".agent-chat-view-notice > .banner");
+        await rows.nth(1).waitFor();
+
+        await rows.nth(0).getByRole("button", { name: "Edit" }).click();
+        await notice.filter({ hasText: "This message already started" }).waitFor();
+        assert.equal(await notice.getAttribute("role"), "status");
+        await page.waitForFunction(
+          () => document.querySelectorAll(".thread-queue-row").length === 1,
+        );
+        await page.waitForTimeout(400);
+        await shoot(page, `queue-started-notice-${width}`);
+        await notice.waitFor({ state: "detached", timeout: 10_000 });
+        assert.equal(await moss.getByRole("textbox", { name: "Message" }).inputValue(), "");
+
+        await rows.getByRole("button", { name: "Remove" }).click();
+        await notice.filter({ hasText: "The queue could not be written" }).waitFor();
+        assert.equal(await notice.getAttribute("role"), "alert");
+        assert.equal(await notice.evaluate((element) => element.getAnimations().length), 0);
+        await rows.filter({ hasText: "Then stop" }).waitFor();
+        await shoot(page, `queue-failed-notice-${width}`);
+        await notice.getByRole("button", { name: "Dismiss" }).click();
+        await notice.waitFor({ state: "detached" });
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+        assert.deepEqual(errors, []);
+        await page.close();
+      }),
+    );
+  });
+});
+
 test("Enter steers a steerable text-only run and otherwise queues behind the turn or the queue", async () => {
   await withFixture(async (browser, base) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

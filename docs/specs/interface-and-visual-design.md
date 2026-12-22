@@ -719,7 +719,10 @@ continues its turn, so the member's message shows once. Where the backend
 queues sends, what waits for the next turn shows as one-line rows above the
 composer, oldest first: a ready handoff with its chip and Space agent, each
 queued message with Edit and Remove, and a refused one with its reason and Dismiss,
-which, like Edit, puts its text back in the draft. Rows grow in and collapse out. While a
+which, like Edit, puts its text back in the draft. Rows grow in and collapse out. Edit or
+Remove on a message that already started changes nothing: its row leaves, and a quiet
+notice says so and passes by itself. A failed action's notice in the chat stays until
+the member dismisses it, types, or acts again. While a
 running turn can be steered and nothing is staged, Enter steers and Queue sits
 beside it; with an active turn or waiting rows otherwise, Enter queues, so a new
 message never jumps the line. While a turn of a steering provider is still opening,

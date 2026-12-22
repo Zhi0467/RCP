@@ -89,6 +89,7 @@ import {
   Zap,
 } from "lucide-react";
 import {
+  useCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -139,6 +140,7 @@ import {
   type ConversationTurnSubmission,
   type StartConversationTask,
 } from "./chatWorkspace";
+import { Banner } from "../ui/Banner";
 import { arrowScrollsTranscript, returnSends } from "../ui/composerKeys";
 import { replaceTextSpan } from "./chatInput";
 import { useReplyComments } from "./ReplyComments";
@@ -644,7 +646,11 @@ export function AgentChatView({
   const draftKey = feed ? feed.draftKey : chatDraftStorageKey(actorId, project!.id, chatId);
   const [draft] = useState(() => createComposerDraft(readStorage(draftKey) ?? ""));
   const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitNotice, setSubmitNotice] = useState<{ text: string; passing?: true } | null>(null);
+  const setSubmitError = useCallback(
+    (text: string | null) => setSubmitNotice(text === null ? null : { text }),
+    [],
+  );
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const canSendThreads = !readOnly || allowArtifactComments;
   const commentDock = useCommentDock(chatDockScope(project?.id ?? "space", chatId));
@@ -2188,10 +2194,17 @@ export function AgentChatView({
     try {
       if (feed) await feed.removeQueued(item);
       else {
-        await removeQueuedTurn({ thread_id: chatId }, item.queue_id);
-        await upcoming.refresh();
+        try {
+          await removeQueuedTurn({ thread_id: chatId }, item.queue_id);
+        } finally {
+          await upcoming.refresh();
+        }
       }
     } catch (error) {
+      if (error instanceof ApiError && error.code === "queued_message_started") {
+        setSubmitNotice({ text: error.message, passing: true });
+        return;
+      }
       setSubmitError(errorMessage(error));
       throw error;
     }
@@ -2363,10 +2376,17 @@ export function AgentChatView({
         scroll={scroll}
         onNearTop={feed?.older ? feed.loadOlder : undefined}
         notice={
-          submitError && (
-            <div className="agent-chat-view-line error" role="alert">
-              {submitError}
-            </div>
+          submitNotice && (
+            <Banner
+              className={`agent-chat-view-line ${submitNotice.passing ? "meta passing" : "error"}`}
+              role={submitNotice.passing ? "status" : "alert"}
+              onDismiss={() => setSubmitNotice(null)}
+              onAnimationEnd={(event) => {
+                if (event.animationName === "chat-notice-pass") setSubmitNotice(null);
+              }}
+            >
+              {submitNotice.text}
+            </Banner>
           )
         }
       >
