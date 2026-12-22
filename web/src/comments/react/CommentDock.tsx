@@ -8,10 +8,17 @@ export interface DockedThread {
   thread_id: string;
   quote: string;
   text: string;
+  /** Set while the thread is still being saved: whether it was, once the chip has its
+   *  saved id or is gone. */
+  saving?: Promise<boolean>;
 }
 
-/** Where a comment surface puts a saved thread so the next message carries it. */
-export type DockThreads = (threads: readonly CommentThread[]) => void;
+/** Where a comment surface puts a thread so the next message carries it. With `saved`,
+ *  `threads` are placeholders for the thread it resolves to, or for nothing. */
+export type DockThreads = (
+  threads: readonly CommentThread[],
+  saved?: Promise<CommentThread | null>,
+) => void;
 
 export function dockedThread(thread: CommentThread): DockedThread {
   const last = thread.posts[thread.posts.length - 1];
@@ -49,6 +56,25 @@ export function dockInScope(scope: string, threads: readonly DockedThread[]) {
   writeDock(scope, [...kept, ...threads]);
 }
 
+/** Docks a thread still being saved. Its chip takes the saved id in place, or goes. */
+function dockSavingInScope(
+  scope: string,
+  placeholder: CommentThread,
+  saved: Promise<CommentThread | null>,
+) {
+  const saving = saved.then((thread) => {
+    writeDock(
+      scope,
+      (docks.get(scope) ?? NONE).flatMap((item) => {
+        if (item.thread_id !== placeholder.thread_id) return [item];
+        return thread ? [dockedThread(thread)] : [];
+      }),
+    );
+    return thread !== null;
+  });
+  dockInScope(scope, [{ ...dockedThread(placeholder), saving }]);
+}
+
 /** Takes sent threads off a composer; a send carries each whole thread as stored. */
 export function undockSent(scope: string, threadIds: readonly string[]) {
   writeDock(
@@ -64,7 +90,10 @@ export function useCommentDock(scope: string) {
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [scope]);
   const dock = useCallback<DockThreads>(
-    (threads) => dockInScope(scope, threads.map(dockedThread)),
+    (threads, saved) => {
+      if (saved) threads.forEach((thread) => dockSavingInScope(scope, thread, saved));
+      else dockInScope(scope, threads.map(dockedThread));
+    },
     [scope],
   );
   const remove = useCallback(

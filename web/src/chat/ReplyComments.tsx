@@ -183,8 +183,8 @@ export function useReplyComments({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the reply set is named by its key
   }, [request, scope, replyKey, comments.loaded, comments.threads]);
 
-  const shownThread =
-    shown && comments.threads.find((thread) => thread.thread_id === shown.threadId);
+  const shownId = comments.currentId(shown?.threadId ?? null);
+  const shownThread = shown && comments.threads.find((thread) => thread.thread_id === shownId);
   const openCount = [...comments.threads, ...artifacts.comments.threads].filter(
     (thread) => thread.state === "open",
   ).length;
@@ -225,7 +225,7 @@ export function useReplyComments({
         threads={comments.threads}
         position={position}
         range={quoteRange}
-        selected={selected}
+        selected={comments.currentId(selected)}
         revision={replyKey}
         onPick={(thread) => {
           setSelected(thread.thread_id);
@@ -233,14 +233,12 @@ export function useReplyComments({
         }}
       />
       <SelectionCommentButton offer={selection.offer} onOpen={() => selection.setOffer(null)} />
-      {offer && (
-        <CommentComposer
-          offer={offer}
-          comments={comments}
-          onClose={() => setOffer(null)}
-          onCreated={(thread) => setSelected(thread.thread_id)}
-        />
-      )}
+      <CommentComposer
+        offer={offer}
+        comments={comments}
+        onClose={() => setOffer(null)}
+        onCreated={setSelected}
+      />
       {shownThread && (
         <CommentThreadPopover
           thread={shownThread}

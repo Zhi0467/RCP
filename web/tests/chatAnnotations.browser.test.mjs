@@ -260,3 +260,165 @@ test("a reply thread pins at its quote, opens from the pin and the header count,
     await server.close();
   }
 });
+
+async function openSlowComments(run) {
+  const server = await createServer({
+    root: new URL("..", import.meta.url).pathname,
+    logLevel: "silent",
+    server: { host: "127.0.0.1", port: 0, strictPort: false },
+  });
+  let browser;
+  try {
+    await server.listen();
+    browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage({ viewport: { width: 390, height: 760 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    const saves = [];
+    const threads = [];
+    let reads = 0;
+    const base = "**/api/agent-threads/viewport-regression/comment-threads";
+    await page.route(`${base}?*`, (route) => {
+      reads += 1;
+      return route.fulfill({ json: { threads } });
+    });
+    await page.route(base, (route) => {
+      const body = route.request().postDataJSON();
+      const thread = {
+        thread_id: `saved-${saves.length + 1}`,
+        project_id: "project",
+        target_kind: "reply",
+        target_id: body.target.id,
+        graph_target: "main",
+        drawn_version: null,
+        anchor: body.anchor,
+        state: "open",
+        created_by: "u1",
+        created_at: "2026-11-13T10:00:00Z",
+        closed_by: null,
+        closed_at: null,
+        sent_operation_id: null,
+        can_send: true,
+        posts: [
+          {
+            post_id: `post-${saves.length + 1}`,
+            author: { user_id: "u1", display_name: "Ada" },
+            text: body.text,
+            created_at: "2026-11-13T10:00:00Z",
+          },
+        ],
+      };
+      saves.push({
+        body,
+        list: () => threads.push(thread),
+        save: () => route.fulfill({ json: { thread } }),
+        refuse: () => route.fulfill({ status: 409, json: { detail: "The project is paused" } }),
+      });
+    });
+    await page.route("**/api/projects/*/chats/*/questions", (route) => route.fulfill({ json: [] }));
+    await page.route("**/api/projects/*/members", (route) => route.fulfill({ json: [] }));
+    await page.route("**/api/projects/*/chats/*/cards", (route) =>
+      route.fulfill({ json: { next_expiry_at: null, proposal_cards: [], asked_cards: [] } }),
+    );
+    const { port } = server.httpServer.address();
+    await page.goto(`http://127.0.0.1:${port}/tests/fixtures/chatAnnotationViewport.html`);
+    await page.locator(".chat-annotatable-answer").waitFor();
+    await page.waitForLoadState("networkidle");
+    const dialog = page.getByRole("dialog", { name: "Comment" });
+    const field = dialog.getByRole("textbox", { name: "Comment", exact: true });
+    const select = async (start, end) => {
+      await page.evaluate(
+        ([from, to]) => {
+          const text = document.querySelector(".chat-annotatable-answer p").firstChild;
+          const range = document.createRange();
+          range.setStart(text, from);
+          range.setEnd(text, to);
+          getSelection().removeAllRanges();
+          getSelection().addRange(range);
+        },
+        [start, end],
+      );
+      await page.locator(".chat-selection-comment").click();
+      await field.waitFor();
+    };
+    const message = page.locator(".chat-composer textarea").first();
+    const started = () => page.evaluate(() => window.started ?? []);
+    await run({ page, saves, select, dialog, field, message, started, reads: () => reads });
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+}
+
+test("Enter closes the comment at once, and a message sent before it saves carries its saved id", () =>
+  openSlowComments(async ({ page, saves, select, dialog, field, message, started, reads }) => {
+    const pin = page.getByRole("button", { name: /^Comment \d$/ });
+    await select(4, 12);
+    await field.fill("Which run?");
+    await page.keyboard.press("Enter");
+    assert.equal(await dialog.count(), 0, "Closed before the server answered");
+    await page.keyboard.press("Enter");
+    await pin.waitFor();
+    await page.getByRole("button", { name: "1 comment", exact: true }).waitFor();
+
+    await select(13, 24);
+    await field.fill("By how much?");
+    await page.keyboard.press("Enter");
+    assert.equal(await dialog.count(), 0, "A second comment does not wait for the first");
+    await page.getByRole("button", { name: "2 comments", exact: true }).waitFor();
+    assert.deepEqual(
+      saves.map((save) => save.body.text),
+      ["Which run?", "By how much?"],
+    );
+
+    const before = reads();
+    saves[1].list();
+    await saves[1].save();
+    while (reads() === before) await page.waitForTimeout(20);
+    await page.waitForTimeout(100);
+    assert.equal(await pin.count(), 2, "A read without the unsaved comment keeps its pin");
+
+    await message.fill("Please address these.");
+    await message.press("Enter");
+    await message.press("Enter");
+    await page.waitForTimeout(100);
+    assert.deepEqual(await started(), []);
+    await saves[0].save();
+    await page.waitForFunction(() => window.started?.length === 1);
+    const [turn] = await started();
+    assert.deepEqual(turn.request.comment_thread_ids, ["saved-1", "saved-2"]);
+    assert.equal(turn.request.message.trim(), "Please address these.");
+    assert.equal(saves.length, 2);
+  }));
+
+test("a refused comment comes back with its text and never over a comment being typed", () =>
+  openSlowComments(async ({ page, saves, select, dialog, field, message, started }) => {
+    await select(4, 12);
+    await field.fill("Which run?");
+    await page.keyboard.press("Enter");
+    await message.fill("Please address this.");
+    await message.press("Enter");
+    await select(13, 24);
+    await field.fill("By how much?");
+    await saves[0].refuse();
+    await page.getByText("the message was not sent").waitFor();
+    assert.equal(await field.inputValue(), "By how much?");
+    assert.deepEqual(await started(), []);
+    assert.equal(await message.inputValue(), "Please address this.");
+
+    await field.press("Enter");
+    await dialog.getByText("The project is paused").waitFor();
+    assert.equal(await field.inputValue(), "Which run?");
+    assert.equal(await field.evaluate((element) => element === document.activeElement), false);
+    await message.click();
+    assert.equal(await field.inputValue(), "Which run?", "A press elsewhere keeps it");
+    await field.press("Enter");
+    await dialog.waitFor({ state: "detached" });
+    assert.deepEqual(
+      saves.map((save) => save.body.text),
+      ["Which run?", "By how much?", "Which run?"],
+    );
+    assert.deepEqual(saves[2].body, saves[0].body);
+    await page.getByRole("button", { name: "2 comments", exact: true }).waitFor();
+  }));

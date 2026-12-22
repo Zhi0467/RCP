@@ -11,6 +11,17 @@ export function targetThreads(
   return threads.filter((thread) => thread.target_kind === kind && wanted.has(thread.target_id));
 }
 
+const PLACEHOLDER = "pending:";
+
+export function placeholderId(): string {
+  return `${PLACEHOLDER}${crypto.randomUUID()}`;
+}
+
+/** A thread shown before the server has saved it, so no route knows its id yet. */
+export function isPlaceholder(threadId: string): boolean {
+  return threadId.startsWith(PLACEHOLDER);
+}
+
 /** One client key per set of threads until that send succeeds or the server refuses
  *  it, so a retry after an unanswered request or a server fault repeats the same
  *  admission instead of sending twice. */

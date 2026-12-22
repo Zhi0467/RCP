@@ -17,7 +17,14 @@ export interface CommentListProps {
 }
 
 /** The open threads and the Resolved fold; the rail and the chat list share it. */
-export function CommentList({ comments, wholeLabel, selected, onLocate, note }: CommentListProps) {
+export function CommentList({
+  comments,
+  wholeLabel,
+  selected: selectedId,
+  onLocate,
+  note,
+}: CommentListProps) {
+  const selected = comments.currentId(selectedId);
   const [foldOpen, setFoldOpen] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const { open, resolved } = railState(comments.threads);
@@ -34,7 +41,7 @@ export function CommentList({ comments, wholeLabel, selected, onLocate, note }: 
   }, [selected, foldOpen]);
   const card = (thread: CommentThread) => (
     <CommentThreadCard
-      key={thread.thread_id}
+      key={comments.firstId(thread.thread_id)}
       thread={thread}
       comments={comments}
       wholeLabel={wholeLabel}

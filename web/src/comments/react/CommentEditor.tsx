@@ -22,8 +22,8 @@ export function CommentEditor({
   autoFocus?: boolean;
   /** Actions that lead the editor's own row, such as Cancel or Resolve. */
   secondary?: ReactNode;
-  /** Resolves true once saved, which clears the field. */
-  onSubmit: (text: string) => Promise<boolean>;
+  /** Resolves true once saved, which clears the field; `typed` is the text before encoding. */
+  onSubmit: (text: string, typed: string) => Promise<boolean>;
 }) {
   const [text, setText] = useState(initialText);
   const [query, setQuery] = useState<{ at: number; text: string } | null>(null);
@@ -38,7 +38,7 @@ export function CommentEditor({
   const submit = async (value: string) => {
     if (busy || !value.trim()) return;
     setQuery(null);
-    if (await onSubmit(encodeCommentMentions(value.trim(), candidates))) setText("");
+    if (await onSubmit(encodeCommentMentions(value.trim(), candidates), value)) setText("");
   };
   const readQuery = (field: HTMLTextAreaElement) => {
     const before = field.value.slice(0, field.selectionStart);
