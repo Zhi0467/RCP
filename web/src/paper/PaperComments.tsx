@@ -388,7 +388,7 @@ export function usePaperComments({
             ? (previewQuote(previewPane.current, thread)?.range ?? null)
             : null
         }
-        selected={selected}
+        selected={comments.currentId(selected)}
         revision={`${fileId}:${sourceVisible}:${previewVisible}:${framed.revision}`}
         subscribe={subscribe}
         onPick={(thread) => {
@@ -409,14 +409,12 @@ export function usePaperComments({
           onOpen={() => setFrameOffer(null)}
         />
       )}
-      {offer && (
-        <CommentComposer
-          offer={offer}
-          comments={comments}
-          onClose={closeOffer}
-          onCreated={(thread) => setSelected(thread.thread_id)}
-        />
-      )}
+      <CommentComposer
+        offer={offer}
+        comments={comments}
+        onClose={closeOffer}
+        onCreated={setSelected}
+      />
     </>
   );
   return {

@@ -127,7 +127,7 @@ export function PaperCoach({
     [onStartTask],
   );
   const dock = useCallback<DockThreads>(
-    (threads) => threadSender.current?.(threads),
+    (threads, saved) => threadSender.current?.(threads, saved),
     [threadSender],
   );
   const turnTrail = (taskId: string) => {

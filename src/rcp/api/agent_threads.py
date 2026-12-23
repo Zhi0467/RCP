@@ -1409,7 +1409,10 @@ def remove_queued_message(
         raise HTTPException(status_code=404, detail="Queued message not found")
     removed = store.remove_agent_thread_queue_item(queue_id)
     if removed is None:
-        raise HTTPException(status_code=409, detail="This message already started")
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "queued_message_started", "message": "This message already started"},
+        )
     if removed.refusal_reason is None:
         release_queued_message(store, attachment_store, removed)
     return {"queue_id": queue_id}

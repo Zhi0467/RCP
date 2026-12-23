@@ -6,6 +6,7 @@ import { useRefreshRuntime, useResource } from "../../core/useResource";
 import { projectResourceKey, useProjectResource } from "../../projects/projectResources";
 import { createCommentsClient, createScopedCommentsClient, type CommentScope } from "../api.ts";
 import type { CommentMember, CommentTarget, CommentThread } from "../types.ts";
+import { useFailedComment } from "./failedComments.ts";
 import { targetThreads } from "./threadModel.ts";
 import { useCommentActions, type CommentsController } from "./useCommentActions";
 import type { DockThreads } from "./CommentDock.tsx";
@@ -102,10 +103,12 @@ export function useComments({
     [resource.value, kind, idKey],
   );
   const projectId = scope.kind === "project" ? scope.projectId : null;
+  const owner = `${scope.kind}:${scopeId}:${scope.threadId ?? ""}`;
+  const editing = useFailedComment(owner, kind, ids) !== null || picker;
   const memberResource = useProjectResource(
     useMemo(
-      () => (projectId && picker && canPost ? membersPickerProfile(projectId) : null),
-      [projectId, picker, canPost],
+      () => (projectId && editing && canPost ? membersPickerProfile(projectId) : null),
+      [projectId, editing, canPost],
     ),
   );
   const members = useMemo(() => memberResource.value ?? [], [memberResource.value]);
@@ -119,6 +122,9 @@ export function useComments({
   }, [store, profile]);
   return useCommentActions({
     client,
+    owner,
+    kind,
+    ids,
     threads,
     loaded: !profile || resource.value !== undefined,
     members,

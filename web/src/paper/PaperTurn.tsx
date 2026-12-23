@@ -204,7 +204,8 @@ export function PaperTurnDiff({
       point: { x: box.left + 48, y: box.bottom },
     });
   };
-  const shownThread = shown && comments.threads.find((item) => item.thread_id === shown.thread);
+  const shownId = comments.currentId(shown?.thread ?? null);
+  const shownThread = shown && comments.threads.find((item) => item.thread_id === shownId);
   const binary = file !== null && !file.too_large && (file.before === null || file.coach === null);
   return (
     <aside className="paper-turn-diff" aria-label={`Changes to ${path}`}>
@@ -294,9 +295,7 @@ export function PaperTurnDiff({
             );
           })}
       </div>
-      {offer && (
-        <CommentComposer offer={offer} comments={comments} onClose={() => setOffer(null)} />
-      )}
+      <CommentComposer offer={offer} comments={comments} onClose={() => setOffer(null)} />
       {shownThread && shown && (
         <CommentThreadPopover
           thread={shownThread}
