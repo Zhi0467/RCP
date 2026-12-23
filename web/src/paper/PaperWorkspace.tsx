@@ -158,7 +158,10 @@ export function PaperWorkspace({
   const previewPane = useRef<HTMLDivElement>(null);
   /** The Coach composer's dock, which Paper threads join; the coach sets it while mounted. */
   const coachThreads = useRef<DockThreads | null>(null);
-  const dockThreads = useCallback<DockThreads>((threads) => coachThreads.current?.(threads), []);
+  const dockThreads = useCallback<DockThreads>(
+    (threads, saved) => coachThreads.current?.(threads, saved),
+    [],
+  );
   const coachMessages = useRef<((text: string) => Promise<boolean>) | null>(null);
   const refresh = useCallback(
     () => store.invalidate(resourceKeyId(paperProfile(project.id).key)),

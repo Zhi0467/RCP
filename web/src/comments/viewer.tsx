@@ -9,7 +9,7 @@ import { createFrameLocator } from "./viewerFrame.ts";
 import { mountPdf } from "./pdf.ts";
 import { selectionInput } from "./selectionInput.ts";
 import { CommentComposer, type CommentOffer } from "./react/CommentComposer";
-import { dockedThread } from "./react/CommentDock";
+import { dockedThread, type DockThreads } from "./react/CommentDock";
 import { CommentPins } from "./react/CommentPins";
 import { CommentRail } from "./react/CommentRail";
 import { useCommentActions } from "./react/useCommentActions";
@@ -58,9 +58,10 @@ function postToComposer(
     );
 }
 
-function toComposer(threads: readonly CommentThread[]) {
-  postToComposer("rcp-comments-docked", threads);
-}
+const toComposer: DockThreads = (threads, saved) => {
+  if (saved) void saved.then((thread) => thread && toComposer([thread]));
+  else postToComposer("rcp-comments-docked", threads);
+};
 
 function byChat(threads: readonly CommentThread[]): Map<string, string[]> {
   const chats = new Map<string, string[]>();
@@ -310,6 +311,7 @@ function ViewerComments({ config }: { config: ViewerConfig }) {
     () => ({ kind: "artifact" as const, id: config.artifactId }),
     [config.artifactId],
   );
+  const targetIds = useMemo(() => [target.id], [target]);
   const [state, setState] = useState<ViewerState | null>(null);
   const [threads, setThreads] = useState<CommentThread[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -388,6 +390,9 @@ function ViewerComments({ config }: { config: ViewerConfig }) {
   };
   const comments = useCommentActions({
     client,
+    owner: `viewer:${config.projectId}`,
+    kind: target.kind,
+    ids: targetIds,
     threads,
     loaded,
     members,
@@ -553,7 +558,7 @@ function ViewerComments({ config }: { config: ViewerConfig }) {
                 <button
                   type="button"
                   className="rcp-comment-primary"
-                  disabled={sending || comments.busy}
+                  disabled={sending || comments.busy || comments.saving}
                   onClick={() => void send()}
                 >
                   {batch.length < sendable.length
@@ -573,18 +578,16 @@ function ViewerComments({ config }: { config: ViewerConfig }) {
       <CommentPins
         threads={comments.threads}
         position={position}
-        selected={selected}
+        selected={comments.currentId(selected)}
         onPick={locate}
       />
-      {offer && (
-        <CommentComposer
-          key={offer.key}
-          offer={offer}
-          comments={comments}
-          onClose={() => setOffer(null)}
-          onCreated={(thread) => setSelected(thread.thread_id)}
-        />
-      )}
+      <CommentComposer
+        offer={offer}
+        offerKey={offer?.key}
+        comments={comments}
+        onClose={() => setOffer(null)}
+        onCreated={setSelected}
+      />
     </>
   );
 }

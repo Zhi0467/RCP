@@ -2,9 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { createPortal } from "react-dom";
 import type { Point } from "../box.ts";
 import { anchorQuote } from "../model.ts";
-import type { CommentAnchor, CommentTarget, CommentThread } from "../types.ts";
+import type { CommentAnchor, CommentTarget } from "../types.ts";
 import { CommentEditor } from "./CommentEditor";
 import { clearCommentHighlight, showCommentHighlight } from "./commentHighlight.ts";
+import { dropFailedComment, keepFailedComment } from "./failedComments.ts";
 import type { CommentsController } from "./useCommentActions";
 import "../comments.css";
 
@@ -101,55 +102,102 @@ export function CommentPopover({
   );
 }
 
-/** The popover at a selection: its quote and a Comment field with `@`; saving docks the thread. */
+/** The popover at a selection: its quote and a Comment field with `@`. Submitting closes
+ *  it at once and the comment saves behind it; one the server refuses comes back here
+ *  with its text and the reason, after any offer already open. */
 export function CommentComposer({
   offer,
+  offerKey,
   comments,
   onClose,
   onCreated,
 }: {
-  offer: CommentOffer;
+  offer: CommentOffer | null;
+  /** Starts the field over for each new key; without one, a replaced offer keeps its text. */
+  offerKey?: string | number;
   comments: CommentsController;
   onClose: () => void;
-  onCreated?: (thread: CommentThread) => void;
+  onCreated?: (threadId: string) => void;
 }) {
-  const { clearError } = comments;
-  useEffect(() => clearError(), [offer, clearError]);
+  const { failed } = comments;
+  const shown = offer ?? failed?.offer;
+  if (!shown) return null;
+  const close = () => {
+    if (offer) onClose();
+    else if (failed) dropFailedComment(failed.id);
+  };
+  return (
+    <OfferPopover
+      key={offer ? `offer:${offerKey ?? ""}` : failed?.id}
+      offer={shown}
+      error={offer ? null : (failed?.error ?? null)}
+      comments={comments}
+      onClose={close}
+      onSubmit={(text, typed) => {
+        const { threadId, failure } = comments.create(
+          shown.target,
+          shown.anchor,
+          text,
+          shown.drawnVersion,
+        );
+        const again = { ...shown, clear: undefined, text: typed };
+        void failure.then((reason) => {
+          if (reason !== null) keepFailedComment(comments.owner, again, reason);
+        });
+        onCreated?.(threadId);
+        close();
+      }}
+    />
+  );
+}
+
+function OfferPopover({
+  offer,
+  error,
+  comments,
+  onClose,
+  onSubmit,
+}: {
+  offer: CommentOffer;
+  /** Why the server refused it before. Such a comment arrives unasked, so it neither
+   *  takes focus nor goes away on a press elsewhere. */
+  error: string | null;
+  comments: CommentsController;
+  onClose: () => void;
+  onSubmit: (text: string, typed: string) => void;
+}) {
   useEffect(() => {
     const owner = {};
     if (offer.range) showCommentHighlight(owner, [], [offer.range]);
     return () => clearCommentHighlight(owner);
   }, [offer.range]);
   return (
-    <CommentPopover point={offer.point} label="Comment" closeOutside onClose={onClose}>
+    <CommentPopover
+      point={offer.point}
+      label="Comment"
+      closeOutside={error === null}
+      onClose={onClose}
+    >
       <blockquote>{anchorQuote(offer.anchor)}</blockquote>
       <CommentEditor
         label="Comment"
         members={comments.members}
-        busy={comments.busy}
+        busy={false}
         initialText={offer.text}
-        autoFocus
+        autoFocus={error === null}
         secondary={
           <button type="button" onClick={onClose}>
             Cancel
           </button>
         }
-        onSubmit={async (text) => {
-          const thread = await comments.create(
-            offer.target,
-            offer.anchor,
-            text,
-            offer.drawnVersion,
-          );
-          if (!thread) return false;
-          onCreated?.(thread);
-          onClose();
+        onSubmit={async (text, typed) => {
+          onSubmit(text, typed);
           return true;
         }}
       />
-      {comments.error && (
+      {error && (
         <div className="rcp-comments-notice" role="alert">
-          {comments.error}
+          {error}
         </div>
       )}
     </CommentPopover>
