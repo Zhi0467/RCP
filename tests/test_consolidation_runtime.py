@@ -668,6 +668,26 @@ def test_legacy_archived_consolidation_chat_keeps_consolidating(runtime):
         runtime.store.set_chat_archived(project_id, chat_id, "member", archived=True)
 
 
+def test_the_chat_inventory_marks_only_the_nightly_chat_as_consolidation(runtime):
+    project_id = runtime.schedule.project_id
+    runtime.poller.poll_once()
+    (run,) = runtime.store.consolidation_runs()
+    night = runtime.store.agent_task(run.operation_id)
+    ordinary_chat = "11111111-1111-4111-8111-111111111111"
+    runtime.store.create_agent_task(
+        night.model_copy(
+            update={
+                "operation_id": "ordinary",
+                "request": {**night.request, "chat_id": ordinary_chat, "trigger": "human"},
+            }
+        )
+    )
+    kinds = {
+        row["chat_id"]: row["conversation_kind"] for row in runtime.store.chat_inventory(project_id)
+    }
+    assert kinds == {consolidation_chat_id(project_id): "consolidation", ordinary_chat: "chat"}
+
+
 @pytest.mark.parametrize("failure", ["incomplete", "history", "profile", "machine", "unexpected"])
 def test_due_resolution_failure_creates_occurrence_failure_without_task(
     runtime, monkeypatch, caplog, failure

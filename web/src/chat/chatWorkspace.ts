@@ -282,6 +282,14 @@ export function chatIdForTask(task: AgentTask): string | null {
   return typeof value === "string" && value.trim() ? value : null;
 }
 
+/** Names a nightly run's chat before the inventory does, so its row never flashes in the list. */
+function isConsolidationTurn(task: AgentTask): boolean {
+  return (
+    task.request.trigger === "schedule" &&
+    (task.request.invoked_workflow_ids ?? []).includes("graph-consolidation")
+  );
+}
+
 export function groupChatConversations(
   summaries: ChatSummary[],
   tasks: AgentTask[],
@@ -353,7 +361,11 @@ export function groupChatConversations(
         updatedAt: task.updated_at,
         graphTarget: task.graph_target,
         // Ownership is unknown until the inventory lists this conversation.
-        conversationKind: orchestrator ? "auto_research" : undefined,
+        conversationKind: orchestrator
+          ? "auto_research"
+          : isConsolidationTurn(task)
+            ? "consolidation"
+            : undefined,
       });
     }
   }
@@ -588,6 +600,7 @@ export function latestConversation(
         sameGraphTarget(conversation.graphTarget, graphTarget) &&
         conversation.conversationKind !== "auto_research_child" &&
         conversation.conversationKind !== "auto_research" &&
+        conversation.conversationKind !== "consolidation" &&
         conversation.kind === kind &&
         (kind === "project_chat" || conversation.nodeId === nodeId),
     ) ?? null
@@ -630,10 +643,11 @@ export function listedAgentConversations(
   // card keeps attention and a composer; a branch lists only its own agents.
   return conversations.filter(
     (conversation) =>
-      sameGraphTarget(conversation.graphTarget, graphTarget) ||
-      (graphTarget.kind === "main" &&
-        conversation.conversationKind === "auto_research" &&
-        orchestratorBranchIds.has(conversation.chatId)),
+      conversation.conversationKind !== "consolidation" &&
+      (sameGraphTarget(conversation.graphTarget, graphTarget) ||
+        (graphTarget.kind === "main" &&
+          conversation.conversationKind === "auto_research" &&
+          orchestratorBranchIds.has(conversation.chatId))),
   );
 }
 
@@ -713,13 +727,13 @@ export function chatEntryConversationId(
 ): string | null {
   if (previousChatId && conversations.some((item) => item.chatId === previousChatId))
     return previousChatId;
+  const entries = conversations.filter((item) => item.conversationKind !== "consolidation");
   const activeChatId =
     activityTask && chatTaskNeedsAttention(activityTask) ? chatIdForTask(activityTask) : null;
-  if (activeChatId && conversations.some((item) => item.chatId === activeChatId))
-    return activeChatId;
-  const unread = conversations.find((conversation) => unreadChatIds.has(conversation.chatId));
+  if (activeChatId && entries.some((item) => item.chatId === activeChatId)) return activeChatId;
+  const unread = entries.find((conversation) => unreadChatIds.has(conversation.chatId));
   if (unread) return unread.chatId;
-  return conversations[0]?.chatId ?? null;
+  return entries[0]?.chatId ?? null;
 }
 
 /** Chat turns this page saw change into a settled state; their summaries are stale. */

@@ -2781,7 +2781,12 @@ function MemberApp({
     const listed = chatId
       ? inventoryConversations.find((item) => item.chatId === chatId)
       : undefined;
-    if (project && listed && !listedConversations.some((item) => item.chatId === listed.chatId)) {
+    if (
+      project &&
+      listed &&
+      !sameGraphTarget(listed.graphTarget, graphTarget) &&
+      !listedConversations.some((item) => item.chatId === listed.chatId)
+    ) {
       window.location.hash = conversationHref(project.id, listed);
       return;
     }
