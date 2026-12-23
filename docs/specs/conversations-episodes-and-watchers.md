@@ -1068,8 +1068,8 @@ effects or reopen an old episode.
 ### Work-started episodes
 
 A member's ordinary Work chat, including its wakes, may raise episode plan cards,
-message and extend the project's episodes, and stop the episodes it started, as the
-member's own Runs controls would. The turn's authorizer authorizes each act.
+message and extend the project's episodes, and stop the episodes it started or its
+own Experiment, as the member's own Runs controls would. The turn's authorizer authorizes each act.
 Experiment turns, Auto-research child Work, consolidation and artifact edits do
 not get the `episode` verb, and an orchestrator that names a member-only action
 is refused with `episode_action_not_granted`.
@@ -1128,16 +1128,48 @@ authorizes the start, and the episode's root names the raising turn, so Runs
 shows **Started from** that chat, for each continuation too.
 
 **Controls.** Add turns and message reach any episode of the project, as the
-member's Runs card would. Stop, pause, resume, retry and answers reach only an
-episode the chat started: its root names a turn of this chat as **Started from**,
+member's Runs card would. Stop, pause, resume and retry reach only the chat's own
+Experiment, whose conversation it is, and an episode the chat started; answers
+reach only the latter. Started means its root names a turn of this chat as **Started from**,
 directly or through the episode it continues. Any other episode, whether another
 chat's, a human start's or an Auto-research child's, is refused there with
 `episode_not_started_here`; the member uses Runs for those. Each control reaches the function behind the member's
 button, under the same admission, and keeps that route's refusal codes. Stop,
 pause, resume, retry, message and add turns act on the chain's current episode, because
 the agent usually knows only the id it started; a replayed add turns returns the
-continuation its request id already made. Resuming an Experiment that ended to
-wait for its human is also open to the chat the Experiment runs in, as before.
+continuation its request id already made.
+
+**A chat restarts its own Experiment.** However it stopped, the agent gets it going
+again in the same session with nothing for the member to press:
+
+| The Experiment | Command |
+| --- | --- |
+| Ended with unused turns, `human_pause` included | `--resume` |
+| Ended: out of turns, failed, stopped or completed | `--add-turns` |
+| Closed node (completed, abandoned, superseded) | reopen it in this turn's Patch, with either of the above |
+| Live with a failed turn | `--retry` |
+| Live with a paused turn | `--resume` |
+| Live and idle | `--message`; or `--stop`, then `--add-turns` |
+
+The chat's running turn holds that session, so a restart launched at once would be
+refused by its own caller, and so would one from every later wake. Each of these is
+therefore recorded and starts when the turn has succeeded and its Patch has landed;
+the command answers `scheduled`. Mail to the chat's own idle Experiment wakes it at
+the same point. Continuing any Experiment follows this rule, whichever chat asks, so
+a design change and the restart fit one turn.
+
+- Admission is judged at once against the graph before the turn's Patch, except a
+  closed status, which only that Patch can reopen: the answer names the node in
+  `patch_must_reopen`, and the start judges it.
+- The start goes through ordinary admission, so two tasks never share a session. If
+  another task took the session first, the restart waits and tries again every
+  `EPISODE_RESTART_RETRY_SECONDS`. Any other refusal is recorded on the turn.
+- Several restarts of one episode in a turn count as the last one. A settled receipt
+  per request keeps it from repeating, and startup finishes those left pending.
+- An Experiment the member stopped restarts once they ask for more work on it. The
+  prompt says so; nothing in code refuses it.
+- An episode that never committed a session has none to continue, so it needs a new
+  plan card and the member's Start.
 
 - `episode --stop <id>` is the graceful **Stop**, recorded with initiator
   `agent:<operation-id>`. It acts at once rather than after the turn: it changes
@@ -1149,28 +1181,28 @@ wait for its human is also open to the chat the Experiment runs in, as before.
   `episode_not_pausable`, `episode_not_resumable` or `episode_not_retryable`. A
   resumed turn continues in its saved session; a retried turn reruns its stored
   request, as the member's **Retry** does.
-- `episode --resume <id>` on an Experiment that ended to wait for its human
-  continues it with its unused turns, when the member says what it waited for is
+- `episode --resume <id>` on an ended Experiment continues it with its unused turns.
+  One that waited for its human resumes when the member says what it waited for is
   done or asks to resume it. The command checks the continuation's admission at
   once, judging the graph as it stands before this turn's Patch, and exits non-zero
   with the reason when it would be refused: `continuation_blocked`, naming
   `--override-blockers`, when only open Blockers refuse it, and
-  `episode_not_resumable` for any other admission refusal. An episode that is not
-  waiting for its human, already continued, or out of unused turns is refused
-  before admission, without a code. A graph gate this turn resolves must land in an
-  earlier turn, since this turn's Patch lands only at its end. `--override-blockers`
+  `episode_not_resumable` for any other admission refusal. An episode that is
+  already continued or out of unused turns is refused before admission, without a
+  code. A Decision or Blocker gate this turn resolves must land in an earlier turn,
+  since this turn's Patch lands only at its end. `--override-blockers`
   is the member's explicit override, so only a turn carrying the member's own
   words may pass it (`member_turn`); a watcher, mail or Bulletin wake is refused
   with `override_needs_member_turn`, and its refusals never name the flag. The
   command's check captures the Blocker ids it covers, the receipt keeps them, and
-  settlement refuses if any other Blocker is open by then. An accepted resume starts only after the turn succeeds:
-  the episode usually resumes this chat's own session, and the turn's Patch lands
-  at its end. A later failure is recorded on the turn and **Resume** stays offered. A paused Experiment tells its human to reply in its
+  settlement refuses if any other Blocker is open by then. A later failure is
+  recorded on the turn and **Resume** stays offered. A paused Experiment tells its human to reply in its
   chat once the pause is resolved, and an Experiment-node chat's loop status
   carries the episode's ending.
 - `episode --add-turns <id> --invocation-limit <n> [--body-file <note>]
   [--override-blockers]` is **Add N turns** on an ended episode of either mode, its
-  override under the same member-turn rule. The continuation keeps the
+  admission check and override under the same rules as resume. An Experiment starts
+  when the turn ends; an orchestrator, whose session is its own, starts at once. The continuation keeps the
   branch, code worktree and session, so it is how the chat restarts an episode on
   the same branch. The optional note reaches the continued agent first: an
   Experiment reads it in its first continued turn, and an orchestrator receives it
@@ -1381,16 +1413,16 @@ because they show on their cards.
 Add-turns and message requests derive their request ids from the turn and key,
 so a replay returns the same continuation or message. Pause, resume and retry record a
 receipt, so a replay answers with the turn they already controlled. To change
-an Experiment's design, the agent fixes it in its Patch, then in a later turn
-messages the running episode or adds turns with a note to the ended one. A new
+an Experiment's design, the agent fixes it in its Patch and, in the same turn, adds
+turns with a note to the ended one, or in a later turn messages the running one. A new
 plan card is only for an Experiment with no continuable episode.
 
 **Why:** the member's Work message is the authorization a Runs click would be.
 An Experiment node's limit, which only a visible graph edit changes, still bounds
 its spend, and an Auto-research budget is the member's stated turn count. An
 Experiment turn starting another would chain episodes nobody authorized. A
-member's own chat acts for that member, so it may control what it started, and
-only that. Merges stay approval cards.
+member's own chat acts for that member, so it may control what it started and the
+Experiment it runs, and only those. Merges stay approval cards.
 
 ## Experiment-loop graph authority
 

@@ -17,6 +17,7 @@ from rcp.agents.staged_command_client import (
     episode_control_usage,
 )
 from rcp.approval_actions import AutoResearchAction, ExperimentStartAction
+from rcp.limits import EPISODE_TEXT_MAX_LENGTH
 from rcp.plan_folder import plan_folder_contract
 from rcp.runs.approval_cards import (
     APPROVAL_OUTCOMES,
@@ -31,16 +32,21 @@ from rcp.runs.experiment_admission import (
 )
 from rcp.runs.work_episode_controls import (
     _AUTO_RESEARCH_RECEIPT,
+    RESTART_RECEIPT,
+    RESTART_SETTLED_RECEIPT,
     EpisodeRefused,
     WorkEpisodeAct,
+    WorkEpisodeControls,
     chat_started_episode,
     control_own_turn,
     handle_work_episode_controls,
     intent_sha256,
     member_spoke,
     previous_receipt,
+    record_scheduled_restart,
     refuse_episode,
     refuse_woken_override,
+    runs_in_chat,
     stop_own_episode,
     turn_keyed_branch_id,
     turn_keyed_id,
@@ -48,6 +54,8 @@ from rcp.runs.work_episode_controls import (
 )
 from rcp.service import ProjectService
 from rcp.storage.approval_cards import PLAN_CARD_RAISED_RECEIPT
+from rcp.storage.episodes import _LIVE_EPISODE_STATUSES
+from rcp.storage.models import NativeSessionBusy
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -65,7 +73,7 @@ _RECEIPT = "work_experiment_kickoff"
 _RECEIPT_BOOKKEEPING = frozenset(
     {"phase", "kickoff_id", "intent_sha256", "goal", "question_id", "expected_sha256"}
 )
-_RESUME_RECEIPT = "work_experiment_resume"
+_CONTINUE = "continue"
 
 
 def work_experiment_allowed(execution: AgentTaskExecution | None) -> bool:
@@ -112,30 +120,26 @@ def member_work_chat_turn(execution: AgentTaskExecution | None) -> bool:
     )
 
 
-def paused_experiment_refusal(
-    project_id: str, episode: EpisodeRecord | None, store: AppStore
+def ended_experiment_refusal(
+    project_id: str, episode: EpisodeRecord | None, store: AppStore, turns: int | None
 ) -> str | None:
-    """Why ``episode`` cannot resume with its unused turns, or None when it can.
-
-    Only an Experiment that paused for its human resumes this way; one that ran
-    out of turns or finished takes Add N turns or a new episode instead.
-    """
+    """Why ``episode`` cannot continue with ``turns``, or its unused ones for None."""
 
     if episode is None or episode.project_id != project_id:
         return "No such episode in this project."
     if episode.mode != "experiment_loop":
         return "Only an Experiment episode can be resumed."
-    if episode.ending != "human_pause":
-        return "Only an Experiment that paused for its human can be resumed."
+    if episode.status in _LIVE_EPISODE_STATUSES:
+        return "Only an ended episode can be continued."
     if store.episode_continuation(episode.episode_id) is not None:
         return "This episode has already been continued."
-    if unused_turns(episode) < 1:
-        return "This episode has no unused turns."
+    if continuation_turns(episode, turns) < 1:
+        return "This episode has no unused turns; add turns to it instead."
     return None
 
 
-def unused_turns(episode: EpisodeRecord) -> int:
-    return episode.invocation_ceiling - episode.invocations_used
+def continuation_turns(episode: EpisodeRecord, turns: int | None) -> int:
+    return episode.invocation_ceiling - episode.invocations_used if turns is None else turns
 
 
 def handle_work_episode_command(
@@ -145,8 +149,8 @@ def handle_work_episode_command(
 ) -> CommandResponse:
     """Route a Work turn's ``episode`` command to its control; plans are files instead.
 
-    Resume of an Experiment that ended to wait for its human continues it with
-    its unused turns; resume of a live episode resumes its paused turn.
+    Resume of an ended Experiment continues it with its unused turns; resume of a
+    live episode resumes its paused turn.
     """
 
     arguments = request.arguments
@@ -164,26 +168,44 @@ def handle_work_episode_command(
         return stop_own_episode(execution, request, arguments.episode_id)
     from rcp.api.episode_routes import _newest_chain_member
 
-    named = execution.store.episode(arguments.episode_id)
-    episode = None if named is None else _newest_chain_member(execution.store, named)
+    store = execution.store
+    named = store.episode(arguments.episode_id)
+    episode = None if named is None else _newest_chain_member(store, named)
     if episode is not None and (episode.mode == "auto_research" or episode.ending is None):
         return control_own_turn(execution, request, arguments.episode_id, "resume")
-    return _schedule_work_experiment_resume(
-        execution, request, episode, override_blockers=arguments.override_blockers
+    task = store.agent_task(execution.operation_id)
+    if (
+        episode is not None
+        and task is not None
+        and episode.project_id == task.project_id
+        and not runs_in_chat(store, task, episode.episode_id)
+        and not chat_started_episode(store, task, episode.episode_id)
+    ):
+        return CommandResponse(
+            request_id=request.request_id,
+            status="invalid",
+            message="This chat may control only an episode it started or its own Experiment; "
+            "tell the human to use Runs.",
+            result={"code": "episode_not_started_here"},
+        )
+    return schedule_experiment_continuation(
+        execution, request, episode, turns=None, override_blockers=arguments.override_blockers
     )
 
 
-def _schedule_work_experiment_resume(
+def schedule_experiment_continuation(
     execution: AgentTaskExecution,
     request: EpisodeCommandRequest,
     episode: EpisodeRecord | None,
     *,
+    turns: int | None,
+    note: str | None = None,
     override_blockers: bool,
 ) -> CommandResponse:
-    """Record the resume of the chain's current episode; it starts once this turn succeeds.
+    """Record a continuation of the chain's current episode; it starts once this turn succeeds.
 
-    The paused episode resumes its own session, which is usually this chat's,
-    and this turn's Patch lands only when the turn ends, so nothing starts now.
+    The episode continues its own session, which is often this chat's and so held by
+    this turn, and this turn's Patch lands only when the turn ends, so nothing starts now.
     """
 
     woken = refuse_woken_override(execution, request, override_blockers)
@@ -192,21 +214,18 @@ def _schedule_work_experiment_resume(
     store = execution.store
     task = store.agent_task(execution.operation_id)
     refusal = (
-        "Experiment resume is unavailable for this turn."
+        "Episode controls are unavailable for this turn."
         if task is None
-        else paused_experiment_refusal(task.project_id, episode, store)
+        else ended_experiment_refusal(task.project_id, episode, store, turns)
     )
     if refusal is not None:
         return CommandResponse(request_id=request.request_id, status="invalid", message=refusal)
-    assert episode is not None and task is not None
-    root = store.agent_task(episode.root_operation_id) if episode.root_operation_id else None
-    runs_here = root is not None and root.request.get("chat_id") == task.request.get("chat_id")
-    if not (runs_here or chat_started_episode(store, task, episode.episode_id)):
+    assert episode is not None
+    if note is not None and len(note) > EPISODE_TEXT_MAX_LENGTH:
         return CommandResponse(
             request_id=request.request_id,
             status="invalid",
-            message="This chat may control only an episode it started; tell the human to use Runs.",
-            result={"code": "episode_not_started_here"},
+            message=f"The note is longer than {EPISODE_TEXT_MAX_LENGTH} characters.",
         )
     controls = execution.episode_controls
     if controls is None:
@@ -216,76 +235,140 @@ def _schedule_work_experiment_resume(
             message="Episode controls are unavailable for this turn.",
         )
     try:
-        overridden = controls.check_experiment_resume(
+        check = controls.check_experiment_continuation(
             WorkEpisodeAct(
                 source_operation_id=execution.operation_id, episode_id=episode.episode_id
             ),
+            turns=turns,
             override_blockers=override_blockers,
         )
     except EpisodeRefused as exc:
         return refuse_episode(request, exc, offer_override=member_spoke(execution))
-    request_id = turn_keyed_id(turn_lineage(execution), "resume", request.idempotency_key)
-    store.record_agent_task_receipt(
-        execution.operation_id,
-        _RESUME_RECEIPT,
-        {
-            "episode_id": episode.episode_id,
-            "request_id": request_id,
-            **({"override_blocker_ids": overridden} if overridden else {}),
-        },
-        tier="diagnostic",
+    action = "resume" if turns is None else "add_turns"
+    details: dict[str, object] = {}
+    if turns is not None:
+        details["turns"] = turns
+    if note is not None:
+        details["note"] = note
+    if check.overridden_blocker_ids:
+        details["override_blocker_ids"] = list(check.overridden_blocker_ids)
+    record_scheduled_restart(
+        execution,
+        action=_CONTINUE,
+        episode_id=episode.episode_id,
+        request_id=turn_keyed_id(turn_lineage(execution), action, request.idempotency_key),
+        **details,
     )
     return CommandResponse(
         request_id=request.request_id,
         status="ok",
+        message=(
+            f"{episode.control_node_id} is {check.closed_status}: it continues only if this "
+            "turn's Patch reopens it by changing its status."
+            if check.closed_status
+            else None
+        ),
         result={
             "disposition": "scheduled",
+            "starts": "when_this_turn_ends",
             "episode_id": episode.episode_id,
-            "turns": unused_turns(episode),
+            "turns": continuation_turns(episode, turns),
+            **({"patch_must_reopen": episode.control_node_id} if check.closed_status else {}),
         },
     )
 
 
 def start_scheduled_experiment_resumes(
-    store: AppStore, operation_id: str, resumer: WorkExperimentResumer
-) -> None:
-    """Resume what a finished Work turn scheduled, once it succeeded.
+    store: AppStore,
+    operation_id: str,
+    resumer: WorkExperimentResumer,
+    controls: WorkEpisodeControls | None = None,
+) -> bool:
+    """Restart the episodes a finished Work turn scheduled, once it succeeded.
 
-    A failure is recorded on the turn; the Resume button stays available.
+    The last request for an episode wins. Returns whether one still waits for its
+    session, which another task took first; the caller tries again later. Any other
+    failure is recorded on the turn, and the member's control stays available.
     """
 
     task = store.agent_task(operation_id)
     if task is None or task.status != "succeeded":
-        return
-    scheduled: dict[str, tuple[str, tuple[str, ...]]] = {}
-    for receipt in store.agent_task_receipts_by_category(operation_id, _RESUME_RECEIPT):
+        return False
+    settled = {
+        receipt.payload["request_id"]
+        for receipt in store.agent_task_receipts_by_category(operation_id, RESTART_SETTLED_RECEIPT)
+    }
+    scheduled = {
+        str(receipt.payload["episode_id"]): receipt.payload
+        for receipt in store.agent_task_receipts_by_category(operation_id, RESTART_RECEIPT)
+    }
+    waiting = False
+    for receipt in store.agent_task_receipts_by_category(operation_id, RESTART_RECEIPT):
         payload = receipt.payload
-        granted = payload.get("override_blocker_ids")
-        scheduled.setdefault(
-            str(payload["episode_id"]),
-            (
-                str(payload["request_id"]),
-                tuple(str(item) for item in granted) if isinstance(granted, list) else (),
-            ),
-        )
-    for episode_id, (request_id, override_blocker_ids) in scheduled.items():
+        episode_id, request_id = str(payload["episode_id"]), payload["request_id"]
+        if request_id in settled:
+            continue
         try:
-            resumer(
-                WorkExperimentResume(
-                    source_operation_id=operation_id,
-                    episode_id=episode_id,
-                    request_id=request_id,
-                    override_blocker_ids=override_blocker_ids,
+            if scheduled[episode_id]["request_id"] == request_id:
+                _restart_episode(operation_id, episode_id, scheduled[episode_id], resumer, controls)
+                store.record_agent_task_event(
+                    operation_id, f"Experiment episode {episode_id} resumed."
                 )
-            )
         except Exception as exc:
+            if _session_busy(exc):
+                waiting = True
+                continue
             store.record_agent_task_event(
                 operation_id,
                 f"Experiment episode {episode_id} did not resume: {exc}",
                 level="warning",
             )
-        else:
-            store.record_agent_task_event(operation_id, f"Experiment episode {episode_id} resumed.")
+        settled.add(request_id)
+        store.record_agent_task_receipt(
+            operation_id, RESTART_SETTLED_RECEIPT, {"request_id": request_id}, tier="diagnostic"
+        )
+    return waiting
+
+
+def _restart_episode(
+    operation_id: str,
+    episode_id: str,
+    payload: dict[str, object],
+    resumer: WorkExperimentResumer,
+    controls: WorkEpisodeControls | None,
+) -> None:
+    action = payload.get("action", _CONTINUE)
+    if action != _CONTINUE:
+        if controls is None:
+            raise ValueError("Episode controls are unavailable.")
+        act = WorkEpisodeAct(source_operation_id=operation_id, episode_id=episode_id)
+        (controls.retry_turn if action == "retry" else controls.resume_turn)(act)
+        return
+    granted, turns, note = (
+        payload.get("override_blocker_ids"),
+        payload.get("turns"),
+        payload.get("note"),
+    )
+    resumer(
+        WorkExperimentResume(
+            source_operation_id=operation_id,
+            episode_id=episode_id,
+            request_id=str(payload["request_id"]),
+            override_blocker_ids=(
+                tuple(str(item) for item in granted) if isinstance(granted, list) else ()
+            ),
+            turns=turns if isinstance(turns, int) else None,
+            note=note if isinstance(note, str) else None,
+        )
+    )
+
+
+def _session_busy(exc: BaseException | None) -> bool:
+    while exc is not None:
+        if isinstance(exc, NativeSessionBusy):
+            return True
+        exc = exc.__cause__
+    return False
 
 
 def record_plan_card(
@@ -625,20 +708,29 @@ def work_experiment_command_usage(client: str, profile_choices: str) -> str:
     """The Experiment plan card and human-pause resume usage of a Work turn granted ``episode``."""
 
     return (
-        'Experiment resume: when this chat\'s loop status shows ending "human_pause", that '
-        "episode stopped to wait for its human. If the human's message says what it waited "
-        'for is done ("done" counts) or asks to continue, run '
+        "This chat's own Experiment: when the loop status shows it stopped (paused for its "
+        "human, out of turns, failed, stopped, or completed) and work on it should go on, "
+        "restart it yourself with the episode controls above and its episode_id. That covers "
+        "this chat, whichever way it stopped, and a woken turn too. It continues in this same "
+        "session as soon as this turn ends, so end the turn once the command answers "
+        "`scheduled`, and say it is continuing. Never ask the human to press Add turns, Resume, "
+        "Retry or Start, or to use Runs, for it, and never wait for a later turn or arm a "
+        "watcher to do it. If the human stopped it, restart it only once they ask for more "
+        "work on it. If it paused with a question for its human, "
+        'their answer comes first: when their message says what it waited for is done ("done" '
+        "counts) or asks to continue, run "
         f"`{client} {episode_control_usage(EPISODE_RESUME, optional=(EPISODE_OVERRIDE_BLOCKERS,))}` "
-        "with the loop status's episode_id. The command checks its gates at once, against the "
-        "graph before this turn's Patch: a Decision to decide or a Blocker to resolve must land "
-        "in an earlier turn's Patch, or pass the override flag for open Blockers. Never tell "
-        "the human to press a button for it: the episode resumes its own session with its "
-        "unused turns once this reply ends. Say so in your reply.\n"
+        "to spend its unused turns, or add turns. The command checks its gates at once, "
+        "against the graph before this turn's Patch: a Decision to decide or a Blocker to "
+        "resolve must land in an earlier turn's Patch, or pass the override flag for open "
+        "Blockers. A completed, abandoned or superseded Experiment needs no earlier turn: "
+        "reopen it by changing its status in this turn's Patch, and restart it in this same "
+        "turn.\n"
         "Experiment change or continue: when the human wants more turns or a changed design "
         "for an Experiment this chat ran, fix the Experiment in your Patch if the design "
-        "changes, then use the episode controls above in a later turn: message it while it "
-        "runs, or add turns with a note once it has ended. The human's message is the "
-        "authorization.\n"
+        "changes. Once it has ended, add turns with a note in the same turn: it starts from "
+        "the graph your Patch leaves. While it runs, message it in a later turn. The human's "
+        "message is the authorization.\n"
         "Experiment plan card: propose a new episode for the human to review, edit, and Start "
         "only when the human asks to run an Experiment, or the discussion settles on running "
         "one, and no episode of it can resume or take added turns; otherwise use the episode "

@@ -2447,6 +2447,7 @@ def create_app(
                     store,
                     background_tasks.recorded_execution,
                 )
+                await asyncio.to_thread(background_tasks.restart_pending_episodes)
                 await asyncio.to_thread(reconcile_question_answers)
                 # Work parked on a login that is now unusable resolves to whichever
                 # signed-in login the queue picks, without waiting for a sign-in event.

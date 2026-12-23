@@ -258,7 +258,9 @@ WorkExperimentCardRaiser = Callable[["AgentTaskExecution"], None]
 
 @dataclass(frozen=True)
 class WorkExperimentResume:
-    """A paused Experiment episode a finished Work turn resumes for its human.
+    """An ended Experiment episode a finished Work turn continues for its human.
+
+    ``turns`` is the added limit, or None to spend the turns the episode left unused.
 
     ``override_blocker_ids`` are the open Blockers the member overrode when the
     command ran; settlement refuses if any other Blocker is open.
@@ -270,6 +272,8 @@ class WorkExperimentResume:
     #: Derived from the turn and the command key, so a replay names the same continuation.
     request_id: str
     override_blocker_ids: tuple[str, ...] = ()
+    turns: int | None = None
+    note: str | None = None
 
 
 WorkExperimentResumer = Callable[[WorkExperimentResume], EpisodeRecord]

@@ -170,6 +170,9 @@ def reconcile_settled_chat_mail(background: BackgroundAgentTasks, operation_id: 
     background.store.release_failed_wake_mail(operation_id)
     chat_id = task.request.get("chat_id")
     if isinstance(chat_id, str) and chat_id:
+        experiment = background.store.live_experiment_episode_for_chat(task.project_id, chat_id)
+        if experiment is not None:
+            _wake_experiment(background, experiment.episode_id)
         reconcile_chat_mail_recipient(background, task.project_id, chat_id)
 
 

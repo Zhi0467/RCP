@@ -51,6 +51,8 @@ if TYPE_CHECKING:
 
 _AUTO_RESEARCH_RECEIPT = "work_auto_research_kickoff"
 _TURN_CONTROL_RECEIPT = "work_episode_turn_control"
+RESTART_RECEIPT = "work_experiment_resume"
+RESTART_SETTLED_RECEIPT = "work_experiment_resume_settled"
 
 
 def escalation_reasons() -> tuple[str, ...]:
@@ -114,6 +116,17 @@ class WorkAutoResearchStart:
     reasoning: str | None
 
 
+@dataclass(frozen=True)
+class ExperimentContinuationCheck:
+    """What an admissible continuation still depends on when the turn's Patch lands.
+
+    ``closed_status`` is the node's closed status, which this turn's Patch must reopen.
+    """
+
+    overridden_blocker_ids: tuple[str, ...] = ()
+    closed_status: str | None = None
+
+
 class WorkEpisodeControls(Protocol):
     """The member's episode controls, each raising `EpisodeRefused` or ValueError."""
 
@@ -125,9 +138,11 @@ class WorkEpisodeControls(Protocol):
 
     def retry_turn(self, act: WorkEpisodeAct) -> AgentTaskRecord: ...
 
-    def check_experiment_resume(
-        self, act: WorkEpisodeAct, *, override_blockers: bool
-    ) -> list[str]: ...
+    def check_turn_control(self, act: WorkEpisodeAct, action: str) -> None: ...
+
+    def check_experiment_continuation(
+        self, act: WorkEpisodeAct, *, turns: int | None, override_blockers: bool
+    ) -> ExperimentContinuationCheck: ...
 
     def add_turns(
         self,
@@ -177,6 +192,22 @@ def chat_started_episode(store: AppStore, task: AgentTaskRecord, episode_id: str
             return bool(chat_id) and started is not None and started.chat_id == chat_id
         current = store.episode(current.continues_episode_id)
     return False
+
+
+def runs_in_chat(store: AppStore, task: AgentTaskRecord, episode_id: str) -> bool:
+    """Whether this episode is an Experiment whose own chat is ``task``'s chat."""
+
+    episode = store.episode(episode_id)
+    if (
+        episode is None
+        or episode.mode != "experiment_loop"
+        or episode.project_id != task.project_id
+        or episode.root_operation_id is None
+    ):
+        return False
+    root = store.agent_task(episode.root_operation_id)
+    chat_id = task.request.get("chat_id")
+    return root is not None and bool(chat_id) and root.request.get("chat_id") == chat_id
 
 
 def turn_lineage(execution: AgentTaskExecution) -> tuple[str, ...]:
@@ -240,6 +271,24 @@ def previous_receipt(
             if all(receipt.payload.get(name) == value for name, value in match.items())
         ),
         None,
+    )
+
+
+def record_scheduled_restart(
+    execution: AgentTaskExecution,
+    *,
+    action: str,
+    episode_id: str,
+    request_id: str,
+    **details: object,
+) -> None:
+    """Keep one episode restart for when this turn has succeeded and freed its session."""
+
+    execution.store.record_agent_task_receipt(
+        execution.operation_id,
+        RESTART_RECEIPT,
+        {"action": action, "episode_id": episode_id, "request_id": request_id, **details},
+        tier="diagnostic",
     )
 
 
@@ -330,16 +379,28 @@ def project_episode(
 
 
 def own_episode(
-    execution: AgentTaskExecution, request: EpisodeCommandRequest, episode_id: str
+    execution: AgentTaskExecution,
+    request: EpisodeCommandRequest,
+    episode_id: str,
+    *,
+    or_runs_here: bool = False,
 ) -> tuple[WorkEpisodeControls, WorkEpisodeAct] | CommandResponse:
-    """The controls and act for an episode this chat started, or the refusal."""
+    """The controls and act for an episode this chat started, or the refusal.
 
-    task = execution.store.agent_task(execution.operation_id)
-    if task is not None and not chat_started_episode(execution.store, task, episode_id):
+    ``or_runs_here`` also admits the Experiment whose own chat this is.
+    """
+
+    store = execution.store
+    task = store.agent_task(execution.operation_id)
+    if (
+        task is not None
+        and not chat_started_episode(store, task, episode_id)
+        and not (or_runs_here and runs_in_chat(store, task, episode_id))
+    ):
         return _refuse(
             request,
-            "This chat may stop, pause, resume or answer only an episode it started; "
-            "tell the human to use Runs.",
+            "This chat may control only an episode it started or its own Experiment, and "
+            "answer only one it started; tell the human to use Runs.",
             "episode_not_started_here",
         )
     return project_episode(execution, request, episode_id)
@@ -348,13 +409,13 @@ def own_episode(
 def stop_own_episode(
     execution: AgentTaskExecution, request: EpisodeCommandRequest, episode_id: str
 ) -> CommandResponse:
-    """Stop an episode this chat started, now, as the member's Stop would.
+    """Stop an episode this chat started or runs, now, as the member's Stop would.
 
     Stop is a graceful fence that changes no graph, so it does not wait for this
     turn's Patch: the running turn finishes and nothing continues it.
     """
 
-    owned = own_episode(execution, request, episode_id)
+    owned = own_episode(execution, request, episode_id, or_runs_here=True)
     if isinstance(owned, CommandResponse):
         return owned
     controls, act = owned
@@ -391,15 +452,36 @@ def control_own_turn(
 ) -> CommandResponse:
     """Pause, resume or retry the episode's current turn, as its Runs card button does.
 
-    A replay of the same key answers with the turn it already controlled.
+    A replay of the same key answers with the turn it already controlled. A resume or
+    retry of the Experiment whose own chat this is waits for this turn, which holds
+    its session.
     """
 
-    owned = own_episode(execution, request, episode_id)
+    owned = own_episode(execution, request, episode_id, or_runs_here=True)
     if isinstance(owned, CommandResponse):
         return owned
     controls, act = owned
     store = execution.store
     lineage = turn_lineage(execution)
+    source = store.agent_task(execution.operation_id)
+    if action != "pause" and source is not None and runs_in_chat(store, source, episode_id):
+
+        def schedule() -> CommandResponse:
+            controls.check_turn_control(act, action)
+            record_scheduled_restart(
+                execution,
+                action=action,
+                episode_id=episode_id,
+                request_id=turn_keyed_id(lineage, action, request.idempotency_key),
+            )
+            return _ok(
+                request,
+                disposition="scheduled",
+                starts="when_this_turn_ends",
+                episode_id=episode_id,
+            )
+
+        return _attempt(request, TURN_CONTROL_REFUSALS[action], schedule)
     previous = previous_receipt(
         store,
         lineage,
@@ -528,6 +610,19 @@ def handle_work_episode_controls(
                 note = read_workspace_text(mailbox, arguments.body_file, "Note file")
             except ValueError as exc:
                 return _refuse(request, str(exc), None)
+        from rcp.api.episode_routes import _newest_chain_member
+        from rcp.runs.work_experiment_commands import schedule_experiment_continuation
+
+        named = execution.store.episode(arguments.episode_id)
+        if named is not None and named.mode == "experiment_loop":
+            return schedule_experiment_continuation(
+                execution,
+                request,
+                _newest_chain_member(execution.store, named),
+                turns=limit,
+                note=note,
+                override_blockers=arguments.override_blockers,
+            )
 
         def add_turns() -> CommandResponse:
             continuation = controls.add_turns(
@@ -637,9 +732,10 @@ def work_episode_control_usage(client: str) -> str:
         f"Answer a child question with `{client} {episode_control_usage(EPISODE_ANSWER, required=(EPISODE_ANSWER_FILE,))} [--choice <choice>]`.\n"
         f"Escalate with `{client} {episode_control_usage(EPISODE_ESCALATE, optional=(QUESTION_OPTION, DETAILS_FILE_OPTION))}`; reword only an unclear question. question_with_human means the human now holds it; question_sent_back means you must answer.\n"
         "Message and add turns reach any episode of this project, as the human's Runs card "
-        "would. The other controls act only on episodes this chat started; tell the human to "
-        "use Runs for any other. Each direct child episode shows "
-        "its Runs health, recommendation and turn. Pick the control from those, never "
+        "would. Stop, pause, resume and retry act only on episodes this chat started and on "
+        "this chat's own Experiment; tell the human to use Runs for any other. A restart of an "
+        "Experiment that answers `scheduled` starts when this turn ends. Each direct child "
+        "episode shows its Runs health, recommendation and turn. Pick the control from those, never "
         "from status alone: a running episode whose turn failed shows turn failed.\n"
         f"- Any state: `{client} {message}` mails it direction. {MAIL_SEND_RULE}\n"
         f"- Not ended: `{client} {episode_control_usage(EPISODE_STOP)}` stops it gracefully: "
@@ -648,7 +744,7 @@ def work_episode_control_usage(client: str) -> str:
         f"- turn paused: `{client} {episode_control_usage(EPISODE_RESUME)}` resumes it in "
         "its session.\n"
         f"- turn failed: `{client} {episode_control_usage(EPISODE_RETRY)}` retries it.\n"
-        "- Ended to wait for its human (ending human_pause): "
+        "- Ended with unused turns, an Experiment that waited for its human included: "
         f"`{client} {episode_control_usage(EPISODE_RESUME, optional=(EPISODE_OVERRIDE_BLOCKERS,))}` "
         "continues its session with its unused turns. When those are too few for the work "
         "left, such as a full run plus fixing what it breaks, add turns instead with a limit "
@@ -659,8 +755,9 @@ def work_episode_control_usage(client: str) -> str:
         f"An open Blocker refuses both. Pass `{EPISODE_OVERRIDE_BLOCKERS[1]}` only when the "
         "member asked to continue past that Blocker, or confirms after the refusal.\n"
         "Every correction says what changed and which node to re-read. A graph change lands "
-        "with your Patch, so message, resume or add turns in a later turn, once it has "
-        "landed. If the "
+        "with your Patch at the end of this turn. An Experiment you resume or add turns to "
+        "starts after that, so do both in one turn. Message a running episode, or add turns to "
+        "an Auto-research episode, in a later turn, once the Patch has landed. If the "
         "run must not start another turn on the old design, stop it; once it has ended, add "
         "turns with a note. The Bulletin is for everyone on the branch, never for steering one "
         "run. The same key replays the same action after a Resume or Retry."

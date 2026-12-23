@@ -155,7 +155,8 @@ MESSAGE_AUTHORITY_RULE = (
 EPISODE_MAILBOX_RULES = (
     "Runs you started write to you here: their questions, pauses, endings, and failures, so "
     "they need no watcher from you. A `failure` item is a run's turn that failed for good: "
-    "the run is still open, so tell the member its error and to Retry it from Runs, or stop "
+    "the run is still open, so once its cause is fixed or was passing, retry it yourself with "
+    "the episode controls. If it fails the same way again, tell the member its error, or stop "
     "it. Call each by what it is, an Experiment episode or an "
     "Auto-research episode, as the human's Runs list does. A run "
     "asks you with its own `ask`; when a goal you write needs an answer from you, tell "
@@ -1030,7 +1031,7 @@ _INLINE_CONTINUATION_RULES = {
 # Bumped by hand when the stable policy prose of `discuss_task_contract` changes.
 DISCUSS_POLICY_VERSION = "discuss-v27"
 # Bumped by hand when the stable policy prose of `work_task_contract` changes.
-WORK_POLICY_VERSION = "work-v68"
+WORK_POLICY_VERSION = "work-v69"
 
 
 class PromptFactory:
