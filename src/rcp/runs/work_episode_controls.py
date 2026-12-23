@@ -41,7 +41,11 @@ from rcp.agents.staged_command_client import (
 )
 from rcp.core.project_types import project_type_of
 from rcp.limits import AUTO_RESEARCH_PROMPT_FILE_MAX_BYTES
-from rcp.runs.experiment_admission import CONTINUATION_BLOCKED
+from rcp.runs.experiment_admission import (
+    CONTINUATION_BLOCKED,
+    is_experiment_episode,
+    runs_in_chat,
+)
 
 if TYPE_CHECKING:
     from rcp.api.episode_routes import EpisodeMessageSent
@@ -192,22 +196,6 @@ def chat_started_episode(store: AppStore, task: AgentTaskRecord, episode_id: str
             return bool(chat_id) and started is not None and started.chat_id == chat_id
         current = store.episode(current.continues_episode_id)
     return False
-
-
-def runs_in_chat(store: AppStore, task: AgentTaskRecord, episode_id: str) -> bool:
-    """Whether this episode is an Experiment whose own chat is ``task``'s chat."""
-
-    episode = store.episode(episode_id)
-    if (
-        episode is None
-        or episode.mode != "experiment_loop"
-        or episode.project_id != task.project_id
-        or episode.root_operation_id is None
-    ):
-        return False
-    root = store.agent_task(episode.root_operation_id)
-    chat_id = task.request.get("chat_id")
-    return root is not None and bool(chat_id) and root.request.get("chat_id") == chat_id
 
 
 def turn_lineage(execution: AgentTaskExecution) -> tuple[str, ...]:
@@ -614,7 +602,7 @@ def handle_work_episode_controls(
         from rcp.runs.work_experiment_commands import schedule_experiment_continuation
 
         named = execution.store.episode(arguments.episode_id)
-        if named is not None and named.mode == "experiment_loop":
+        if named is not None and is_experiment_episode(named):
             return schedule_experiment_continuation(
                 execution,
                 request,

@@ -29,6 +29,7 @@ from rcp.runs.experiment_admission import (
     WorkExperimentResume,
     WorkExperimentResumer,
     experiment_node,
+    runs_in_chat,
 )
 from rcp.runs.work_episode_controls import (
     _AUTO_RESEARCH_RECEIPT,
@@ -46,7 +47,6 @@ from rcp.runs.work_episode_controls import (
     record_scheduled_restart,
     refuse_episode,
     refuse_woken_override,
-    runs_in_chat,
     stop_own_episode,
     turn_keyed_branch_id,
     turn_keyed_id,

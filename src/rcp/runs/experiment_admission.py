@@ -285,6 +285,26 @@ def experiment_node(state: GraphState, node_id: str) -> Experiment | None:
     return node if isinstance(node, Experiment) else None
 
 
+def is_experiment_episode(episode: EpisodeRecord) -> bool:
+    return episode.mode == "experiment_loop"
+
+
+def runs_in_chat(store: AppStore, task: AgentTaskRecord, episode_id: str) -> bool:
+    """Whether this episode is an Experiment whose own chat is ``task``'s chat."""
+
+    episode = store.episode(episode_id)
+    if (
+        episode is None
+        or not is_experiment_episode(episode)
+        or episode.project_id != task.project_id
+        or episode.root_operation_id is None
+    ):
+        return False
+    root = store.agent_task(episode.root_operation_id)
+    chat_id = task.request.get("chat_id")
+    return root is not None and bool(chat_id) and root.request.get("chat_id") == chat_id
+
+
 def run_here_message(node: Experiment, handoff: str) -> str:
     """The member's message that runs a plan in its own chat: the card's Handoff unless it
     repeats the Design, and the node's Design and Done when as the card shows them."""
