@@ -1141,6 +1141,13 @@ pin opens its thread. A notification or Inbox link runs the same path.
 
 ### Sending threads to an agent
 
+Submitting a comment closes its composer at once. The pin and the chat's docked
+count show it while it saves, whatever a list read returns meanwhile. A chat send
+that carries it waits for its saved id, and is not sent if the save fails. A
+refused comment reopens its composer with the typed text and the reason, without
+taking focus; it waits for that surface to be open and for any composer already
+in use to close.
+
 Saving a comment or a reply on a thread the member may send (`can_send`) docks
 the thread at its chat's composer as an "N comments" count. The count opens a
 review list where each thread can be removed. The composer's next message,

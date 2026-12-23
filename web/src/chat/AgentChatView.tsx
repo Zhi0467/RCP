@@ -296,6 +296,19 @@ interface Props {
 
 export { pendingTurnShownByHistory } from "../agentWindow/useAgentWindowLines";
 
+/** How a Send goes out: always as a new turn, or with the compaction offer answered. */
+interface SendVia {
+  newTurn?: boolean;
+  compactFirst?: boolean;
+}
+
+/** A Send waiting for its docked comments to save; `saved` is set once they settle. */
+interface HeldSend {
+  queueing: boolean;
+  via: SendVia;
+  saved?: boolean;
+}
+
 /** Comment threads a Send carries: their ids, the send key, and what their chips show. */
 interface CommentSend {
   ids: readonly string[];
@@ -666,6 +679,7 @@ export function AgentChatView({
     [commentDock, sendingCommentIds],
   );
   const dockKeys = useRef(sendKeys());
+  const [heldSend, setHeldSend] = useState<HeldSend | null>(null);
   const [supersedes, setSupersedes] = useState<{ chatId: string; operationId: string } | null>(
     null,
   );
@@ -1739,7 +1753,21 @@ export function AgentChatView({
     }
   };
 
-  const sendMessage = async (queueing = action === "Queue", deliver = send): Promise<boolean> => {
+  const sendMessage = async (
+    queueing = action === "Queue",
+    via: SendVia = {},
+  ): Promise<boolean> => {
+    const deliver = (threads: CommentSend | null, queue: boolean) =>
+      (via.newTurn ? sendNewTurn : send)(threads, queue, via.compactFirst);
+    const saving = dictating ? [] : shownDock.items.flatMap((item) => item.saving ?? []);
+    if (saving.length) {
+      const held: HeldSend = { queueing, via };
+      setSubmitError(null);
+      setHeldSend(held);
+      const saved = (await Promise.all(saving)).every(Boolean);
+      setHeldSend((current) => (current === held ? { ...held, saved } : current));
+      return false;
+    }
     const ids = dictating ? [] : shownDock.items.map((item) => item.thread_id);
     if (!ids.length) return deliver(null, queueing);
     const sending = (hide: boolean) =>
@@ -1765,6 +1793,15 @@ export function AgentChatView({
       sending(false);
     }
   };
+  const finishHeldSend = useEffectEvent(() => {
+    if (heldSend?.saved === undefined) return;
+    setHeldSend(null);
+    if (heldSend.saved) void sendMessage(heldSend.queueing, heldSend.via);
+    else setSubmitError("A comment could not be attached, so the message was not sent.");
+  });
+  useEffect(() => {
+    finishHeldSend();
+  }, [heldSend]);
   const replyIds = useMemo(
     () => [
       ...new Set(
@@ -1797,14 +1834,25 @@ export function AgentChatView({
     () => new Map(transcript.map((line) => [line.taskId, line.lineId])),
     [transcript],
   );
-  const sendSaved: DockThreads = (saved) => {
-    const ids = saved.map((thread) => thread.thread_id);
-    void send({ ids, key: dockKeys.current.key(ids), items: saved.map(dockedThread) }).then(
+  const sendSaved: DockThreads = (threads, saved) => {
+    if (saved) {
+      void saved.then((thread) => thread && latestSendSaved.current?.([thread]));
+      return;
+    }
+    const ids = threads.map((thread) => thread.thread_id);
+    void send({ ids, key: dockKeys.current.key(ids), items: threads.map(dockedThread) }).then(
       (sent) => {
         if (sent) dockKeys.current.done();
       },
     );
   };
+  const latestSendSaved = useRef<DockThreads | null>(null);
+  useLayoutEffect(() => {
+    latestSendSaved.current = sendSaved;
+    return () => {
+      latestSendSaved.current = null;
+    };
+  });
   const chatCommentScope = useMemo<CommentScope>(
     () => ({ kind: "project", projectId: projectId ?? "", threadId: chatId }),
     [projectId, chatId],
@@ -2117,9 +2165,10 @@ export function AgentChatView({
       : !(draftSendable || dictating || dockedCount)
         ? "Write a message"
         : undefined;
+  const holdingSend = holdingSteer || heldSend !== null;
   const sendDisabled =
     submitting ||
-    holdingSteer ||
+    holdingSend ||
     Boolean(stop) ||
     sendBlocked ||
     !(draftSendable || dictating || dockedCount);
@@ -2141,6 +2190,7 @@ export function AgentChatView({
       sessionId,
     };
     setStop(request);
+    setHeldSend(null);
     setSubmitError(null);
     try {
       if (feed) await feed.control("pause", task);
@@ -2173,7 +2223,7 @@ export function AgentChatView({
       stop.sends &&
       draft.get() === stop.message
     )
-      void sendMessage(false, sendNewTurn);
+      void sendMessage(false, { newTurn: true });
   });
   useEffect(() => {
     finishStop();
@@ -2794,7 +2844,7 @@ export function AgentChatView({
                   type="button"
                   aria-label="Queue"
                   title={draftSendable || dockedCount ? "Queue" : "Write a message"}
-                  disabled={submitting || !(draftSendable || dockedCount)}
+                  disabled={submitting || holdingSend || !(draftSendable || dockedCount)}
                   onClick={() => void sendMessage(true)}
                 >
                   <ListPlus size={16} />
@@ -2812,7 +2862,7 @@ export function AgentChatView({
                     : action
                 }
               >
-                {submitting || holdingSteer ? (
+                {submitting || holdingSend ? (
                   <LoaderCircle className="spin" size={16} />
                 ) : action === "Queue" ? (
                   <ListPlus size={16} />
@@ -2888,7 +2938,7 @@ export function AgentChatView({
           onCancel={() => setCompactAsk(null)}
           onChoose={(choice) => {
             setCompactAsk(null);
-            void sendMessage(false, (threads, queueing) => send(threads, queueing, choice));
+            void sendMessage(false, { compactFirst: choice });
           }}
         />
       )}

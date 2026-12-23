@@ -6,6 +6,7 @@ import { commentMentionCandidates, decodeCommentMentions } from "../mentions.ts"
 import { anchorQuote } from "../model.ts";
 import type { CommentMember, CommentPost, CommentThread } from "../types.ts";
 import { CommentEditor } from "./CommentEditor";
+import { isPlaceholder } from "./threadModel.ts";
 import type { CommentsController } from "./useCommentActions";
 
 function PostRow({ post, members }: { post: CommentPost; members: readonly CommentMember[] }) {
@@ -58,6 +59,7 @@ export function CommentThreadCard({
 }) {
   const open = thread.state === "open";
   const share = useShareLinks();
+  const saving = isPlaceholder(thread.thread_id);
   const quote =
     anchorQuote(thread.anchor) ||
     (thread.anchor.kind === "whole" ? wholeLabel : thread.anchor.where || "Selected area");
@@ -80,6 +82,7 @@ export function CommentThreadCard({
             className="rcp-comment-link"
             aria-label="Copy link"
             title="Copy link"
+            disabled={saving}
             onClick={() =>
               copyShareLink(thread.project_id, {
                 kind: "comment",
@@ -101,12 +104,12 @@ export function CommentThreadCard({
           <CommentEditor
             label="Reply"
             members={comments.members}
-            busy={comments.busy}
+            busy={comments.busy || saving}
             secondary={
               <button
                 type="button"
                 className="rcp-comment-resolve"
-                disabled={comments.busy}
+                disabled={comments.busy || saving}
                 onClick={() => void comments.setResolved(thread.thread_id, open)}
               >
                 {open ? "Resolve" : "Reopen"}

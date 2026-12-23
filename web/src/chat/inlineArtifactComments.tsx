@@ -52,6 +52,7 @@ export function useInlineArtifactComments({
     dock,
     picker: Boolean(offer || shown),
   });
+  const shownId = comments.currentId(shown?.threadId ?? null);
   const handlers: InlineComments = {
     open: (_taskId, artifact, event) => {
       offer?.clear?.();
@@ -76,23 +77,20 @@ export function useInlineArtifactComments({
       return () => count(artifactId, -1);
     },
     threads: (artifactId) => comments.threads.filter((thread) => thread.target_id === artifactId),
-    selectedThread: shown?.threadId ?? null,
+    selectedThread: shownId,
     pickThread: (thread, point, locate) => setShown({ threadId: thread.thread_id, point, locate }),
   };
-  const shownThread =
-    shown && comments.threads.find((thread) => thread.thread_id === shown.threadId);
+  const shownThread = shown && comments.threads.find((thread) => thread.thread_id === shownId);
   const layer = (
     <>
-      {offer && (
-        <CommentComposer
-          offer={offer}
-          comments={comments}
-          onClose={() => {
-            offer.clear?.();
-            setOffer(null);
-          }}
-        />
-      )}
+      <CommentComposer
+        offer={offer}
+        comments={comments}
+        onClose={() => {
+          offer?.clear?.();
+          setOffer(null);
+        }}
+      />
       {shown && shownThread && (
         <CommentThreadPopover
           thread={shownThread}
