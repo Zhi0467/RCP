@@ -30,6 +30,7 @@ from rcp.limits import (
     BACKGROUND_TASKS_SHUTDOWN_TIMEOUT_SECONDS,
     CHAT_ARTIFACT_MAX_COUNT,
     COMMAND_MAILBOX_RESUME_MAX_ATTEMPTS,
+    EPISODE_RESTART_RETRY_SECONDS,
     GRAPH_UPDATE_HISTORY_MAX_COUNT,
     PROJECT_DELETION_STOP_TIMEOUT_SECONDS,
     REMOTE_RESULT_RECONCILIATION_INTERVAL_SECONDS,
@@ -2769,6 +2770,27 @@ class BackgroundAgentTasks:
             self._deferred_pass_timers[key] = timer
         timer.start()
 
+    def restart_scheduled_episodes(self, operation_id: str) -> None:
+        """Start the episode restarts this Work turn scheduled, again later while a session is held."""
+
+        if self.experiment_resumer is not None and start_scheduled_experiment_resumes(
+            self.store, operation_id, self.experiment_resumer, self.episode_controls
+        ):
+            self.schedule_deferred_pass(
+                f"episode-restart:{operation_id}",
+                EPISODE_RESTART_RETRY_SECONDS,
+                lambda: self.restart_scheduled_episodes(operation_id),
+            )
+
+    def restart_pending_episodes(self) -> None:
+        """Start the scheduled restarts a crash or a held session left behind."""
+
+        for task in self.store.pending_episode_restart_tasks():
+            try:
+                self.restart_scheduled_episodes(task.operation_id)
+            except Exception:
+                logger.exception("Episode restart recovery failed for %s", task.operation_id)
+
     def recorded_execution(self, record: AgentTaskRecord) -> AgentTaskExecution:
         continuation = self.store.agent_task_continuation_cause(record.operation_id) or "fresh"
         if continuation not in _AGENT_TASK_CONTINUATIONS:
@@ -3343,9 +3365,7 @@ class BackgroundAgentTasks:
             self._retry_decided.add(record.operation_id)
         if self.experiment_resumer is not None:
             try:
-                start_scheduled_experiment_resumes(
-                    self.store, execution.operation_id, self.experiment_resumer
-                )
+                self.restart_scheduled_episodes(execution.operation_id)
             except Exception as exc:
                 with suppress(Exception):
                     self.store.record_agent_task_receipt(

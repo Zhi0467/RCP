@@ -258,7 +258,9 @@ WorkExperimentCardRaiser = Callable[["AgentTaskExecution"], None]
 
 @dataclass(frozen=True)
 class WorkExperimentResume:
-    """A paused Experiment episode a finished Work turn resumes for its human.
+    """An ended Experiment episode a finished Work turn continues for its human.
+
+    ``turns`` is the added limit, or None to spend the turns the episode left unused.
 
     ``override_blocker_ids`` are the open Blockers the member overrode when the
     command ran; settlement refuses if any other Blocker is open.
@@ -270,6 +272,8 @@ class WorkExperimentResume:
     #: Derived from the turn and the command key, so a replay names the same continuation.
     request_id: str
     override_blocker_ids: tuple[str, ...] = ()
+    turns: int | None = None
+    note: str | None = None
 
 
 WorkExperimentResumer = Callable[[WorkExperimentResume], EpisodeRecord]
@@ -279,6 +283,26 @@ def experiment_node(state: GraphState, node_id: str) -> Experiment | None:
     """The node `node_id` names when it is an Experiment on this graph."""
     node = state.nodes.get(node_id)
     return node if isinstance(node, Experiment) else None
+
+
+def is_experiment_episode(episode: EpisodeRecord) -> bool:
+    return episode.mode == "experiment_loop"
+
+
+def runs_in_chat(store: AppStore, task: AgentTaskRecord, episode_id: str) -> bool:
+    """Whether this episode is an Experiment whose own chat is ``task``'s chat."""
+
+    episode = store.episode(episode_id)
+    if (
+        episode is None
+        or not is_experiment_episode(episode)
+        or episode.project_id != task.project_id
+        or episode.root_operation_id is None
+    ):
+        return False
+    root = store.agent_task(episode.root_operation_id)
+    chat_id = task.request.get("chat_id")
+    return root is not None and bool(chat_id) and root.request.get("chat_id") == chat_id
 
 
 def run_here_message(node: Experiment, handoff: str) -> str:

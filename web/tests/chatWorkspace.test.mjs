@@ -805,6 +805,46 @@ test("inventory retains every target while latest selection cannot reuse another
   }
 });
 
+test("a nightly consolidation chat stays reachable but is never listed, counted, or reused", () => {
+  const main = { kind: "main" };
+  const summary = (chat_id, conversation_kind, updated_at) => ({
+    chat_id,
+    conversation_kind,
+    graph_target: main,
+    kind: "project_chat",
+    node_id: null,
+    title: chat_id,
+    updated_at,
+    last_message_preview: "",
+    chat_state: "needs_you",
+  });
+  const night = task({
+    operation_id: "night",
+    kind: "project_chat",
+    status: "failed",
+    graph_target: main,
+    request: {
+      chat_id: "nightly",
+      trigger: "schedule",
+      invoked_workflow_ids: ["graph-consolidation"],
+    },
+  });
+  const chat = summary("chat", "chat", "2026-10-08T01:00:00Z");
+  const listedInventory = [summary("nightly", "consolidation", "2026-10-08T03:00:00Z"), chat];
+  for (const summaries of [listedInventory, [chat]]) {
+    const conversations = groupChatConversations(summaries, [night], {}, "Project");
+    const unread = new Set(["nightly"]);
+    assert.ok(conversations.some((item) => item.chatId === "nightly"));
+    assert.deepEqual(
+      listedAgentConversations(conversations, main).map((item) => item.chatId),
+      ["chat"],
+    );
+    assert.equal(latestConversation(conversations, "project_chat", null, main).chatId, "chat");
+    assert.equal(chatEntryConversationId(conversations, night, unread, null), "chat");
+    assert.equal(chatEntryConversationId(conversations, night, unread, "nightly"), "nightly");
+  }
+});
+
 test("a moved steer revision marks a running chat task for refresh", () => {
   const running = {
     operation_id: "turn",

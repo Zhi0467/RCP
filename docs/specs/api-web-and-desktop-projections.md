@@ -1826,11 +1826,12 @@ children, and conversations whose first turn has no transcript yet.
 as one snapshot from the retained main service's cached scan, so a conversation
 updated between requests is never skipped; each summary carries its graph
 target, a graph title, and a `conversation_kind` of `chat`, `episode`,
-`auto_research_child`, or `auto_research`. The Agents tab shows only the
-selected graph's conversations, plus, on main, each listed Auto-research chain's
-orchestrator ([interface](interface-and-visual-design.md)). The Archived
-column starts folded. Read markers cover the whole project; unread finishes cover
-the selected target unless the read asks for the whole inventory.
+`auto_research_child`, `auto_research`, or `consolidation`. The Agents tab shows
+only the selected graph's conversations, plus, on main, each listed Auto-research
+chain's orchestrator ([interface](interface-and-visual-design.md)). It never lists
+or counts a [nightly consolidation](graph-consolidation-and-lessons.md#outcomes-and-inbox-rows)
+chat. The Archived column starts folded. Read markers cover the whole project;
+unread finishes cover the selected target unless the read asks for the whole inventory.
 
 Selection stays exact-target. A link to a conversation on another graph switches the
 workspace through `#/projects/P?view=chats&chat=C&branch_id=B` before the

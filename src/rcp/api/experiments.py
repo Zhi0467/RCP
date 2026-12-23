@@ -26,7 +26,7 @@ from rcp.api.graph_changes import require_graph_edit_admission
 from rcp.api.identity import IdentityAccess
 from rcp.background import BackgroundAgentTasks
 from rcp.control import ExperimentControlState, blocker_override_offer, governing_links
-from rcp.core.models import AuthorizedHuman, Experiment
+from rcp.core.models import CLOSED_EXPERIMENT_STATUSES, AuthorizedHuman, Experiment
 from rcp.core.transition_models import GraphTargetRef
 from rcp.history.branches import canonical_branch_id
 from rcp.keyed_locks import KeyedLocks
@@ -48,7 +48,8 @@ from rcp.runs.experiment_admission import (
     start_fresh_experiment,
 )
 from rcp.runs.membership_fence import fence_episodes_for_departed_member
-from rcp.runs.work_experiment_commands import paused_experiment_refusal, unused_turns
+from rcp.runs.work_episode_controls import ExperimentContinuationCheck
+from rcp.runs.work_experiment_commands import continuation_turns, ended_experiment_refusal
 from rcp.service import ProjectService, RunRequest
 from rcp.storage import (
     AgentTaskAdmissionConflict,
@@ -288,10 +289,10 @@ def resume_work_experiment(
     operation_lock: KeyedLocks,
     resume: WorkExperimentResume,
 ) -> EpisodeRecord:
-    """Resume a paused Experiment with its unused turns for the Work turn's human.
+    """Continue an ended Experiment for the Work turn's human.
 
-    The same continuation as the human's Resume button, authorized by the
-    member whose Work turn asked for it.
+    The same continuation as the human's Resume or Add N turns button, authorized
+    by the member whose Work turn asked for it.
     """
 
     store = tasks.store
@@ -300,12 +301,13 @@ def resume_work_experiment(
         existing = store.episode_continuation(resume.episode_id)
         if existing is not None and existing.continuation_request_id == resume.request_id:
             return existing
-        episode = _admit_work_resume(catalog, store, source, resume.episode_id)
+        episode = _admit_work_resume(catalog, store, source, resume.episode_id, resume.turns)
         try:
             return continue_experiment_episode(
                 source.project_id,
                 episode,
-                invocation_ceiling=unused_turns(episode),
+                invocation_ceiling=continuation_turns(episode, resume.turns),
+                note=resume.note,
                 request_id=resume.request_id,
                 authorized_by=_authorizer(source),
                 catalog=catalog,
@@ -327,30 +329,36 @@ def check_work_experiment_resume(
     source_operation_id: str,
     episode_id: str,
     *,
+    turns: int | None,
     override_blockers: bool,
-) -> list[str]:
-    """Raise now what resuming ``episode_id`` once this Work turn succeeds would raise.
+) -> ExperimentContinuationCheck:
+    """Raise now what continuing ``episode_id`` once this Work turn succeeds would raise.
 
-    The turn's own Patch has not landed yet, so a gate it changes is judged as it stands.
-    A graph or session refusal is the continue route's own HTTP refusal. Returns the open
-    Blockers ``override_blockers`` covers, which settlement grants and may not exceed.
+    The turn's own Patch has not landed yet, so a gate it changes is judged as it stands,
+    except a closed status: only this Patch can reopen the node, so it is reported
+    instead and settlement judges it. A graph or session refusal is the continue route's
+    own HTTP refusal. The returned Blockers are those ``override_blockers`` covers,
+    which settlement grants and may not exceed.
     """
 
     source = _work_resume_source(store, source_operation_id)
     with operation_lock(source.project_id):
-        episode = _admit_work_resume(catalog, store, source, episode_id)
-        _, granted = with_blocker_override(
+        episode = _admit_work_resume(catalog, store, source, episode_id, turns)
+        prepared, granted = with_blocker_override(
             lambda blocker_ids: _prepare_experiment_continuation(
                 source.project_id,
                 episode,
-                invocation_ceiling=unused_turns(episode),
+                invocation_ceiling=continuation_turns(episode, turns),
                 catalog=catalog,
                 store=store,
                 override_blocker_ids=blocker_ids,
+                allow_closed=True,
             ),
             override=override_blockers,
         )
-        return list(granted)
+        return ExperimentContinuationCheck(
+            overridden_blocker_ids=granted, closed_status=prepared.closed_status
+        )
 
 
 _T = TypeVar("_T")
@@ -390,13 +398,17 @@ def _authorizer(source: AgentTaskRecord) -> AuthorizedHuman:
 
 
 def _admit_work_resume(
-    catalog: ProjectCatalog, store: AppStore, source: AgentTaskRecord, episode_id: str
+    catalog: ProjectCatalog,
+    store: AppStore,
+    source: AgentTaskRecord,
+    episode_id: str,
+    turns: int | None,
 ) -> EpisodeRecord:
-    """The Work turn's member may resume this paused episode; the caller holds the lock."""
+    """The Work turn's member may continue this ended episode; the caller holds the lock."""
 
     project_id = source.project_id
     episode = store.episode(episode_id)
-    refusal = paused_experiment_refusal(project_id, episode, store)
+    refusal = ended_experiment_refusal(project_id, episode, store, turns)
     if refusal is not None:
         raise ValueError(refusal)
     assert episode is not None
@@ -577,6 +589,7 @@ class _PreparedContinuation:
     stage_machine_id: str | None
     stage_root: str
     overridden_blocker_ids: list[str]
+    closed_status: str | None
 
 
 def _prepare_experiment_continuation(
@@ -588,11 +601,14 @@ def _prepare_experiment_continuation(
     store: AppStore,
     note: str | None = None,
     override_blocker_ids: Collection[str] = (),
+    allow_closed: bool = False,
 ) -> _PreparedContinuation:
     """Admit a member's continuation of an ended Experiment episode, or raise why not.
 
     A refusal only open Blockers cause carries the code ``CONTINUATION_BLOCKED`` and
     their ids, so the member can choose to override them.
+
+    ``allow_closed`` judges a closed node as if reopened and reports its status.
 
     It reuses the Run path: the source's last turn request, re-pinned to the
     current graph revision and Decision bundle. The session's chat keeps its
@@ -633,6 +649,10 @@ def _prepare_experiment_continuation(
     node = state.nodes.get(node_id)
     if not isinstance(node, Experiment):
         raise HTTPException(status_code=404, detail="Experiment not found")
+    closed_status = node.status if node.status in CLOSED_EXPERIMENT_STATUSES else None
+    if allow_closed and closed_status is not None:
+        node = node.model_copy(update={"status": "designing"})
+        state = state.model_copy(update={"nodes": {**state.nodes, node_id: node}})
     control = continuation_control(
         store,
         project_id,
@@ -696,6 +716,7 @@ def _prepare_experiment_continuation(
         stage_machine_id=experiment.stage_machine_id,
         stage_root=experiment.stage_root,
         overridden_blocker_ids=open_blockers,
+        closed_status=closed_status,
     )
 
 

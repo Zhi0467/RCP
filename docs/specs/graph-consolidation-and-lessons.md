@@ -126,6 +126,11 @@ success or coverage. Paused, stopped, abandoned, or irrecoverably interrupted ru
 fail without coverage. They cannot resume as scheduled runs.
 Humans may start separate Work in the chat.
 
+Agents never lists or counts a target's consolidation chat, whatever its state.
+Its Inbox row, its Proposals, Project history, and direct links still reach it.
+**Why:** the Inbox already owns the run's outcome, so a second row asked for the
+same attention twice.
+
 Each run creates one target-labelled Consolidation Inbox row. Report rows offer
 Keep or Dismiss, protecting temporary artifacts from expiry until settled. Viewer
 Keep closes the row. A Bulletin link retains the report but leaves review open.

@@ -93,6 +93,10 @@ class AgentTaskAdmissionConflict(ValueError):
     """A valid task request conflicts with already-admitted operational work."""
 
 
+class NativeSessionBusy(AgentTaskAdmissionConflict):
+    """Another active task holds the native session or workspace; it frees when that ends."""
+
+
 class AgentTaskAlreadyContinued(AgentTaskAdmissionConflict):
     """Another resume, retry, or handoff already continues the task this one follows."""
 

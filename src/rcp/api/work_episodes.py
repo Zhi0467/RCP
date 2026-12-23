@@ -38,6 +38,7 @@ from rcp.runs.membership_fence import fence_episodes_for_departed_member
 from rcp.runs.work_episode_controls import (
     TURN_CONTROL_REFUSALS,
     EpisodeRefused,
+    ExperimentContinuationCheck,
     WorkAutoResearchStart,
     WorkEpisodeAct,
 )
@@ -254,7 +255,14 @@ class MemberEpisodeControls:
             except HTTPException as exc:
                 raise _refused(exc, TURN_CONTROL_REFUSALS["retry"]) from exc
 
-    def check_experiment_resume(self, act: WorkEpisodeAct, *, override_blockers: bool) -> list[str]:
+    def check_turn_control(self, act: WorkEpisodeAct, action: str) -> None:
+        episode, _ = self._episode(act)
+        self._control_task(episode, action)
+
+    def check_experiment_continuation(
+        self, act: WorkEpisodeAct, *, turns: int | None, override_blockers: bool
+    ) -> ExperimentContinuationCheck:
+        code = TURN_CONTROL_REFUSALS["resume"] if turns is None else "episode_not_continuable"
         try:
             return check_work_experiment_resume(
                 self.catalog,
@@ -262,12 +270,13 @@ class MemberEpisodeControls:
                 self.operation_lock,
                 act.source_operation_id,
                 act.episode_id,
+                turns=turns,
                 override_blockers=override_blockers,
             )
         except HTTPException as exc:
-            raise _refused(exc, TURN_CONTROL_REFUSALS["resume"]) from exc
+            raise _refused(exc, code) from exc
         except ValueError as exc:
-            raise EpisodeRefused(TURN_CONTROL_REFUSALS["resume"], str(exc)) from exc
+            raise EpisodeRefused(code, str(exc)) from exc
 
     def add_turns(
         self,

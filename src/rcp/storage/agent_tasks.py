@@ -95,6 +95,7 @@ from rcp.storage.models import (
     AutoResearchRole,
     ChatSessionContextRecord,
     EpisodeRecord,
+    NativeSessionBusy,
     ProviderExit,
     RunStageLifecycleRecord,
     _canonical_uuid4,
@@ -1035,7 +1036,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
             ),
         ).fetchone()
         if held is not None:
-            raise AgentTaskAdmissionConflict(
+            raise NativeSessionBusy(
                 "Another task is already using this native session or workspace."
             )
 
@@ -4836,6 +4837,28 @@ class AgentTaskStoreMixin(StoreMixinBase):
                 "WHERE r.operation_id=k.operation_id AND r.category='work_experiment_card_raised' "
                 "AND json_extract(r.payload_json,'$.kickoff_id')="
                 "json_extract(k.payload_json,'$.kickoff_id')) "
+                "ORDER BY run.created_at, run.operation_id LIMIT ?",
+                (PLAN_CARD_RECOVERY_BATCH_LIMIT,),
+            ).fetchall()
+        return [self._agent_task_record(row) for row in rows]
+
+    def pending_episode_restart_tasks(self) -> list[AgentTaskRecord]:
+        """Succeeded Work turns with a scheduled episode restart not yet settled, oldest first.
+
+        A receipt without ``action`` predates restart recovery and is never replayed.
+        """
+        with self.connection() as connection:
+            rows = connection.execute(
+                "SELECT DISTINCT run.* FROM graph_run_receipts k "
+                "JOIN graph_runs run ON run.operation_id=k.operation_id "
+                "WHERE k.category='work_experiment_resume' "
+                "AND json_extract(k.payload_json,'$.action') IS NOT NULL "
+                "AND run.status='succeeded' "
+                "AND NOT EXISTS (SELECT 1 FROM graph_run_receipts r "
+                "WHERE r.operation_id=k.operation_id "
+                "AND r.category='work_experiment_resume_settled' "
+                "AND json_extract(r.payload_json,'$.request_id')="
+                "json_extract(k.payload_json,'$.request_id')) "
                 "ORDER BY run.created_at, run.operation_id LIMIT ?",
                 (PLAN_CARD_RECOVERY_BATCH_LIMIT,),
             ).fetchall()

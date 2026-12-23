@@ -3156,7 +3156,7 @@ export interface ChatAgentSetup {
 export interface ChatSummary {
   origin?: ChatOrigin | null;
   agent_setup?: ChatAgentSetup | null;
-  conversation_kind: "chat" | "episode" | "auto_research_child" | "auto_research";
+  conversation_kind: "chat" | "episode" | "auto_research_child" | "auto_research" | "consolidation";
   graph_title: string;
   orchestrator_episode_id: string | null;
   human_turn_refusal?: { code: string; detail: string } | null;

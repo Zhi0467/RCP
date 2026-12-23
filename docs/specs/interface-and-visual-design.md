@@ -624,9 +624,9 @@ project chat, or `#/agent/<thread>` for a Space thread, with `?turn=`. Archived
 and read-only chats show no icon.
 
 Project history lists owners, not turns, newest activity first. A conversation
-Agents lists is one agent row and opens there, whatever started its turns. An
-episode is one Experiment or Auto-research row. Each other chat or attempt
-lineage is one row named by its kind. Non-agent rows open their newest turn's
+Agents lists, or a nightly consolidation chat, is one agent row and opens there,
+whatever started its turns. An episode is one Experiment or Auto-research row.
+Each other chat or attempt lineage is one row named by its kind. Non-agent rows open their newest turn's
 details. At phone width the rows scroll sideways without a heading.
 
 ## Agent view
