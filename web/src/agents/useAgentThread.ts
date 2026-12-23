@@ -1004,8 +1004,11 @@ export function useAgentThread({
       }
     },
     removeQueued: async (item) => {
-      await removeQueuedTurn(thread, item.queue_id);
-      void after();
+      try {
+        await removeQueuedTurn(thread, item.queue_id);
+      } finally {
+        void after();
+      }
     },
     rename: async (title) => {
       const target = thread;
