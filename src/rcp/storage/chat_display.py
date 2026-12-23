@@ -103,6 +103,7 @@ class ChatDisplayStoreMixin(StoreMixinBase):
                 summary["chat_id"]: summary
                 for summary in self._orchestrator_chat_summaries(connection, project_id, chat_id)
             }
+            consolidations = _consolidation_chat_ids(connection, project_id)
             summaries = []
             for row in rows:
                 request = json.loads(row["request_json"])
@@ -137,7 +138,9 @@ class ChatDisplayStoreMixin(StoreMixinBase):
                         "message_count": 0,
                         "last_message_preview": "",
                         "conversation_kind": (
-                            "auto_research_child"
+                            "consolidation"
+                            if row["chat_id"] in consolidations
+                            else "auto_research_child"
                             if orchestrator
                             else "episode"
                             if row["is_episode"]
