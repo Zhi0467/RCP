@@ -49,6 +49,11 @@ export function pendingTurnShownByHistory(
 const NO_STEERS: readonly PendingSteer[] = [];
 const NO_PARENTS: ReadonlyMap<string, string | null> = new Map();
 
+/** A Resume or Retry of this turn was asked for and its new attempt has not shown yet. */
+export function isRecoveringTask(task: AgentTask): boolean {
+  return task.action_pending === "resume" || task.action_pending === "retry";
+}
+
 export function useAgentWindowLines({
   messages,
   tasks,

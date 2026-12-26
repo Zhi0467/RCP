@@ -65,7 +65,7 @@ import { cardTurnId } from "../agents/taskCardModel";
 import { turnOutcomeChip } from "../chat/turnOutcome";
 import type { AgentWindowEndpoints } from "./agentWindowEndpoints";
 import type { useAgentWindowArtifacts } from "./useAgentWindowArtifacts";
-import type { PendingAgentWindowTurn } from "./useAgentWindowLines";
+import { isRecoveringTask, type PendingAgentWindowTurn } from "./useAgentWindowLines";
 import { AgentWindowResend } from "./AgentWindowResend";
 import { TurnBranchButton } from "../chat/TurnBranchButton";
 import { CopyButton } from "../core/CopyButton";
@@ -282,6 +282,7 @@ export function AgentWindowTranscript({
     if (line.steering || line.role === "human" || line.role === "agent") return true;
     if (line.role === "error" && line.taskId === bannerTaskId) return false;
     const task = taskById.get(line.taskId);
+    if (task && isRecoveringTask(task)) return false;
     return !(task?.paused && task.can_resume && !continuedTaskIds.has(task.operation_id));
   });
   const shownLines = liveRows.length
