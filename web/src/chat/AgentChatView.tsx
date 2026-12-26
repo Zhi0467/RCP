@@ -13,6 +13,7 @@ import {
   TurnProgress,
 } from "../agentWindow/AgentWindowTranscript";
 import {
+  isRecoveringTask,
   useAgentWindowLines,
   type PendingAgentWindowTurn,
   type PendingSteer,
@@ -111,7 +112,6 @@ import {
 import {
   type TaskTranscriptLine,
   isActiveTask,
-  isRecoveringTask,
   pausedTaskText,
   resolvedChatSessionId,
   relatedChatTasks,

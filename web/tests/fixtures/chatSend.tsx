@@ -2,7 +2,6 @@ import { ResourceRuntime } from "./resourceRuntime";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import { withPendingAction } from "../../src/agents/taskActions";
 import { AgentChatView } from "../../src/chat/AgentChatView";
 import "../../src/styles.css";
 
@@ -182,7 +181,7 @@ function Fixture() {
         onResumeTask={() => undefined}
         onRetryTask={(task) => {
           fixture.retryCalls.push(task.operation_id);
-          setTasks([withPendingAction(task, "retry")]);
+          setTasks([{ ...task, action_pending: "retry", queued: true, can_retry: false }]);
         }}
         composerRetry={composerRetry as never}
         onComposerRetryTaken={() => setComposerRetry(null)}

@@ -54,7 +54,6 @@ import {
   setThreadBrowser,
   stopThreadWatcher,
 } from "./agentThreadsApi";
-import { withPendingAction } from "./taskActions";
 import { threadWelcome, type ThreadWelcome } from "./threadWelcome";
 
 /** A live turn's task is read this often while the page shows; the rest follows the watermark. */
@@ -501,7 +500,7 @@ export function useAgentThread({
   const latest = useMemo(
     () =>
       readLatest && recovering?.operationId === readLatest.operation_id
-        ? withPendingAction(readLatest, recovering.action)
+        ? { ...readLatest, action_pending: recovering.action }
         : readLatest,
     [readLatest, recovering],
   );

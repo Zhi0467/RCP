@@ -28,7 +28,6 @@ import {
 import {
   isActiveTask,
   isNewestOfTurnClass,
-  isRecoveringTask,
   orderTranscriptLines,
   taskKindLabel,
   transcriptRowKeys,
@@ -66,7 +65,7 @@ import { cardTurnId } from "../agents/taskCardModel";
 import { turnOutcomeChip } from "../chat/turnOutcome";
 import type { AgentWindowEndpoints } from "./agentWindowEndpoints";
 import type { useAgentWindowArtifacts } from "./useAgentWindowArtifacts";
-import type { PendingAgentWindowTurn } from "./useAgentWindowLines";
+import { isRecoveringTask, type PendingAgentWindowTurn } from "./useAgentWindowLines";
 import { AgentWindowResend } from "./AgentWindowResend";
 import { TurnBranchButton } from "../chat/TurnBranchButton";
 import { CopyButton } from "../core/CopyButton";
