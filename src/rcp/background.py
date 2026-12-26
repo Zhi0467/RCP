@@ -38,7 +38,7 @@ from rcp.limits import (
 from rcp.machine_cards import BACKEND_MACHINE_ID, LoginKey, host_of
 from rcp.machine_sleep import seconds_until_automatic_launch
 from rcp.providers import profile_for, require_runtime_id
-from rcp.providers.base import AgentStatusDelta
+from rcp.providers.base import AgentStatusDelta, model_refused_text
 from rcp.providers.live_status import AgentStatus, fold_agent_status
 from rcp.runs.auto_research import (
     AutoResearchRunRequest,
@@ -2468,6 +2468,8 @@ class BackgroundAgentTasks:
                     operation_id=operation_id,
                     diagnostic=str(exc),
                 )
+            error = str(exc)
+            exception: dict[str, object] = {"exception_type": type(exc).__name__}
             if request.provider:
                 record_provider_limit_decision(
                     self.store,
@@ -2477,18 +2479,18 @@ class BackgroundAgentTasks:
                     error=str(exc),
                     failed_at=datetime.fromisoformat(self.store.now()),
                 )
-                if self.launcher is not None and profile_for(request.provider).model_refused(
-                    str(exc)
-                ):
-                    self.launcher.invalidate_provider_readiness(
-                        request.provider,
-                        execution.stage_machine_id or self._bound_machine(operation_id, request),
-                    )
+                profile = profile_for(request.provider)
+                if refused_model := profile.refused_model(error):
+                    exception["provider_error"] = error[:2000]
+                    error = model_refused_text(profile.label, refused_model)
+                    if self.launcher is not None:
+                        self.launcher.invalidate_provider_readiness(
+                            request.provider,
+                            execution.stage_machine_id
+                            or self._bound_machine(operation_id, request),
+                        )
             self.store.record_agent_task_receipt(
-                operation_id,
-                "operation_exception",
-                {"exception_type": type(exc).__name__},
-                tier="diagnostic",
+                operation_id, "operation_exception", exception, tier="diagnostic"
             )
             partial = exc.messages if isinstance(exc, TaskFailed) else []
             artifacts = exc.artifacts if isinstance(exc, TaskFailed) else []
@@ -2526,7 +2528,7 @@ class BackgroundAgentTasks:
                 )
                 self.store.fail_agent_task(
                     operation_id,
-                    str(exc),
+                    error,
                     result=result if partial or artifacts else None,
                     failure_kind=failure_kind,
                 )

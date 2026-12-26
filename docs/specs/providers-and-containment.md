@@ -1872,7 +1872,9 @@ sign-out invalidate that login's answers only. A turn refused because the CLI do
 not offer its model invalidates every login's answers for that provider and machine,
 because a provider can change its lineup without a CLI version change. The next read
 probes the current models; the chat keeps its saved model until a member picks another.
-Native
+The turn's error names the model and says that the account's plan or the lineup may have
+changed, because Antigravity reports neither the reason nor the plan. The CLI's own text
+stays on the turn's `operation_exception` receipt. Native
 skill inventory similarly reuses matching executable/version/probe-command
 results; explicit Refresh probes all targets, including edited native skills.
 

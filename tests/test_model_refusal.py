@@ -10,6 +10,7 @@ from rcp.background import BackgroundAgentTasks
 from rcp.machine_cards import BACKEND_MACHINE_ID, LoginKey
 from rcp.providers import profile_for
 from rcp.providers.agy.auth import TOKEN_PATH
+from rcp.providers.base import model_refused_text
 from rcp.service import RunRequest
 from rcp.storage.models import MACHINE_LOGIN_ID
 from tests.lifecycles.agent_task import seeded_store, sse
@@ -98,5 +99,10 @@ def test_a_refused_model_makes_the_next_read_probe_the_current_lineup(
     ]
     assert current == (offered if refused else ["bogus-model"])
     assert (store.provider_readiness_snapshot(other_login, binary) is None) is refused
-    expected = "bogus-model is not recognized" if refused else "Antigravity turn failed"
-    assert (failed.error or "").count(expected) == 1
+    receipt = store.agent_task_receipts_by_category(task.operation_id, "operation_exception")[-1]
+    if refused:
+        assert failed.error == model_refused_text("Antigravity", "bogus-model")
+        assert receipt.payload["provider_error"].count("bogus-model is not recognized") == 1
+    else:
+        assert failed.error == "Antigravity turn failed"
+        assert "provider_error" not in receipt.payload
