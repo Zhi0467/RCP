@@ -1072,6 +1072,16 @@ for (const width of [561, 600, 700, 768, 900, 1280]) {
     if (width <= 920) {
       await menu.click();
       await page.locator("#project-menu").getByRole("button", { name: "Auto-research" }).waitFor();
+    } else {
+      const size = (name) =>
+        page
+          .locator(".project-header-actions")
+          .getByRole("button", { name, exact: true })
+          .evaluate((button) => {
+            const { width, height } = button.getBoundingClientRect();
+            return { width, height, text: button.textContent };
+          });
+      assert.deepEqual(await size("Auto-research"), await size("Space settings"));
     }
     assert.deepEqual(
       errors.filter((message) => !message.includes("Failed to load resource")),

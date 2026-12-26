@@ -481,9 +481,6 @@
 .project-menu-panel > .feedback-menu > .icon-button::after {
   content: attr(aria-label);
 }
-.project-menu-panel .auto-research-label {
-  display: inline;
-}
 .project-menu-panel > .view-picker.inline {
   display: grid;
   gap: 8px;

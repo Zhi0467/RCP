@@ -5259,16 +5259,16 @@ function MemberApp({
   );
   const autoResearchButton = (
     <button
-      className="button secondary auto-research-control"
+      className="icon-button"
       disabled={autoResearchRefusal !== null && continueBranch === null}
       aria-label="Auto-research"
-      title={continueBranch ? undefined : (autoResearchRefusal ?? undefined)}
+      title={(continueBranch ? null : autoResearchRefusal) ?? "Auto-research"}
       onClick={() => {
         setAutoResearchBranchRefusal(null);
         openAutoResearchDialog();
       }}
     >
-      <Telescope size={14} /> <span className="auto-research-label">Auto-research</span>
+      <Telescope size={16} />
     </button>
   );
   const projectUtilities = (
