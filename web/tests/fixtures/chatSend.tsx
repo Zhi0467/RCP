@@ -81,21 +81,32 @@ const failedDiscuss = {
   attempt: 1,
 };
 
+const recover = new URLSearchParams(window.location.search).has("recover");
+const failedWork = {
+  ...failedDiscuss,
+  operation_id: "old-work",
+  request: { ...failedDiscuss.request, mode: "work" },
+};
+
 function Fixture() {
   const surface = new URLSearchParams(window.location.search).get("archived");
   const [archived, setArchived] = useState(Boolean(surface));
-  const [tasks, setTasks] = useState<object[]>(retry ? [failedDiscuss] : []);
+  const [tasks, setTasks] = useState<object[]>(
+    retry ? [failedDiscuss] : recover ? [failedWork] : [],
+  );
   const [failNext, setFailNext] = useState(!retry);
   const [composerRetry, setComposerRetry] = useState<object | null>(null);
   const fixture = window as unknown as {
     startCalls: StartCall[];
     retryCalls: string[];
+    refuseRetry: (reason: string) => void;
     retryFromInspector: () => void;
     refreshChatFixture: () => void;
     failHeldStart: () => void;
   };
   fixture.startCalls ??= [];
   fixture.retryCalls ??= [];
+  fixture.refuseRetry = (reason) => setTasks([{ ...failedWork, action_error: reason }]);
   // A poll that returns the same tasks still hands the chat a new list.
   fixture.retryFromInspector = () => setComposerRetry(failedDiscuss);
   fixture.refreshChatFixture = () => setTasks((current) => current.map((task) => ({ ...task })));
@@ -168,7 +179,10 @@ function Fixture() {
         onNewSession={() => undefined}
         onClose={() => undefined}
         onResumeTask={() => undefined}
-        onRetryTask={(task) => fixture.retryCalls.push(task.operation_id)}
+        onRetryTask={(task) => {
+          fixture.retryCalls.push(task.operation_id);
+          setTasks([{ ...task, action_pending: "retry", queued: true, can_retry: false }]);
+        }}
         composerRetry={composerRetry as never}
         onComposerRetryTaken={() => setComposerRetry(null)}
         onRefreshTask={async () => tasks[0] as never}

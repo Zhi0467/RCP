@@ -4,7 +4,7 @@ import {
   providerModels,
   type AgentConfigSource,
 } from "../core/AgentConfigControls";
-import { loadSpaceMachines, loadSpaceSkills } from "../core/api";
+import { ApiError, loadSpaceMachines, loadSpaceSkills } from "../core/api";
 import { resourceKeyId } from "../core/resourceStore";
 import { readinessProfile } from "../projects/projectResources";
 import type { SkillSource } from "../core/SkillPicker";
@@ -470,6 +470,13 @@ export function useAgentThread({
     after: string;
     revision: string | null;
   } | null>(null);
+  const [recovering, setRecovering] = useState<{
+    operationId: string;
+    action: "resume" | "retry";
+  } | null>(null);
+  const recoveryInFlight = useRef(false);
+  /** An unanswered recovery keeps its request id, so asking again cannot start a second one. */
+  const recoveryRequestIds = useRef(new Map<string, string>());
   /** The revision current when the shown transcript's read began. */
   const [readRevision, setReadRevision] = useState<string | null | undefined>(undefined);
   const revisionRef = useRef(revision);
@@ -489,7 +496,14 @@ export function useAgentThread({
   const snapshot = project ?? graph.value ?? null;
 
   const messages = view?.messages ?? null;
-  const latest = view?.latest ?? null;
+  const readLatest = view?.latest ?? null;
+  const latest = useMemo(
+    () =>
+      readLatest && recovering?.operationId === readLatest.operation_id
+        ? { ...readLatest, action_pending: recovering.action }
+        : readLatest,
+    [readLatest, recovering],
+  );
   const viewRef = useRef(view);
   viewRef.current = view;
 
@@ -754,7 +768,7 @@ export function useAgentThread({
   );
 
   const knownTasks = useMemo(() => (threadId ? cachedTurnTasks(threadId) : null), [threadId]);
-  if (latest?.settled) knownTasks?.set(latest.operation_id, latest);
+  if (readLatest?.settled) knownTasks?.set(readLatest.operation_id, readLatest);
   const tasks = useMemo(() => {
     const ids = new Set(messages?.map((message) => message.operation_id) ?? []);
     const result = [...ids].flatMap((id) => {
@@ -997,9 +1011,42 @@ export function useAgentThread({
       return operationId;
     },
     control: async (action, task) => {
+      if (action === "pause") {
+        try {
+          await endpoints.control(task.operation_id, action, crypto.randomUUID());
+        } finally {
+          void after();
+        }
+        return;
+      }
+      if (recoveryInFlight.current) return;
+      recoveryInFlight.current = true;
+      const key = `${task.operation_id}:${action}`;
+      const requestId = recoveryRequestIds.current.get(key) ?? crypto.randomUUID();
+      recoveryRequestIds.current.set(key, requestId);
+      setRecovering({ operationId: task.operation_id, action });
       try {
-        await endpoints.control(task.operation_id, action, crypto.randomUUID());
+        const next = await endpoints.control(task.operation_id, action, requestId);
+        recoveryRequestIds.current.delete(key);
+        sentTurn.current = {
+          operationId: next.operation_id,
+          after: thread.latest_operation_id,
+        };
+        seq.current.shown = ++seq.current.started;
+        if (alive.current)
+          setView((known) => {
+            if (known?.latest?.operation_id !== task.operation_id) return known;
+            const shown = { ...known, latest: next };
+            lastViews.set(thread.thread_id, shown);
+            return shown;
+          });
+      } catch (failure) {
+        if (failure instanceof ApiError && failure.status < 500)
+          recoveryRequestIds.current.delete(key);
+        throw failure;
       } finally {
+        recoveryInFlight.current = false;
+        setRecovering(null);
         void after();
       }
     },

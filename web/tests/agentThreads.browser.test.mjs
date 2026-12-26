@@ -1286,6 +1286,98 @@ test("a failed turn shows its error once, in the transcript column, with Retry",
   });
 });
 
+test("Retry and Resume swap the banner for the starting turn at the click, before the server answers", async () => {
+  await withFixture(async (browser, base) => {
+    for (const [action, width] of [
+      ["Retry", 1280],
+      ["Resume", 390],
+    ]) {
+      const page = await browser.newPage({ viewport: { width, height: 844 } });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await mockApi(page, []);
+      const verb = action.toLowerCase();
+      const stopped = {
+        ...settled("op-stop"),
+        created_at: ago(29),
+        ...(action === "Retry"
+          ? { failed: true, can_retry: true, error: "The model was refused." }
+          : { settled: false, paused: true, can_resume: true }),
+        status_message: "The model was refused.",
+      };
+      const next = {
+        ...settled("op-next"),
+        parent_operation_id: "op-stop",
+        active: true,
+        settled: false,
+        finished: false,
+        can_pause: true,
+        status_message: "Preparing agent task.",
+      };
+      await page.route("**/api/agent-threads/moss/transcript?*", (route) =>
+        route.fulfill({
+          json: transcript("moss", [message("f1", "user", "Run the 64k sweep", "op-stop")]),
+        }),
+      );
+      await page.route("**/api/projects/p1/chats/moss/questions", (route) =>
+        route.fulfill({ json: [] }),
+      );
+      await page.route("**/api/agent-threads/moss/tasks/op-stop", (route) =>
+        route.fulfill({ json: stopped }),
+      );
+      await page.route("**/api/agent-threads/moss/tasks/op-next", (route) =>
+        route.fulfill({ json: next }),
+      );
+      const requestIds = [];
+      let answer;
+      await page.route(`**/api/agent-threads/moss/tasks/op-stop/${verb}`, async (route) => {
+        requestIds.push(route.request().headers()["idempotency-key"]);
+        const attempt = requestIds.length;
+        await new Promise((resolve) => (answer = resolve));
+        if (attempt === 1) await route.fulfill({ status: 503, json: { detail: "Host is away" } });
+        else if (attempt === 2)
+          await route.fulfill({ status: 409, json: { detail: "Pick another model" } });
+        else await route.fulfill({ status: 202, json: next });
+      });
+      await page.goto(`${base}#/agent/moss`);
+      const thread = page.getByRole("region", { name: "Moss" });
+      const banner = thread.locator(".chat-task-inline.paused");
+      const button = banner.getByRole("button", { name: action });
+      const live = thread.locator(".agent-turn-live");
+      const clickAndHold = async () => {
+        await button.waitFor();
+        await button.evaluate((element) => {
+          element.click();
+          element.click();
+        });
+        await live.getByText("Starting turn").waitFor({ timeout: 1000 });
+        assert.equal(await banner.count(), 0);
+        assert.equal(await thread.getByText("The model was refused.").count(), 0);
+      };
+      for (const reason of ["Host is away", "Pick another model"]) {
+        await clickAndHold();
+        answer();
+        await thread.getByText(reason).waitFor();
+        await button.waitFor();
+        assert.equal(await live.count(), 0);
+      }
+      await clickAndHold();
+      if (shots) await page.screenshot({ path: `${shots}/${verb}-pending-${width}.png` });
+      answer();
+      await live.getByText("Preparing agent task.").waitFor({ timeout: 1000 });
+      await live.getByRole("button", { name: "Stop" }).waitFor();
+      await page.waitForTimeout(500);
+      assert.equal(await banner.count(), 0);
+      assert.equal(await live.count(), 1);
+      assert.equal(requestIds.length, 3, "a second click starts nothing");
+      assert.equal(requestIds[0], requestIds[1], "an unanswered request keeps its id");
+      assert.notEqual(requestIds[1], requestIds[2]);
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  });
+});
+
 test("a retried turn shows its message once, and a stopped one sits in the column", async () => {
   await withFixture(async (browser, base) => {
     for (const [width, fold, interrupted] of [

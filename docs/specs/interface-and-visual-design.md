@@ -453,7 +453,10 @@ A turn's status shows once: one banner at the end of the agent view's scroll,
 never in the header. A member's Stop reads Stopped., a pause or interruption its
 status message, each with Resume. A failed turn shows its error in the error
 palette with Retry. The transcript drops that turn's status and error rows, so
-nothing repeats. An Experiment runner's banner offers only the turn action its
+nothing repeats. Retry or Resume swaps the banner, or a usage limit's row, for the
+starting turn at the click, and a second click starts nothing. A refused request
+brings the banner back with the reason.
+An Experiment runner's banner offers only the turn action its
 run presentation offers, through the same task operation as the Runs card.
 A turn stopped on a usage limit shows its limit row instead, with that task's
 own Resume, Retry or Don't resume. Only the latest eligible turn offers recovery.
