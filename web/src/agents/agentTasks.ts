@@ -55,6 +55,11 @@ export function isActiveTask(task: AgentTask): boolean {
   return task.active;
 }
 
+/** A Resume or Retry of this turn was asked for and its new attempt has not shown yet. */
+export function isRecoveringTask(task: AgentTask): boolean {
+  return task.action_pending === "resume" || task.action_pending === "retry";
+}
+
 /** Style follows the answers the projection published, never a status of its own. */
 export function agentTaskTone(task: AgentTask): "running" | "failed" | "paused" | "succeeded" {
   if (task.failed) return "failed";

@@ -28,6 +28,7 @@ import {
 import {
   isActiveTask,
   isNewestOfTurnClass,
+  isRecoveringTask,
   orderTranscriptLines,
   taskKindLabel,
   transcriptRowKeys,
@@ -282,6 +283,7 @@ export function AgentWindowTranscript({
     if (line.steering || line.role === "human" || line.role === "agent") return true;
     if (line.role === "error" && line.taskId === bannerTaskId) return false;
     const task = taskById.get(line.taskId);
+    if (task && isRecoveringTask(task)) return false;
     return !(task?.paused && task.can_resume && !continuedTaskIds.has(task.operation_id));
   });
   const shownLines = liveRows.length

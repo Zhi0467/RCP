@@ -224,6 +224,36 @@ test("archived floating, orchestrator and run chats only compose after Restore",
   }
 });
 
+test("Retry in a project chat swaps the banner for the starting turn, and a refusal says why", async () => {
+  const server = await createServer({
+    root: new URL("..", import.meta.url).pathname,
+    logLevel: "silent",
+    server: { host: "127.0.0.1", port: 0, strictPort: false },
+  });
+  let browser;
+  try {
+    await server.listen();
+    browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage({ viewport: { width: 1000, height: 900 } });
+    await page.goto(
+      `http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/chatSend.html?recover`,
+    );
+    const banner = page.locator(".chat-task-inline.failed");
+    await banner.getByRole("button", { name: "Retry" }).click();
+    await page.locator(".agent-turn-live").getByText("Starting turn").waitFor();
+    assert.equal(await banner.count(), 0);
+    assert.equal(await page.getByText("Provider failed").count(), 0);
+    assert.deepEqual(await page.evaluate(() => window.retryCalls), ["old-work"]);
+    await page.evaluate(() => window.refuseRetry("Pick another model"));
+    await banner.getByText("Pick another model").waitFor();
+    assert.equal(await banner.getByRole("button", { name: "Retry" }).count(), 1);
+    assert.equal(await page.locator(".agent-turn-live").count(), 0);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test("Retry of a Discuss turn refills the composer and the next send supersedes it", async () => {
   const server = await createServer({
     root: new URL("..", import.meta.url).pathname,

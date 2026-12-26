@@ -111,6 +111,7 @@ import {
 import {
   type TaskTranscriptLine,
   isActiveTask,
+  isRecoveringTask,
   pausedTaskText,
   resolvedChatSessionId,
   relatedChatTasks,
@@ -787,7 +788,10 @@ export function AgentChatView({
     if (followUpStarted) setFollowUp(null);
   }, [followUpStarted]);
   const awaitingFollowUp = followUp !== null && !followUpStarted;
-  const relatedActive = relatedTasks.some(isActiveTask) || awaitingFollowUp;
+  const newestAttempt = relatedTasks.at(-1);
+  const recoveringTask = newestAttempt && isRecoveringTask(newestAttempt) ? newestAttempt : null;
+  const relatedActive =
+    relatedTasks.some(isActiveTask) || awaitingFollowUp || recoveringTask !== null;
   const continuesChat = (question: AgentQuestion) =>
     !readOnly &&
     !questionEpisodeId &&
@@ -2099,6 +2103,7 @@ export function AgentChatView({
       ) ?? null;
   const limitTask =
     latest &&
+    !recoveringTask &&
     !latest.active &&
     latest.limit_reset &&
     !transcript.some((line) => line.role === "error" && line.taskId === latest.operation_id)
@@ -2106,6 +2111,7 @@ export function AgentChatView({
       : null;
   const bannerTask =
     latest &&
+    !recoveringTask &&
     !latest.active &&
     !latest.limit_reset &&
     (latest.can_resume || latest.can_retry || latest.paused || latest.failed)
@@ -2127,12 +2133,14 @@ export function AgentChatView({
         : null;
   const bannerText = !bannerTask
     ? ""
-    : bannerFailed
-      ? ([...transcript]
-          .reverse()
-          .find((line) => line.role === "error" && line.taskId === bannerTask.operation_id)?.text ??
-        (bannerTask.status_message || bannerTask.status_label))
-      : pausedTaskText(bannerTask) || bannerTask.status_label;
+    : (bannerTask.action_error ??
+      (bannerFailed
+        ? ([...transcript]
+            .reverse()
+            .find((line) => line.role === "error" && line.taskId === bannerTask.operation_id)
+            ?.text ??
+          (bannerTask.status_message || bannerTask.status_label))
+        : pausedTaskText(bannerTask) || bannerTask.status_label));
   const dockedCount = shownDock.items.length;
   const skillPicked = Object.values(skills.fields).some((names) => names.length > 0);
   const steerable =
@@ -2624,6 +2632,7 @@ export function AgentChatView({
         {(liveTask ||
           (pendingTurn && !pendingTurn.error && !pendingTurn.queue) ||
           startingTurn ||
+          recoveringTask ||
           awaitingFollowUp) && (
           <div className="agent-chat-view-line agent">
             {liveTask && !feed && liveLine && watcherTrigger(liveLine)}

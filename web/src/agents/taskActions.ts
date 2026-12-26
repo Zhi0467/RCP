@@ -61,6 +61,20 @@ export function TaskActionButton({
   );
 }
 
+/** A task row while its command is on the way: the intent shows and its controls go. */
+export function withPendingAction(task: AgentTask, action: TaskAction): AgentTask {
+  return {
+    ...task,
+    action_error: undefined,
+    action_error_action: undefined,
+    action_pending: action,
+    status_label: TASK_ACTIONS[action].pendingLabel,
+    ...(action === "pause" || action === "stop"
+      ? { pausing: true, can_pause: false }
+      : { queued: true, paused: false, can_resume: false, can_retry: false }),
+  };
+}
+
 /** Task commands share one fenced list and paint their intent before network I/O. */
 export function beginTaskMutation(
   store: ResourceStore,
@@ -73,19 +87,9 @@ export function beginTaskMutation(
   const feedbackId = `task-action:${task.operation_id}`;
   store.clearOverlay(id, feedbackId);
   const pending = (value: unknown) =>
-    ((value as AgentTask[] | undefined) ?? [task]).map((row) => {
-      if (row.operation_id !== task.operation_id) return row;
-      return {
-        ...row,
-        action_error: undefined,
-        action_error_action: undefined,
-        action_pending: action,
-        status_label: TASK_ACTIONS[action].pendingLabel,
-        ...(action === "pause" || action === "stop"
-          ? { pausing: true, can_pause: false }
-          : { queued: true, paused: false, can_resume: false, can_retry: false }),
-      };
-    });
+    ((value as AgentTask[] | undefined) ?? [task]).map((row) =>
+      row.operation_id === task.operation_id ? withPendingAction(row, action) : row,
+    );
   const mutation = store.beginMutation(operationId, new Map([[id, pending]]));
   return {
     settle(next?: AgentTask) {
