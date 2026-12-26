@@ -703,6 +703,8 @@ class ProviderReadinessSnapshots(Protocol):
         self, key: LoginKey, record: ProviderReadinessSnapshotRecord
     ) -> None: ...
 
+    def forget_provider_readiness_snapshots(self, provider: str, machine_id: str) -> None: ...
+
 
 def _snapshot_version(cli_version: str) -> str:
     """A stored readiness answer holds only for the CLI and RCP versions that produced it."""
@@ -1102,7 +1104,9 @@ class AgentLauncher:
         )
 
     def invalidate_provider_readiness(self, provider: str, machine_id: str) -> None:
-        """Forget every login and executable affected by this machine's CLI update."""
+        """Forget every login's and executable's stored answer for this provider on the machine."""
+        if self.readiness_snapshots is not None:
+            self.readiness_snapshots.forget_provider_readiness_snapshots(provider, machine_id)
         with self._readiness_lock:
             keys = set(self._readiness_cache) | set(self._readiness_generations)
             keys.update(probe[:4] for probe in self._readiness_probes)
@@ -2121,8 +2125,8 @@ class AgentLauncher:
                                 except TimeoutError:
                                     stderr = "Provider stderr did not close after termination."
                             stderr_pending = False
-                        detail = _meaningful_stderr(stderr)
-                        if detail and detail not in event.text:
+                        detail = _unreported_detail(event.text, _meaningful_stderr(stderr))
+                        if detail:
                             event.text = "\n".join(part for part in (event.text, detail) if part)
                         if host and remote_pid_file:
                             remote_stopped = await asyncio.to_thread(
@@ -2591,6 +2595,16 @@ def _meaningful_stderr(stderr: str) -> str:
         if not any(noise in line for noise in _BASH_TTY_NOISE)
     ]
     return "\n".join(kept).strip()
+
+
+def _unreported_detail(reported: str, detail: str) -> str:
+    """The stderr lines that add to an error the provider already reported."""
+    if not reported:
+        return detail
+    if detail in reported:
+        return ""
+    repeated = rf"^(?:error:[ \t]*)?{re.escape(reported.strip())}$\n?"
+    return re.sub(repeated, "", detail, flags=re.IGNORECASE | re.MULTILINE).strip()
 
 
 def _log_provider_exit(

@@ -394,6 +394,13 @@ class ProviderLoginStoreMixin(StoreMixinBase):
             )
         return cursor.rowcount
 
+    def forget_provider_readiness_snapshots(self, provider: str, machine_id: str) -> None:
+        with self.connection() as connection:
+            connection.execute(
+                "DELETE FROM provider_readiness_snapshots WHERE provider=? AND machine_id=?",
+                (provider, machine_id),
+            )
+
     def provider_login_setting(
         self,
         user_id: str,
