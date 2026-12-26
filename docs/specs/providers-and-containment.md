@@ -1868,7 +1868,11 @@ Credential-touching readiness is durable per `(provider, machine_id, login_id,
 executable)` and version. Implicit reads run `--version` under the gate and reuse
 an answer only when both that output and the running RCP version match. Refresh,
 a CLI version change and an RCP update invalidate them; verify, sign-in and
-sign-out invalidate that login's answers only. Native
+sign-out invalidate that login's answers only. A turn refused because the CLI does
+not offer its model invalidates every login's answers for that provider and machine,
+because a provider can change its lineup without a CLI version change. The next read
+probes the current models; the chat keeps its saved model until a member picks another.
+Native
 skill inventory similarly reuses matching executable/version/probe-command
 results; explicit Refresh probes all targets, including edited native skills.
 
@@ -1881,7 +1885,8 @@ Paper enforces only the version floor. Chat profiles are checked as Work, in
 readiness and in `rcp server provider check`, so a provider that fails the probe
 or the floor is unavailable for chat; there is no Discuss fallback. Transport failures stay transport failures.
 
-The first decoded error includes bounded, TTY-filtered stderr; a result lacking
+The first decoded error includes bounded, TTY-filtered stderr, without lines that
+repeat the error itself; a result lacking
 text uses its subtype. Service start/end logs carry only identifiers and RCP
 wording: provider, capability, runtime, host, executable, pid, operation, exit,
 duration and classification. Raw provider output stays off the journal because

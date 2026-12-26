@@ -368,6 +368,9 @@ class AgyProfile(ProviderProfile):
             return failed_at + timedelta(hours=hours, minutes=minutes, seconds=seconds)
         return None
 
+    def model_refused(self, error: str) -> bool:
+        return "invalid model selection" in error and "is not recognized as a known model" in error
+
     def limit_evidence(self, snapshot: dict[str, object]) -> LimitEvidence:
         groups = snapshot.get("groups")
         if not isinstance(groups, list):

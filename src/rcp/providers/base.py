@@ -711,6 +711,10 @@ class ProviderProfile:
         del stderr
         return False
 
+    def model_refused(self, error: str) -> bool:
+        """Whether this CLI's diagnostic says it does not offer the requested model."""
+        return False
+
     def decode_event(self, value: object, raw: str) -> ProviderStreamEvent:
         return ProviderStreamEvent(event="raw", text=raw)
 

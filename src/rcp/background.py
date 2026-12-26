@@ -2477,6 +2477,13 @@ class BackgroundAgentTasks:
                     error=str(exc),
                     failed_at=datetime.fromisoformat(self.store.now()),
                 )
+                if self.launcher is not None and profile_for(request.provider).model_refused(
+                    str(exc)
+                ):
+                    self.launcher.invalidate_provider_readiness(
+                        request.provider,
+                        execution.stage_machine_id or self._bound_machine(operation_id, request),
+                    )
             self.store.record_agent_task_receipt(
                 operation_id,
                 "operation_exception",
