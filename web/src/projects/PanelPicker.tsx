@@ -4,9 +4,9 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 const HOVER_CLOSE_DELAY_MS = 160;
 
 /**
- * The desktop project header's panel switcher: a trigger naming the current
- * panel that drops the panel list on hover, click, or focus. Choosing a panel
- * closes it.
+ * The desktop project header's panel switcher: a trigger showing the current
+ * panel's icon that drops the named panel list on hover, click, or Enter.
+ * Choosing a panel closes it.
  */
 export function PanelPicker({
   icon,
@@ -69,7 +69,6 @@ export function PanelPicker({
         onClick={show}
       >
         {icon}
-        <span>{label}</span>
         {inboxCount > 0 && <small className="inbox-count">{inboxCount}</small>}
         <ChevronDown size={13} aria-hidden="true" />
       </button>

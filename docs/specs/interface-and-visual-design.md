@@ -119,7 +119,8 @@ Send feedback opens a small composer; in the ⋯ menu it opens inline and keeps 
 menu open. Continue on GitHub opens a prefilled new issue on the RCP repository:
 the first line is the title, and the body ends with the RCP version, build, and
 space kind. RCP sends nothing itself; the member reviews and submits on GitHub.
-The panel picker names the current panel. Hovering, clicking, or Enter drops
+The panel picker shows only the current panel's icon; its accessible label names
+the panel. Hovering, clicking, or Enter drops
 one column of every panel with its icon and badge, the current one highlighted;
 choosing one or Escape closes it. Inbox's count always shows on the picker.
 Project tabs look like browser tabs: the active one joins the page below and
@@ -132,8 +133,9 @@ so a control's own popover survives it closing, and the account panel opens in
 the menu's flow rather than floating off its scroll box. When the row is still short, the
 branch name truncates before the tab strip narrows below one tab and +.
 No wordmark, logo, or revision label sits beside the project name.
-The labelled Sync control sits beside the icon-only Auto-research button, whose
-tooltip names it or says why it is unavailable.
+Sync and Auto-research sit side by side, icon-only. Sync keeps its staged count,
+and its icon shows progress or a conflict. Each tooltip names the control or
+says why it is unavailable.
 Group the icon-only History and Refresh controls together. Refresh rereads the
 current panel and project settings. Its icon spins while the reads are pending.
 Agent tasks are icon-only and accessible. Inbox carries a colored count.

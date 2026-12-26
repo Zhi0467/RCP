@@ -658,7 +658,9 @@
 }
 .draft-sync {
   border-color: var(--line-strong);
-  min-width: 76px;
+  min-width: 34px;
+  padding: 0 8px;
+  width: auto;
 }
 .draft-sync.active {
   background: var(--oxblood);

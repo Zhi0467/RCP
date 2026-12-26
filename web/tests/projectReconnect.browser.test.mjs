@@ -467,6 +467,8 @@ test("a new pending preview shows after the previous one was dismissed at 390px"
     gates[index].resolve();
     await page.getByText(`Staged preview · revision ${previewRevision}`, { exact: true }).waitFor();
   }
+  const sync = page.getByRole("button", { name: "Sync 2 committable changes", exact: true });
+  assert.equal(await sync.innerText(), "2");
   assert.equal(requests.length, 2);
   assert.deepEqual(dismissalKeys, [[dismissalKey], [dismissalKey]]);
   assert.deepEqual(refused, []);
@@ -1081,7 +1083,9 @@ for (const width of [561, 600, 700, 768, 900, 1280]) {
             const { width, height } = button.getBoundingClientRect();
             return { width, height, text: button.textContent };
           });
-      assert.deepEqual(await size("Auto-research"), await size("Space settings"));
+      const iconOnly = await size("Space settings");
+      assert.deepEqual(await size("Auto-research"), iconOnly);
+      assert.deepEqual(await size("Sync"), iconOnly);
     }
     assert.deepEqual(
       errors.filter((message) => !message.includes("Failed to load resource")),
