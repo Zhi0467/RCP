@@ -131,6 +131,16 @@ def compaction_failed_text(detail: str) -> str:
     return f"Compaction failed: {detail}. Your message was not sent."
 
 
+def model_refused_text(label: str, model: str) -> str:
+    """The turn error when a CLI does not offer the model; no CLI says why it stopped."""
+
+    return (
+        f"{label} isn't offering {model} to this account right now. "
+        "The account's plan may have changed or ended, or the model may have been retired. "
+        "Check the plan, or pick another model and retry."
+    )
+
+
 class AgentSubagent(BaseModel):
     """A provider-native subagent as its parent stream reports it."""
 
@@ -710,6 +720,10 @@ class ProviderProfile:
 
         del stderr
         return False
+
+    def refused_model(self, error: str) -> str | None:
+        """The model this CLI's diagnostic says it does not offer, or None."""
+        return None
 
     def decode_event(self, value: object, raw: str) -> ProviderStreamEvent:
         return ProviderStreamEvent(event="raw", text=raw)
