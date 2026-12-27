@@ -92,7 +92,7 @@ CommentAnchor = Annotated[
 class CommentTarget(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    kind: Literal["artifact", "paper", "reply"]
+    kind: Literal["artifact", "paper", "reply", "code"]
     id: str = Field(min_length=1)
 
 
@@ -122,4 +122,5 @@ COMMENT_TARGET_ANCHOR_KINDS: dict[str, frozenset[str]] = {
     "artifact": frozenset(COMMENT_MEDIA_TYPES),
     "paper": frozenset({"whole", "text", "element", "pdf", "box"}),
     "reply": frozenset({"whole", "text", "element"}),
+    "code": frozenset({"text"}),
 }

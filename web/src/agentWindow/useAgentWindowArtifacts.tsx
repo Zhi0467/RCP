@@ -23,8 +23,10 @@ import {
 import {
   artifactReferenceId,
   isReferenceHrefCandidate,
+  repositoryFileHrefTarget,
   resolveRepositoryFileHref,
   turnArtifactLocation,
+  type RepositoryFileTarget,
 } from "../core/repositoryFileLinks";
 import { formatBytes } from "../chat/composerAttachments";
 import type { AgentWindowEndpoints } from "./agentWindowEndpoints";
@@ -60,6 +62,7 @@ export function useAgentWindowArtifacts({
   allowArtifactComments = false,
   repositories = NO_REPOSITORIES,
   chatArtifacts = NO_CHAT_ARTIFACTS,
+  openCode,
 }: {
   endpoints: AgentWindowEndpoints;
   chatId: string;
@@ -72,6 +75,8 @@ export function useAgentWindowArtifacts({
   repositories?: ProjectSnapshot["repositories"];
   /** The chat's artifact list, whose names follow renames made anywhere. */
   chatArtifacts?: readonly RunArtifactEntry[];
+  /** Opens a file of the chat's own code beside it; false leaves it to its preview. */
+  openCode?: (target: RepositoryFileTarget) => Promise<boolean>;
 }) {
   const names = useMemo(
     () => new Map(chatArtifacts.map((entry) => [entry.artifact_id, entry.name])),
@@ -213,6 +218,12 @@ export function useAgentWindowArtifacts({
 
   const openRepositoryFile = async (messageId: string, taskId: string, href: string) => {
     if (artifactReferenceId(href)) return openOriginal(messageId, href);
+    const code = openCode && repositoryFileHrefTarget(href);
+    if (code && (await openCode(code))) {
+      if (isCurrent()) setRepositoryFileErrors((current) => withoutMapKey(current, messageId));
+      return;
+    }
+    if (!isCurrent()) return;
     const resolution = resolveRepositoryFileHref(href, repositories);
     if (resolution.kind === "error") {
       // An answer may cite a file the turn itself wrote. That path is outside every

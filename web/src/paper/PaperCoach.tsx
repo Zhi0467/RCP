@@ -191,6 +191,7 @@ export function PaperCoach({
           agentSetup={summary?.agent_setup}
           chatId={chatId}
           presentation="workspace"
+          withoutCode
           profileName="paper_coach"
           fixedConversation
           onStartTask={startTask}

@@ -108,11 +108,11 @@ export function chatNotificationHash(link: NotificationLink, chatId: string | nu
 
 /** The fields of `GET …/comment-threads/{t}` that place a thread. */
 export interface CommentThreadPlace {
-  target_kind: "artifact" | "paper" | "reply";
+  target_kind: "artifact" | "paper" | "reply" | "code";
   target_id: string;
   /** `main` or `branch:{id}`. */
   graph_target: string;
-  /** The reply's chat, on `reply` threads only. */
+  /** The chat a `reply` or `code` thread goes to. */
   chat_id?: string | null;
 }
 
@@ -124,14 +124,14 @@ export function commentThreadGraphTarget(thread: CommentThreadPlace): GraphTarge
 
 /**
  * A comment opens the view that shows its target: Paper on its file, Chats on
- * the reply's chat, or Artifacts, where App then opens the artifact itself.
+ * the reply's or the code's chat, or Artifacts, where App then opens the artifact itself.
  */
 export function commentThreadHash(projectId: string, thread: CommentThreadPlace): string {
   const target = commentThreadGraphTarget(thread);
   if (thread.target_kind === "paper") {
     return `${projectViewHash(projectId, target, "paper")}&paper_file=${encodeURIComponent(thread.target_id)}`;
   }
-  if (thread.target_kind === "reply") {
+  if (thread.target_kind === "reply" || thread.target_kind === "code") {
     return projectViewHash(
       projectId,
       target,

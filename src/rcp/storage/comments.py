@@ -98,6 +98,23 @@ def migrate_comments(connection: sqlite3.Connection) -> None:
     install_comment_resource_versions(connection)
 
 
+def migrate_code_comments(connection: sqlite3.Connection) -> None:
+    """Admit the `code` target kind; foreign keys are off, so posts keep their threads."""
+    created = str(
+        connection.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='comment_threads'"
+        ).fetchone()[0]
+    )
+    columns = created[created.index("(") :].replace(
+        "('artifact','paper','reply')", "('artifact','paper','reply','code')"
+    )
+    connection.execute(f"CREATE TABLE comment_threads_v2 {columns}")
+    connection.execute("INSERT INTO comment_threads_v2 SELECT * FROM comment_threads")
+    connection.execute("DROP TABLE comment_threads")
+    connection.execute("ALTER TABLE comment_threads_v2 RENAME TO comment_threads")
+    migrate_comments(connection)
+
+
 def delete_comments_by_target(
     connection: sqlite3.Connection, project_id: str, kind: str, target_id: str
 ) -> None:
@@ -224,11 +241,51 @@ def _chat_route(
     )
 
 
+def code_target_parts(target_id: str) -> tuple[str, str, str]:
+    """A code target's chat, repository alias, and path inside that repository."""
+    chat_id, _, place = target_id.partition(":")
+    alias, _, path = place.partition(":")
+    return chat_id, alias, path
+
+
+def _code_route(
+    store: AppStore, connection: sqlite3.Connection, project_id: str, target_id: str
+) -> CommentTargetRoute | None:
+    """The file as its chat reads it; a chat not yet sent to has no row to find."""
+    chat_id, alias, path = code_target_parts(target_id)
+    if not alias or not path:
+        return None
+    route = _chat_route(store, connection, project_id, chat_id)
+    if route is None:
+        thread = connection.execute(
+            "SELECT project_id FROM agent_threads WHERE thread_id=?", (chat_id,)
+        ).fetchone()
+        if not _new_chat_id(chat_id) or (thread is not None and thread[0] != project_id):
+            return None
+        owner = _chat_owner(connection, chat_id)
+        route = CommentTargetRoute(
+            project_id=project_id,
+            owner=owner,
+            chat_id=chat_id,
+            chat_owner=owner,
+            graph_target="main",
+        )
+    return replace(route, title=path)
+
+
+def _new_chat_id(chat_id: str) -> bool:
+    try:
+        return str(uuid.UUID(chat_id)) == chat_id
+    except ValueError:
+        return False
+
+
 _TARGET_ROUTES = {
     "artifact": _artifact_route,
     "reply": _reply_route,
     "paper": _paper_route,
     "chat": _chat_route,
+    "code": _code_route,
 }
 
 

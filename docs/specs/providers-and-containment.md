@@ -119,6 +119,20 @@ that record instead of waiting on the network.
 An active Work turn in the checkout is a warning, not an admission block.
 Git index locking handles ordinary collisions.
 
+## Member code edits
+
+[`repository_files`](../../src/rcp/repository_files.py) lists, searches, reads and saves
+one checkout's files, in process on the local machine and as shipped source over SSH.
+Saving is a member's act on their project's host, like a terminal command. It creates no
+task, Patch or graph change, and it neither waits for nor blocks a running agent.
+
+Files are what Git tracks or would track. `.git` and `.research` are refused at any depth
+and in any letter case, and links, special files, non-text files and files over
+`CODE_FILE_MAX_BYTES` do not open. A save carries the hash of the text it was edited from
+and swaps the new bytes in atomically, keeping the file's mode. If another writer lands in
+between, the displaced bytes go back and the save is refused with the newer text. Paper's
+folder module owns that swap.
+
 ## Task-engine ownership
 
 `BackgroundAgentTasks` owns common launch/runtime plumbing. Concrete owners keep

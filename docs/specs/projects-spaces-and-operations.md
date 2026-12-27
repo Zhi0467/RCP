@@ -668,7 +668,8 @@ old threads and lists by graph target, while a comment thread keeps its anchor
 and state until its target goes. Each mutation of the three tables bumps the
 project's `comments` resource version. Project purge and the legacy-id merge
 cover them. Transfer excludes them. Database backups and restore schema
-fingerprints include them.
+fingerprints include them. Migration 116 rebuilds the thread table to admit `code`
+targets.
 
 ## Share link storage
 

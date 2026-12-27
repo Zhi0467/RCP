@@ -194,6 +194,7 @@ class AppStoreBase:
         (113, "agent_thread_reads_version_v1"),
         (114, "parent_chat_mail_versions_v1"),
         (115, "paper_git_link_folders_v1"),
+        (116, "code_comments_v1"),
     )
     _SCHEMA_NORMALIZED_TABLES: ClassVar[frozenset[str]] = frozenset(
         {
@@ -1397,6 +1398,11 @@ class AppStoreBase:
             version=115,
             name="paper_git_link_folders_v1",
             migration=migrate_paper_git_link_folders,
+        )
+        from rcp.storage.comments import migrate_code_comments
+
+        self._run_storage_schema_migration(
+            connection, version=116, name="code_comments_v1", migration=migrate_code_comments
         )
         if schema_capture is not None:
             schema_capture.extend(self._storage_schema(connection))

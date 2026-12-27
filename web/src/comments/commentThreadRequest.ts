@@ -8,7 +8,7 @@ import { useSyncExternalStore } from "react";
  */
 export interface CommentThreadRequest {
   projectId: string;
-  targetKind: "artifact" | "paper" | "reply";
+  targetKind: "artifact" | "paper" | "reply" | "code";
   targetId: string;
   threadId: string;
 }

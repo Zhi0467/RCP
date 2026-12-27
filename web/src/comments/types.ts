@@ -34,7 +34,7 @@ export type CommentAnchor = AnchorFields &
   );
 
 export interface CommentTarget {
-  kind: "artifact" | "paper" | "reply";
+  kind: "artifact" | "paper" | "reply" | "code";
   id: string;
 }
 

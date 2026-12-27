@@ -227,7 +227,14 @@ createRoot(document.getElementById("root")!).render(
   <ResourceRuntime>
     {view === "inbox" ? (
       params.has("chat") ? (
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", height: "100vh" }}>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 390px), 1fr))",
+            gridAutoRows: "minmax(0, 1fr)",
+            height: "100vh",
+          }}
+        >
           <div style={{ overflow: "auto" }}>
             <Inbox />
           </div>

@@ -1,0 +1,236 @@
+/* The code beside a chat: Paper's tree and editor surfaces in the chat's side pane. */
+.code-pane {
+  background: var(--paper-ground);
+  border-left: 1px solid var(--line);
+  bottom: 0;
+  color: var(--paper-ink);
+  display: flex;
+  min-height: 0;
+  position: absolute;
+  right: 0;
+  z-index: 3;
+}
+.code-pane.covers {
+  border-left: 0;
+  left: 0;
+}
+.code-pane-resize {
+  bottom: 0;
+  cursor: col-resize;
+  left: -5px;
+  position: absolute;
+  top: 0;
+  touch-action: none;
+  width: 10px;
+  z-index: 4;
+}
+.code-pane-resize::after {
+  background: var(--cobalt);
+  bottom: 0;
+  content: "";
+  left: 4px;
+  opacity: 0;
+  position: absolute;
+  top: 0;
+  transition: opacity 0.14s ease;
+  width: 2px;
+}
+.code-pane-resize:hover::after,
+.code-pane-resize:focus-visible::after {
+  opacity: 1;
+}
+.code-tree {
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  transition:
+    width 0.16s ease,
+    visibility 0.16s;
+  width: 210px;
+}
+/* The contents keep their width while the column folds, so nothing rewraps. */
+.code-tree > * {
+  min-width: 209px;
+}
+.code-tree > .code-search,
+.code-tree > .paper-tree {
+  min-width: 193px;
+}
+.code-pane.tree-folded .code-tree {
+  border: 0;
+  visibility: hidden;
+  width: 0;
+}
+.code-pane.covers .code-tree {
+  background: var(--paper-ground);
+  border: 0;
+  inset: 0;
+  position: absolute;
+  transition: none;
+  width: 100%;
+  z-index: 5;
+}
+.code-branch {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  flex: 1;
+  font: 600 11.5px var(--mono);
+  gap: 6px;
+  min-width: 0;
+}
+.code-branch svg {
+  flex: none;
+}
+.code-branch span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-search {
+  align-items: center;
+  display: flex;
+  margin: 0 8px 6px;
+  position: relative;
+}
+.code-search svg {
+  color: var(--muted);
+  left: 9px;
+  position: absolute;
+}
+.code-search input {
+  border-radius: 8px;
+  font-size: 12px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 8px 0 29px;
+  width: 100%;
+}
+.code-pane .paper-tree {
+  margin: 0 6px 10px;
+}
+.code-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.code-dot {
+  background: var(--paper-accent);
+  border-radius: 50%;
+  flex: none;
+  height: 7px;
+  width: 7px;
+}
+.paper-file > .code-dot {
+  margin-left: auto;
+}
+.paper-file.code-hit {
+  align-items: stretch;
+  display: grid;
+  gap: 1px;
+}
+.code-hit small {
+  color: var(--muted);
+  font: 11px/1.4 var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-hit .code-hit-text {
+  color: inherit;
+}
+.code-hit mark {
+  background: var(--amber-soft);
+  color: inherit;
+}
+.code-none,
+.code-refused {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 10px;
+  overflow-wrap: anywhere;
+}
+.code-refused {
+  align-items: center;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  justify-content: center;
+}
+.code-notice {
+  align-items: center;
+  background: var(--amber-soft);
+  border-radius: 9px;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  gap: 8px;
+  margin: 0 10px 8px;
+  padding: 8px 10px;
+}
+.code-notice strong {
+  flex: 1;
+  min-width: 160px;
+}
+.code-notice pre {
+  flex: 1 1 100%;
+  font: 12px/1.5 var(--mono);
+  margin: 0;
+  max-height: 120px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.code-notice.failed {
+  background: color-mix(in srgb, var(--coral) 12%, transparent);
+}
+.code-pane .code-pins {
+  width: 24px;
+}
+.code-pane .paper-code .cm-lineNumbers .cm-gutterElement {
+  padding-right: 4px;
+}
+.code-commented {
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+}
+.code-fresh {
+  animation: code-fresh 2.4s ease-out;
+}
+@keyframes code-fresh {
+  0%,
+  40% {
+    background: var(--forest-soft);
+  }
+}
+/* CodeMirror measures line heights itself; the app's reduced-motion rule gives every
+   element a brief transition, which it would measure mid-way. */
+.code-pane .cm-editor,
+.code-pane .cm-editor * {
+  transition: none !important;
+}
+@media (max-width: 560px) {
+  .code-search input {
+    font-size: 16px;
+    height: 44px;
+  }
+  .code-pane .paper-file,
+  .code-pane .paper-folder,
+  .code-pane .code-save,
+  .code-notice .button {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .code-tree {
+    transition: none;
+  }
+  .code-fresh {
+    animation: none;
+  }
+}
