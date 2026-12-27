@@ -1,14 +1,38 @@
 import { useEffect, useRef, useState } from "react";
-import { TriangleAlert, RefreshCw, SquareTerminal, X } from "lucide-react";
+import { GitBranch, Plus, RefreshCw, SquareTerminal, TriangleAlert, X } from "lucide-react";
+import { SidePane } from "../chat/SidePane";
+import type { SidePaneLayout } from "../chat/useSidePane";
+import { useCodeRepositories } from "../code/codeRequests";
 import { api } from "../core/api";
 import { resourceKeyId } from "../core/resourceStore";
 import { useRefreshRuntime } from "../core/useResource";
 import { useProjectResource } from "../projects/projectResources";
 import { terminalsProfile, type TerminalResources } from "./terminalResources";
 import { TerminalPane } from "./TerminalPane";
-import type { TerminalRepository, TerminalSession } from "../core/types";
+import type { TerminalSession } from "../core/types";
+import "./terminals.css";
 
-export function Terminals({ projectId }: { projectId: string }) {
+/** The shell each project last showed, so moving between chats keeps it. */
+const lastShown = new Map<string, string>();
+
+export function Terminals({
+  projectId,
+  chatId,
+  codeBase,
+  revision,
+  layout,
+  beside,
+  onClose,
+}: {
+  projectId: string;
+  chatId: string;
+  /** The chat's code address, which names its worktree. */
+  codeBase: string;
+  revision: string;
+  layout: SidePaneLayout;
+  beside: boolean;
+  onClose: () => void;
+}) {
   const base = `/api/projects/${encodeURIComponent(projectId)}/terminals`;
   const { store } = useRefreshRuntime();
   const profile = terminalsProfile(projectId);
@@ -24,30 +48,48 @@ export function Terminals({ projectId }: { projectId: string }) {
     });
   };
   const activeSnapshot = useRef<TerminalSession | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelectedState] = useState<string | null>(null);
+  const setSelected = (id: string | null) => {
+    if (id) lastShown.set(projectId, id);
+    setSelectedState(id);
+  };
+  const [adding, setAdding] = useState(false);
   const [pending, setPending] = useState(false);
   const loading = resource.loading;
   const [error, setError] = useState<string | null>(null);
   const [endedReason, setEndedReason] = useState<string | null>(null);
   const loadError = resource.error ? String(resource.error) : null;
   useEffect(() => {
-    setSelected((id) => id ?? resource.value?.sessions[0]?.session_id ?? null);
-  }, [resource.value]);
+    const listed = resource.value?.sessions;
+    if (!listed) return;
+    setSelectedState(
+      (id) =>
+        id ??
+        (
+          listed.find((session) => session.worktree_chat === chatId) ??
+          listed.find((session) => session.session_id === lastShown.get(projectId)) ??
+          listed[0]
+        )?.session_id ??
+        null,
+    );
+  }, [resource.value, chatId, projectId]);
+  const code = useCodeRepositories(codeBase, revision).value?.repositories ?? [];
 
-  const open = async (repository: TerminalRepository) => {
+  const open = async (repositoryId: string, worktreeChat: string | null) => {
     setPending(true);
     setError(null);
     setEndedReason(null);
     try {
       const session = await api<TerminalSession>(base, {
         method: "POST",
-        body: JSON.stringify({ repository_id: repository.repository_id }),
+        body: JSON.stringify({ repository_id: repositoryId, worktree_chat: worktreeChat }),
       });
       setSessions((current) => [
         ...current.filter((item) => item.session_id !== session.session_id),
         session,
       ]);
       setSelected(session.session_id);
+      setAdding(false);
       store.invalidate(resourceId);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -88,122 +130,157 @@ export function Terminals({ projectId }: { projectId: string }) {
   if (liveActive) activeSnapshot.current = liveActive;
   const active =
     liveActive ?? (activeSnapshot.current?.session_id === selected ? activeSnapshot.current : null);
-  const available = repositories.filter(
-    (repo) => !sessions.some((session) => session.repository_id === repo.repository_id),
-  );
+  const choices = repositories.flatMap((repository) => {
+    const worktree = code.find((item) => item.worktree && item.alias === repository.repository_id);
+    return [
+      ...(worktree ? [{ repository, path: worktree.root, worktreeChat: chatId }] : []),
+      { repository, path: repository.path, worktreeChat: null },
+    ].filter(
+      (choice) =>
+        !sessions.some(
+          (session) =>
+            session.repository_id === repository.repository_id &&
+            session.worktree_chat === choice.worktreeChat,
+        ),
+    );
+  });
+  const choosing = !active || adding;
+  const problem = error ?? loadError;
 
   return (
-    <section
-      className="view-panel terminals-view"
-      aria-label="Terminals"
-      aria-busy={loading || undefined}
-      style={error || loadError ? { border: "1px solid var(--danger, #b42318)" } : undefined}
-    >
-      <div className="view-heading">
-        <h2>Terminals</h2>
+    <SidePane id="terminal-side" label="Terminal" layout={layout} beside={beside}>
+      <header className="paper-bar">
+        <div className="terminal-tabs" role="group" aria-label="Open terminals">
+          {sessions.map((session) => {
+            const shown = !adding && active?.session_id === session.session_id;
+            const work = session.running_work.map((turn) => turn.title).join("; ");
+            return (
+              <span className={`terminal-tab${shown ? " selected" : ""}`} key={session.session_id}>
+                <button
+                  type="button"
+                  aria-pressed={shown}
+                  title={work ? `${session.path}\nWork running: ${work}` : session.path}
+                  onClick={() => {
+                    setAdding(false);
+                    setEndedReason(null);
+                    setSelected(session.session_id);
+                  }}
+                >
+                  {session.worktree_chat ? <GitBranch size={13} /> : <SquareTerminal size={13} />}
+                  <span>{session.repository_id}</span>
+                  {work && <i className="terminal-work-mark" />}
+                </button>
+                <button
+                  type="button"
+                  className="terminal-tab-end"
+                  aria-label={`End ${session.repository_id} terminal`}
+                  title="End terminal"
+                  disabled={pending}
+                  onClick={() => void end(session)}
+                >
+                  <X size={13} />
+                </button>
+              </span>
+            );
+          })}
+        </div>
+        {choosing ? (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Refresh terminals"
+            title="Refresh"
+            disabled={(loading && !loadError) || pending}
+            onClick={() => void refreshProbes()}
+          >
+            <RefreshCw size={15} className={loading && !loadError ? "spin" : undefined} />
+          </button>
+        ) : null}
+        {active && choices.length > 0 && (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="New terminal"
+            title="New terminal"
+            aria-pressed={adding}
+            onClick={() => setAdding((value) => !value)}
+          >
+            <Plus size={16} />
+          </button>
+        )}
         <button
-          className="button compact secondary"
-          aria-label="Refresh terminals"
-          title={error || loadError || "Refresh terminals"}
-          disabled={(loading && !loadError) || pending}
-          onClick={() => void refreshProbes()}
+          type="button"
+          className="icon-button"
+          aria-label="Close terminal pane"
+          title="Close"
+          onClick={onClose}
         >
-          <RefreshCw size={14} className={loading && !loadError ? "spin" : undefined} />
+          <X size={16} />
         </button>
-      </div>
-      {endedReason && <p role="status">{endedReason}</p>}
-      <div className={`terminals-layout${sessions.length || active ? " has-sessions" : ""}`}>
-        <aside className="terminal-rail" aria-label="Terminal sessions and repositories">
-          {sessions.map((session) => (
-            <div
-              className={`terminal-session-row${active?.session_id === session.session_id ? " selected" : ""}`}
-              key={session.session_id}
-            >
-              <button
-                className="terminal-session-select"
-                aria-pressed={active?.session_id === session.session_id}
-                onClick={() => setSelected(session.session_id)}
-              >
-                <span className="terminal-repository-name">
-                  <SquareTerminal size={16} />
-                  {session.repository_id}
-                </span>
-                <span className="terminal-session-state">
-                  {session.state === "live" ? "Live" : "Idle"}
-                </span>
-                {session.running_work.length > 0 && (
-                  <span
-                    className="terminal-work-mark"
-                    title={session.running_work.map((turn) => turn.title).join("; ")}
-                  >
-                    Work running
-                  </span>
-                )}
-              </button>
-              <button
-                className="icon-button"
-                aria-label={`End ${session.repository_id} terminal`}
-                disabled={pending}
-                onClick={() => void end(session)}
-              >
-                <X size={14} />
-              </button>
-            </div>
-          ))}
-          {available.map((repo) => (
+      </header>
+      {problem && (
+        <p className="terminal-note failed" role="alert">
+          {problem}
+        </p>
+      )}
+      {endedReason && (
+        <p className="terminal-note" role="status">
+          {endedReason}
+        </p>
+      )}
+      {choosing && (
+        <div className="terminal-choices" aria-busy={loading || undefined}>
+          {choices.map(({ repository, path, worktreeChat }) => (
             <button
+              type="button"
               className="button secondary terminal-repository"
-              key={repo.repository_id}
-              disabled={!repo.eligible || pending}
-              onClick={() => void open(repo)}
+              key={`${repository.repository_id}:${worktreeChat ?? ""}`}
+              disabled={!repository.eligible || pending}
+              onClick={() => void open(repository.repository_id, worktreeChat)}
             >
               <span className="terminal-repository-name">
-                <SquareTerminal size={16} />
-                {repo.repository_id}
+                {worktreeChat ? <GitBranch size={16} /> : <SquareTerminal size={16} />}
+                {repository.repository_id}
               </span>
-              <code>{repo.path}</code>
-              {!repo.eligible && (
+              <code>{path}</code>
+              {!repository.eligible && (
                 <span className="terminal-unavailable">
-                  {repo.unavailable_reason || repo.reason}
+                  {repository.unavailable_reason || repository.reason}
                 </span>
               )}
             </button>
           ))}
-        </aside>
-        {active && (
-          <div className="terminal-active">
-            <div className="terminal-active-heading">
-              <strong>{active.repository_id}</strong>
-              <code>{active.path}</code>
+        </div>
+      )}
+      {active && (
+        <div className="terminal-active" hidden={adding}>
+          {active.containment === "cooperative" && (
+            <div className="terminal-protection-warning" role="alert">
+              <TriangleAlert size={16} aria-hidden="true" />
+              <strong>{active.protection_notice}</strong>
             </div>
-            {active.containment === "cooperative" && (
-              <div className="terminal-protection-warning" role="alert">
-                <TriangleAlert size={20} aria-hidden="true" />
-                <strong>{active.protection_notice}</strong>
-              </div>
-            )}
-            {active.running_work.length > 0 && (
-              <div className="terminal-work-strip" role="status">
-                Work running: {active.running_work.map((turn) => turn.title).join(" · ")}
-              </div>
-            )}
-            <TerminalPane
-              key={active.session_id}
-              socketPath={`${base}/${encodeURIComponent(active.session_id)}/ws`}
-              sessionMissing={!liveActive}
-              onEnded={(reason) => {
-                activeSnapshot.current = null;
-                setSelected(null);
-                setEndedReason(reason || null);
-                setSessions((current) =>
-                  current.filter((session) => session.session_id !== active.session_id),
-                );
-                store.invalidate(resourceId);
-              }}
-            />
-          </div>
-        )}
-      </div>
-    </section>
+          )}
+          {active.running_work.length > 0 && (
+            <div className="terminal-work-strip" role="status">
+              Work running: {active.running_work.map((turn) => turn.title).join(" · ")}
+            </div>
+          )}
+          <TerminalPane
+            key={active.session_id}
+            socketPath={`${base}/${encodeURIComponent(active.session_id)}/ws`}
+            sessionMissing={!liveActive}
+            onEnded={(reason) => {
+              activeSnapshot.current = null;
+              setSelected(null);
+              setEndedReason(reason || null);
+              setSessions((current) =>
+                current.filter((session) => session.session_id !== active.session_id),
+              );
+              store.invalidate(resourceId);
+            }}
+          />
+        </div>
+      )}
+    </SidePane>
   );
 }

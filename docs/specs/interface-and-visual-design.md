@@ -148,8 +148,8 @@ Paper gets no second row, so the editor keeps
 the full height. The member's pinned pages are tabs on the Files page after its
 Files tab, and that row exists only while a pin does. On phones, the pin row
 scrolls within its own width and pin titles truncate.
-Unpin has its own icon button. The destination order ends with Terminals, Agents,
-and Settings.
+Unpin has its own icon button. The destination order ends with Agents and
+Settings.
 
 At widths <=560px, one top bar holds Back, project name (opens the project dock),
 Sync while there are staged changes or the draft is behind, the branch picker with one Retry
@@ -942,8 +942,8 @@ and Close. Several repositories show as top folders. The Files button folds the 
 it starts folded over an open file in a pane narrower than 600px. The pane takes the
 width its edge was dragged to, kept per browser, and always leaves the chat 360px. A
 dock too narrow for both, a phone included, gets the pane over the chat, where the
-tree is its own full-width step. Code and Tasks and artifacts share the side, so
-opening one closes the other. Once open, the pane follows the member between chats
+tree is its own full-width step. Code, [Terminal](#terminals) and Tasks and artifacts
+share the side, so opening one closes the others. Once open, the pane follows the member between chats
 and each chat reopens its own file; a window of 920px or less starts it closed.
 
 A repository file link in a reply opens in the pane at its line when the file is in
@@ -968,11 +968,22 @@ gutter of its first line, tints its lines, and docks at this chat's composer.
 
 [Terminal API](api-web-and-desktop-projections.md#member-terminal-api) owns
 eligibility, probe, session, and disconnect behavior. Settings has no terminal
-control. Repository controls show paths and unavailable reasons.
-Pending probes refresh. Explicit Refresh retries them.
-The left rail lists Live or Idle sessions, their selection, and End.
-The right pane holds the shell. Running Work appears above it
-and in the rail without blocking use. Theme changes repaint with project tokens.
+control. Terminals live in a side pane of the chat, behind a Terminal button beside
+Code that counts the project's open shells. The button hides while no machine can
+hold a shell and none is open. There is no Terminals page: its old link opens the
+member's chat with the pane showing.
+
+The pane's tabs are every open shell of the project, not only this chat's, so a shell
+no chat started is reachable from any of them. Each tab ends its shell; its path and
+running Work show on hover. A new terminal picks a repository. A chat with a
+[worktree](conversations-episodes-and-watchers.md#conversation-worktrees) offers that folder first,
+marked with a branch icon, then the shared checkout. The pane opens on this chat's own
+shell, else on the one last shown in the project. Closing the pane, switching to Code
+or moving between chats leaves every shell running.
+
+Repository choices show paths and unavailable reasons. Pending probes refresh.
+Explicit Refresh retries them. Running Work appears above the shell and marks its tab
+without blocking use. Theme changes repaint with project tokens.
 
 SSH loss and setup failures stay explicit. Cooperative sessions visibly warn
 that canonical-state protection is unavailable using semantic warning tokens in

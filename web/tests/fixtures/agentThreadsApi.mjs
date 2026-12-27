@@ -328,6 +328,7 @@ export async function mockApi(page, writes) {
       return json({ thread });
     }
     if (/^\/api\/projects\/[^/]+\/members$/.test(path)) return json([]);
+    if (/^\/api\/projects\/[^/]+\/terminals(\/repositories)?$/.test(path)) return json([]);
     if (/^\/api\/projects\/[^/]+\/chats\/[^/]+\/worktree$/.test(path))
       return json({
         show_chooser: true,

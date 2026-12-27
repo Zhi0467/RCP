@@ -47,7 +47,8 @@ class CodeConflict(Exception):
         super().__init__("This file changed since you opened it.")
 
 
-def _bound_worktree(store: AppStore, project_id: str, chat_id: str) -> WorktreeBinding | None:
+def bound_worktree(store: AppStore, project_id: str, chat_id: str) -> WorktreeBinding | None:
+    """The worktree this chat's agent works in, while it is ready."""
     chat = store.conversation_worktree(project_id, chat_id)
     if chat is not None:
         return chat if chat.status == "ready" else None
@@ -62,7 +63,7 @@ def chat_checkouts(
     store: AppStore, manifest: Manifest, project_id: str, chat_id: str
 ) -> list[CodeCheckout]:
     """The project's repositories as this chat's agent sees them, its worktree's first."""
-    binding = _bound_worktree(store, project_id, chat_id)
+    binding = bound_worktree(store, project_id, chat_id)
     checkouts = [
         CodeCheckout(repository.alias, repository.machine, repository.path)
         for repository in manifest.repositories

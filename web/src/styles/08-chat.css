@@ -299,7 +299,7 @@
   border-color: var(--line);
   color: var(--muted);
 }
-.chat-dock:has(> :is(.agent-pane, .code-pane)) {
+.chat-dock:has(> :is(.agent-pane, .side-pane)) {
   position: relative;
 }
 .agent-pane {
@@ -417,11 +417,51 @@
   left: auto;
   width: 340px;
 }
-.chat-dock.code-beside {
-  padding-right: var(--code-width);
+.side-pane {
+  background: var(--paper-ground);
+  border-left: 1px solid var(--line);
+  bottom: 0;
+  color: var(--paper-ink);
+  display: flex;
+  min-height: 0;
+  position: absolute;
+  right: 0;
+  z-index: 3;
 }
-.chat-dock.code-beside > header {
-  margin-right: calc(var(--code-width) * -1);
+.side-pane.covers {
+  border-left: 0;
+  left: 0;
+}
+.side-pane-resize {
+  bottom: 0;
+  cursor: col-resize;
+  left: -5px;
+  position: absolute;
+  top: 0;
+  touch-action: none;
+  width: 10px;
+  z-index: 4;
+}
+.side-pane-resize::after {
+  background: var(--cobalt);
+  bottom: 0;
+  content: "";
+  left: 4px;
+  opacity: 0;
+  position: absolute;
+  top: 0;
+  transition: opacity 0.14s ease;
+  width: 2px;
+}
+.side-pane-resize:hover::after,
+.side-pane-resize:focus-visible::after {
+  opacity: 1;
+}
+.chat-dock.side-beside {
+  padding-right: var(--side-width);
+}
+.chat-dock.side-beside > header {
+  margin-right: calc(var(--side-width) * -1);
 }
 .task-row {
   background: var(--sheet);

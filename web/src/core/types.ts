@@ -7,7 +7,6 @@ export type AppView =
   | "dag"
   | "execution"
   | "artifacts"
-  | "terminals"
   | "paper"
   | "settings"
   | "chats";
@@ -4064,6 +4063,8 @@ export interface TerminalSession {
   containment: "mirrored" | "cooperative";
   protection_notice: string | null;
   repository_id: string;
+  /** The chat whose worktree the shell is on; null is the shared checkout. */
+  worktree_chat: string | null;
   path: string;
   state: "live" | "idle";
   running_work: TerminalWorkTurn[];

@@ -306,3 +306,17 @@ def test_old_comment_threads_survive_the_code_target_migration(manifest, tmp_pat
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
         connection.execute("UPDATE comment_threads SET target_kind='code'")
     assert store.get_comment_thread(project, created["thread_id"])["posts"][0]["text"] == "kept"
+
+
+def test_a_worktree_terminal_needs_a_chat_the_member_sees_with_a_worktree(code):
+    store, client, project, chat, _, _ = code
+    path = f"/api/projects/{project}/terminals"
+    body = {"repository_id": "repo-a", "worktree_chat": chat}
+    assert client.post(path, json=body).status_code == 409
+    private = next(
+        thread
+        for thread in store.ensure_agent_threads("other", [project], default_names=("Pip",))
+        if thread.project_id == project
+    )
+    hidden = client.post(path, json={**body, "worktree_chat": private.thread_id})
+    assert hidden.status_code == 404

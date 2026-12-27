@@ -241,11 +241,12 @@ export function parseProjectHash(hash: string): ProjectHashRoute {
         "chats",
         "paper",
         "artifacts",
-        "terminals",
         "settings",
       ].includes(params.get("view") ?? "")
         ? params.get("view")
-        : "overview") as AppView,
+        : params.get("view") === "terminals"
+          ? "chats"
+          : "overview") as AppView,
       projectViewSpecified: params.has("view"),
       ...(params.get("view") === "chats" && params.get("chat")
         ? { chatId: params.get("chat")! }

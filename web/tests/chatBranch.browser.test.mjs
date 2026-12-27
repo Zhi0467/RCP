@@ -36,6 +36,9 @@ async function openFixture(t, viewport, handle) {
   await page.route("**/api/projects/*/comment-threads?*", (route) =>
     route.fulfill({ json: { threads: [] } }),
   );
+  await page.route("**/api/projects/*/terminals{,/repositories}", (route) =>
+    route.fulfill({ json: [] }),
+  );
   await page.route("**/api/projects/*/members", (route) => route.fulfill({ json: [] }));
   await page.goto(
     `http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/chatBranch.html`,

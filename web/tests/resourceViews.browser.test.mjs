@@ -50,9 +50,11 @@ test("artifact and terminal resources render at phone width and refresh through 
           : [],
       }),
     );
+    await page.route("**/api/projects/alpha/chats/chat/code", (route) =>
+      route.fulfill({ json: { repositories: [] } }),
+    );
     await page.goto("http://127.0.0.1:8469/tests/fixtures/terminals.html");
-    await page.getByRole("button", { name: "Terminals", exact: true }).click();
-    await page.getByRole("heading", { name: "Terminals" }).waitFor();
+    await page.getByRole("button", { name: "Terminal", exact: true }).click();
     await page.getByRole("button", { name: "code /workspace/code" }).waitFor();
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),

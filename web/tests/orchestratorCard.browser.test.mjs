@@ -26,6 +26,8 @@ async function withCard(chain, check) {
       if (url.endsWith("/agent-threads/root-episode/artifact-list"))
         return route.fulfill({ json: [] });
       if (url.endsWith("/projects/project/graph-refs")) return route.fulfill({ json: [] });
+      if (/\/projects\/project\/terminals(\/repositories)?$/.test(url))
+        return route.fulfill({ json: [] });
       if (url.endsWith("/chat-display"))
         return route.fulfill({ json: { archived: [], titles: {}, pinned: [] } });
       // Listed from main, the card reads its own branch's watchers.

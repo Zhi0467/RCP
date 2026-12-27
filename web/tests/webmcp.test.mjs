@@ -2358,7 +2358,9 @@ test("voice-only terminal tools resolve for voice but never register with WebMCP
 
 test("a terminal run types one line into a fresh shell and closes it at the prompt", async () => {
   const output = `\u001b[32mok\u001b[0m\r\n${"x".repeat(5_000)}\r\n\u001b]0;title\u0007$ `;
-  const { requests, sockets, deps } = terminalDoubles(output);
+  const { requests, sockets, deps } = terminalDoubles(output, [
+    { session_id: "chat-shell", repository_id: "code", worktree_chat: "chat", state: "live" },
+  ]);
   const run = voiceTerminalToolDefinitions("project-1", deps)[1];
   const result = JSON.parse(
     (await run.execute({ repository_id: "code", command: "git status" })).content[0].text,
@@ -2481,6 +2483,7 @@ test("rcp_open_view uses in-page owners and never addresses another project or g
     openRunningConversation: (chatId) => calls.push(["running", chatId]),
     openRunRoute: (hash) => calls.push(["run", hash]),
     openTab: (view) => calls.push(["tab", view]),
+    openTerminals: () => calls.push(["terminals"]),
     openArtifact: (record) => {
       calls.push(["artifact", record.viewer_id]);
       return true;
@@ -2498,13 +2501,14 @@ test("rcp_open_view uses in-page owners and never addresses another project or g
     { kind: "run", id: "auto-1" },
     { kind: "run", id: "episode-1" },
     { kind: "artifact", id: "task:task-1:artifact-1" },
+    { kind: "tab", id: "terminals" },
     { kind: "tab", id: "settings" },
   ];
   const open = (input) => openProjectView(project, tasks, episodes, input, owners, source);
   for (const input of inputs) await open(input);
   assert.deepEqual(
     calls.map(([kind]) => kind),
-    ["node", "conversation", "run", "run", "artifact", "tab"],
+    ["node", "conversation", "run", "run", "artifact", "terminals", "tab"],
   );
   assert.deepEqual(calls.at(-1), ["tab", "settings"]);
   await assert.rejects(open({ kind: "tab", id: "constructor" }));
