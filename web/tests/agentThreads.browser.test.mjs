@@ -2186,7 +2186,7 @@ test("the thread composer is one row that grows with its text and settles back",
   });
 });
 
-test("both thread kinds show the context ring, then the pane button, just left of the thread menu", async () => {
+test("both thread kinds show the context ring, then the pane buttons, just left of the thread menu", async () => {
   await withFixture(async (browser, base) => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 844 } });
     await mockApi(page, []);
@@ -2216,10 +2216,15 @@ test("both thread kinds show the context ring, then the pane button, just left o
       const ring = header.getByRole("button", { name: "Context" });
       await ring.waitFor();
       const menu = await header.getByRole("button", { name: "Chat menu" }).boundingBox();
-      const pane = await header.locator(".agent-pane-button").boundingBox();
-      const box = await ring.boundingBox();
-      assert.ok(box.x + box.width <= pane.x && pane.x - (box.x + box.width) < 16);
-      assert.ok(pane.x + pane.width <= menu.x && menu.x - (pane.x + pane.width) < 16);
+      const panes = await header
+        .locator(".agent-pane-button")
+        .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().toJSON()));
+      const row = [await ring.boundingBox(), ...panes, menu];
+      assert.ok(panes.length > 0);
+      for (const [index, box] of row.slice(1).entries()) {
+        const gap = box.x - (row[index].x + row[index].width);
+        assert.ok(gap >= 0 && gap < 16);
+      }
       if (shots) await page.screenshot({ path: `${shots}/context-ring-${hash}-1280.png` });
     }
   });
@@ -4468,7 +4473,7 @@ test("the Inbox lists a chat's Proposal, plan card and question newest first und
       assert.ok(box.height < 60);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
       await shootUnify(page, `chat-open-and-parked-${width}`);
-      await moss.locator(".agent-pane-button").click();
+      await moss.locator('button[aria-label="Tasks and artifacts"]').click();
       await moss
         .getByRole("complementary")
         .getByRole("list", { name: "Parked" })
@@ -4513,7 +4518,7 @@ test("parking a Proposal in its chat moves it to Parked in the chat, its pane an
       assert.deepEqual(parks, [
         { path: "/api/projects/p1/proposals/proposal%2Fopen/park", parked: true },
       ]);
-      const paneButton = moss.locator(".agent-pane-button");
+      const paneButton = moss.locator('button[aria-label="Tasks and artifacts"]');
       const openPane = async () => {
         if ((await paneButton.getAttribute("aria-expanded")) !== "true") await paneButton.click();
       };
@@ -4589,7 +4594,7 @@ test("a parked Proposal that goes stale stays parked and uncounted until Unpark 
       await inChat.waitFor();
       assert.ok(await inChat.evaluate((node) => node.matches(".parked.folded:not(.stale)")));
       assert.equal(await inChat.getAttribute("data-needs-you"), null);
-      await moss.locator(".agent-pane-button").click();
+      await moss.locator('button[aria-label="Tasks and artifacts"]').click();
       await moss
         .getByRole("complementary")
         .getByRole("list", { name: "Parked" })
@@ -4704,7 +4709,7 @@ test("open cards out of view show a counted pill that scrolls to the next one an
       });
       await shootUnify(page, `open-cards-pill-above-jump-${width}`);
       if (width === 390) {
-        const paneButton = thread.locator(".agent-pane-button");
+        const paneButton = thread.locator('button[aria-label="Tasks and artifacts"]');
         await paneButton.click();
         await thread.locator(".open-cards-pill button").waitFor({ state: "hidden" });
         await paneButton.click();

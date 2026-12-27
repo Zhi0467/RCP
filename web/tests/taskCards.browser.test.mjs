@@ -90,7 +90,7 @@ const noSidewaysScroll = async (page) =>
     page.viewportSize().width,
   );
 
-const paneButton = (page) => page.locator(".agent-pane-button");
+const paneButton = (page) => page.locator('button[aria-label="Tasks and artifacts"]');
 
 function parkedCard(state, sha = "sha-2") {
   state.questions = [
@@ -283,7 +283,9 @@ test("Park folds the card into the pane, and Delete takes it out", async () => {
     await page.locator(".task-flight").waitFor({ state: "detached" });
     assert.equal(log.decisions[0].start.goal, "A shorter pilot");
     await page.waitForFunction(
-      () => document.querySelector(".agent-pane-button").textContent.trim() === "1",
+      () =>
+        document.querySelector('button[aria-label="Tasks and artifacts"]').textContent.trim() ===
+        "1",
     );
     await paneButton(page).click();
     const pane = page.getByRole("complementary");
@@ -374,7 +376,9 @@ test("a parked plan card and its pane row share one title, and Unpark reopens th
       ],
     );
     await page.waitForFunction(
-      () => document.querySelector(".agent-pane-button").textContent.trim() === "0",
+      () =>
+        document.querySelector('button[aria-label="Tasks and artifacts"]').textContent.trim() ===
+        "0",
     );
     await noSidewaysScroll(page);
   });
@@ -835,7 +839,9 @@ test("the pane lists four sections that fold and stay folded, at phone width too
       const log = await serveTaskCards(page, state);
       await page.goto(`${url}?long`);
       await page.waitForFunction(
-        () => document.querySelector(".agent-pane-button")?.textContent.trim() === "5",
+        () =>
+          document.querySelector('button[aria-label="Tasks and artifacts"]')?.textContent.trim() ===
+          "5",
       );
       await paneButton(page).click();
       const pane = page.getByRole("complementary");

@@ -204,10 +204,17 @@ test("a code comment pins at its line and docks at the chat's composer", async (
   await page.getByRole("button", { name: "1 comment" }).waitFor();
   const pin = page.locator("button.rcp-comment-pin");
   await pin.waitFor();
-  const pinBox = await pin.boundingBox();
-  const lineBox = await line(14).boundingBox();
-  assert.ok(Math.abs(pinBox.y + pinBox.height / 2 - (lineBox.y + lineBox.height / 2)) < 4);
-  assert.ok(pinBox.x + pinBox.width <= lineBox.x + 1, "the pin stays off the code");
+  // The first tint redraws the lines, so measure once both have settled.
+  await page.waitForFunction(() => {
+    const pinBox = document.querySelector("button.rcp-comment-pin")?.getBoundingClientRect();
+    const lineBox = document.querySelectorAll(".cm-line")[13]?.getBoundingClientRect();
+    return (
+      pinBox &&
+      lineBox &&
+      Math.abs(pinBox.y + pinBox.height / 2 - (lineBox.y + lineBox.height / 2)) < 4 &&
+      pinBox.right <= lineBox.x + 1
+    );
+  });
   assert.equal(await pane.getByTitle("Unsaved").count(), 0);
   assert.deepEqual(errors, []);
   await page.close();
