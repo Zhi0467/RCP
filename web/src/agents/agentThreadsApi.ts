@@ -51,7 +51,9 @@ export function loadAgentThreads(request: Request = api): Promise<AgentThreadLis
 }
 
 const KEPT_LIMIT = 32;
-const keptReads = new Map<string, { etag: string; body: unknown }>();
+type KeptReads = Map<string, { etag: string; body: unknown }>;
+const keptReads: KeptReads = new Map();
+const keptTasks: KeptReads = new Map();
 const runningTasks = new Map<string, AgentTask>();
 
 function keep<V>(entries: Map<string, V>, key: string, value: V | null): void {
@@ -62,8 +64,12 @@ function keep<V>(entries: Map<string, V>, key: string, value: V | null): void {
 }
 
 /** A read the server answers 304 while unchanged; the kept body comes back instead. */
-async function revalidatedRead<T>(path: string, request: Request): Promise<T> {
-  const kept = keptReads.get(path);
+async function revalidatedRead<T>(
+  path: string,
+  request: Request,
+  reads: KeptReads = keptReads,
+): Promise<T> {
+  const kept = reads.get(path);
   let etag = null as string | null;
   const body = await request<T>(path, undefined, {
     kept,
@@ -72,7 +78,7 @@ async function revalidatedRead<T>(path: string, request: Request): Promise<T> {
     },
   });
   etag ??= body === kept?.body ? kept.etag : null;
-  keep(keptReads, path, etag === null ? null : { etag, body });
+  keep(reads, path, etag === null ? null : { etag, body });
   return body;
 }
 
@@ -236,7 +242,8 @@ export function sendWaitingMail(
 
 /**
  * A running turn's later reads ask only for newer events and keep the receipts and
- * contracts already read; the read that finds it settled carries them whole again.
+ * contracts already read; the read that finds it settled carries them whole again. A
+ * settled turn already held is not sent again while unchanged.
  */
 export async function loadThreadTask(
   thread: ThreadTaskOwner,
@@ -245,7 +252,7 @@ export async function loadThreadTask(
 ): Promise<AgentTask> {
   const path = `${threadTasksPath(thread)}/${encodeURIComponent(operationId)}`;
   const running = runningTasks.get(path);
-  if (!running) return keepRunning(path, await request<AgentTask>(path));
+  if (!running) return keepRunning(path, await revalidatedRead(path, request, keptTasks));
   const after = running.events?.at(-1)?.event_id ?? 0;
   const delta = await request<AgentTask>(path, { headers: { "X-RCP-After-Event": String(after) } });
   return keepRunning(path, {

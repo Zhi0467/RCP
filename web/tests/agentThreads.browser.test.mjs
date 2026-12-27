@@ -2685,6 +2685,64 @@ test("a live turn polls only its task, pauses while hidden, and reloads on a wat
   });
 });
 
+test("a thread that keeps changing downloads each finished turn's detail once", async () => {
+  await withFixture(async (browser, base) => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 844 } });
+    await mockApi(page, []);
+    const history = Array.from({ length: 6 }, (_, index) => [
+      message(`h${index}u`, "user", `Question ${index}`, `op-h${index}`),
+      message(`h${index}a`, "assistant", `Answer ${index}`, `op-h${index}`),
+    ]).flat();
+    let step = 0;
+    let live = true;
+    await page.route("**/api/agent-threads/moss/transcript?*", (route) =>
+      route.fulfill({
+        json: transcript("moss", [
+          ...history,
+          message("n1", "user", "Run it", "op-live"),
+          message("n2", "assistant", `Step ${step}`, "op-live"),
+        ]),
+      }),
+    );
+    const bodies = [];
+    await page.route("**/api/agent-threads/moss/tasks/*", (route) => {
+      const id = route.request().url().split("/").at(-1);
+      const tag = `"${id}-${live}"`;
+      if (route.request().headers()["if-none-match"] === tag)
+        return route.fulfill({ status: 304, headers: { ETag: tag } });
+      bodies.push(id);
+      const running = live && id === "op-live";
+      return route.fulfill({
+        json: { ...settled(id), active: running, settled: !running },
+        headers: { ETag: tag },
+      });
+    });
+    const move = async () => {
+      step += 1;
+      await page.evaluate((value) => (window.agentThreadsVersion = value), `v${step}`);
+      await moss.getByText(`Step ${step}`, { exact: true }).waitFor();
+      await page.waitForTimeout(300);
+    };
+    await page.goto(`${base}#/agent/moss`);
+    const moss = page.getByRole("region", { name: "Moss" });
+    await moss.getByText("Step 0", { exact: true }).waitFor();
+    await page.waitForTimeout(700);
+    for (let index = 0; index < 3; index += 1) await move();
+    const finished = bodies.filter((id) => id.startsWith("op-h")).sort();
+    assert.deepEqual(
+      finished,
+      Array.from({ length: 6 }, (_, index) => `op-h${index}`),
+    );
+
+    live = false;
+    await page.waitForTimeout(2500);
+    await move();
+    bodies.length = 0;
+    for (let index = 0; index < 3; index += 1) await move();
+    assert.deepEqual(bodies, []);
+  });
+});
+
 test("a live turn shows its staged change on one line until the turn ends", async () => {
   await withFixture(async (browser, base) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

@@ -1603,7 +1603,7 @@ def test_running_turn_polls_newer_events_and_unchanged_reads_answer_304(
         assert "debug_receipts" not in delta and "contracts" not in delta
         assert delta["status"] == full["status"]
 
-        for path in ("/transcript", "/queue"):
+        for path in ("/transcript", "/queue", f"/tasks/{operation_id}"):
             first = client.get(base + path)
             tag = first.headers["ETag"]
             again = client.get(base + path, headers={"If-None-Match": tag})
