@@ -171,7 +171,9 @@ test("the space Agent view lists threads, opens one, and resolves a card by tap"
 
     // A send is one Work turn with the browser's timezone.
     await thread.getByRole("textbox", { name: "Message" }).fill("Plan the 64k sweep");
-    await thread.getByRole("button", { name: "Send", exact: true }).click();
+    await answered(page, "agent-threads/space/turns", () =>
+      thread.getByRole("button", { name: "Send", exact: true }).click(),
+    );
     await page.waitForFunction(
       () => document.querySelector('textarea[aria-label="Message"]').value === "",
     );
@@ -203,7 +205,7 @@ test("the space Agent view lists threads, opens one, and resolves a card by tap"
     await mossThread.getByRole("button", { name: "See details" }).click();
     await page.waitForTimeout(150);
     if (shots) await page.screenshot({ path: `${shots}/agent-project-thread-1440.png` });
-    await approve.click();
+    await answered(page, "approval-cards/q1", () => approve.click());
     await page.waitForFunction(() => !document.querySelector(".approval-actions .spin"));
     const decision = writes.find((write) => write.path === "/api/approval-cards/q1");
     assert.deepEqual(decision.body, { decision: "approve", pinned_sha256: "sha-1" });
@@ -798,7 +800,9 @@ test("thread windows share artifact rendering, comments, uploads, and in-place c
     await space.locator(".chat-attachment-chip.ready").waitFor();
     assert.ok(writes.some((write) => write.path === "/api/agent-threads/space/attachments"));
     await space.getByRole("textbox", { name: "Message" }).fill("Read this file");
-    await space.getByRole("button", { name: "Send", exact: true }).click();
+    await answered(page, "agent-threads/space/turns", () =>
+      space.getByRole("button", { name: "Send", exact: true }).click(),
+    );
     await page.waitForFunction(
       () => document.querySelector('textarea[aria-label="Message"]').value === "",
     );
@@ -1077,7 +1081,9 @@ test("Pip refreshes an inline artifact version and docks a comment drawn on its 
       .click();
     await space.locator(".chat-annotation-count").waitFor();
     await space.getByRole("textbox", { name: "Message" }).fill("Revise it");
-    await space.getByRole("button", { name: "Send", exact: true }).click();
+    await answered(page, "agent-threads/space/turns", () =>
+      space.getByRole("button", { name: "Send", exact: true }).click(),
+    );
     await page.waitForFunction(
       () => document.querySelector('textarea[aria-label="Message"]').value === "",
     );
@@ -1151,7 +1157,9 @@ test("Space and project threads pick their agent from the header's agent chip", 
         if (hash === "space") {
           // A provider chosen here is stored on the thread, survives a reload, and
           // goes with the next turn.
-          await menu.locator("select").first().selectOption("codex");
+          await answered(page, "agent-threads/space/agent", () =>
+            menu.locator("select").first().selectOption("codex"),
+          );
           await page.waitForFunction(() =>
             /Codex/.test(document.querySelector(".agent-config-chip")?.textContent ?? ""),
           );
@@ -1166,7 +1174,9 @@ test("Space and project threads pick their agent from the header's agent chip", 
           assert.match(await row.textContent(), /Codex/);
           await page.keyboard.press("Escape");
           await thread.getByRole("textbox", { name: "Message" }).fill("Plan the sweep");
-          await thread.getByRole("button", { name: "Send", exact: true }).click();
+          await answered(page, "agent-threads/space/turns", () =>
+            thread.getByRole("button", { name: "Send", exact: true }).click(),
+          );
           await page.waitForFunction(
             () => document.querySelector('textarea[aria-label="Message"]').value === "",
           );
@@ -1177,7 +1187,9 @@ test("Space and project threads pick their agent from the header's agent chip", 
           assert.match(await row.textContent(), /Claude · opus · high/);
           await row.click();
           await thread.getByRole("textbox", { name: "Message" }).fill("Next");
-          await thread.getByRole("button", { name: "Send", exact: true }).click();
+          await answered(page, "agent-threads/moss/turns", () =>
+            thread.getByRole("button", { name: "Send", exact: true }).click(),
+          );
           await page.waitForFunction(() =>
             document.querySelector(".chat-send-button:not(:has(.spin))"),
           );
@@ -3908,6 +3920,16 @@ async function serveQueue(page, served) {
   });
 }
 
+/** Acts, then waits for the thread route's write to be answered, which outlives the emptied box. */
+async function answered(page, route, act) {
+  const response = page.waitForResponse(
+    (candidate) =>
+      candidate.request().method() === "POST" && candidate.url().endsWith(`/api/${route}`),
+  );
+  await act();
+  await response;
+}
+
 /** Moves the agent-thread watermark, so the open thread reloads. */
 async function moveWatermark(page) {
   await page.evaluate(() => {
@@ -4142,7 +4164,7 @@ test("Enter never queues: it steers, or hands the message over to join the turn;
     await page.setViewportSize({ width: 1440, height: 900 });
 
     await box.fill("Use the 8k baseline");
-    await box.press("Enter");
+    await answered(page, "agent-threads/moss/tasks/op-moss/steer", () => box.press("Enter"));
     await page.waitForFunction(
       () => document.querySelector('textarea[aria-label="Message"]').value === "",
     );
@@ -4215,7 +4237,9 @@ test("Enter never queues: it steers, or hands the message over to join the turn;
       .click();
     const docked = moss.getByRole("button", { name: "1 comment" });
     await docked.waitFor();
-    await moss.getByRole("button", { name: "Queue", exact: true }).click();
+    await answered(page, "agent-threads/moss/queue", () =>
+      moss.getByRole("button", { name: "Queue", exact: true }).click(),
+    );
     await rows.first().waitFor();
     assert.equal(served.posted[2].body.comment_thread_ids.length, 1);
     await docked.waitFor({ state: "detached" });
@@ -4232,7 +4256,9 @@ test("Enter never queues: it steers, or hands the message over to join the turn;
     await rows.first().getByRole("button", { name: "Edit" }).click();
     await docked.waitFor();
     await rows.first().waitFor({ state: "detached" });
-    await moss.getByRole("button", { name: "Queue", exact: true }).click();
+    await answered(page, "agent-threads/moss/queue", () =>
+      moss.getByRole("button", { name: "Queue", exact: true }).click(),
+    );
     await rows.first().waitFor();
     assert.deepEqual(
       served.posted[3].body.comment_thread_ids,
@@ -4244,7 +4270,7 @@ test("Enter never queues: it steers, or hands the message over to join the turn;
     await moveWatermark(page);
     await moss.getByRole("button", { name: "Queue", exact: true }).waitFor({ state: "detached" });
     await box.fill("And summarize");
-    await box.press("Enter");
+    await answered(page, "agent-threads/moss/queue", () => box.press("Enter"));
     await line("And summarize").waitFor();
     assert.equal(await rows.count(), 1);
     assert.deepEqual(served.posted[4].body, {
@@ -4291,7 +4317,7 @@ test("Enter never queues: it steers, or hands the message over to join the turn;
     await pipBox.press("Enter");
     await pip.locator('.chat-send-actions button[aria-label="Queue"]').waitFor();
     assert.equal(await pip.locator('.chat-send-actions button[aria-label="Steer"]').count(), 0);
-    await pipBox.press("Enter");
+    await answered(page, "agent-threads/space/queue", () => pipBox.press("Enter"));
     await page.waitForFunction(
       () => document.querySelector('textarea[aria-label="Message"]').value === "",
     );
@@ -4410,7 +4436,7 @@ test("Stop with a typed message stops the turn and sends it as the next one", as
     await stop.waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
     await shoot(page, "thread-stop-send-390");
-    await stop.click();
+    await answered(page, "agent-threads/moss/turns", () => stop.click());
     await page.waitForFunction(
       () => document.querySelector('textarea[aria-label="Message"]').value === "",
     );
