@@ -299,7 +299,7 @@
   border-color: var(--line);
   color: var(--muted);
 }
-.chat-dock:has(> .agent-pane) {
+.chat-dock:has(> :is(.agent-pane, .code-pane)) {
   position: relative;
 }
 .agent-pane {
@@ -416,6 +416,12 @@
   border-left: 1px solid var(--line);
   left: auto;
   width: 340px;
+}
+.chat-dock.code-beside {
+  padding-right: var(--code-width);
+}
+.chat-dock.code-beside > header {
+  margin-right: calc(var(--code-width) * -1);
 }
 .task-row {
   background: var(--sheet);

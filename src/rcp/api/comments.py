@@ -16,7 +16,12 @@ from rcp.comments.models import CommentPostBody, CreateCommentThread
 from rcp.history import ReplayHalted
 from rcp.storage import AppStore
 from rcp.storage.chat_names import chat_title
-from rcp.storage.comments import CommentError, CommentTargetRoute, comment_target_not_found
+from rcp.storage.comments import (
+    CommentError,
+    CommentTargetRoute,
+    code_target_parts,
+    comment_target_not_found,
+)
 
 router = APIRouter(dependencies=[Depends(require_project_membership)])
 StoreDependency = Annotated[AppStore, Depends(get_store)]
@@ -81,7 +86,7 @@ def list_threads(
     *,
     project: ProjectDependency,
     store: StoreDependency,
-    target_kind: Literal["artifact", "paper", "reply"],
+    target_kind: Literal["artifact", "paper", "reply", "code"],
     target_id: str | None = None,
     chat_id: str | None = None,
 ) -> dict[str, object]:
@@ -198,6 +203,8 @@ def mentions(
                     (project, row["target_id"]),
                 ).fetchone()
                 row["target_name"] = file["path"] if file else None
+            elif row["target_kind"] == "code":
+                row["target_name"] = code_target_parts(row["target_id"])[2]
             else:
                 row["target_name"] = chat_title(connection, project, thread["chat_id"] or "")
             row["members"] = [

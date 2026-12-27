@@ -9,7 +9,7 @@ import types
 
 def main() -> None:
     payload = json.load(sys.stdin)
-    for name in ("rcp", "rcp.agents", "rcp.browser", "rcp.transport"):
+    for name in sorted({name.rpartition(".")[0] for name in payload["sources"]} | {"rcp"}):
         module = types.ModuleType(name)
         module.__path__ = []
         sys.modules[name] = module
@@ -18,7 +18,7 @@ def main() -> None:
         module.__file__ = name.replace(".", "/") + ".py"
         sys.modules[name] = module
         exec(compile(source, module.__file__, "exec"), module.__dict__)
-    result = sys.modules["rcp.browser.host"].dispatch(payload["request"])
+    result = sys.modules[payload.get("entry", "rcp.browser.host")].dispatch(payload["request"])
     print(json.dumps(result))
 
 

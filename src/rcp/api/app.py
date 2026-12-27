@@ -41,6 +41,7 @@ from rcp.api.artifacts import ArtifactMoved
 from rcp.api.artifacts import agent_router as agent_artifacts_router
 from rcp.api.artifacts import router as artifacts_router
 from rcp.api.bulletin import router as bulletin_router
+from rcp.api.chat_code import router as chat_code_router
 from rcp.api.chats import agent_router as agent_metadata_router
 from rcp.api.chats import router as chats_router
 from rcp.api.client_events import ClientEventLimiter
@@ -3057,6 +3058,7 @@ def create_app(
     app.include_router(episode_router)
     app.include_router(experiments_router)
     app.include_router(chats_router)
+    app.include_router(chat_code_router)
     app.include_router(agent_metadata_router)
     app.include_router(agent_threads_router)
     app.include_router(space_comments_router)
