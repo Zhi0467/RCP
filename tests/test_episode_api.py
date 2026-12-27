@@ -1106,7 +1106,7 @@ def test_episode_report_preview_is_singular_and_sandboxed(manifest, tmp_path) ->
         assert "reports" not in payload
         assert "report_attempts_used" not in payload
 
-        preview = client.get(url)
+        preview = client.get(url, headers={"accept-encoding": "identity"})
         head = client.head(url)
         legacy_preview = client.get(legacy_preview_url)
         viewer = client.get(viewer_url)
