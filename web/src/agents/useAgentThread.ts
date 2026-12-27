@@ -837,8 +837,9 @@ export function useAgentThread({
   const nearTurns = useRef(new Set<string>());
   const [nearTurnArrived, setNearTurnArrived] = useState(0);
   useEffect(() => {
-    readAtLatest.current.clear();
-  }, [revision]);
+    for (const id of readAtLatest.current.keys())
+      if (!knownTasks?.has(id)) readAtLatest.current.delete(id);
+  }, [knownTasks, revision]);
   const latestId = latest?.operation_id ?? null;
   const latestIdRef = useRef(latestId);
   latestIdRef.current = latestId;

@@ -60,8 +60,10 @@ After the first read, the task read sends `X-RCP-After-Event` and gets only
 newer events, without receipts or contracts until the turn has settled, so
 each poll stays one request.
 Earlier turns load their task detail once, when their row nears the view, at
-most two reads at a time. A first open of a thread reads its newest six turns'
-detail before it shows, waiting at most 1.5 s.
+most two reads at a time. A later change to the thread does not read a finished
+turn again until a newer turn starts. The task read carries a strong ETag too, so a
+finished turn the client still holds is confirmed, not sent. A first open of a
+thread reads its newest six turns' detail before it shows, waiting at most 1.5 s.
 A task list row carries its live status `messages` only while the task is
 active, so a project chat shows a running turn's messages from the list it
 already reads. Settled rows and the transcript's joined `agent_status` send

@@ -21,6 +21,7 @@ from rcp.agents.agent_owner import (
     task_write_admission,
 )
 from rcp.api.chats import _artifact_comments
+from rcp.api.conditional_reads import conditional_json
 from rcp.api.dependencies import (
     get_artifact_mutation_locks,
     get_attachment_store,
@@ -876,7 +877,7 @@ def agent_task(
     store: StoreDependency,
     identity_access: IdentityDependency,
     background_tasks: BackgroundTasksDependency,
-) -> dict[str, object]:
+) -> Response:
     """A task's detail; `X-RCP-After-Event` returns only newer events, and leaves out the
     receipts and contracts a running turn's poller already holds until it settles."""
     record = resolve_agent_task(
@@ -898,14 +899,14 @@ def agent_task(
         for event in store.agent_task_events(operation_id, after_event=after_event)
     ]
     if after_event is not None and not detail.get("settled"):
-        return detail
+        return conditional_json(request, detail)
     detail["debug_receipts"] = [
         receipt.model_dump(mode="json") for receipt in store.agent_task_receipts(operation_id)
     ]
     detail["contracts"] = [
         contract.model_dump(mode="json") for contract in store.agent_task_contracts(operation_id)
     ]
-    return detail
+    return conditional_json(request, detail)
 
 
 @router.post("/api/projects/{project_id}/tasks/{operation_id}/steer")

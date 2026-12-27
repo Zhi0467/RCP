@@ -585,9 +585,12 @@ test("opening a preview installs a missing engine once, in the pane, and a failu
   });
   await page.getByRole("button", { name: "Show files", exact: true }).click();
   await page.getByRole("button", { name: "paper.tex", exact: true }).click();
+  const installAnswer = () => page.waitForResponse("**/paper/engines/latex/install");
+  const opened = installAnswer();
   await page.getByRole("button", { name: "Preview", exact: true }).first().click();
   const pane = page.locator(".paper-compiled-preview");
   await pane.getByRole("status").waitFor();
+  await opened;
   assert.deepEqual(installs, ["POST"]);
   latex = "unavailable";
   failure = "engine download failed";
@@ -596,8 +599,10 @@ test("opening a preview installs a missing engine once, in the pane, and a failu
   assert.equal(await alert.locator("pre").textContent(), "engine download failed");
   assert.equal(await pane.getByRole("status").count(), 0);
   assert.deepEqual(installs, ["POST"]);
+  const retried = installAnswer();
   await alert.getByRole("button", { name: "Retry" }).click();
   await pane.getByRole("status").waitFor();
+  await retried;
   assert.deepEqual(installs, ["POST", "POST"]);
 });
 
