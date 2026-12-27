@@ -549,8 +549,11 @@ class AgentThreadStoreMixin(StoreMixinBase):
         picks: QueuedTurnPicks | None = None,
         rendered_through: Mapping[str, str] | None = None,
         sent_operation_id: str = "",
+        sent_at: str | None = None,
     ) -> AgentThreadQueueRecord:
         """Store one member message for the thread's next free turn; a replayed key returns it.
+
+        `sent_at` places a message a turn refused before those sent after it.
 
         A removed message keeps its key, so a late retry of its request finds it removed.
         Its comment threads resolve under the key and `sent_operation_id` in the same
@@ -585,7 +588,7 @@ class AgentThreadStoreMixin(StoreMixinBase):
                 attachment_client_id=attachment_client_id,
                 attachment_count=attachment_count,
                 request_sha256=request_sha256,
-                created_at=self.now(),
+                created_at=sent_at or self.now(),
                 picks=picks or QueuedTurnPicks(),
             )
             connection.execute(

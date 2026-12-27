@@ -3,10 +3,9 @@ from __future__ import annotations
 import logging
 import threading
 import uuid
-from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
@@ -278,7 +277,11 @@ def _require_same_steer(
 
 
 def _steer_receipt(
-    background: BackgroundAgentTasks, operation_id: str, attempt: int, expected_turn_id: str
+    background: BackgroundAgentTasks,
+    operation_id: str,
+    place: ChatDelivery,
+    attempt: int,
+    expected_turn_id: str,
 ) -> tuple[AgentTaskRecord, SteeringReceipt]:
     """The current attempt, and the receipt a new steer of it is recorded with."""
     current = background.store.agent_task(operation_id)
@@ -292,7 +295,8 @@ def _steer_receipt(
         else "The provider turn does not match."
         if state.turn_id != expected_turn_id
         else "An earlier message still waits."
-        if background.store.waiting_sent_messages(str(current.request.get("chat_id") or ""))
+        if not place.is_first()
+        or background.store.waiting_sent_messages(str(current.request.get("chat_id") or ""))
         else None
     )
     return current, _receipt(
@@ -304,12 +308,43 @@ def _steer_receipt(
     )
 
 
-_DELIVERY_LOCKS: defaultdict[str, threading.Lock] = defaultdict(threading.Lock)
+class ChatDelivery:
+    """One message's place among those being handed to a chat's turn."""
+
+    def __init__(self, chat_id: str) -> None:
+        self._chat_id = chat_id
+        self.sent_at = datetime.now(UTC).isoformat()
+
+    def is_first(self) -> bool:
+        return _DELIVERIES[self._chat_id][0] is self
 
 
-def chat_delivery_lock(chat_id: str) -> threading.Lock:
-    """Held while one message is written to a chat's turn, so none passes an earlier one."""
-    return _DELIVERY_LOCKS[chat_id]
+_DELIVERIES: dict[str, list[ChatDelivery]] = {}
+_DELIVERIES_LOCK = threading.Lock()
+
+
+@contextmanager
+def chat_delivery(chat_id: str) -> Iterator[ChatDelivery]:
+    """Held from before a message is written until it is accepted or back in the queue.
+
+    Only the first may write, so none passes one whose outcome is still open. Nothing waits
+    here: a later one stays in the queue. The acknowledgment timeout bounds the hold, and a
+    new process starts with none, since a message written by the old one is never resent.
+    """
+    with _DELIVERIES_LOCK:
+        place = ChatDelivery(chat_id)
+        _DELIVERIES.setdefault(chat_id, []).append(place)
+    try:
+        yield place
+    finally:
+        with _DELIVERIES_LOCK:
+            _DELIVERIES[chat_id].remove(place)
+            if not _DELIVERIES[chat_id]:
+                del _DELIVERIES[chat_id]
+
+
+def chat_delivery_open(chat_id: str) -> bool:
+    return chat_id in _DELIVERIES
 
 
 SteerDelivery = tuple[_StoredChatRecord, Future[ProviderSteerReceipt] | None]
@@ -319,6 +354,7 @@ def begin_chat_steer(
     service: ProjectService | SpaceThreadOwner,
     background: BackgroundAgentTasks,
     record: AgentTaskRecord,
+    place: ChatDelivery,
     *,
     message_id: str,
     attempt: int,
@@ -331,31 +367,30 @@ def begin_chat_steer(
         raise ValueError("Only human conversation turns can be steered.")
     request = load_stored_request(RunRequest, record.request, operation_id=record.operation_id)
     path = _steering_path(service, request)
-    with chat_delivery_lock(str(request.chat_id)):
-        with _steering_transaction(service):
-            records = _chat_records(service, path)
-            existing = next((item for item in records if item.uuid == message_id), None)
-            if existing is not None:
-                _require_same_steer(existing, record.operation_id, text, attempt, expected_turn_id)
-                return existing, None
-            current, receipt = _steer_receipt(
-                background, record.operation_id, attempt, expected_turn_id
-            )
-            stored = _record_steer(
-                service,
-                request,
-                current,
-                message_id=message_id,
-                text=text,
-                receipt=receipt,
-                sent_comments=sent_comments,
-            )
-        # Recorded before delivery, so other members see a queued steer too.
-        background.bump_steer_revision(record.operation_id)
-        assert stored.steering is not None
-        if stored.steering.status == "refused":
-            return stored, None
-        return stored, _write_steer(background, record, stored)
+    with _steering_transaction(service):
+        records = _chat_records(service, path)
+        existing = next((item for item in records if item.uuid == message_id), None)
+        if existing is not None:
+            _require_same_steer(existing, record.operation_id, text, attempt, expected_turn_id)
+            return existing, None
+        current, receipt = _steer_receipt(
+            background, record.operation_id, place, attempt, expected_turn_id
+        )
+        stored = _record_steer(
+            service,
+            request,
+            current,
+            message_id=message_id,
+            text=text,
+            receipt=receipt,
+            sent_comments=sent_comments,
+        )
+    # Recorded before delivery, so other members see a queued steer too.
+    background.bump_steer_revision(record.operation_id)
+    assert stored.steering is not None
+    if stored.steering.status == "refused":
+        return stored, None
+    return stored, _write_steer(background, record, stored)
 
 
 def _write_steer(
@@ -392,8 +427,7 @@ def steer_waiting_message(
 
     The transcript names it before `claim` takes it from the queue, and only a claimed
     message is written, so an unclaimed one was never sent and can be delivered again.
-    `waiting` says, under the lock, that it is still the chat's oldest. The lock is not held
-    for the acknowledgment, because a direct steer waits for it inside its project admission.
+    `waiting` says, once its place is taken, that it is still the chat's oldest.
     """
     request = load_stored_request(RunRequest, record.request, operation_id=record.operation_id)
     state = chat_steering_state(background, record)
@@ -418,8 +452,8 @@ def steer_waiting_message(
                 sent_comments=sent_comments,
             )
 
-    with chat_delivery_lock(str(request.chat_id)):
-        if not waiting():
+    with chat_delivery(str(request.chat_id)) as place:
+        if not place.is_first() or not waiting():
             return False
         stored = reserve()
         if stored.steering != receipt or stored.operation_id != record.operation_id:
@@ -429,13 +463,13 @@ def steer_waiting_message(
             settle_steer_as_queued(service, background, record, (stored, None))
             return False
         delivery = (stored, _write_steer(background, record, stored))
-    background.bump_steer_revision(record.operation_id)
-    message = finish_chat_steer(service, background, record, delivery)
-    if message.steering is None or message.steering.status != "refused":
-        return True
-    settle_steer_as_queued(service, background, record, delivery)
-    release()
-    return False
+        background.bump_steer_revision(record.operation_id)
+        message = finish_chat_steer(service, background, record, delivery)
+        if message.steering is None or message.steering.status != "refused":
+            return True
+        settle_steer_as_queued(service, background, record, delivery)
+        release()
+        return False
 
 
 def finish_chat_steer(

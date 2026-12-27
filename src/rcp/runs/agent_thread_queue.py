@@ -30,6 +30,7 @@ from rcp.runs.agent_threads import (
 )
 from rcp.runs.proposal_auto_refresh import proposal_auto_refresh_due
 from rcp.runs.steering import (
+    chat_delivery_open,
     chat_steering_state,
     chat_steering_visible,
     provider_takes_steers,
@@ -142,8 +143,23 @@ def dispatch_thread_queue(
 
     A deferred message arms one later pass, so it starts or times out without another event.
     """
+    rows = store.pending_agent_thread_queue()
+    admitted = _start_waiting(store, catalog, background, rows, project_admission)
+    held = {row.thread_id for row in rows if chat_delivery_open(row.thread_id)}
+    for chat_id in sorted(held.union(store.chats_with_sent_messages())):
+        _schedule_sent_messages(store, catalog, background, chat_id, 0, project_admission)
+    return admitted
+
+
+def _start_waiting(
+    store: AppStore,
+    catalog: ProjectCatalog,
+    background: BackgroundAgentTasks,
+    rows: list[AgentThreadQueueRecord],
+    project_admission: Callable[[str], AbstractContextManager[object]],
+) -> list[str]:
     admitted: list[str] = []
-    for row in store.pending_agent_thread_queue():
+    for row in rows:
         try:
             if operation_id := admit_queued_message(
                 store, catalog, background, row, project_admission
@@ -151,8 +167,6 @@ def dispatch_thread_queue(
                 admitted.append(operation_id)
         except Exception:
             logger.exception("Queued message %s could not be deferred", row.queue_id)
-    for chat_id in store.chats_with_sent_messages():
-        _schedule_sent_messages(store, catalog, background, chat_id, 0, project_admission)
     if any(row.deferred_at is not None for row in store.pending_agent_thread_queue()):
         background.schedule_deferred_pass(
             "thread_queue",
@@ -219,6 +233,10 @@ def _schedule_sent_messages(
         again = deliver_sent_messages(store, catalog, background, chat_id)
         if again is not None:
             _schedule_sent_messages(store, catalog, background, chat_id, again, project_admission)
+            return
+        rows = [row for row in store.pending_agent_thread_queue() if row.thread_id == chat_id]
+        if _start_waiting(store, catalog, background, rows, project_admission):
+            _schedule_sent_messages(store, catalog, background, chat_id, 0, project_admission)
 
     background.schedule_deferred_pass(f"sent_messages:{chat_id}", delay, deliver)
 
@@ -232,8 +250,10 @@ def deliver_sent_messages(
     """Steer a chat's waiting sent messages into its running turn, in the order sent.
 
     One the turn cannot take holds every later one back, so none arrives out of order.
-    Returns when to look again, or None once the turn's settlement decides instead.
+    Returns when to look again, or None when the rest can only start a turn.
     """
+    if chat_delivery_open(chat_id):
+        return SENT_MESSAGE_OPENING_SECONDS
     for row in store.waiting_sent_messages(chat_id):
         turn = _active_turn(store, chat_id)
         if turn is None or _next_turn_only(row) or not _turn_takes_messages(store, turn):
@@ -359,6 +379,7 @@ def _queue_ready(
     """The member to start as, a final refusal reason, or None while the thread is busy.
 
     A sent message does not wait out a paused turn: like any send there, it starts the next.
+    The turn is looked at before the open deliveries, since none can open once it is over.
     """
     if refusal := _member_refusal(store, thread, row):
         return refusal
@@ -371,9 +392,20 @@ def _queue_ready(
         else agent_turn_busy(store, thread.agent_id)
     ):
         return None
+    if chat_delivery_open(row.thread_id) or not _is_oldest_waiting(store, row):
+        return None
     return AuthorizedHuman(
         space_id=store.space_id, user_id=row.user_id, display_name=member.display_name or ""
     )
+
+
+def _is_oldest_waiting(store: AppStore, row: AgentThreadQueueRecord) -> bool:
+    """Whether no message a turn refused came back ahead of this one since it was read."""
+    waiting = (
+        item for item in store.agent_thread_queue(row.thread_id) if item.refusal_reason is None
+    )
+    oldest = next(waiting, None)
+    return oldest is not None and oldest.queue_id == row.queue_id
 
 
 def _member_refusal(

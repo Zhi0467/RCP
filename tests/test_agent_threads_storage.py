@@ -801,3 +801,12 @@ def test_fast_pick_persists_and_invalidates_thread_resource(tmp_path: Path) -> N
     reopened = AppStore(store.path).agent_thread(thread.thread_id)
     assert reopened is not None
     assert reopened.agent_fast is True
+
+
+def test_a_restart_sends_the_rest_and_never_the_message_already_written(tmp_path):
+    store, _actor, thread = _queue_world(tmp_path)
+    written = _queued(store, thread, "first", "so know it")
+    _queued(store, thread, "second", "go and know it")
+    assert store.claim_steered_queue_item(written.queue_id, "turn")
+    restarted = AppStore(tmp_path / "rcp.sqlite3")
+    assert [row.message for row in restarted.pending_agent_thread_queue()] == ["go and know it"]

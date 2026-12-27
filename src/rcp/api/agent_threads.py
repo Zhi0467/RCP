@@ -1303,6 +1303,8 @@ def queue_message(
     user_id: str,
     body: QueuedMessageBody,
     key: str,
+    *,
+    sent_at: str | None = None,
 ) -> AgentThreadQueueRecord:
     """The thread's queued message for `key`, stored now or by an earlier try of it."""
     if refusal := store.chat_turn_refusal(project_id, thread.agent_id):
@@ -1310,7 +1312,7 @@ def queue_message(
     if thread.project_id is None and body.invoked_provider_skill_names:
         raise HTTPException(status_code=422, detail="A Space turn takes no provider skills")
     queued = store.agent_thread_queue_for_key(thread.agent_id, key) or _queue_new_message(
-        store, catalog, attachment_store, thread, project_id, user_id, body, key
+        store, catalog, attachment_store, thread, project_id, user_id, body, key, sent_at
     )
     if queued.user_id != user_id or queued.request_sha256 != body.request_sha256():
         raise HTTPException(status_code=422, detail="The key was used for another message")
@@ -1326,6 +1328,7 @@ def _queue_new_message(
     user_id: str,
     body: QueuedMessageBody,
     key: str,
+    sent_at: str | None,
 ) -> AgentThreadQueueRecord:
     """Claim the files for the queued turn's own id, then store the row, or release them."""
     queue_id = str(uuid.uuid4())
@@ -1376,6 +1379,7 @@ def _queue_new_message(
             picks=body.picks(),
             rendered_through=sent.rendered_through if sent is not None else None,
             sent_operation_id=operation_id,
+            sent_at=sent_at,
         )
     except (AgentThreadQueueFull, ValueError) as exc:
         if batch is not None:
