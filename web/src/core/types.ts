@@ -2693,7 +2693,6 @@ export interface AgentTask {
   //: owns the behaviour: Codex app-server injects into the turn, Claude
   //: stream-json queues a follow-up turn. The composer renders this verbatim.
   steer_action_label: string;
-  steer_opening?: boolean;
   active: boolean;
   queued: boolean;
   pausing: boolean;
@@ -4358,10 +4357,12 @@ export interface AgentThreadTurnRequest {
 }
 
 export interface QueuedSend {
-  operation_id: null;
+  operation_id: string | null;
   queue_id: string;
   turn_id?: string;
 }
+
+export type SentMessageWait = "files" | "skills" | "agent" | "earlier";
 
 /** One waiting item of a project thread, in the order it became ready. */
 export type AgentThreadQueueItem =
@@ -4379,6 +4380,12 @@ export type AgentThreadQueueItem =
       turn_id?: string;
       message: string;
       created_at: string;
+      /** Sent rather than queued: it joins the running turn once that turn takes it. */
+      sent?: boolean;
+      /** The key it was sent under. */
+      request_id?: string;
+      /** Why a sent message waits out the running turn. */
+      waits_for?: SentMessageWait | null;
       /** Set once the queued turn can never start; Dismiss deletes it. */
       refusal_reason: string | null;
       attachment_count?: number;

@@ -228,6 +228,32 @@ removed, so a late retry of its request finds it removed and queues nothing.
 A queued message can also carry comment threads
 ([queued comment threads](#queued-comment-threads)).
 
+#### Sent messages
+
+The queue also carries messages that were sent, not queued (`sent`), whenever no turn
+could take them on arrival: the turn was still opening, was wrapping up, or an earlier sent
+message was waiting. Three rules hold in every phase of a turn:
+
+- Sent messages reach the agent in the order they were sent.
+- A sent message joins the running turn as soon as that turn takes one, or starts the
+  next turn when none can. It never waits out a turn that could take it.
+- Only the member's Queue button waits for a turn to end. Such a message never holds back
+  a later sent one from the running turn.
+
+`deliver_sent_messages` is the one owner. It steers waiting rows oldest first under the
+chat's delivery lock, which a direct steer also takes; a direct steer is refused into the
+queue while an earlier sent message waits. The pass runs after each send and each
+settlement, and again shortly while a turn is opening. The transcript names a message
+before the row is claimed, and only a claimed message is written to the provider, so an
+unclaimed one was never sent; one the turn refuses returns to its place. It shows under
+the queued turn's derived id whether it started that turn or steered another.
+
+A steer carries text and comment threads only. A sent message with files or picked skills
+therefore starts the next turn and holds the later ones behind it, as does any sent message
+to an agent whose provider takes no input mid-turn. The queue route names that reason in
+`waits_for`. An agent pick on a steered message is left for the next turn. Like
+any other send, a waiting sent message starts the next turn after a paused one.
+
 A thread wakes on a member message from the composer, voice, a queue or a handoff, and on
 a [schedule fire](graph-consolidation-and-lessons.md#private-agent-schedules).
 Each thread also wakes on its own watch file through conversation watchers. A
@@ -373,9 +399,9 @@ threads, but only those still resolved under its key and operation id.
 The queue lists each row's `comment_thread_ids`, so Edit returns the text to
 the composer and docks those threads there again.
 
-Two sends queue comments. A composer send queues its docked comments with its
-text when the chat is busy or its queue is not empty; steering still carries
-them as a steer. The artifact viewer's Send queues when the artifact's chat
+Two sends hand comments to a busy chat as a [sent message](#sent-messages). A composer
+send does so with its docked comments and text when it cannot steer them itself. The
+artifact viewer's Send does when the artifact's chat
 takes human turns and has an active turn, or when its key is already queued.
 That queued send carries only the threads and drops `fresh_session`, which only
 an origin-bound edit reads.
@@ -831,20 +857,16 @@ queries do not depend on the receipt display cap or displayed history.
 
 The ordinary composer addresses the watched attempt while it can receive input.
 The backend supplies capability, button label and disabled reason from its actual
-runtime, and `steer_opening` while the attempt's provider turn has yet to open. Before
-launch the record names a placeholder runtime, so the live process control decides it.
-A provider that has ended never opens again, though its turn stays active while its
-result settles. No hint line or separate steering control is shown. Episode workers use
+runtime. No hint line or separate steering control is shown. Episode workers use
 orchestrator mail instead. Steers persist as human messages with delivered,
 refused, unknown or queued receipts. A human steer is never turned away: one the
-live turn cannot take, because the process ended or its turn or attempt moved on,
-goes onto the chat's queue under the steer's message id and becomes the next
-turn. That receipt is `queued` and names the queue row and the task it starts as; the
-transcript omits the steer. The sending window keeps the message where it was sent,
-marked with what it waits for and its Edit and Remove, until the turn it starts shows
-it; every other window shows the queue row, then that turn's prompt. A new-turn send that meets a
-running turn, such as one a watcher just started, is queued the same way under its
-request key and shown the same way, and a watcher turn's prompt keeps its watcher trigger and carries no
+live turn cannot take, because the process ended, its turn or attempt moved on, or an earlier
+message still waits, becomes a waiting [sent message](#sent-messages) under the
+steer's message id. That receipt is `queued` and names the queue row and the task it may
+start as; the transcript omits the steer. A new-turn send that meets a running turn, such as
+one a watcher just started, waits the same way under its request key. Every window shows a
+waiting sent message where it was sent until the turn it starts or joins shows it. A
+watcher turn's prompt keeps its watcher trigger and carries no
 earlier comment send. Only a chat that cannot take a turn at all keeps the refusal. A steer's bubble appears at Enter in its final form
 and place; a turn's reply always sorts after the steers sent into it, so no bubble
 moves when the receipt or reply lands. Only a receipt with a reason (refused or

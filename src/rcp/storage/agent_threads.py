@@ -135,6 +135,7 @@ class QueuedTurnPicks(BaseModel):
     invoked_skill_ids: list[str] = Field(default_factory=list)
     invoked_provider_skill_names: list[str] = Field(default_factory=list)
     comment_thread_ids: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
+    sent: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class AgentThreadQueueRecord(BaseModel):
@@ -651,6 +652,42 @@ class AgentThreadStoreMixin(StoreMixinBase):
                 (thread_id,),
             ).fetchall()
         return [AgentThreadQueueRecord.model_validate(dict(row)) for row in rows]
+
+    def waiting_sent_messages(self, thread_id: str) -> list[AgentThreadQueueRecord]:
+        """Messages sent, not queued, that no turn has taken yet, oldest first."""
+        return [
+            row
+            for row in self.agent_thread_queue(thread_id)
+            if row.picks.sent and row.refusal_reason is None
+        ]
+
+    def chats_with_sent_messages(self) -> list[str]:
+        with self.connection() as connection:
+            rows = connection.execute(
+                "SELECT DISTINCT thread_id FROM agent_thread_queue WHERE operation_id IS NULL "
+                "AND refusal_reason IS NULL AND removed_at IS NULL "
+                "AND json_extract(picks_json, '$.sent')=1 ORDER BY thread_id"
+            ).fetchall()
+        return [str(row[0]) for row in rows]
+
+    def claim_steered_queue_item(self, queue_id: str, operation_id: str) -> bool:
+        """Bind a waiting message to the running turn before it is written there."""
+        with self.connection() as connection:
+            row = connection.execute(
+                "UPDATE agent_thread_queue SET operation_id=? WHERE queue_id=? "
+                "AND operation_id IS NULL AND refusal_reason IS NULL AND removed_at IS NULL "
+                "RETURNING queue_id",
+                (operation_id, queue_id),
+            ).fetchone()
+        return row is not None
+
+    def release_steered_queue_item(self, queue_id: str, operation_id: str) -> None:
+        """Return a message the running turn refused to its place in the queue."""
+        with self.connection() as connection:
+            connection.execute(
+                "UPDATE agent_thread_queue SET operation_id=NULL WHERE queue_id=? AND operation_id=?",
+                (queue_id, operation_id),
+            )
 
     def pending_agent_thread_queue(self) -> list[AgentThreadQueueRecord]:
         """Each thread's oldest message that is neither started nor refused."""

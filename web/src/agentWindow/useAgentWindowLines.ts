@@ -47,6 +47,35 @@ export function pendingTurnShownByHistory(
   return messages.some((message) => message.operation_id === clientId);
 }
 
+/** Whether the transcript shows a send as the turn it started or the steer it became. */
+export function turnShownByHistory(
+  turn: Pick<PendingAgentWindowTurn, "clientId" | "operationId">,
+  messages: readonly ChatMessage[],
+  tasks: readonly AgentTask[],
+): boolean {
+  const ids = [turn.clientId, turn.operationId];
+  return (
+    ids.some((id) => id && pendingTurnShownByHistory(id, messages)) ||
+    messages.some((message) => message.message_id === turn.operationId) ||
+    tasks.some((task) => ids.includes(task.operation_id) && Boolean(task.request.message))
+  );
+}
+
+function pendingLine(turn: PendingAgentWindowTurn): TaskTranscriptLine {
+  return {
+    lineId: `pending:${turn.clientId}`,
+    role: "human",
+    text: turn.text,
+    taskId: turn.clientId,
+    timestamp: turn.timestamp,
+    mode: turn.mode,
+    attachments: turn.attachments,
+    trigger: "human",
+    sentComments: turn.sentComments,
+  };
+}
+
+const NO_WAITING: readonly PendingAgentWindowTurn[] = [];
 const NO_STEERS: readonly PendingSteer[] = [];
 const NO_PARENTS: ReadonlyMap<string, string | null> = new Map();
 
@@ -60,12 +89,15 @@ export function useAgentWindowLines({
   tasks,
   pendingTurn = null,
   pendingSteers = NO_STEERS,
+  waitingSends = NO_WAITING,
   parents = NO_PARENTS,
 }: {
   messages: ChatMessage[];
   tasks: AgentTask[];
   pendingTurn?: PendingAgentWindowTurn | null;
   pendingSteers?: readonly PendingSteer[];
+  /** Sent messages no turn has taken yet, in the order sent. */
+  waitingSends?: readonly PendingAgentWindowTurn[];
   /** Retry and Resume links of attempts not among `tasks`. */
   parents?: ReadonlyMap<string, string | null>;
 }) {
@@ -97,36 +129,18 @@ export function useAgentWindowLines({
         ]),
       ),
     );
-    if (!pendingTurn) return lines;
-    const humanLines = lines.filter(
+    const waiting = waitingSends.map(pendingLine);
+    if (!pendingTurn) return waiting.length ? [...lines, ...waiting] : lines;
+    const humanLines = [...lines, ...waiting].filter(
       (line) => line.role === "human" && !line.steering && !line.steerSending,
     ).length;
     if (humanLinesAtSend.current?.clientId !== pendingTurn.clientId)
       humanLinesAtSend.current = { clientId: pendingTurn.clientId, count: humanLines };
-    const ids = [pendingTurn.clientId, pendingTurn.operationId];
     const onScreen =
-      ids.some((id) => id && pendingTurnShownByHistory(id, messages)) ||
-      tasks.some((task) => ids.includes(task.operation_id) && Boolean(task.request.message)) ||
+      turnShownByHistory(pendingTurn, messages, tasks) ||
       (!pendingTurn.queueId && humanLines > humanLinesAtSend.current.count);
-    return [
-      ...lines,
-      ...(!onScreen
-        ? [
-            {
-              lineId: `pending:${pendingTurn.clientId}`,
-              role: "human" as const,
-              text: pendingTurn.text,
-              taskId: pendingTurn.clientId,
-              timestamp: pendingTurn.timestamp,
-              mode: pendingTurn.mode,
-              attachments: pendingTurn.attachments,
-              trigger: "human" as const,
-              sentComments: pendingTurn.sentComments,
-            },
-          ]
-        : []),
-    ];
-  }, [messages, parents, pendingSteers, pendingTurn, tasks]);
+    return [...lines, ...(onScreen ? [] : [pendingLine(pendingTurn)]), ...waiting];
+  }, [messages, parents, pendingSteers, pendingTurn, tasks, waitingSends]);
   const statusTasks = useMemo(() => chatStatusTasks(tasks, messages), [tasks, messages]);
   const compactionByLine = useMemo(
     () => compactionAnchors(transcript, statusTasks),

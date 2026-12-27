@@ -676,9 +676,13 @@ def _shown_chat_records(records: list[_StoredChatRecord]) -> list[_StoredChatRec
 
 
 def _fold_chat_receipts(records: list[_StoredChatRecord]) -> list[_StoredChatRecord]:
-    """Fold append-only steering snapshots without changing the human message."""
+    """Fold append-only steering snapshots without changing the human message.
+
+    A `queued` steer never reached its turn, so a later delivery replaces it.
+    """
     result: list[_StoredChatRecord] = []
     steering_positions: dict[str, int] = {}
+    superseded: set[int] = set()
     for record in records:
         if record.steering is None:
             result.append(record)
@@ -690,6 +694,11 @@ def _fold_chat_receipts(records: list[_StoredChatRecord]) -> list[_StoredChatRec
             continue
         previous = result[position]
         assert previous.steering is not None
+        if previous.steering.status == "queued" and record.steering.status == "unknown":
+            superseded.add(position)
+            steering_positions[record.uuid] = len(result)
+            result.append(record)
+            continue
         if (
             previous.model_dump(exclude={"steering"}) != record.model_dump(exclude={"steering"})
             or previous.steering.attempt != record.steering.attempt
@@ -698,7 +707,7 @@ def _fold_chat_receipts(records: list[_StoredChatRecord]) -> list[_StoredChatRec
         ):
             raise ValueError("A steering receipt cannot change its human message or final outcome.")
         result[position] = record
-    return result
+    return [record for index, record in enumerate(result) if index not in superseded]
 
 
 @dataclass(frozen=True)

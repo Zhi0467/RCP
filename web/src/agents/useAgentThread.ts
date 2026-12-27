@@ -130,6 +130,9 @@ type QueuedMessage = Extract<AgentThreadQueueItem, { kind: "message" }>;
 export type AgentPicker = { source: AgentConfigSource; value: AgentRunConfig } | null;
 
 /** What a member's agent thread feeds the agent view: its data, its pieces, and its actions. */
+/** How a message goes out: as the next turn, handed to a busy chat, or after its turn. */
+export type SendDelivery = "start" | "send" | "queue";
+
 export interface AgentThreadFeed {
   thread: AgentThread;
   endpoints: AgentWindowEndpoints;
@@ -173,7 +176,7 @@ export interface AgentThreadFeed {
   start: (
     submission: ConversationTurnSubmission,
     requestId: string,
-    queue: boolean,
+    delivery: SendDelivery,
   ) => Promise<string | QueuedSend | null>;
   control: (action: "pause" | "resume" | "retry", task: AgentTask) => Promise<void>;
   removeQueued: (item: QueuedMessage) => Promise<void>;
@@ -736,6 +739,7 @@ export function useAgentThread({
           const next = viewRef.current?.queue[0];
           if (
             next?.kind === "message" &&
+            !next.sent &&
             !next.refusal_reason &&
             !task.paused &&
             !task.failed &&
@@ -984,7 +988,8 @@ export function useAgentThread({
         throw failure;
       }
     },
-    start: async (submission, requestId, queue) => {
+    start: async (submission, requestId, delivery) => {
+      const queue = delivery === "queue";
       const request = threadTurnRequest(submission);
       const target = thread;
       const at = new Date().toISOString();
@@ -1002,7 +1007,7 @@ export function useAgentThread({
             refusal_reason: null,
           },
         ]);
-      } else
+      } else if (delivery === "start")
         changed.current?.({
           ...target,
           live_state: "queued",
@@ -1011,12 +1016,17 @@ export function useAgentThread({
         });
       let operationId: string | null = null;
       try {
-        const sent = queue
-          ? await queueThreadTurn(target, request, requestId)
-          : await sendThreadTurn(target, request, requestId);
-        if (!queue && "queue_id" in sent && sent.operation_id === null) {
+        const sent =
+          delivery === "start"
+            ? await sendThreadTurn(target, request, requestId)
+            : await queueThreadTurn(
+                target,
+                { ...request, ...(queue ? {} : { sent: true as const }) },
+                requestId,
+              );
+        if (!queue && "queue_id" in sent) {
           void after();
-          return { ...sent, operation_id: null };
+          return sent;
         }
         if ("queue_id" in sent)
           showQueue((items) =>
@@ -1026,7 +1036,7 @@ export function useAgentThread({
         if (operationId) sentTurn.current = { operationId, after: target.latest_operation_id };
       } catch (failure) {
         if (queue) showQueue((items) => items.filter((item) => !isMine(item)));
-        else changed.current?.(target);
+        else if (delivery === "start") changed.current?.(target);
         throw failure;
       }
       void after();

@@ -34,7 +34,7 @@ import { LimitTaskRow } from "../agents/LimitTaskRow";
 import { TaskActionButton } from "../agents/taskActions";
 import { LimitResumeToggle } from "./LimitResumeToggle";
 import { AgentHeader, AgentPickRow } from "./AgentHeader";
-import type { ChatAgentSetup, ChatOrigin, Episode } from "../core/types";
+import type { ChatAgentSetup, ChatOrigin, Episode, SentMessageWait } from "../core/types";
 import {
   graphTargetKey,
   hashWithTurn,
@@ -124,7 +124,8 @@ import {
   resumablePausedChatTask,
 } from "../agents/agentTasks";
 import { agentThreadHash, handoffReport, localClock } from "../agents/agentThreadModel";
-import { useAgentThread } from "../agents/useAgentThread";
+import { useAgentThread, type SendDelivery } from "../agents/useAgentThread";
+import { useWaitingSends, waitingClientId, type WaitingSend } from "./useWaitingSends";
 import { AgentThreadWelcome } from "../agents/AgentThreadWelcome";
 import {
   FreshSessionMarker,
@@ -333,24 +334,18 @@ interface PendingChatTurn extends PendingAgentWindowTurn {
   draft: string;
   submission: ConversationTurnSubmission;
   submittedOverride: { chatId: string; config: AgentRunConfig } | null;
-  /** Waits in the thread's queue instead of starting; it never shows as a transcript line. */
-  queue?: true;
-  /** The queued request's content, which a retry after a refusal sends under the same key. */
+  /** Handed to a busy chat, to join its turn or wait for after it, instead of starting. */
+  handed?: "send" | "queue";
+  /** The handed request's content, which a retry after a refusal sends under the same key. */
   queued?: string;
-  held?: true;
   /** Admitted; its line stays until the transcript shows the turn's own line. */
   sent?: true;
 }
 
-type WaitingSend = PendingAgentWindowTurn & { queueId: string };
-
-const waitingSends = new Map<string, WaitingSend>();
-
-interface HeldMessage {
-  id: string;
-  draft: string;
-  timestamp: string;
-  submitted?: true;
+function waitingSendOf(turn: PendingChatTurn): WaitingSend {
+  const { requestId, clientId, text, timestamp, mode, attachments, sentComments, operationId } =
+    turn;
+  return { requestId, clientId, text, timestamp, mode, attachments, sentComments, operationId };
 }
 
 /** What a Send addresses: the exact running attempt it steers, a new turn with
@@ -371,8 +366,12 @@ interface NetworkDictation {
 const EMPTY_WATCHERS: WatcherRecord[] = [];
 /** A turn whose start failed after its view closed, kept for that view's Resend. */
 const unsentTurns = new Map<string, PendingChatTurn>();
-const STEER_HOLD_MS = 30_000;
-const STARTED_SEND_GRACE_MS = 60_000;
+const SENT_WAITS: Record<SentMessageWait, string> = {
+  files: "Files go with the next turn",
+  skills: "Skills go with the next turn",
+  agent: "After this turn",
+  earlier: "After the message above",
+};
 const openPaneChatIds = new Set<string>();
 /** Each chat's drawn cards, so reopening it never plays a card's arrival again. */
 const chatCardReveals = new Map<string, CardReveals>();
@@ -604,21 +603,22 @@ export function AgentChatView({
   if (startRequeued) setHeldStart(null);
   const startingTurn =
     pendingTurn || heldStart?.chatId !== chatId ? null : (feedStart ?? heldStart.turn);
-  const [waitingSend, setWaitingSendState] = useState<WaitingSend | null>(
-    () => waitingSends.get(endpoints.scopeKey) ?? null,
-  );
-  const setWaitingSend = (next: WaitingSend | null) => {
-    if (next) waitingSends.set(endpoints.scopeKey, next);
-    else waitingSends.delete(endpoints.scopeKey);
-    setWaitingSendState(next);
-  };
-  const shownPending = pendingTurn ?? waitingSend ?? startingTurn;
+  const queue = feed ? feed.queue : (upcoming.state?.queue ?? null);
+  const sends = useWaitingSends({
+    scopeKey: endpoints.scopeKey,
+    queue,
+    messages: displayedMessages,
+    tasks: relatedTasks,
+  });
+  const waiting = sends.waiting;
+  const shownPending = pendingTurn ?? startingTurn;
   const { transcript, statusTasks, compactionByLine, continuedTaskIds, latestGraphReceiptLineIds } =
     useAgentWindowLines({
       messages: displayedMessages,
       tasks: relatedTasks,
       pendingTurn: shownPending,
       pendingSteers,
+      waitingSends: waiting,
       parents: feed?.parents,
     });
   const pendingShown =
@@ -627,10 +627,8 @@ export function AgentChatView({
   useEffect(() => {
     if (!shownPending || pendingShown) return;
     if (shownPending === startingTurn) setHeldStart(null);
-    else if (shownPending === waitingSend) setWaitingSend(null);
     else if (pendingTurn?.sent) setPendingTurn(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the setter only names this window
-  }, [shownPending, pendingShown, startingTurn, pendingTurn, waitingSend]);
+  }, [shownPending, pendingShown, startingTurn, pendingTurn]);
   const shownLines = useMemo(() => transcript.filter((line) => !line.running), [transcript]);
   const liveLine = transcript.find((line) => line.running);
   const watcherTrigger = (line: TaskTranscriptLine) =>
@@ -930,49 +928,13 @@ export function AgentChatView({
   const steeringTask = [...relatedTasks]
     .reverse()
     .find((task) => task.active && task.steer_visible && task.can_steer && task.steer_turn_id);
-  const startingSteerTask = [...relatedTasks]
-    .reverse()
-    .find((task) => task.active && task.steer_opening && !task.pausing);
-  const startingSteer = !steeringTask && (awaitingFollowUp || Boolean(startingSteerTask));
-  const steerWaiters = useRef<((task: AgentTask | null) => void)[]>([]);
-  const [holdingSteer, setHoldingSteer] = useState(false);
-  const stoppingTurn = Boolean(stop) || relatedTasks.some((task) => task.active && task.pausing);
-  const releaseHeld = useCallback((task: AgentTask | null) => {
-    const waiters = steerWaiters.current;
-    steerWaiters.current = [];
-    for (const resolve of waiters) resolve(task);
-  }, []);
-  useEffect(() => {
-    if (steeringTask) releaseHeld(steeringTask);
-    else if (!startingSteer && !stoppingTurn) releaseHeld(null);
-  }, [steeringTask, startingSteer, stoppingTurn, releaseHeld]);
-  useEffect(() => {
-    if (!holdingSteer || stoppingTurn) return;
-    const timer = window.setTimeout(() => releaseHeld(null), STEER_HOLD_MS);
-    return () => window.clearTimeout(timer);
-  }, [holdingSteer, stoppingTurn, releaseHeld]);
-  useEffect(() => () => releaseHeld(null), [releaseHeld]);
   const awaitingSteerReceipt = (Boolean(steeringTask) && submitting) || Boolean(stop);
-  const queue = feed ? feed.queue : (upcoming.state?.queue ?? null);
   const queueHolds = Boolean(
     queue?.some(
       (item) => item.kind === "handoff" || (item.kind === "message" && !item.refusal_reason),
     ),
   );
   const queueable = Boolean(queue && (relatedActive || queueHolds));
-  const waitingRow = queue?.find(
-    (item): item is QueuedMessage =>
-      item.kind === "message" && item.queue_id === waitingSend?.queueId,
-  );
-  const waitingRefused = Boolean(waitingRow?.refusal_reason);
-  const waitingGone = waitingSend !== null && queue !== null && !waitingRow;
-  useEffect(() => {
-    if (waitingRefused) return setWaitingSend(null);
-    if (!waitingGone) return;
-    const timer = window.setTimeout(() => setWaitingSend(null), STARTED_SEND_GRACE_MS);
-    return () => window.clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the setter only names this window
-  }, [waitingRefused, waitingGone]);
   const apiBase = project ? `/api/projects/${encodeURIComponent(project.id)}` : "";
   const inboxProjectId = feed ? feed.thread.project_id : (project?.id ?? null);
   const openInboxHere = inboxProjectId
@@ -1021,8 +983,7 @@ export function AgentChatView({
       setSubmitError(errorMessage(error));
     }
   };
-  const attachDisabled =
-    composer.full || composer.preparing || submitting || holdingSteer || awaitingSteerReceipt;
+  const attachDisabled = composer.full || composer.preparing || submitting || awaitingSteerReceipt;
   const attachmentsUnready = composer.unready;
   const dictating = dictationState !== "idle" && dictationState !== "error";
   const kept = useKeptSpeech(draftKey);
@@ -1522,16 +1483,12 @@ export function AgentChatView({
 
   /** Steers the running turn with the composer's text and any comment threads, whose
    *  send key is the steer's message id. Resolves whether a receipt came back. */
-  const steer = async (
-    task: AgentTask,
-    threads: CommentSend | null = null,
-    held: HeldMessage | null = null,
-  ): Promise<boolean> => {
-    const draftMessage = held?.draft ?? draft.get();
+  const steer = async (task: AgentTask, threads: CommentSend | null = null): Promise<boolean> => {
+    const draftMessage = draft.get();
     const text = draftMessage.trim();
     // Files are staged for a new turn; a steer carries text only.
     if (!(text || threads)) return false;
-    if ((composer.staged && !held) || submitting || !task.steer_turn_id) {
+    if (composer.staged || submitting || !task.steer_turn_id) {
       if (threads)
         setSubmitError(
           composer.staged
@@ -1543,7 +1500,7 @@ export function AgentChatView({
     if (dictating) stopDictation(true);
     scroll.current?.follow();
     const request: SteerRequest = {
-      message_id: held?.id ?? threads?.key ?? crypto.randomUUID(),
+      message_id: threads?.key ?? crypto.randomUUID(),
       attempt: task.attempt,
       expected_turn_id: task.steer_turn_id,
       message: text,
@@ -1553,18 +1510,16 @@ export function AgentChatView({
       messageId: request.message_id,
       taskId: task.operation_id,
       text,
-      timestamp: held?.timestamp ?? new Date().toISOString(),
+      timestamp: new Date().toISOString(),
       ...(threads ? { sentComments: sentCommentsAtSend(text, threads.items) } : {}),
     };
-    setPendingSteers((current) => [
-      ...current.filter((entry) => entry.messageId !== pending.messageId),
-      pending,
-    ]);
+    setPendingSteers((current) => [...current, pending]);
     const settled = (receipt: ChatMessage | null) => {
       if (receipt?.queued) {
-        if (receipt.queued_turn && !waitingSend)
-          setWaitingSend({
-            clientId: `pending-${pending.messageId}`,
+        if (receipt.queued_turn)
+          sends.keep({
+            requestId: pending.messageId,
+            clientId: waitingClientId(pending.messageId),
             text,
             timestamp: pending.timestamp,
             mode: "work",
@@ -1588,19 +1543,17 @@ export function AgentChatView({
     };
     // Typing and skill selection are fenced while the receipt is awaited, so
     // the delivered draft is exactly what is consumed.
-    if (!held) draft.set((current) => (current === draftMessage ? "" : current));
+    draft.set((current) => (current === draftMessage ? "" : current));
     setSubmitError(null);
     setSubmitting(true);
     try {
       settled(await endpoints.steer(task.operation_id, request));
-      if (!held) skills.reset();
+      skills.reset();
       void feed?.refresh();
       return true;
     } catch (error) {
       settled(null);
-      draft.set((current) =>
-        held ? [draftMessage, current].filter(Boolean).join("\n\n") : current || draftMessage,
-      );
+      draft.set((current) => current || draftMessage);
       setSubmitError(
         `Steering receipt could not be read. Nothing was resent. ${error instanceof Error ? error.message : String(error)}`,
       );
@@ -1621,7 +1574,8 @@ export function AgentChatView({
     ]);
 
   /** Sends the composer's text, with any comment threads under their send key: a steer
-   *  while the turn takes one, else a new turn. Resolves whether it was sent. */
+   *  while the turn takes one, a message handed to a busy chat, or a new turn. Only
+   *  `queueing` waits for the turn to end. Resolves whether it was sent. */
   const send = async (
     threads: CommentSend | null = null,
     queueing = false,
@@ -1639,78 +1593,26 @@ export function AgentChatView({
       if (dictationState !== "stopping" && dictationState !== "transcribing") stopDictation();
       return false;
     }
-    if (steeringTask && !queueing) return steer(steeringTask, threads);
-    if (startingSteer && !queueing) {
-      return holdSend(startingSteerTask?.operation_id ?? chatId, threads);
-    }
-    return sendNewTurn(threads, queueing, compactFirst);
+    if (steerable && !queueing) return steer(steerable, threads);
+    return sendNewTurn(threads, queueing ? "queue" : queueable ? "send" : "start", compactFirst);
   };
-
-  const holdSend = async (taskId: string, threads: CommentSend | null): Promise<boolean> => {
-    const draftMessage = readOnly ? "" : draft.get();
-    const text = draftMessage.trim();
-    if (!(text || threads) || steerWaiters.current.length) return false;
-    const held: HeldMessage = {
-      id: threads?.key ?? crypto.randomUUID(),
-      draft: draftMessage,
-      timestamp: new Date().toISOString(),
-    };
-    scroll.current?.follow();
-    setSubmitError(null);
-    setPendingSteers((current) => [
-      ...current,
-      {
-        messageId: held.id,
-        taskId,
-        text,
-        timestamp: held.timestamp,
-        ...(threads ? { sentComments: sentCommentsAtSend(text, threads.items) } : {}),
-      },
-    ]);
-    draft.set("");
-    if (text) writeStorage(draftKey, draftMessage);
-    setHoldingSteer(true);
-    const ready = await new Promise<AgentTask | null>((resolve) =>
-      steerWaiters.current.push(resolve),
-    );
-    setHoldingSteer(false);
-    if (readStorage(draftKey) === draftMessage && !draft.get()) removeStorage(draftKey);
-    if (ready) return latestHeldSend.current.steer(ready, threads, held);
-    const sending = latestHeldSend.current.next(threads, held);
-    setPendingSteers((current) => current.filter((entry) => entry.messageId !== held.id));
-    const sent = await sending;
-    if (!sent && !held.submitted)
-      draft.set((current) => [draftMessage, current].filter(Boolean).join("\n\n"));
-    return sent;
-  };
-
-  const latestHeldSend = useRef<{
-    steer: typeof steer;
-    next: (threads: CommentSend | null, held: HeldMessage) => Promise<boolean>;
-  }>(null!);
-  useLayoutEffect(() => {
-    latestHeldSend.current = {
-      steer,
-      next: (threads, held) => sendNewTurn(threads, queueHolds, false, held),
-    };
-  });
 
   /** `compactFirst` is the human's answer to the compaction offer; undefined asks when due. */
   const sendNewTurn = async (
     threads: CommentSend | null = null,
-    queueing = false,
+    delivery: SendDelivery = "start",
     compactFirst?: boolean,
-    held: HeldMessage | null = null,
   ): Promise<boolean> => {
+    const handed = delivery === "start" ? null : delivery;
     const refuse = (reason: string) => {
-      if (threads || queueing || held) setSubmitError(reason);
+      if (threads || handed) setSubmitError(reason);
       return false;
     };
-    if ((relatedActive && !queueing && !held) || submitting || repairingTaskId || reviewPending) {
-      if (threads || held) setSubmitError("Wait for the running turn to finish.");
+    if ((relatedActive && !handed) || submitting || repairingTaskId || reviewPending) {
+      if (threads) setSubmitError("Wait for the running turn to finish.");
       return false;
     }
-    if (worktree.chosen && !queueing && !worktree.state?.can_choose) {
+    if (worktree.chosen && !handed && !worktree.state?.can_choose) {
       setSubmitError(
         worktree.error ??
           worktree.state?.unavailable_reason ??
@@ -1718,14 +1620,14 @@ export function AgentChatView({
       );
       return false;
     }
-    const draftMessage = held?.draft ?? (readOnly ? "" : draft.get());
+    const draftMessage = readOnly ? "" : draft.get();
     const text = draftMessage.trim();
     if (!(text || threads)) return false;
-    if (attachmentsUnready && !held) return refuse("Wait for the attachments to finish.");
+    if (attachmentsUnready) return refuse("Wait for the attachments to finish.");
     // Enter reaches here without the button, so a new turn checks readiness itself.
     if (!providerReady) return refuse("The agent is not ready to start a turn.");
-    if (!held && !confirmDiscardKeptSpeech("send")) return refuse("Sending was cancelled.");
-    if (!queueing && compactFirst === undefined) {
+    if (!confirmDiscardKeptSpeech("send")) return refuse("Sending was cancelled.");
+    if (!handed && compactFirst === undefined) {
       const offer = compactOffer({
         tasks: relatedTasks,
         statusTasks,
@@ -1740,10 +1642,11 @@ export function AgentChatView({
         return false;
       }
     }
-    const turnFields = held ? {} : composer.turnFields();
-    const selection = held ? EMPTY_SKILL_SELECTION : skills.selection;
-    const queued = queueing
+    const turnFields = composer.turnFields();
+    const selection = skills.selection;
+    const queued = handed
       ? JSON.stringify([
+          handed,
           text,
           turnFields,
           selection,
@@ -1752,23 +1655,18 @@ export function AgentChatView({
         ])
       : null;
     const requestId =
-      held?.id ??
       threads?.key ??
       (queued && queueFailure?.request === queued ? queueFailure.requestId : crypto.randomUUID());
-    if (held) held.submitted = true;
-    else {
-      draft.set("");
-      composer.closeMenu();
-    }
+    draft.set("");
+    composer.closeMenu();
     return submitTurn({
-      clientId: `pending-${requestId}`,
+      clientId: waitingClientId(requestId),
       requestId,
       text,
       draft: draftMessage,
-      timestamp: held?.timestamp ?? new Date().toISOString(),
+      timestamp: new Date().toISOString(),
       mode: "work",
-      attachments: held ? [] : composer.sent,
-      ...(held ? { held: true as const } : {}),
+      attachments: composer.sent,
       ...(threads ? { sentComments: sentCommentsAtSend(text, threads.items) } : {}),
       submission: {
         kind: surface,
@@ -1780,29 +1678,30 @@ export function AgentChatView({
         supersedes: supersededId,
         attachments: turnFields,
         skills: selection,
-        providerSkillNames: held ? [] : skills.providerSkillNames,
-        worktree: worktree.chosen && !queueing,
+        providerSkillNames: skills.providerSkillNames,
+        worktree: worktree.chosen && !handed,
         worktreeRepository,
         ...(threads ? { commentThreadIds: threads.ids } : {}),
         ...(compactFirst ? { compactFirst } : {}),
       },
       submittedOverride: configOverride,
-      ...(queued ? { queue: true as const, queued } : {}),
+      ...(handed && queued ? { handed, queued } : {}),
     });
   };
 
   const startTurn = (
     submission: ConversationTurnSubmission,
     requestId: string = crypto.randomUUID(),
-    queueing = false,
+    delivery: SendDelivery = "start",
   ) =>
     feed
-      ? feed.start(submission, requestId, queueing)
-      : queueing
+      ? feed.start(submission, requestId, delivery)
+      : delivery !== "start"
         ? queueThreadTurn(
             { thread_id: chatId },
             {
               message: submission.message.trim(),
+              ...(delivery === "send" ? { sent: true as const } : {}),
               ...submission.attachments,
               ...(submission.commentThreadIds?.length
                 ? { comment_thread_ids: [...submission.commentThreadIds] }
@@ -1823,7 +1722,10 @@ export function AgentChatView({
                 : {}),
             },
             requestId,
-          ).then(() => upcoming.refresh())
+          ).then((handed) => {
+            void upcoming.refresh();
+            return handed;
+          })
         : startConversationTurn(onStartTask!, submission, requestId);
 
   /** Start a turn, or start it again after a failed send under the same key.
@@ -1832,26 +1734,21 @@ export function AgentChatView({
     if (turn.submission.commentThreadIds ? !canSendThreads : readOnly) return false;
     const pending = { ...turn, error: undefined };
     scroll.current?.follow();
-    if (!turn.queue) setPendingTurn(pending);
+    const waits = waitingSendOf(turn);
+    if (turn.handed === "send") sends.keep(waits);
+    else if (!turn.handed) {
+      if (pendingTurn?.sent && pendingTurn.requestId !== turn.requestId)
+        sends.keep(waitingSendOf(pendingTurn));
+      setPendingTurn(pending);
+    }
     setSubmitError(null);
     setSubmitting(true);
     try {
-      const started = await startTurn(turn.submission, turn.requestId, Boolean(turn.queue));
+      const started = await startTurn(turn.submission, turn.requestId, turn.handed);
       if (started && typeof started === "object" && "queue_id" in started) {
         setPendingTurn((current) => (current?.clientId === turn.clientId ? null : current));
-        if (started.turn_id && !waitingSend) {
-          const { clientId, text, timestamp, mode, attachments, sentComments } = turn;
-          setWaitingSend({
-            clientId,
-            text,
-            timestamp,
-            mode,
-            attachments,
-            sentComments,
-            queueId: started.queue_id,
-            operationId: started.turn_id,
-          });
-        }
+        if (turn.handed !== "queue")
+          sends.keep({ ...waits, queueId: started.queue_id, operationId: started.turn_id });
         if (!feed) void upcoming.refresh();
       }
       if (
@@ -1878,17 +1775,16 @@ export function AgentChatView({
           ? { ...current, sent: true, ...(operationId ? { operationId } : {}) }
           : current,
       );
-      if (!turn.held) {
-        draft.set((current) => (current === turn.draft ? "" : current));
-        skills.reset();
-        composer.clear();
-      }
+      draft.set((current) => (current === turn.draft ? "" : current));
+      skills.reset();
+      composer.clear();
       if (turn.submission.supersedes)
         setSupersedes((current) =>
           current?.operationId === turn.submission.supersedes ? null : current,
         );
       return true;
     } catch (error) {
+      if (turn.handed === "send") sends.drop(turn.requestId);
       // A replaced backend admitted nothing and Reconnect is already offered, so
       // the text returns to the composer with no failed turn to resend. The
       // changed backend may already have unmounted this chat, so the stored draft
@@ -1913,11 +1809,7 @@ export function AgentChatView({
       setPendingTurn((current) =>
         current?.clientId === turn.clientId ? { ...pending, error: reason } : current,
       );
-      draft.set((current) =>
-        turn.held && turn.queued
-          ? [turn.draft, current].filter(Boolean).join("\n\n")
-          : current || turn.draft,
-      );
+      draft.set((current) => current || turn.draft);
       if (!readStorage(draftKey)) writeStorage(draftKey, turn.draft);
       return false;
     } finally {
@@ -1925,12 +1817,11 @@ export function AgentChatView({
     }
   };
 
-  const sendMessage = async (
-    queueing = action === "Queue",
-    via: SendVia = {},
-  ): Promise<boolean> => {
+  const sendMessage = async (queueing = false, via: SendVia = {}): Promise<boolean> => {
     const deliver = (threads: CommentSend | null, queue: boolean) =>
-      (via.newTurn ? sendNewTurn : send)(threads, queue, via.compactFirst);
+      via.newTurn
+        ? sendNewTurn(threads, queue ? "queue" : "start", via.compactFirst)
+        : send(threads, queue, via.compactFirst);
     const saving = dictating ? [] : shownDock.items.flatMap((item) => item.saving ?? []);
     if (saving.length) {
       const held: HeldSend = { queueing, via };
@@ -1987,7 +1878,7 @@ export function AgentChatView({
   const sendText = async (text: string) => {
     const typed = draft.get();
     draft.set(text);
-    const sent = await send(null, action === "Queue");
+    const sent = await send(null);
     if (typed) draft.set(typed);
     return sent;
   };
@@ -2337,15 +2228,9 @@ export function AgentChatView({
   const skillPicked = Object.values(skills.fields).some((names) => names.length > 0);
   const steerable =
     steeringTask && !((composer.staged || skillPicked) && queue) ? steeringTask : null;
-  const action: "Steer" | "Queue" | "Send" =
-    steerable || (startingSteer && !((composer.staged || skillPicked) && queue))
-      ? "Steer"
-      : queueable
-        ? "Queue"
-        : "Send";
   const sendBlocked =
-    action !== "Queue" &&
-    (steerable || startingSteer
+    !queueable &&
+    (steerable
       ? Boolean(composer.staged)
       : attachmentsUnready ||
         relatedActive ||
@@ -2365,7 +2250,7 @@ export function AgentChatView({
       : !(draftSendable || dictating || dockedCount)
         ? "Write a message"
         : undefined;
-  const holdingSend = holdingSteer || heldSend !== null;
+  const holdingSend = heldSend !== null;
   const sendDisabled =
     submitting ||
     holdingSend ||
@@ -2385,7 +2270,7 @@ export function AgentChatView({
       scope: endpoints.scopeKey,
       operationId: task.operation_id,
       attempt: task.attempt,
-      sends: stopSends && !holdingSteer,
+      sends: stopSends,
       message: draft.get(),
       sessionId,
     };
@@ -2471,19 +2356,25 @@ export function AgentChatView({
     if (failed) setSubmitError(errorMessage(failed.reason));
     return true;
   };
-  const removeWaiting = async (item: QueuedMessage, edit: boolean) => {
-    if (await removeQueued(item, edit).catch(() => false)) setWaitingSend(null);
+  const removeWaiting = async (send: WaitingSend, row: QueuedMessage, edit: boolean) => {
+    if (await removeQueued(row, edit).catch(() => false)) sends.drop(send.requestId);
   };
-  const waitingStarted = relatedTasks.some(
-    (task) => task.operation_id === waitingSend?.operationId,
-  );
-  const queueWait = waitingStarted
-    ? null
-    : relatedActive
-      ? "After this turn"
-      : pausedAttempt
-        ? "After the paused turn"
-        : null;
+  const queueWait = relatedActive
+    ? "After this turn"
+    : pausedAttempt
+      ? "After the paused turn"
+      : "Next up";
+  const waitingNote = (send: WaitingSend) => {
+    const row = sends.rowOf(send);
+    const wait = row?.waits_for ? SENT_WAITS[row.waits_for] : null;
+    return (
+      <WaitingSendNote
+        wait={wait}
+        onRemove={row && !readOnly ? (edit) => void removeWaiting(send, row, edit) : undefined}
+      />
+    );
+  };
+  const waitingByLine = new Map(waiting.map((send) => [`pending:${send.clientId}`, send]));
   const firstLineOfTurn = new Map<string, string>();
   for (const line of shownLines)
     if (!firstLineOfTurn.has(line.taskId)) firstLineOfTurn.set(line.taskId, line.lineId);
@@ -2732,22 +2623,15 @@ export function AgentChatView({
           endpoints={endpoints}
           artifacts={artifacts}
           lineTrail={
-            waitingSend || turnTrail
-              ? (line) =>
-                  waitingSend && line.lineId === `pending:${waitingSend.clientId}` ? (
-                    <WaitingSendNote
-                      wait={queueWait}
-                      onRemove={
-                        waitingRow && !readOnly
-                          ? (edit) => void removeWaiting(waitingRow, edit)
-                          : undefined
-                      }
-                    />
-                  ) : (
-                    turnTrail &&
-                    lastTurnLines.get(line.taskId) === line.lineId &&
-                    turnTrail(line.taskId)
-                  )
+            waiting.length || turnTrail
+              ? (line) => {
+                  const send = waitingByLine.get(line.lineId);
+                  return send
+                    ? waitingNote(send)
+                    : turnTrail &&
+                        lastTurnLines.get(line.taskId) === line.lineId &&
+                        turnTrail(line.taskId);
+                }
               : undefined
           }
           compactionByLine={compactionByLine}
@@ -2884,10 +2768,10 @@ export function AgentChatView({
           onRepairGraphUpdate={repairGraphUpdate}
         />
         {(liveTask ||
-          (pendingTurn && !pendingTurn.error && !pendingTurn.queue) ||
+          (pendingTurn && !pendingTurn.error) ||
           startingTurn ||
           recoveringTask ||
-          (waitingSend && queueWait === null) ||
+          waiting.length > 0 ||
           awaitingFollowUp) && (
           <div className="agent-chat-view-line agent">
             {liveTask && !feed && liveLine && watcherTrigger(liveLine)}
@@ -2902,7 +2786,7 @@ export function AgentChatView({
                     disabled={submitting || Boolean(stop) || liveTask.pausing}
                     onClick={() => void stopTurn(liveTask)}
                   >
-                    <Square size={11} /> {stopSends || holdingSteer ? "Stop and send" : "Stop"}
+                    <Square size={11} /> {stopSends || waiting.length ? "Stop and send" : "Stop"}
                   </button>
                 )
               }
@@ -2954,8 +2838,10 @@ export function AgentChatView({
       </AgentWindowLines>
       {queue && (
         <ThreadQueue
-          items={waitingRow ? queue.filter((item) => item !== waitingRow) : queue}
-          wait={waitingRow ? null : (queueWait ?? "Next up")}
+          items={queue.filter(
+            (item) => item.kind !== "message" || !item.sent || item.refusal_reason,
+          )}
+          wait={queueWait}
           onRemove={removeQueued}
           onSendMail={sendMail}
         />
@@ -3109,7 +2995,7 @@ export function AgentChatView({
                   {dictationSecondsLeft}s
                 </span>
               )}
-              {queue && action === "Steer" && (
+              {queue && (steerable || relatedActive) && (
                 <button
                   className="icon-button chat-queue-button"
                   type="button"
@@ -3125,18 +3011,12 @@ export function AgentChatView({
                 className="icon-button primary chat-send-button"
                 type="button"
                 disabled={sendDisabled}
-                title={sendReason ?? (action === "Send" ? undefined : action)}
+                title={sendReason ?? (steerable ? "Steer" : undefined)}
                 onClick={() => void sendMessage()}
-                aria-label={
-                  action === "Steer"
-                    ? ((steeringTask ?? startingSteerTask)?.steer_action_label ?? "Steer")
-                    : action
-                }
+                aria-label={steerable ? steerable.steer_action_label || "Steer" : "Send"}
               >
                 {submitting || holdingSend ? (
                   <LoaderCircle className="spin" size={16} />
-                ) : action === "Queue" ? (
-                  <ListPlus size={16} />
                 ) : config.fast ? (
                   <Zap size={16} data-fast-mode="on" />
                 ) : (

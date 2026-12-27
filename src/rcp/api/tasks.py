@@ -90,7 +90,6 @@ from rcp.runs.steering import (
     SteerDelivery,
     begin_chat_steer,
     chat_steer_action_label,
-    chat_steer_opening,
     chat_steering_state,
     chat_steering_visible,
     finish_chat_steer,
@@ -362,7 +361,6 @@ def _agent_task_response(
     response.update(
         steer_visible=chat_steering_visible(store, record),
         can_steer=steering.can_steer,
-        steer_opening=chat_steer_opening(background_tasks, record),
         steer_action_label=chat_steer_action_label(record),
         steer_unavailable_reason=steering.reason,
         steer_turn_id=steering.turn_id,
@@ -1004,7 +1002,7 @@ def _queue_undelivered_steer(
     attachment_store: ChatAttachmentStore,
     user_id: str,
 ) -> ChatMessage:
-    """A steer the live turn cannot take becomes the chat's next queued message."""
+    """A steer the live turn cannot take waits in the chat's order for a turn that can."""
     from rcp.api.agent_threads import QueuedMessageBody, queue_message
 
     thread = store.agent(str(record.request.get("chat_id") or ""))
@@ -1024,7 +1022,9 @@ def _queue_undelivered_steer(
                 project_id,
                 user_id,
                 QueuedMessageBody(
-                    message=body.message, comment_thread_ids=list(body.comment_thread_ids)
+                    message=body.message,
+                    comment_thread_ids=list(body.comment_thread_ids),
+                    sent=True,
                 ),
                 str(body.message_id),
             )

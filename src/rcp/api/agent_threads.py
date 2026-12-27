@@ -111,6 +111,7 @@ from rcp.runs.agent_thread_queue import (
     admit_queued_comments,
     queued_turn_operation_id,
     release_queued_message,
+    sent_message_waits,
 )
 from rcp.runs.agent_threads import (
     agent_turn_busy,
@@ -1228,6 +1229,7 @@ class QueuedMessageBody(BaseModel):
         max_length=ARTIFACT_CONTEXT_MAX_SELECTIONS,
         exclude_if=lambda value: not value,
     )
+    sent: bool = Field(default=False, exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def validate_content(self) -> Self:
@@ -1287,6 +1289,7 @@ def queue_thread_message(
     current = store.agent_thread_queue_item(queued.queue_id)
     return {
         "queue_id": queued.queue_id,
+        "turn_id": queued_turn_operation_id(queued.queue_id),
         "operation_id": current.operation_id if current is not None else None,
     }
 
@@ -1469,18 +1472,23 @@ def thread_queue(
                 "ready_at": source.finished_at or handoff.created_at,
             }
         )
+    rows = store.agent_thread_queue(thread.agent_id)
+    waits = sent_message_waits(store, thread.agent_id, rows)
     items.extend(
         {
             "kind": "message",
             "queue_id": row.queue_id,
             "turn_id": queued_turn_operation_id(row.queue_id),
+            "request_id": row.idempotency_key,
             "message": row.message,
             "created_at": row.created_at,
             "refusal_reason": row.refusal_reason,
             "attachment_count": row.attachment_count,
             "comment_thread_ids": row.picks.comment_thread_ids,
+            "sent": row.picks.sent,
+            "waits_for": waits.get(row.queue_id),
         }
-        for row in store.agent_thread_queue(thread.agent_id)
+        for row in rows
     )
     if thread.project_id:
         items.extend(_waiting_mail(store, thread.project_id, thread.agent_id))
@@ -1646,7 +1654,7 @@ def _queued_send(body: dict[str, object]) -> QueuedMessageBody:
         if body.get(name) not in (None, [], "")
     }
     try:
-        return QueuedMessageBody.model_validate_json(json.dumps(fields))
+        return QueuedMessageBody.model_validate_json(json.dumps({**fields, "sent": True}))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
