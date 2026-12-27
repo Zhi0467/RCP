@@ -1833,7 +1833,7 @@ test("reopening the Agent tab or a thread shows the list and the newest streamed
 test("Space and project replies link and embed repository files and saved artifacts in place", async () => {
   await withFixture(async (browser, base) => {
     const reply = [
-      "The training loop is in [train.py](/repo/sa/train.py:12).",
+      "The training loop is in [train.py](/repo/sa/train.py:312).",
       "",
       "![train.py](/repo/sa/train.py)",
       "",
@@ -1883,6 +1883,21 @@ test("Space and project replies link and embed repository files and saved artifa
             ? route.fulfill({ status: 404, json: { detail: "No saved artifact" } })
             : route.fulfill({ json: { project_id: "p1" } });
         });
+        await page.route("**/api/projects/p1/chats/*/code**", (route) => {
+          const { pathname, searchParams } = new URL(route.request().url());
+          if (pathname.endsWith("/code"))
+            return route.fulfill({
+              json: { repositories: [{ alias: "sa", root: "/repo/sa", worktree: false }] },
+            });
+          if (pathname.endsWith("/files"))
+            return route.fulfill({
+              json: { branch: "main", files: ["train.py"], truncated: false },
+            });
+          const text = Array.from({ length: 400 }, (_, line) => `step_${line + 1}()`).join("\n");
+          return route.fulfill({
+            json: { sha: "v1", text: searchParams.get("known_sha") === "v1" ? null : text },
+          });
+        });
         await page.route("**/api/projects/p1/repositories/files/preview?*", (route) =>
           route.fulfill({ contentType: "text/html", body: "<pre>def loss(): ...</pre>" }),
         );
@@ -1918,9 +1933,19 @@ test("Space and project replies link and embed repository files and saved artifa
         await page.waitForTimeout(200);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
         if (shots) await page.screenshot({ path: `${shots}/references-${region}-${width}.png` });
-        // The file link opens the shared viewer on the file.
+        const pane = thread.getByRole("complementary", { name: "Code" });
         await thread.getByRole("link", { name: "train.py" }).click();
-        await page.locator(".artifact-viewer").waitFor();
+        await pane.locator(".cm-line", { hasText: "step_312()" }).waitFor();
+        await pane.getByRole("button", { name: "Close code" }).click();
+        await pane.waitFor({ state: "detached" });
+        await thread
+          .locator("[data-reference=file]")
+          .getByRole("button", { name: "Expand" })
+          .click();
+        await pane.locator(".cm-line").first().waitFor();
+        assert.equal(await page.locator(".artifact-viewer").count(), 0);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+        if (shots) await page.screenshot({ path: `${shots}/code-${region}-${width}.png` });
         assert.deepEqual(errors, []);
         await page.close();
       }

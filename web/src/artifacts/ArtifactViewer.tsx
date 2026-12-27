@@ -8,7 +8,7 @@ import { GraphPicker } from "../graph/GraphPicker";
 import { refsProfile } from "../graph/graphResources";
 import { pickerMergeRequestBody, type BranchMergeRequest } from "../graph/mergePanel";
 import { taskStatusProfile } from "../agents/taskResources";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Download, MessageCircle, Minus, Pin, RefreshCw, X } from "lucide-react";
 import { api } from "../core/api";
 import {
@@ -48,6 +48,9 @@ import { repositoryFilePreviewUrl } from "../core/repositoryFileLinks";
 import { DraggableWindow } from "../ui/DraggableWindow";
 import "../styles/artifact-viewer.css";
 
+const CodeWindow = lazy(() =>
+  import("../code/CodePane").then((module) => ({ default: module.CodeWindow })),
+);
 const placementKey = "rcp:artifact-viewer-placement";
 function readPlacement() {
   try {
@@ -301,6 +304,24 @@ export function ArtifactViewer({ onMerge }: { onMerge?: BranchMergeRequest }) {
       if (generation === requestGeneration.current) setPinning(false);
     }
   };
+  if (target.kind === "repository" && target.code)
+    return (
+      <DraggableWindow
+        className="artifact-viewer"
+        kind="detail"
+        viewer={{ placement, onChange: updatePlacement }}
+        focusRequestToken={targetKey}
+      >
+        <Suspense fallback={null}>
+          <CodeWindow
+            key={target.projectId}
+            target={target}
+            placement={placement}
+            onPlace={updatePlacement}
+          />
+        </Suspense>
+      </DraggableWindow>
+    );
   return (
     <DraggableWindow
       className="artifact-viewer"

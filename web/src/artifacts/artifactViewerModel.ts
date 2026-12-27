@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { readsRendered } from "../core/repositoryFileLinks";
 import { resourceKeyId, type ResourceStore } from "../core/resourceStore";
 import { runArtifactsProfile } from "./artifactResources";
 import { graphTargetFromHash } from "../core/graphTarget";
@@ -8,7 +9,15 @@ import type { ArtifactView, GraphTargetRef, RunArtifactEntry } from "../core/typ
 export type ArtifactViewerTarget =
   | { kind: "artifact"; projectId: string; artifactId: string }
   | { kind: "space-artifact"; viewerUrl: string; name: string }
-  | { kind: "repository"; projectId: string; path: string; line?: number | null };
+  | ({ kind: "repository"; code: boolean } & RepositoryFileInput);
+export interface RepositoryFileInput {
+  projectId: string;
+  path: string;
+  line?: number | null;
+  /** The chat whose folders hold it, which may edit it, and whether its composer takes
+   *  comments on it. */
+  chat?: { id: string; comments: boolean };
+}
 let target: ArtifactViewerTarget | null = null;
 let requestGeneration = 0;
 const listeners = new Set<() => void>();
@@ -37,12 +46,14 @@ export function artifactGraphTarget(chatHref: string): GraphTargetRef {
 export function openSpaceArtifact(input: { viewerUrl: string; name: string }): void {
   publish({ kind: "space-artifact", ...input });
 }
-export function openRepositoryFile(input: {
-  projectId: string;
-  path: string;
-  line?: number | null;
-}): void {
-  publish({ kind: "repository", ...input });
+/** A chat's file and any source open as code; another image or Markdown file opens
+ *  as a rendered preview. */
+export function openRepositoryFile(input: RepositoryFileInput): void {
+  publish({
+    kind: "repository",
+    code: Boolean(input.chat) || !readsRendered(input.path),
+    ...input,
+  });
 }
 export function closeArtifactViewer(): void {
   publish(null);

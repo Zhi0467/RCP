@@ -291,7 +291,7 @@ An addressing row is one strip with a spinner, kind, title, and icon-only Open c
 Successful completed work removes it. Another ending restores the full row with
 a red edge, icon-only retry, and Open chat. Open Evidence enters node detail.
 Open source appears only for a URL or a configured repository file, opening a
-new tab or existing file preview respectively. Dismiss is icon-only. Failed
+new tab or the [code window](#code-pane) respectively. Dismiss is icon-only. Failed
 actions mark the same row or control red and add one icon-only retry.
 Controls wrap with phone-sized targets at 390px.
 
@@ -943,8 +943,8 @@ names the agent where a member's name would be.
 
 A Code button in the header of every chat view of a project opens the chat's code
 beside it, so reading, editing and commenting never leave the chat. The Paper coach
-and floating windows have none: Paper is the coach's editor, and a floating window
-has no room. The [code API](api-web-and-desktop-projections.md#chat-code-api) owns
+and floating windows have no button: Paper is the coach's editor, and a floating window
+has no room. Their file links open the code window. The [code API](api-web-and-desktop-projections.md#chat-code-api) owns
 which folders and files show.
 
 The pane has a file tree, one search box over names and contents, the open file, Save
@@ -956,10 +956,23 @@ tree is its own full-width step. Code, [Terminal](#terminals) and Tasks and arti
 share the side, so opening one closes the others. Once open, the pane follows the member between chats
 and each chat reopens its own file; a window of 920px or less starts it closed.
 
-A repository file link in a reply opens in the pane at its line when the file is in
-one of the chat's folders. Images and files elsewhere keep their
-[preview](paper-artifacts-and-result-views.md#artifacts-inside-a-reply). A file that
-isn't editable text says so and offers that preview.
+A repository file link in a reply, and Expand on a file embedded in one, open in the
+pane at the cited line when the file is in one of the chat's folders. A Space chat has
+no code of its own, so its pane opens only from such a link, on that file's project and
+without comments.
+
+Everywhere else a source file opens in the code window: the same tree, search and file
+in the artifact viewer's frame, with its docking, resizing and full screen. From the
+Paper coach or a floating window, a file in the chat's folders can be edited, saved and
+commented on as in the pane. A file outside the chat's folders, such as the shared
+checkout linked from a chat with its own worktree, and an Inbox source open from the
+project's shared checkouts, read-only and without comments. **Why:** the window must
+name the copy the link named, and only a chat's own folders are its to change.
+
+Images and Markdown keep their
+[preview](paper-artifacts-and-result-views.md#artifacts-inside-a-reply), except in a
+chat's worktree, which the preview cannot read, so they open as code. A file that isn't
+editable text shows that preview in place, or says why it can't open.
 
 Save is a button or Cmd/Ctrl+S, never automatic. **Why:** the member and the agent
 share the folder, and a half-typed line would break a run. Unsaved text shows as a

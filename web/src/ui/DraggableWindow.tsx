@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { OverlayHost } from "./overlayHost";
 import {
   clampFloatingPosition,
   clampFloatingSize,
@@ -71,6 +72,11 @@ export function DraggableWindow({
 }: Props) {
   const minimumSize = kind === "voice" ? voiceMinimumSize : detailMinimumSize;
   const root = useRef<HTMLDivElement>(null);
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  const attach = useCallback((element: HTMLDivElement | null) => {
+    root.current = element;
+    setHost(element);
+  }, []);
   const preferredSize = useRef<Size | null>(null);
   const [size, setSize] = useState<Size | null>(() => {
     if (!resizable) return null;
@@ -177,7 +183,7 @@ export function DraggableWindow({
 
   return (
     <div
-      ref={root}
+      ref={attach}
       className={`floating-window ${className}`}
       style={{
         left: position.x,
@@ -262,7 +268,7 @@ export function DraggableWindow({
         }
       }}
     >
-      {children}
+      <OverlayHost.Provider value={host}>{children}</OverlayHost.Provider>
       {viewer && !viewer.placement.fullscreen && (
         <div
           className="artifact-viewer-resize"

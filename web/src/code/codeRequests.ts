@@ -48,7 +48,7 @@ function useCodeRead<T>(url: string | null, at: string | null, revision: string)
   };
 }
 
-export function useCodeRepositories(base: string, revision: string) {
+export function useCodeRepositories(base: string | null, revision: string) {
   return useCodeRead<{ repositories: CodeRepository[] }>(base, base, revision);
 }
 

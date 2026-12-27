@@ -788,6 +788,7 @@ export function AgentChatView({
     chatId,
     dock: dockRef,
     enabled: presentation === "workspace" && !withoutCode,
+    comments: !readOnly && sideProjectId !== null,
   });
   const toggleSide = (kind: SidePaneKind) => {
     if (side.open !== kind) setPaneOpen(false);
@@ -1998,8 +1999,8 @@ export function AgentChatView({
     allowArtifactComments,
     repositories: project?.repositories ?? [],
     chatArtifacts,
-    openCode: async (target) => {
-      const opened = await side.openLink(target);
+    openCode: async (fileProjectId, target) => {
+      const opened = await side.openLink(fileProjectId, target);
       if (opened) setPaneOpen(false);
       return opened;
     },
@@ -2094,11 +2095,13 @@ export function AgentChatView({
           >
             <CodeXml size={14} />
           </button>
-          <TerminalButton
-            projectId={sideProjectId!}
-            open={side.open === "terminal"}
-            onClick={() => toggleSide("terminal")}
-          />
+          {sideProjectId && (
+            <TerminalButton
+              projectId={sideProjectId}
+              open={side.open === "terminal"}
+              onClick={() => toggleSide("terminal")}
+            />
+          )}
         </>
       )}
       <button
@@ -2461,7 +2464,7 @@ export function AgentChatView({
           {side.open === "code" ? (
             <CodePane
               key={side.base}
-              projectId={sideProjectId!}
+              projectId={side.projectId!}
               chatId={chatId}
               base={side.base}
               asked={side.asked}
@@ -2469,13 +2472,13 @@ export function AgentChatView({
               layout={side.layout}
               beside={side.beside}
               dock={readOnly ? null : commentDock.dock}
-              canPost={!readOnly}
+              canPost={!readOnly && sideProjectId !== null}
               onClose={() => side.setOpen(null)}
             />
           ) : (
             <Terminals
-              key={sideProjectId!}
-              projectId={sideProjectId!}
+              key={side.projectId!}
+              projectId={side.projectId!}
               chatId={chatId}
               codeBase={side.base}
               revision={newestTurnState}

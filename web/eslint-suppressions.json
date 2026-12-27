@@ -9,11 +9,6 @@
       "count": 6
     }
   },
-  "src/agentWindow/ReferenceEmbed.tsx": {
-    "rcp/no-comments": {
-      "count": 1
-    }
-  },
   "src/agentWindow/useAgentWindowArtifacts.tsx": {
     "rcp/no-comments": {
       "count": 26
@@ -876,7 +871,7 @@
   },
   "tests/agentThreads.browser.test.mjs": {
     "rcp/no-comments": {
-      "count": 51
+      "count": 50
     }
   },
   "tests/agentThreads.test.mjs": {
