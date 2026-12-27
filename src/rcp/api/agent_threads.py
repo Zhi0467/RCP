@@ -1473,6 +1473,7 @@ def thread_queue(
         {
             "kind": "message",
             "queue_id": row.queue_id,
+            "turn_id": queued_turn_operation_id(row.queue_id),
             "message": row.message,
             "created_at": row.created_at,
             "refusal_reason": row.refusal_reason,
@@ -1651,7 +1652,11 @@ def _queued_send(body: dict[str, object]) -> QueuedMessageBody:
 
 
 def _queued_turn(queued: AgentThreadQueueRecord) -> dict[str, object]:
-    return {"operation_id": None, "queue_id": queued.queue_id}
+    return {
+        "operation_id": None,
+        "queue_id": queued.queue_id,
+        "turn_id": queued_turn_operation_id(queued.queue_id),
+    }
 
 
 def _start_turn(

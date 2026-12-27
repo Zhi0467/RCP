@@ -11,6 +11,8 @@ from rcp.providers import (
     ProviderTurn,
 )
 
+ENDED = ProviderSteeringState(False, "The provider turn is no longer running.", ended=True)
+
 
 class LiveProviderSteering:
     """One process's inbound pipe; all mutation runs on its owning event loop."""
@@ -32,7 +34,7 @@ class LiveProviderSteering:
     def state(self) -> ProviderSteeringState:
         # An immutable snapshot is also safe for the API's worker thread.
         if self._pause_requested.is_set():
-            return ProviderSteeringState(False, "The provider is stopping.")
+            return ProviderSteeringState(False, "The provider is stopping.", ended=True)
         return self._state
 
     def observe(self, step: ProviderRuntimeStep) -> None:
@@ -45,11 +47,11 @@ class LiveProviderSteering:
             # Completion fences new input, but app-server can still flush a
             # matching steer response. Only stream shutdown settles the rest.
             self._closed = True
-            self._state = ProviderSteeringState(False, "The provider turn is no longer running.")
+            self._state = ENDED
 
     def close(self) -> None:
         self._closed = True
-        self._state = ProviderSteeringState(False, "The provider turn is no longer running.")
+        self._state = ENDED
         for pending in self._pending.values():
             if not pending.done():
                 pending.set_result(

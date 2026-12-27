@@ -120,6 +120,9 @@ export function beginChatSend(
         ]),
       );
     },
+    queued() {
+      mutation.fail();
+    },
     fail(error: unknown) {
       // A received rejection is definite. A missing response retains this exact
       // operation overlay and admission key until Resend settles it.

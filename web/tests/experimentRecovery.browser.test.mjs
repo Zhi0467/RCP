@@ -43,8 +43,7 @@ for (const scenario of ["retry", "resume", "switch provider"]) {
       const unexpectedRequests = [];
       const submissions = [];
       page.on("requestfailed", (request) => {
-        // The Terminals tab's projections are abandoned when the view unmounts
-        // mid-flight, and a Runs refresh supersedes an in-flight artifact list,
+        // Closing a chat abandons its Terminal button's reads. A Runs refresh supersedes an in-flight artifact list,
         // question read, or opened card's episode detail. A deliberate abort is
         // cleanup, not a failure.
         const url = new URL(request.url());
@@ -358,9 +357,7 @@ for (const scenario of ["retry", "resume", "switch provider"]) {
             "/api/projects/demo/watchers",
             "/api/projects/demo/history/summaries",
             "/api/projects/demo/transition-manifest",
-            // The Terminals tab's visibility is a project-level fact, so both
-            // projections it decides from load with the project on every view.
-            // An open session keeps the tab even where none can be launched.
+            // A chat view's Terminal button counts the open shells.
             "/api/projects/demo/terminals/repositories",
             "/api/projects/demo/terminals",
             // The graph picker lists the project's refs with the project.

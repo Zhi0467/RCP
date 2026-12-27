@@ -22,6 +22,7 @@ import pytest_asyncio
 from rcp import __main__
 from rcp.agents.write_scope import protected_repository_paths, registered_repository_roots
 from rcp.api.terminal_projection import terminal_session_payload
+from rcp.core.models import ConversationWorktreeBinding
 from rcp.limits import TERMINAL_IDLE_TIMEOUT_SECONDS, TERMINAL_OUTPUT_BUFFER_BYTES
 from rcp.machine_cards import BACKEND_MACHINE_ID
 from rcp.storage import AppStore
@@ -36,7 +37,7 @@ from rcp.terminals import (
 )
 from rcp.terminals.backends import TERMINAL_BACKENDS, machine_capability, resolve_backend
 from rcp.terminals.manager import manifest_registration, session_registration
-from rcp.terminals.models import DETACHED
+from rcp.terminals.models import DETACHED, TerminalWorktree
 from rcp.terminals.probe import TerminalProbe, TerminalProbeCache
 from rcp.terminals.runtime import read_ready
 from rcp.terminals.utilities import local_grants, record_path, resolve_repository, save_metadata
@@ -1906,3 +1907,65 @@ async def test_a_retained_or_opening_session_holds_its_card_route(unstarted) -> 
     unstarted._opening_machines["other-card"] += 1
     with unstarted.route_change("other-card") as held:
         assert not held
+
+
+CHAT = "3f1f8f0e-6b0f-4f43-9b52-8a9d0c1e2f3a"
+
+
+def _worktree(manager, manifest, root: Path, chat=CHAT) -> TerminalWorktree:
+    binding = manager.store.create_conversation_worktree(
+        ConversationWorktreeBinding(
+            project_id="project",
+            chat_id=chat,
+            chat_scope="project",
+            repository_alias="repo-a",
+            machine_id=manifest.repository_map["repo-a"].machine,
+            shared_path=manifest.repository_map["repo-a"].path,
+            worktree_path=str(root),
+            git_common_dir=str(Path(manifest.repository_map["repo-a"].path) / ".git"),
+            branch="rcp/chat",
+            starting_branch="main",
+            starting_commit="0" * 40,
+        )
+    )
+    manager.store.set_conversation_worktree_status(
+        "project", chat, expected_status="creating", status="ready"
+    )
+    return TerminalWorktree(chat, binding)
+
+
+@pytest.mark.asyncio
+async def test_a_record_written_before_worktree_shells_still_reconciles(unstarted, doubles):
+    write_record(unstarted, "older", worktree_chat=...)
+    await unstarted.start()
+    assert doubles.stopped == [f"{unstarted._unit_prefix}-older"]
+    assert read_record(unstarted, "older")["ended_at"]
+
+
+@pytest.mark.asyncio
+async def test_a_chat_worktree_has_its_own_shell_until_the_worktree_goes(
+    manifest, manager, doubles, tmp_path
+):
+    root = tmp_path / "worktree"
+    root.mkdir()
+    common = Path(manifest.repository_map["repo-a"].path) / ".git"
+    common.mkdir(parents=True)
+    worktree = _worktree(manager, manifest, root)
+    shared = await manager.open(**arguments(manifest))
+    own = await manager.open(**arguments(manifest), worktree=worktree)
+    assert await manager.open(**arguments(manifest), worktree=worktree) is own
+    assert (own.path, own.worktree_chat) == (str(root), CHAT)
+    assert own.session_id != shared.session_id
+    launched = " ".join(doubles.commands[1])
+    assert str(common) in launched
+    assert read_record(manager, own.session_id)["worktree_chat"] == CHAT
+    assert "worktree_chat" not in read_record(manager, shared.session_id)
+
+    await manager.reconcile_registrations("project", manifest)
+    assert len(manager.list("project")) == 2
+    manager.store.set_conversation_worktree_status(
+        "project", CHAT, expected_status="ready", status="removing"
+    )
+    await manager.reconcile_registrations("project", manifest)
+    assert manager.list("project") == [shared]
+    assert read_record(manager, own.session_id)["termination_reason"] == "worktree_removed"

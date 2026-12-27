@@ -531,9 +531,11 @@ def test_a_send_that_meets_a_running_turn_becomes_its_next_turn(manifest, tmp_pa
         busy = client.post(turns, json=sent, headers=key)
         assert busy.status_code == 202, busy.text
         assert busy.json()["operation_id"] is None
+        assert busy.json()["turn_id"] == queued_turn_operation_id(busy.json()["queue_id"])
         assert client.post(turns, json=sent, headers=key).json() == busy.json()
         (waiting,) = client.get(f"/api/agent-threads/{thread_id}/queue").json()["items"]
         assert waiting["queue_id"] == busy.json()["queue_id"]
+        assert waiting["turn_id"] == busy.json()["turn_id"]
         launcher.release.set()
         wait_for_task(app, running.json()["operation_id"], expect="succeeded")
         operation_id = wait_until(

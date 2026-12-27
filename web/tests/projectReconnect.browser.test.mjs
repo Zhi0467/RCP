@@ -314,6 +314,7 @@ async function openDemoProject(t, initialFreshness, options = {}) {
       json = state.tasks.find((task) => task.operation_id === path.split("/").at(-1)) ?? null;
     else if (/^\/api\/agent-threads\/[^/]+\/turns$/.test(path)) {
       state.taskStarts++;
+      if (state.taskQueued) return route.fulfill({ status: 202, json: state.taskQueued });
       if (state.taskRefusal) return route.fulfill({ status: 409, json: state.taskRefusal });
       return route.fulfill({ status: 500, json: { detail: "not modelled" } });
     } else if (path.endsWith("/chat-reads"))
@@ -1667,6 +1668,25 @@ test(
     assert.equal(await page.locator(".agent-chat-view-line.unsent").count(), 0);
   },
 );
+
+test("a send the backend queued stays one sent line in a project chat", async (t) => {
+  const { page, state, errors } = await openedShell(t, { chats: [chat] });
+  await page.evaluate(() => (location.hash = "#/projects/demo?view=chats&chat=held-chat"));
+  await composer(page).fill("is anything running");
+  state.taskQueued = { operation_id: null, queue_id: "q-next", turn_id: "op-next" };
+  await composer(page).press("Enter");
+  const line = page.locator(".agent-chat-view-line", { hasText: "is anything running" });
+  await line.waitFor();
+  await page.waitForFunction(
+    () => document.querySelector('textarea[aria-label="Message"]').value === "",
+  );
+  await page.waitForTimeout(500);
+  assert.equal(state.taskStarts, 1);
+  assert.equal(await line.count(), 1);
+  assert.equal(await page.locator(".agent-chat-view-line.unsent").count(), 0);
+  assert.equal(await composer(page).inputValue(), "");
+  assert.deepEqual(errors, []);
+});
 
 test("a restarted backend is offered Reconnect at the next watermark beat", async (t) => {
   const { page, state } = await openedShell(t);

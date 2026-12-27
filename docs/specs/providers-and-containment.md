@@ -59,7 +59,8 @@ default hold.
 
 `terminals/` owns member shells separately from provider tasks. Membership gates
 the route. Shells run as the local service or remote execution account in a
-registered checkout. They create no agent task, Patch or research receipt.
+registered checkout, or in a chat's
+[bound worktree](conversations-episodes-and-watchers.md#conversation-worktrees) of it. They create no agent task, Patch or research receipt.
 
 **Why:** Members are trusted on their project's host. A terminal removes the
 agent intermediary from authority Work already gives them. Mount restrictions
@@ -82,7 +83,8 @@ Backend selection is per machine, independent of space and compute readiness:
   errors. Every backend requires executable `/bin/bash` before admission.
 
 The mirrored profile uses `systemd-run --user --pty`, `ProtectHome=tmpfs`,
-`ProtectSystem=strict`, writable binds for the checkout and machine grants,
+`ProtectSystem=strict`, writable binds for the checkout and machine grants
+(a worktree shell adds its repository's Git common directory, which commits write),
 and read-only Git configuration/credentials not covered by grants. It shares
 the host's `/tmp`. The account's real `~/.ssh` and `~/.config/gcloud` are bound
 writable and persist, created with mode 0700 when missing, so a member can run

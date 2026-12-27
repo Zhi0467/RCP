@@ -1,5 +1,12 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { FileX, Maximize2, MessageSquarePlus, RefreshCw, TriangleAlert } from "lucide-react";
+import {
+  CloudOff,
+  FileX,
+  Maximize2,
+  MessageSquarePlus,
+  RefreshCw,
+  TriangleAlert,
+} from "lucide-react";
 import { useResource, useRefreshRuntime } from "../core/useResource";
 import type { ResourceProfile } from "../core/resourceStore";
 import { resourceKeyId } from "../core/resourceStore";
@@ -176,11 +183,12 @@ export function InlineArtifact({
     );
   const resolvedViewer = profile === null ? (near ? viewerUrl : null) : state?.viewer_url;
   const source = resolvedViewer ? inlineViewerUrl(resolvedViewer) : null;
+  const retryState = () => profile && store.invalidate(resourceKeyId(profile.key));
   const pageErrorText = pageError ? `This page hit an error: ${pageError.message}` : "";
   return (
     <span
       ref={host}
-      className={`chat-inline-artifact ${artifact.view}${commentMode ? " commenting" : ""}${error || pageError ? " failed" : ""}`}
+      className={`chat-inline-artifact ${artifact.view}${commentMode ? " commenting" : ""}`}
       data-artifact-id={artifact.artifact_id}
     >
       {/* One box from mount on: the frame goes inside it rather than replacing it,
@@ -204,11 +212,7 @@ export function InlineArtifact({
           />
         ) : (
           error && (
-            <button
-              aria-label="Retry artifact"
-              title={error}
-              onClick={() => profile && store.invalidate(resourceKeyId(profile.key))}
-            >
+            <button aria-label="Retry artifact" title={error} onClick={retryState}>
               <RefreshCw size={14} />
             </button>
           )
@@ -252,6 +256,17 @@ export function InlineArtifact({
           </button>
         )}
         {download}
+        {source && resource.stale && (
+          <button
+            type="button"
+            className="chat-inline-artifact-refresh-trouble"
+            aria-label="Couldn't refresh this artifact. Retry"
+            title={`Couldn't refresh this artifact: ${error}`}
+            onClick={retryState}
+          >
+            <CloudOff size={12} />
+          </button>
+        )}
         {pageError &&
           (selectable ? (
             <button

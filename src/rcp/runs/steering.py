@@ -75,6 +75,31 @@ def chat_steering_state(
     return _live_steering_state(background, record)
 
 
+def chat_steer_opening(background: BackgroundAgentTasks, record: AgentTaskRecord) -> bool:
+    """Whether the attempt's provider turn has yet to open for a steer.
+
+    A turn whose provider ended still settles for a while; it never takes another.
+    Until launch the record names a placeholder runtime, so the live control decides.
+    """
+    if (
+        record.history_only
+        or record.status not in {"queued", "running"}
+        or not chat_steering_visible(background.store, record)
+    ):
+        return False
+    control = background.live_control(record.operation_id)
+    if control is None:
+        return False
+    try:
+        profile = profile_for(str(record.request.get("provider")))
+    except ValueError:
+        return False
+    if not profile.runtime(profile.configured_runtime_id(None)).supports_steering:
+        return False
+    state = control.steering_state()
+    return not state.can_steer and not state.ended
+
+
 def _live_steering_state(
     background: BackgroundAgentTasks, record: AgentTaskRecord
 ) -> ProviderSteeringState:

@@ -56,8 +56,8 @@ test("view-change delegation names every view and keeps branch routes", () => {
     "#/projects/p?view=dag",
   );
   assert.equal(
-    projectHashAfterViewChange("#/projects/p?view=paper", "terminals"),
-    "#/projects/p?view=terminals",
+    projectHashAfterViewChange("#/projects/p?view=paper", "artifacts"),
+    "#/projects/p?view=artifacts",
   );
   assert.equal(
     projectHashAfterViewChange("#/projects/p?view=artifacts", "chats"),

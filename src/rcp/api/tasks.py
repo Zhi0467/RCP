@@ -75,6 +75,7 @@ from rcp.machine_cards import BACKEND_MACHINE_ID, LoginKey
 from rcp.projects import ProjectCatalog
 from rcp.providers import profile_for, runtime_compacts_first
 from rcp.report_reader import html_download
+from rcp.runs.agent_thread_queue import queued_turn_operation_id
 from rcp.runs.agent_threads import task_owner
 from rcp.runs.auto_research import AutoResearchRunRequest
 from rcp.runs.chat import (
@@ -89,6 +90,7 @@ from rcp.runs.steering import (
     SteerDelivery,
     begin_chat_steer,
     chat_steer_action_label,
+    chat_steer_opening,
     chat_steering_state,
     chat_steering_visible,
     finish_chat_steer,
@@ -97,7 +99,7 @@ from rcp.runs.steering import (
 from rcp.runs.task_policy import load_stored_request, task_graph_capable
 from rcp.runs.tasks.work_apply_again import apply_again_refusal, apply_work_graph_update_again
 from rcp.runs.turn_attachments import claim_turn_attachments
-from rcp.service import ChatMessage, ProjectService, RunRequest
+from rcp.service import ChatMessage, ProjectService, QueuedTurn, RunRequest
 from rcp.skill_registry import SkillSelection, official_registry
 from rcp.storage import (
     AgentTaskAdmissionConflict,
@@ -360,6 +362,7 @@ def _agent_task_response(
     response.update(
         steer_visible=chat_steering_visible(store, record),
         can_steer=steering.can_steer,
+        steer_opening=chat_steer_opening(background_tasks, record),
         steer_action_label=chat_steer_action_label(record),
         steer_unavailable_reason=steering.reason,
         steer_turn_id=steering.turn_id,
@@ -980,7 +983,7 @@ def steer_agent_task(
             store.mark_threads_sent(
                 sent.rendered_through, operation_id, str(body.message_id), author.user_id
             )
-        return message
+        return _with_queued_turn(store, record, message)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (OSError, StateUnavailable) as exc:
@@ -1029,6 +1032,21 @@ def _queue_undelivered_steer(
         return message
     http_request.app.state.reconcile_thread_handoffs()
     return settle_steer_as_queued(service, background_tasks, record, delivery)
+
+
+def _with_queued_turn(
+    store: AppStore, record: AgentTaskRecord, message: ChatMessage
+) -> ChatMessage:
+    """Name the queue row a queued steer waits in, on a replay as on the first answer."""
+    if not message.queued:
+        return message
+    row = store.agent_thread_queue_for_key(
+        str(record.request.get("chat_id") or ""), message.message_id
+    )
+    if row is None:
+        return message
+    queued = QueuedTurn(queue_id=row.queue_id, turn_id=queued_turn_operation_id(row.queue_id))
+    return message.model_copy(update={"queued_turn": queued})
 
 
 @router.get("/api/projects/{project_id}/tasks/{operation_id}/artifacts/{artifact_id}/content")

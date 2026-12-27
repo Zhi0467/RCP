@@ -8,6 +8,7 @@ import type {
   ChatTranscript,
   GraphNode,
   ProjectSnapshot,
+  QueuedSend,
 } from "../core/types";
 import { resolvedChatSessionId, relatedChatTasks, taskArtifacts } from "../agents/agentTasks";
 import {
@@ -444,7 +445,7 @@ type CreateWebMcpConversation = (kind: ChatKind, node: GraphNode | null) => stri
 type StartWebMcpConversationTurn = (
   submission: ConversationTurnSubmission,
   requestId?: string,
-) => Promise<AgentTask>;
+) => Promise<AgentTask | QueuedSend>;
 
 function exactEnabledSkillIds(
   project: ProjectSnapshot,
@@ -581,6 +582,18 @@ export async function sendProjectConversationMessage(
     },
     requestId,
   );
+  if ("queue_id" in task)
+    return {
+      project_id: project.id,
+      chat_id: chatId,
+      task_id: task.turn_id ?? null,
+      kind: surface,
+      node_id: node?.id ?? null,
+      accepted: true,
+      status: "Queued behind the running turn",
+      active: false,
+      queued: true,
+    };
   return {
     project_id: project.id,
     // A keyed retry replays the original turn, whose chat is the one to report.

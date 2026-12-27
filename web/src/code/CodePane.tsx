@@ -4,7 +4,8 @@ import { EditorView } from "@codemirror/view";
 import { Folder, GitBranch, PanelLeft, RotateCcw, Search, X } from "lucide-react";
 import { openRepositoryFile } from "../artifacts/artifactViewerModel";
 import type { DockThreads } from "../comments/react/useComments";
-import { ResizeHandle } from "../ui/ResizeHandle";
+import { SidePane } from "../chat/SidePane";
+import type { SidePaneLayout } from "../chat/useSidePane";
 import { CodeComments } from "./CodeComments";
 import { freshLines } from "./codeEditorState";
 import {
@@ -17,7 +18,6 @@ import {
 import type { CodePlace, CodeRepository } from "./codePlaces.ts";
 import { useCodeRepositories, useCodeSearch, useCodeTree } from "./codeRequests";
 import { CodeFiles, FileRow, FolderRow } from "./CodeTree";
-import type { CodePaneLayout } from "./useCodePane";
 import "./code-pane.css";
 
 const REFRESH_MS = 2000;
@@ -48,7 +48,7 @@ export function CodePane({
   asked: CodePlace | null;
   /** Moves when a turn starts or ends, after which files may differ. */
   revision: string;
-  layout: CodePaneLayout;
+  layout: SidePaneLayout;
   beside: boolean;
   dock: DockThreads | null;
   canPost: boolean;
@@ -94,25 +94,18 @@ export function CodePane({
   const tree = useCodeTree(base, branchOf, revision);
   const title = place && (listed.length > 1 ? `${place.alias}/${place.path}` : place.path);
   return (
-    <aside
+    <SidePane
       id="code-pane"
-      className={`code-pane${beside ? "" : " covers"}${folded && place ? " tree-folded" : ""}`}
-      style={{ top: layout.top, width: beside ? layout.width : undefined }}
-      aria-label="Code"
+      label="Code"
+      className={folded && place ? "tree-folded" : ""}
+      layout={layout}
+      beside={beside}
       onKeyDown={(event) => {
         if (event.key.toLowerCase() !== "s" || !(event.metaKey || event.ctrlKey)) return;
         event.preventDefault();
         save();
       }}
     >
-      {layout.handle && (
-        <ResizeHandle
-          label="Resize code"
-          controls="code-pane"
-          className="code-pane-resize"
-          {...layout.handle}
-        />
-      )}
       <div className="code-tree">
         <header className="paper-bar">
           <span className="code-branch" title={tree.value?.branch ?? undefined}>
@@ -171,7 +164,7 @@ export function CodePane({
           </header>
         )}
       </div>
-    </aside>
+    </SidePane>
   );
 }
 

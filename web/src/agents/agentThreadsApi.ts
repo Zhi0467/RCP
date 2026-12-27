@@ -27,6 +27,7 @@ import type {
   RunningList,
   SteerRequest,
   WatcherRecord,
+  QueuedSend,
 } from "../core/types";
 
 type Request = typeof api;
@@ -129,11 +130,11 @@ export async function sendThreadTurn(
   turn: AgentThreadTurnRequest,
   requestId: string,
   request: Request = api,
-): Promise<{ operation_id: string } | { operation_id: null; queue_id: string }> {
+): Promise<{ operation_id: string } | QueuedSend> {
   const body = thread.project_id
     ? { chat_scope: "project", chat_id: thread.thread_id, mode: "work", ...turn }
     : spaceTurn(turn);
-  return request<{ operation_id: string } | { operation_id: null; queue_id: string }>(
+  return request<{ operation_id: string } | QueuedSend>(
     `${threadPath(thread.thread_id)}/turns`,
     {
       method: "POST",

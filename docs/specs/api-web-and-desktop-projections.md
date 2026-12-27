@@ -286,7 +286,7 @@ Project terminal routes under `/api/projects/{project_id}/terminals` are:
 | `GET /repositories` | Repository/start path, machine capability, running Work identities. |
 | `GET` | Open sessions and live/idle state. |
 | `POST /probe` | Invalidate machine probes and schedule fresh results. |
-| `POST` | Open or return the repository's session; `require_new: true` returns 409 if one exists, under the manager lock. |
+| `POST` | Open or return the repository's session, or with `worktree_chat` the session on that chat's worktree of it; `require_new: true` returns 409 if one exists, under the manager lock. |
 | `DELETE /{session_id}` | End the session. |
 | `WS /{session_id}/ws` | Binary PTY output; JSON `input` (`data`), `resize` (`cols`, `rows`), `ended` (with a `reason` when the SSH link dropped), and `detached` (`reason`) when output falls behind. |
 
@@ -305,7 +305,12 @@ Refresh or changed machine metadata invalidates the cache. Projection and launch
 share capability resolution; mirrored launch failure never downgrades silently.
 Space kind does not decide eligibility.
 
-Sessions expose `containment` and `protection_notice`. The destination remains
+`worktree_chat` answers 404 for another member's private chat and 409 when the chat
+has no ready worktree of that repository. Sessions name the chat whose worktree they
+are on, and one on another member's private chat is unlisted and refuses End and
+attach.
+
+Sessions expose `containment` and `protection_notice`. The Terminal button remains
 visible for capable machines, open sessions, or pending/failed remote probes.
 Empty projects and unavailable-local-only projects without sessions hide it.
 SSH loss ends and removes a session; its diagnostic survives refresh in the open
@@ -1421,12 +1426,12 @@ the panel is set to **Run without confirming**. The card pins the repository,
 the machine, and the exact command, and Confirm rereads the listing. Voice
 never reuses a shell. Each run opens a fresh one with `require_new`, so a
 confirmed line never joins a half-typed line or feeds a running program; when
-the repository already has an open terminal, the run is refused before the
+the repository's shared checkout already has an open terminal, the run is refused before the
 card, and the server's 409 covers one opened after that check. The run waits
 for the new shell's prompt to settle, types the line once, and reads output
 until the same prompt returns on its own line or 10 seconds pass (with no
 prompt to recognize, until output is quiet for 1.5 seconds). A command that
-finished closes its shell. One still running stays open in the Terminals tab,
+finished closes its shell. One still running stays open in the terminal pane,
 and voice does not type into it again. The result strips terminal escape codes
 and returns the last 4000 characters as untrusted content, with `finished`,
 `still_running`, and truncation flags. A confirmed command has the member's

@@ -1021,6 +1021,7 @@ def test_remote_symlinked_repository_keeps_its_work_collision_warning(monkeypatc
     class _Task:
         active, queued, kind = True, False, "chat"
         operation_id, status_message = "op-1", "Refit the damping window"
+        episode_id = None
         request = {
             "mode": "work",
             "run_truth_scope": ["code"],

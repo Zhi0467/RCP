@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Literal
 from rcp.machine_cards import BACKEND_MACHINE_ID
 
 if TYPE_CHECKING:
+    from rcp.core.models import WorktreeBinding
     from rcp.terminals.remote import CompletionParser
 
 
@@ -31,6 +32,18 @@ DETACHED = SubscriberDetached()
 TerminalFrame = bytes | None | SubscriberDetached
 
 
+def terminal_slot(repository_id: str, worktree_chat: str) -> str:
+    return f"{repository_id}@{worktree_chat}" if worktree_chat else repository_id
+
+
+@dataclass(frozen=True)
+class TerminalWorktree:
+    """The chat worktree a shell opens on instead of the shared checkout."""
+
+    chat_id: str
+    binding: WorktreeBinding
+
+
 @dataclass
 class TerminalSession:
     session_id: str
@@ -51,6 +64,12 @@ class TerminalSession:
     state: Literal["live", "idle"] = "idle"
     ended_at: str | None = None
     termination_reason: str | None = None
+    worktree_chat: str = ""
+
+    @property
+    def slot(self) -> str:
+        """What one shell is admitted for: a repository, or one chat's worktree of it."""
+        return terminal_slot(self.repository_id, self.worktree_chat)
 
     @property
     def remote(self) -> bool:

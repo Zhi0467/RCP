@@ -831,15 +831,20 @@ queries do not depend on the receipt display cap or displayed history.
 
 The ordinary composer addresses the watched attempt while it can receive input.
 The backend supplies capability, button label and disabled reason from its actual
-runtime. No hint line or separate steering control is shown. Episode workers use
+runtime, and `steer_opening` while the attempt's provider turn has yet to open. Before
+launch the record names a placeholder runtime, so the live process control decides it.
+A provider that has ended never opens again, though its turn stays active while its
+result settles. No hint line or separate steering control is shown. Episode workers use
 orchestrator mail instead. Steers persist as human messages with delivered,
 refused, unknown or queued receipts. A human steer is never turned away: one the
 live turn cannot take, because the process ended or its turn or attempt moved on,
 goes onto the chat's queue under the steer's message id and becomes the next
-turn. That receipt is `queued`; the transcript omits the steer and the queue row,
-then the next turn's prompt, shows the text once. A new-turn send that meets a
+turn. That receipt is `queued` and names the queue row and the task it starts as; the
+transcript omits the steer. The sending window keeps the message where it was sent,
+marked with what it waits for and its Edit and Remove, until the turn it starts shows
+it; every other window shows the queue row, then that turn's prompt. A new-turn send that meets a
 running turn, such as one a watcher just started, is queued the same way under its
-request key, and a watcher turn's prompt keeps its watcher trigger and carries no
+request key and shown the same way, and a watcher turn's prompt keeps its watcher trigger and carries no
 earlier comment send. Only a chat that cannot take a turn at all keeps the refusal. A steer's bubble appears at Enter in its final form
 and place; a turn's reply always sorts after the steers sent into it, so no bubble
 moves when the receipt or reply lands. Only a receipt with a reason (refused or

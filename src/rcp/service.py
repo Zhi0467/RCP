@@ -314,6 +314,13 @@ class GraphUpdateResult(BaseModel):
     commit_status: Literal["absent", "present", "unknown"] | None = None
 
 
+class QueuedTurn(BaseModel):
+    """The queue row a send became, and the task id that row starts as."""
+
+    queue_id: str
+    turn_id: str
+
+
 class SteeringReceipt(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -390,6 +397,7 @@ class ChatMessage(BaseModel):
     trigger: ChatTrigger = "human"
     steering: SteeringReceipt | None = None
     queued: bool = False
+    queued_turn: QueuedTurn | None = Field(default=None, exclude_if=lambda value: value is None)
     attachments: list[ChatAttachmentDescriptor] = Field(default_factory=list)
     handoff_report: HandoffReport | None = Field(
         default=None, exclude_if=lambda value: value is None
