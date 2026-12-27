@@ -380,7 +380,6 @@ import { voiceTerminalToolDefinitions } from "./voice/voiceTerminal";
 import { openTerminalPane, takeTerminalsLink } from "./terminals/terminalPaneRequest";
 import { openTerminalSocket } from "./terminals/terminalSocket";
 import { useVoiceAgent, type VoicePageState } from "./voice/useVoiceAgent";
-import { useThreadReadAhead } from "./agents/useAgentThread";
 import { useAgentThreads } from "./agents/useAgentThreads";
 import { needsYouCardCount, useAgentCards } from "./agents/useAgentCards";
 import { useEpisodeActions } from "./experiments/episodeActions";
@@ -462,6 +461,9 @@ export {
   transitionProjectionForRoute,
 } from "./transitionRouting";
 
+const ThreadReadAhead = lazy(() =>
+  import("./agents/ThreadReadAhead").then((module) => ({ default: module.ThreadReadAhead })),
+);
 const AttentionOverview = lazy(() =>
   import("./graph/GraphViews").then((module) => ({ default: module.AttentionOverview })),
 );
@@ -2830,7 +2832,6 @@ function MemberApp({
 
   // The route names the open chat, so a project tab returns to the chat it left.
   const openChatId = view === "chats" && !agentsBoard ? (selectedChatId ?? undefined) : undefined;
-  useThreadReadAhead(projectId ? openProjectThreads : null, openChatId ?? null);
   const pendingChatId = requestedChat.chatId;
   useEffect(() => {
     if (view !== "chats" || !project?.id || pendingChatId) return;
@@ -4685,6 +4686,11 @@ function MemberApp({
   const withKeptAgentViews = (screen: ReactNode) => (
     <>
       {screen}
+      {projectId && openProjectThreads && (
+        <Suspense fallback={null}>
+          <ThreadReadAhead threads={openProjectThreads} openId={openChatId ?? null} />
+        </Suspense>
+      )}
       {keptAgentsContainer &&
         createPortal(
           <OpenMachineSettingsContext.Provider value={openMachineSettings}>
