@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { api } from "../core/api";
 import type { RepositoryFileTarget } from "../core/repositoryFileLinks";
+import { openRepositoryFile } from "../artifacts/artifactViewerModel";
 import { useCommentThreadRequest } from "../comments/commentThreadRequest";
 import { TABLET_MAX_WIDTH_PX } from "../ui/useNarrowViewport";
 import { useStoredSplit } from "../ui/useStoredSplit";
@@ -31,12 +32,15 @@ export function useSidePane({
   chatId,
   dock,
   enabled,
+  comments,
 }: {
   /** Null for a Space chat, whose pane takes the project of the file it opens. */
   projectId: string | null;
   chatId: string;
   dock: RefObject<HTMLElement | null>;
   enabled: boolean;
+  /** Whether the member may comment on this chat's code. */
+  comments: boolean;
 }) {
   const [open, setOpenState] = useState<SidePaneKind | null>(() =>
     enabled && leftOpen && window.innerWidth > TABLET_MAX_WIDTH_PX ? leftOpen : null,
@@ -71,19 +75,21 @@ export function useSidePane({
   const chatRef = useRef(chatId);
   chatRef.current = chatId;
 
-  /** Opens a linked file here; false leaves the link to its own preview. */
+  /** Opens a file of the chat's folders as code, here or in a window; false when none
+   *  of them holds it. */
   const openLink = useCallback(
     async (project: string, target: RepositoryFileTarget) => {
-      if (!enabled) return false;
       const found = await api<{ repositories: CodeRepository[] }>(codeUrl(project, chatId)).catch(
         () => null,
       );
       const place = found && placeInCode(target, found.repositories);
       if (!place) return false;
-      if (chatRef.current === chatId) show(project, place);
+      if (chatRef.current !== chatId) return true;
+      if (enabled) show(project, place);
+      else openRepositoryFile({ projectId: project, ...target, chat: { id: chatId, comments } });
       return true;
     },
-    [enabled, chatId, show],
+    [enabled, chatId, comments, show],
   );
 
   const request = useCommentThreadRequest();

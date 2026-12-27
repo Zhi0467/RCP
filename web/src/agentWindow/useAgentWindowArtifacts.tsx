@@ -75,7 +75,7 @@ export function useAgentWindowArtifacts({
   repositories?: ProjectSnapshot["repositories"];
   /** The chat's artifact list, whose names follow renames made anywhere. */
   chatArtifacts?: readonly RunArtifactEntry[];
-  /** Opens a file of the project's code beside the chat; false leaves it to its preview. */
+  /** Opens a file of the chat's own folders as code; false when none of them holds it. */
   openCode?: (projectId: string, target: RepositoryFileTarget) => Promise<boolean>;
 }) {
   const names = useMemo(

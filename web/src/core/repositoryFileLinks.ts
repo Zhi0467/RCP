@@ -91,6 +91,11 @@ export function turnArtifactLocation(href: string): { folder: string; name: stri
   return { folder: parts.at(-3) as string, name };
 }
 
+/** Images and Markdown read better rendered, so their links keep the preview. */
+export function readsRendered(path: string): boolean {
+  return /\.(png|jpe?g|gif|webp|svg|md|markdown)$/i.test(path);
+}
+
 export function repositoryFilePreviewUrl(projectId: string, target: RepositoryFileTarget): string {
   const query = new URLSearchParams({ path: target.path });
   if (target.line !== null) query.set("line", String(target.line));

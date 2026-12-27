@@ -15,6 +15,7 @@ import { artifactStateProfile } from "../artifacts/artifactResources";
 import { openArtifact } from "../artifacts/artifactViewerModel";
 import { INLINE_ARTIFACT_HEIGHT } from "../artifacts/inlineArtifacts";
 import { useNearFrame } from "../artifacts/useNearFrame";
+import { useRepositoryFilePreview } from "../core/useRepositoryFilePreview";
 import type { AgentWindowEndpoints } from "./agentWindowEndpoints";
 
 /** An original a reply references, resolved to the project that holds it. */
@@ -154,24 +155,8 @@ function RepositoryFileEmbed({
   onExpand: () => void;
 }) {
   const url = repositoryFilePreviewUrl(projectId, target);
-  // The route's HEAD validates the same window GET renders.
-  const [checked, setChecked] = useState<{ url: string; problem: string | null } | null>(null);
-  useEffect(() => {
-    let current = true;
-    fetch(url, { method: "HEAD", credentials: "same-origin" }).then(
-      (response) =>
-        current &&
-        setChecked({
-          url,
-          problem: response.ok ? null : `This file cannot be shown (${response.status}).`,
-        }),
-      (failure: unknown) => current && setChecked({ url, problem: errorMessage(failure) }),
-    );
-    return () => {
-      current = false;
-    };
-  }, [url]);
-  if (checked?.url !== url) return <Placeholder name={name} />;
+  const checked = useRepositoryFilePreview(url);
+  if (!checked) return <Placeholder name={name} />;
   if (checked.problem)
     return <UnresolvedReference href={target.path} name={name} reason={checked.problem} />;
   return (

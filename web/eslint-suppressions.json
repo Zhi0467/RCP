@@ -9,11 +9,6 @@
       "count": 6
     }
   },
-  "src/agentWindow/ReferenceEmbed.tsx": {
-    "rcp/no-comments": {
-      "count": 1
-    }
-  },
   "src/agentWindow/useAgentWindowArtifacts.tsx": {
     "rcp/no-comments": {
       "count": 26

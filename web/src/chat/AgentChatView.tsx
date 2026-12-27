@@ -782,6 +782,7 @@ export function AgentChatView({
     chatId,
     dock: dockRef,
     enabled: presentation === "workspace" && !withoutCode,
+    comments: !readOnly && sideProjectId !== null,
   });
   const toggleSide = (kind: SidePaneKind) => {
     if (side.open !== kind) setPaneOpen(false);

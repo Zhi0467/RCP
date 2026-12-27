@@ -23,5 +23,11 @@ export default defineConfig(({ mode }) => ({
     // uses `build:clean` so stale chunks never ship.
     emptyOutDir: false,
     manifest: true,
+    rollupOptions: {
+      output: {
+        manualChunks: (id) =>
+          /node_modules\/(@codemirror|@lezer)\//.test(id) ? "codemirror" : undefined,
+      },
+    },
   },
 }));

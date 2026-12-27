@@ -197,6 +197,21 @@ def test_a_chat_reads_its_own_worktree_and_others_read_the_shared_checkout(code,
     other = base.replace(chat, str(uuid.uuid4()))
     assert client.get(f"{other}/repo-a/file", params=params).json()["text"] == "print('Warmup')\n"
     assert client.get(f"{base}/absent/files").status_code == 404
+    shared = f"/api/projects/{project}/repositories/code"
+    assert client.get(shared).json()["repositories"][0]["root"] == str(root)
+    opened = client.get(f"{shared}/repo-a/file", params=params).json()
+    assert opened["text"] == "print('Warmup')\n"
+    assert "new.py" in client.get(f"{shared}/repo-a/files").json()["files"]
+    assert client.get(f"{shared}/repo-a/search", params={"query": "warmup"}).json()["matches"]
+
+
+def test_the_projects_own_code_route_never_saves_or_opens_protected_files(code):
+    _, client, project, _, _, root = code
+    shared = f"/api/projects/{project}/repositories/code/repo-a/file"
+    body = {"path": "new.py", "text": "changed", "expect_sha": _sha("print('Warmup')\n")}
+    assert client.put(shared, json=body).status_code == 405
+    assert (root / "new.py").read_text() == "print('Warmup')\n"
+    assert client.get(shared, params={"path": ".research/secret.md"}).status_code == 422
 
 
 def test_another_members_private_chat_has_no_code_or_code_comments(code):

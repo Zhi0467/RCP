@@ -1,4 +1,4 @@
-import type { RepositoryFileTarget } from "../core/repositoryFileLinks.ts";
+import { readsRendered, type RepositoryFileTarget } from "../core/repositoryFileLinks.ts";
 
 /** A repository folder as one chat's agent sees it. */
 export interface CodeRepository {
@@ -18,22 +18,27 @@ export function codeUrl(projectId: string, chatId: string): string {
   return `/api/projects/${encodeURIComponent(projectId)}/chats/${encodeURIComponent(chatId)}/code`;
 }
 
-const RENDERED = /\.(png|jpe?g|gif|webp|svg|md|markdown)$/i;
+/** The project's shared checkouts, which no chat owns, to read only. */
+export function sharedCodeUrl(projectId: string): string {
+  return `/api/projects/${encodeURIComponent(projectId)}/repositories/code`;
+}
 
-/** Where a linked file sits in the chat's folders; null keeps the link's own preview. */
+/** Where a linked file sits in these folders; null leaves it to another view. The
+ *  preview never reads a chat's worktree, so every file there opens as code. */
 export function placeInCode(
   target: RepositoryFileTarget,
   repositories: readonly CodeRepository[],
 ): CodePlace | null {
-  if (RENDERED.test(target.path)) return null;
-  const inside = repositories.flatMap(({ alias, root }) => {
+  const inside = repositories.flatMap(({ alias, root, worktree }) => {
     const folder = `${root.replace(/\/+$/, "")}/`;
     return target.path.startsWith(folder) && target.path.length > folder.length
-      ? [{ alias, path: target.path.slice(folder.length) }]
+      ? [{ worktree, alias, path: target.path.slice(folder.length) }]
       : [];
   });
   if (inside.length !== 1) return null;
-  return { ...inside[0], ...(target.line ? { line: target.line } : {}) };
+  const [{ worktree, alias, path }] = inside;
+  if (!worktree && readsRendered(path)) return null;
+  return { alias, path, ...(target.line ? { line: target.line } : {}) };
 }
 
 /** A code comment's target: its chat, then the file. Mirrors `code_target_parts`. */

@@ -1,4 +1,5 @@
-"""A chat's code pane: list, search, read, and save repository files."""
+"""Repository files as code: a chat lists, searches, reads, and saves them; the project
+alone only reads its shared checkouts."""
 
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ from rcp.chat_code import (
     read_file,
     save_file,
     search_files,
+    shared_checkouts,
 )
 from rcp.config import Manifest
 from rcp.limits import CODE_FILE_MAX_BYTES, CODE_QUERY_MAX_CHARS
@@ -36,6 +38,10 @@ from rcp.transport import StateUnavailable
 
 router = APIRouter(
     prefix="/api/projects/{project_id}/chats/{chat_id}/code",
+    dependencies=[Depends(require_project_membership)],
+)
+project_router = APIRouter(
+    prefix="/api/projects/{project_id}/repositories/code",
     dependencies=[Depends(require_project_membership)],
 )
 
@@ -107,14 +113,17 @@ def _checkout(checkouts: list[CodeCheckout], alias: str) -> CodeCheckout:
 
 
 def read_checkouts(
-    chat_id: str,
     request: Request,
     *,
     project: ProjectDependency,
     catalog: CatalogDependency,
     store: StoreDependency,
 ) -> list[CodeCheckout]:
+    """The path's chat decides the folders; without one they are the shared checkouts."""
     manifest = get_project_service(catalog, project).manifest
+    chat_id = request.path_params.get("chat_id")
+    if chat_id is None:
+        return shared_checkouts(manifest)
     return _checkouts(request, store, manifest, project, chat_id)
 
 
@@ -134,6 +143,7 @@ def _refusals() -> Iterator[None]:
 
 
 @router.get("")
+@project_router.get("")
 def code_repositories(checkouts: CheckoutsDependency) -> CodeRepositories:
     return CodeRepositories(
         repositories=[
@@ -144,12 +154,14 @@ def code_repositories(checkouts: CheckoutsDependency) -> CodeRepositories:
 
 
 @router.get("/{alias}/files")
+@project_router.get("/{alias}/files")
 def code_files(alias: str, *, checkouts: CheckoutsDependency, store: StoreDependency) -> CodeTree:
     with _refusals():
         return CodeTree.model_validate(list_files(store, _checkout(checkouts, alias)))
 
 
 @router.get("/{alias}/search")
+@project_router.get("/{alias}/search")
 def code_search(
     alias: str,
     query: Annotated[str, Query(min_length=1, max_length=CODE_QUERY_MAX_CHARS)],
@@ -162,6 +174,7 @@ def code_search(
 
 
 @router.get("/{alias}/file")
+@project_router.get("/{alias}/file")
 def code_file(
     alias: str,
     path: Annotated[str, Query(min_length=1, max_length=1024)],
