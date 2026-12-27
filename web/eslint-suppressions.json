@@ -101,7 +101,7 @@
   },
   "src/artifacts/InlineArtifact.tsx": {
     "rcp/no-comments": {
-      "count": 9
+      "count": 6
     }
   },
   "src/artifacts/artifactViewerLayout.ts": {

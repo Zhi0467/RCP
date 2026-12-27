@@ -77,10 +77,16 @@ export function ChatComposer({
   );
 }
 
+/** Text that lost characters or lines may fit in fewer lines than it takes now. */
+function mayNeedFewerLines(before: string, after: string): boolean {
+  return after.length < before.length || after.split("\n").length < before.split("\n").length;
+}
+
 /**
  * The message field, one line tall until its text needs more. WebKit has no
  * `field-sizing: content` on every macOS the app supports, so the height is
- * measured here and eased by the stylesheet's height transition.
+ * measured here and eased by the stylesheet's height transition. A keystroke that
+ * still fits writes no style, since a new height lays out the whole transcript above.
  */
 export function ComposerField({
   ref,
@@ -96,9 +102,18 @@ export function ComposerField({
     },
     [ref],
   );
+  const measured = useRef("");
   useLayoutEffect(() => {
     const field = own.current;
     if (!field || (!value && !field.style.height)) return;
+    const before = measured.current;
+    measured.current = value;
+    if (
+      field.style.height &&
+      !mayNeedFewerLines(before, value) &&
+      field.scrollHeight <= field.clientHeight
+    )
+      return;
     const from = field.style.height;
     field.style.transition = "none";
     field.style.height = "auto";

@@ -8,6 +8,7 @@ import { errorMessage } from "../core/errors";
 import type { AgentArtifactDescriptor } from "../core/types";
 import { INLINE_ARTIFACT_HEIGHT, inlineViewerUrl, type InlineSelection } from "./inlineArtifacts";
 import { useInlineShell } from "./useInlineShell";
+import { useNearFrame } from "./useNearFrame";
 import type { CommentThread } from "../comments/types.ts";
 import { useInlineArtifactPins, type PickInlineThread } from "./InlineArtifactPins";
 
@@ -97,8 +98,9 @@ export function InlineArtifact({
 }: InlineArtifactProps) {
   const host = useRef<HTMLSpanElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
-  const [near, setNear] = useState(false);
   const { store } = useRefreshRuntime();
+  const [commentChoice, setCommentChoice] = useState(false);
+  const near = useNearFrame(host, commentChoice);
   const owner = useId();
   const profile =
     stateProfile !== undefined
@@ -112,8 +114,6 @@ export function InlineArtifact({
   const state = resource.value;
   const error = resource.error ? errorMessage(resource.error) : "";
   const [pageError, setPageError] = useState<{ message: string; count: number } | null>(null);
-  // null until the reader presses the toggle; comment mode starts on.
-  const [commentChoice, setCommentChoice] = useState(false);
   const onVersionChangeRef = useRef(onVersionChange);
   onVersionChangeRef.current = onVersionChange;
   const freshSessionRef = useRef(false);
@@ -124,27 +124,6 @@ export function InlineArtifact({
   useEffect(() => {
     loadTask.current?.();
   }, []);
-
-  // A long chat mounts only the frames a reader is about to reach.
-  useEffect(() => {
-    const element = host.current;
-    if (!element || near) return;
-    if (typeof IntersectionObserver === "undefined") {
-      setNear(true);
-      return;
-    }
-    // The margin reaches past the chat's own scroll box only when that box is the root.
-    let root = element.parentElement;
-    while (root && !/auto|scroll/.test(getComputedStyle(root).overflowY)) root = root.parentElement;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) setNear(true);
-      },
-      { root, rootMargin: "800px 0px" },
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [near]);
 
   // A new version replaces the frame, so a comment staged on the old one has no
   // region left to point at.
