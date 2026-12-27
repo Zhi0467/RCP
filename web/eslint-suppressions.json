@@ -131,7 +131,7 @@
   },
   "src/chat/AgentChatView.tsx": {
     "rcp/no-comments": {
-      "count": 47
+      "count": 45
     }
   },
   "src/chat/AgentRename.tsx": {
@@ -1206,7 +1206,7 @@
   },
   "tests/liveSteering.browser.test.mjs": {
     "rcp/no-comments": {
-      "count": 6
+      "count": 4
     }
   },
   "tests/machinePower.test.mjs": {

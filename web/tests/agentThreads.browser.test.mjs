@@ -4248,6 +4248,66 @@ test("Enter never queues: it steers, or hands the message over to join the turn;
   });
 });
 
+test("typing and Enter carry on while a message is handed over, and a refused one keeps both texts", async () => {
+  await withFixture(async (browser, base) => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await mockApi(page, []);
+    const served = { items: [], posted: [], deleted: [], waitsFor: () => null };
+    await serveQueue(page, served);
+    await page.route("**/api/agent-threads/moss/tasks/op-moss", (route) =>
+      route.fulfill({
+        json: {
+          ...settled("op-moss"),
+          active: true,
+          settled: false,
+          finished: false,
+          attempt: 1,
+          can_steer: false,
+          steer_visible: true,
+          steer_turn_id: null,
+          status_message: "Starting",
+        },
+      }),
+    );
+    const held = [];
+    await page.route(/\/api\/agent-threads\/moss\/queue$/, async (route) => {
+      if (route.request().method() === "POST") await new Promise((resolve) => held.push(resolve));
+      return route.fallback();
+    });
+    const holds = async (count) => {
+      const deadline = Date.now() + 5000;
+      while (held.length < count && Date.now() < deadline) await page.waitForTimeout(10);
+      assert.equal(held.length, count);
+    };
+    await page.goto(`${base}#/agent/moss`);
+    const moss = page.getByRole("region", { name: "Moss" });
+    const box = moss.getByRole("textbox", { name: "Message" });
+    await moss.locator(".agent-turn-live").waitFor();
+    await box.click();
+    await page.keyboard.type("one");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("two");
+    await page.keyboard.press("Enter");
+    await holds(1);
+    assert.equal(await box.inputValue(), "two");
+    held[0]();
+    await holds(2);
+    assert.equal(await box.inputValue(), "");
+    assert.deepEqual(
+      served.posted.map((post) => post.body.message),
+      ["one"],
+    );
+
+    served.refuse = true;
+    await page.keyboard.type("three");
+    held[1]();
+    await moss.locator(".chat-composer [role='alert']").waitFor();
+    assert.equal(await box.inputValue(), "two\n\nthree");
+    assert.equal(await box.evaluate((element) => element === document.activeElement), true);
+    await page.close();
+  });
+});
+
 test("Stop with a typed message stops the turn and sends it as the next one", async () => {
   await withFixture(async (browser, base) => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
