@@ -47,6 +47,7 @@ from rcp.api.chats import router as chats_router
 from rcp.api.client_events import ClientEventLimiter
 from rcp.api.client_events import router as client_events_router
 from rcp.api.comments import router as comments_router
+from rcp.api.compression import ResponseCompression
 from rcp.api.consolidation import router as consolidation_router
 from rcp.api.dependencies import (
     ApiServices,
@@ -2714,6 +2715,7 @@ def create_app(
     app.state.maintenance_coordinator = maintenance_coordinator
     app.state.runtime_admission_gate = runtime_admission_gate
     app.state.background_admission_gate = background_admission_gate
+    app.add_middleware(ResponseCompression)
     app.add_middleware(TeamPublicAuthBodyLimit)
     app.add_middleware(PaperUploadBodyLimit)
 

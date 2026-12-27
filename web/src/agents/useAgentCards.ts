@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { graphTargetKey } from "../core/graphTarget";
 import {
   RESOURCE_STALE_AFTER_FAILURES,
@@ -144,6 +144,29 @@ export function readOrder() {
   };
 }
 
+/**
+ * Runs one `read` at a time. Calls made during a read share the single read that
+ * follows it, so each call still gets an answer that started after it was made.
+ */
+export function oneAtATime(read: () => Promise<void>): () => Promise<void> {
+  let running: Promise<void> | null = null;
+  let following: Promise<void> | null = null;
+  const run = (): Promise<void> => {
+    if (!running) {
+      running = read().finally(() => {
+        running = null;
+      });
+      return running;
+    }
+    following ??= running.then(() => {
+      following = null;
+      return run();
+    });
+    return following;
+  };
+  return run;
+}
+
 async function readInboxCards(projectId: string): Promise<AgentCardList | null> {
   const list = await readProjectCards(projectId);
   return list && { ...list, next_expiry_at: null };
@@ -152,8 +175,9 @@ async function readInboxCards(projectId: string): Promise<AgentCardList | null> 
 /**
  * The member's open cards for one project thread, for every thread when `threadId`
  * is null, for one shared or node chat, or for a project's Inbox. They reload when the
- * open-card version or the revision moves, and after each tap. An answer counts unless a
- * later read already landed (`readOrder`), or its scope is no longer shown. A failed
+ * open-card version or the revision moves, and after each tap, one read at a time
+ * (`oneAtATime`). An answer counts unless a later read already landed (`readOrder`), or
+ * its scope is no longer shown. A failed
  * read keeps the last cards and backs off before reading again;
  * they show unavailable after RESOURCE_STALE_AFTER_FAILURES failures in a row. A card
  * decided or answered here leaves at once and stays gone until a read no longer lists it,
@@ -188,13 +212,16 @@ export function useAgentCards(source: CardSource, revision: string | null) {
   const shownScope = useRef(scope);
   useLayoutEffect(() => {
     shownScope.current = scope;
+    return () => {
+      shownScope.current = null;
+    };
   }, [scope]);
   const failures = useRef(0);
   const retry = useRef<number | undefined>(undefined);
   const [retryTick, setRetryTick] = useState(0);
-  const refetch = useCallback(async () => {
+  const read = useCallback(async () => {
     window.clearTimeout(retry.current);
-    if (scope === null) return;
+    if (scope === null || shownScope.current !== scope) return;
     const mine = order.current.begin();
     const epoch = store.currentEpoch();
     const list = inboxProject
@@ -247,6 +274,7 @@ export function useAgentCards(source: CardSource, revision: string | null) {
       });
     }
   }, [chatId, chatProject, inboxProject, scope, store, threadId]);
+  const refetch = useMemo(() => oneAtATime(read), [read]);
   const shown = useRef<{
     refetch: typeof refetch;
     revision: string | null;

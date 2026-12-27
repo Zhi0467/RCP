@@ -84,7 +84,8 @@ directly because the project `questions` counter also moves on another
 member's private-thread question; `tasks.status` is left out for the same
 reason. Card fetches and the Running list key on this version and on the `agent_threads` version,
 so a finished turn brings its new cards and a main or open-branch commit clears
-decided ones.
+decided ones. A card list has one read in flight; version moves during it share the
+one read that follows, so a slow link never stacks card reads behind each other.
 Graph generations stay out of the `agent_threads` version because that version
 reloads the open thread's transcript, questions and task. A remote project's
 generation moves only when this process publishes or captures it, so a card
@@ -134,6 +135,13 @@ replay; current owners supply operational controls and sync health. Cold reads
 schedule capture and return loading/unavailable, never await transfer. Writes
 still validate canonical state; repository ownership reads the canonical manifest
 under the writer lock. Display publication failure cannot undo a canonical write.
+
+## Response compression
+
+Text bodies of 1 KB or more (JSON, HTML, scripts, styles) are gzipped for clients that
+accept it, because team clients read through an SSH tunnel or a phone link where
+transfer time dominates. Range and HEAD answers, downloads, archives, event streams
+and media keep their exact bytes. An ETag names the uncompressed body.
 
 ## Project graph-ref inventory
 
