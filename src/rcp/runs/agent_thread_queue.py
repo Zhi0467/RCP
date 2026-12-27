@@ -30,7 +30,6 @@ from rcp.runs.agent_threads import (
 )
 from rcp.runs.proposal_auto_refresh import proposal_auto_refresh_due
 from rcp.runs.steering import (
-    chat_delivery_lock,
     chat_steering_state,
     chat_steering_visible,
     provider_takes_steers,
@@ -217,8 +216,7 @@ def _schedule_sent_messages(
     project_admission: Callable[[str], AbstractContextManager[object]],
 ) -> None:
     def deliver() -> None:
-        with chat_delivery_lock(chat_id):
-            again = deliver_sent_messages(store, catalog, background, chat_id, project_admission)
+        again = deliver_sent_messages(store, catalog, background, chat_id)
         if again is not None:
             _schedule_sent_messages(store, catalog, background, chat_id, again, project_admission)
 
@@ -230,7 +228,6 @@ def deliver_sent_messages(
     catalog: ProjectCatalog,
     background: BackgroundAgentTasks,
     chat_id: str,
-    project_admission: Callable[[str], AbstractContextManager[object]],
 ) -> float | None:
     """Steer a chat's waiting sent messages into its running turn, in the order sent.
 
@@ -252,7 +249,7 @@ def deliver_sent_messages(
         if refusal := _member_refusal(store, store.agent(chat_id), row):
             _refuse(store, catalog, row, refusal)
             continue
-        if not _steer_row(store, catalog, background, turn, row, project_admission):
+        if not _steer_row(store, catalog, background, turn, row):
             return SENT_MESSAGE_OPENING_SECONDS
     return None
 
@@ -263,9 +260,9 @@ def _steer_row(
     background: BackgroundAgentTasks,
     turn: AgentTaskRecord,
     row: AgentThreadQueueRecord,
-    project_admission: Callable[[str], AbstractContextManager[object]],
 ) -> bool:
-    project = turn.kind != "space_chat"
+    if turn.project_id != store.space_id:
+        store.require_project_accepts_new_work(turn.project_id)
     sent = (
         thread_send_text(
             store,
@@ -280,8 +277,7 @@ def _steer_row(
         if row.picks.comment_thread_ids
         else None
     )
-    with project_admission(turn.project_id) if project else nullcontext():
-        service = task_owner(store, turn, catalog=catalog)
+    service = task_owner(store, turn, catalog=catalog)
     delivered = steer_waiting_message(
         service,
         background,
@@ -289,6 +285,10 @@ def _steer_row(
         message_id=queued_turn_operation_id(row.queue_id),
         text=sent.text if sent is not None else row.message,
         sent_comments=sent.shown if sent is not None else None,
+        waiting=lambda: (
+            [item.queue_id for item in store.waiting_sent_messages(row.thread_id)[:1]]
+            == [row.queue_id]
+        ),
         claim=lambda: store.claim_steered_queue_item(row.queue_id, turn.operation_id),
         release=lambda: store.release_steered_queue_item(row.queue_id, turn.operation_id),
     )

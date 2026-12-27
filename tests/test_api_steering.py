@@ -242,13 +242,22 @@ def test_steer_reaches_another_members_page_while_the_turn_runs(running_chat):
     "changes",
     [{"attempt": 2}, {"expected_turn_id": "other-turn"}],
 )
-def test_stale_attempt_or_turn_is_queued_for_the_next_turn(running_chat, changes):
+def test_a_steer_naming_a_stale_attempt_or_turn_reaches_the_running_turn_once(
+    running_chat, changes
+):
     run = running_chat
     body = _body(**changes)
     response = run.client.post(run.url + "/steer", json=body)
     assert response.status_code == 200
     assert response.json()["steering"]["status"] == "queued"
-    assert run.receipts == []
+    turn_id = response.json()["queued_turn"]["turn_id"]
+    wait_until(
+        lambda: run.receipts,
+        timeout=TASK_SETTLE_TIMEOUT,
+        detail="the message did not reach the running turn",
+    )
+    assert run.receipts == [("owned-turn", turn_id, body["message"])]
+    assert run.background.store.waiting_sent_messages(run.chat_id) == []
 
 
 def test_a_steer_after_the_turn_ends_becomes_the_next_turn(running_chat):
