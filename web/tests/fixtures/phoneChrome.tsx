@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { History, Inbox, LayoutList, Settings } from "lucide-react";
+import { CloudUpload, History, Inbox, LayoutList, Settings } from "lucide-react";
 import { PhoneProjectBar, PhoneTabBar } from "../../src/projects/PhoneProjectChrome";
 import { ProjectDock } from "../../src/projects/ProjectDock";
 import { ViewPicker } from "../../src/graph/ViewPicker";
@@ -47,7 +47,10 @@ function Fixture() {
         }
         sync={
           <div className="header-sync-side">
-            <button className="button draft-sync active">Sync</button>
+            <button className="icon-button draft-sync active" aria-label="Sync">
+              <CloudUpload size={16} />
+              <small>3</small>
+            </button>
           </div>
         }
         menu={

@@ -481,9 +481,6 @@
 .project-menu-panel > .feedback-menu > .icon-button::after {
   content: attr(aria-label);
 }
-.project-menu-panel .auto-research-label {
-  display: inline;
-}
 .project-menu-panel > .view-picker.inline {
   display: grid;
   gap: 8px;
@@ -661,7 +658,9 @@
 }
 .draft-sync {
   border-color: var(--line-strong);
-  min-width: 76px;
+  min-width: 34px;
+  padding: 0 8px;
+  width: auto;
 }
 .draft-sync.active {
   background: var(--oxblood);

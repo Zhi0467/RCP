@@ -2824,7 +2824,6 @@ button.provider-path-state.available:disabled {
     width: 32px;
   }
   .project-header-actions .draft-sync {
-    min-width: 62px;
     width: auto;
   }
   .project-header-actions .button.secondary {

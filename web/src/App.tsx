@@ -5193,6 +5193,19 @@ function MemberApp({
     canRedo,
   };
 
+  const syncLabel = syncingDraft
+    ? "Syncing staged changes"
+    : draftPreviewPending
+      ? "Preparing staged transition preview"
+      : draftPreviewConflict
+        ? "Resolve the staged transition conflict before Sync"
+        : ontologyDraftIsStale
+          ? `Ontology conflict, ${committableDraftCount} committable changes`
+          : behindDraftCount > 0
+            ? `Sync ${committableDraftCount} committable changes, ${behindDraftCount} behind`
+            : committableDraftCount > 0
+              ? `Sync ${committableDraftCount} committable changes`
+              : "Sync";
   const syncControls = (
     <div className="header-sync-side">
       {draftChangeCount > 0 && (
@@ -5207,7 +5220,7 @@ function MemberApp({
         </button>
       )}
       <button
-        className={`button draft-sync${committableDraftCount > 0 ? " active" : ""}${ontologyDraftIsStale ? " stale" : ""}`}
+        className={`icon-button draft-sync${committableDraftCount > 0 ? " active" : ""}${ontologyDraftIsStale ? " stale" : ""}`}
         disabled={
           mutationsDisabled ||
           committableDraftCount === 0 ||
@@ -5217,37 +5230,17 @@ function MemberApp({
           ontologyDraftIsStale ||
           !project.canonical_state.reachable
         }
-        title={
-          draftPreviewConflict ||
-          (draftPreviewPending
-            ? "Preparing the staged transition preview"
-            : ontologyDraftIsStale
-              ? "Ontology draft base is stale"
-              : undefined)
-        }
-        aria-label={
-          syncingDraft
-            ? "Syncing staged changes"
-            : draftPreviewPending
-              ? "Preparing staged transition preview"
-              : draftPreviewConflict
-                ? "Resolve the staged transition conflict before Sync"
-                : ontologyDraftIsStale
-                  ? `Ontology conflict, ${committableDraftCount} committable changes`
-                  : behindDraftCount > 0
-                    ? `Sync ${committableDraftCount} committable changes, ${behindDraftCount} behind`
-                    : undefined
-        }
+        title={draftPreviewConflict || syncLabel}
+        aria-label={syncLabel}
         onClick={() => void syncHumanDraft()}
       >
         {syncingDraft || draftPreviewPending ? (
-          <LoaderCircle className="spin" size={14} />
+          <LoaderCircle className="spin" size={16} />
         ) : ontologyDraftIsStale || draftPreviewConflict ? (
-          <TriangleAlert size={14} />
+          <TriangleAlert size={16} />
         ) : (
-          <CloudUpload size={14} />
+          <CloudUpload size={16} />
         )}
-        <span>Sync</span>
         {committableDraftCount > 0 && <small>{committableDraftCount}</small>}
       </button>
       {behindDraftCount > 0 && (
@@ -5259,16 +5252,16 @@ function MemberApp({
   );
   const autoResearchButton = (
     <button
-      className="button secondary auto-research-control"
+      className="icon-button"
       disabled={autoResearchRefusal !== null && continueBranch === null}
       aria-label="Auto-research"
-      title={continueBranch ? undefined : (autoResearchRefusal ?? undefined)}
+      title={(continueBranch ? null : autoResearchRefusal) ?? "Auto-research"}
       onClick={() => {
         setAutoResearchBranchRefusal(null);
         openAutoResearchDialog();
       }}
     >
-      <Telescope size={14} /> <span className="auto-research-label">Auto-research</span>
+      <Telescope size={16} />
     </button>
   );
   const projectUtilities = (
