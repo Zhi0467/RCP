@@ -32,6 +32,34 @@
   width: 100%;
   z-index: 5;
 }
+.code-window,
+.code-window > .code-pane {
+  color: var(--paper-ink);
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+}
+.code-window {
+  background: var(--paper-ground);
+  flex-direction: column;
+}
+.code-window > .code-pane {
+  flex-direction: row;
+}
+.code-window .paper-bar {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.code-preview {
+  background: var(--surface);
+  border: 0;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+}
 .code-branch {
   align-items: center;
   color: var(--muted);

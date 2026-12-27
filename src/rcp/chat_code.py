@@ -1,6 +1,6 @@
-"""The repository files one chat works on: which folders, and the calls into them.
+"""The repository files a chat or project shows: which folders, and the calls into them.
 
-A folder is always resolved here from a chat and a repository alias. `repository_files`
+A folder is always resolved here from a repository alias, and a chat when there is one. `repository_files`
 does the work, in process or shipped to the repository's machine.
 """
 
@@ -59,16 +59,21 @@ def bound_worktree(store: AppStore, project_id: str, chat_id: str) -> WorktreeBi
     return isolation.worktree
 
 
+def shared_checkouts(manifest: Manifest) -> list[CodeCheckout]:
+    """The project's own checkouts, whichever worktree a chat uses."""
+    return [
+        CodeCheckout(repository.alias, repository.machine, repository.path)
+        for repository in manifest.repositories
+        if repository.machine
+    ]
+
+
 def chat_checkouts(
     store: AppStore, manifest: Manifest, project_id: str, chat_id: str
 ) -> list[CodeCheckout]:
     """The project's repositories as this chat's agent sees them, its worktree's first."""
     binding = bound_worktree(store, project_id, chat_id)
-    checkouts = [
-        CodeCheckout(repository.alias, repository.machine, repository.path)
-        for repository in manifest.repositories
-        if repository.machine
-    ]
+    checkouts = shared_checkouts(manifest)
     if binding is None:
         return checkouts
     return [

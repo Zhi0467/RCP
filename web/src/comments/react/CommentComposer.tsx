@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useOverlayHost } from "../../ui/overlayHost";
 import type { Point } from "../box.ts";
 import { anchorQuote } from "../model.ts";
 import type { CommentAnchor, CommentTarget } from "../types.ts";
@@ -70,6 +71,7 @@ export function CommentPopover({
   children: ReactNode;
 }) {
   const { ref, style } = usePopoverPlacement(point);
+  const host = useOverlayHost();
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
@@ -88,6 +90,7 @@ export function CommentPopover({
       document.removeEventListener("pointerdown", press);
     };
   }, [closeOutside, ref]);
+  if (!host) return null;
   return createPortal(
     <section
       ref={ref as React.RefObject<HTMLElement>}
@@ -98,7 +101,7 @@ export function CommentPopover({
     >
       {children}
     </section>,
-    document.body,
+    host,
   );
 }
 

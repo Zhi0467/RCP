@@ -56,18 +56,19 @@ export function unsavedCodeKeys(): string {
     .join("\n");
 }
 
-/** One file of one checkout, whichever chat shows it; unsaved text outlives the pane. */
-export function codeFileKey(root: string, path: string): string {
-  return `${root}\0${path}`;
+/** One file of one checkout, whichever chat shows it; unsaved text outlives the pane.
+ *  A read-only view holds its own copy, which never takes that text. */
+export function codeFileKey(root: string, path: string, canSave = true): string {
+  return `${canSave ? "" : "\0"}${root}\0${path}`;
 }
 
-export function codeFile(root: string, path: string): CodeFile {
-  const key = codeFileKey(root, path);
+export function codeFile(root: string, path: string, canSave = true): CodeFile {
+  const key = codeFileKey(root, path, canSave);
   let file = files.get(key);
   if (!file) {
     if (files.size >= KEPT_FILES)
       for (const [other, open] of files) if (open.idle()) files.delete(other);
-    file = new CodeFile(path);
+    file = new CodeFile(path, canSave);
     files.set(key, file);
   }
   return file;
@@ -85,6 +86,7 @@ export class CodeFile {
   state: EditorState = EditorState.create();
   view: EditorView | null = null;
   readonly path: string;
+  private readonly canSave: boolean;
   private base = Text.empty;
   private sha: string | null = null;
   private eol: "\n" | "\r\n" | null = "\n";
@@ -102,8 +104,9 @@ export class CodeFile {
   private readonly watchers = new Set<() => void>();
   private reading = false;
 
-  constructor(path: string) {
+  constructor(path: string, canSave: boolean) {
     this.path = path;
+    this.canSave = canSave;
   }
 
   subscribe = (listener: () => void) => {
@@ -142,7 +145,7 @@ export class CodeFile {
   }
 
   private showUnsaved() {
-    this.show({ unsaved: this.shown.missing || !this.state.doc.eq(this.base) });
+    this.show({ unsaved: this.canSave && (this.shown.missing || !this.state.doc.eq(this.base)) });
   }
 
   private edit(changes: ChangeSpec, lines: readonly number[] = []) {
@@ -174,13 +177,17 @@ export class CodeFile {
     }
   }
 
+  private locked() {
+    return !this.canSave || this.eol === null;
+  }
+
   private receive({ sha, text }: Contents) {
     if (sha === null) {
       if (!this.shown.loaded) this.show({ error: "This file doesn't exist." });
       else if (!this.shown.missing) {
         this.sha = null;
         this.theirs = null;
-        this.show({ missing: true, clash: null, unsaved: true });
+        this.show({ missing: true, clash: null, unsaved: this.canSave });
       }
       return;
     }
@@ -189,11 +196,11 @@ export class CodeFile {
       this.eol = lineEnding(text);
       this.state = EditorState.create({
         doc: Text.of(split(text)),
-        extensions: codeExtensions(this.path, text, this.eol === null),
+        extensions: codeExtensions(this.path, text, this.locked()),
       });
       this.base = this.state.doc;
       this.sha = sha;
-      this.show({ loaded: true, error: null, readOnly: this.eol === null });
+      this.show({ loaded: true, error: null, readOnly: this.locked() });
       return;
     }
     this.show({ missing: false });
@@ -228,7 +235,7 @@ export class CodeFile {
     this.eol = lineEnding(text);
     this.base = Text.of(split(text));
     this.theirs = null;
-    this.show({ clash: null, saveError: null, readOnly: this.eol === null });
+    this.show({ clash: null, saveError: null, readOnly: this.locked() });
     this.showUnsaved();
   }
 
@@ -246,7 +253,7 @@ export class CodeFile {
   /** Saves; an agent's edit elsewhere in the file merges in first and the save goes again. */
   async save(codeBase: string, alias: string): Promise<void> {
     if (!this.shown.unsaved || this.shown.saving || this.shown.clash !== null) return;
-    if (this.eol === null) return;
+    if (this.locked()) return;
     this.show({ saving: true, saveError: null });
     try {
       for (let attempt = 0; attempt < 3; attempt++) {

@@ -343,6 +343,9 @@ Reads need project membership, and another member's private chat answers 404. Sa
 needs write admission. A refused path or file answers 422 with a `code` and `message`,
 and an unreachable host 503.
 
+The same `GET` routes under `/api/projects/{project_id}/repositories/code` read the
+project's shared checkouts without a chat. They need project membership and never save.
+
 [Member code edits](providers-and-containment.md#member-code-edits) owns which files
 open and how a save lands; [Code pane](interface-and-visual-design.md#code-pane) owns
 the surface.

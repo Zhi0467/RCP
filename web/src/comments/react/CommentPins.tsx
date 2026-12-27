@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useOverlayHost } from "../../ui/overlayHost";
 import type { Point } from "../box.ts";
 import type { CommentThread } from "../types.ts";
 import { clearCommentHighlight, showCommentHighlight } from "./commentHighlight.ts";
@@ -69,11 +70,12 @@ export function CommentPins({
       document.removeEventListener("scroll", schedule, { capture: true });
     };
   }, [subscribe]);
+  const host = useOverlayHost();
   useEffect(() => {
     const frame = requestAnimationFrame(() => place.current());
     return () => cancelAnimationFrame(frame);
   }, [revision, threads]);
-  if (typeof document === "undefined") return null;
+  if (!host) return null;
   const numbers = pinNumbers(threads);
   return createPortal(
     <div className="rcp-comment-pins">
@@ -95,7 +97,7 @@ export function CommentPins({
         );
       })}
     </div>,
-    document.body,
+    host,
   );
 }
 
