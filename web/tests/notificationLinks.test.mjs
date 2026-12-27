@@ -112,6 +112,13 @@ test("a comment link round-trips and opens its target's view", () => {
   });
   assert.equal(parseProjectHash(reply).chatId, "c1");
   assert.equal(new URLSearchParams(reply.split("?")[1]).get("branch_id"), "b1");
+  const code = commentThreadHash("p", {
+    target_kind: "code",
+    target_id: "c1:repo:src/a.py",
+    graph_target: "main",
+    chat_id: "c1",
+  });
+  assert.equal(parseProjectHash(code).chatId, "c1");
 
   const artifact = commentThreadHash("p", {
     target_kind: "artifact",

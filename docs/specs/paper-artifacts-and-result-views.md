@@ -1061,7 +1061,7 @@ traces, and other formats. See [current exclusions](../design.md).
 
 ## Shared comments
 
-Artifacts, Paper files, and project chat replies share one comment module. A
+Artifacts, Paper files, project chat replies, and code files share one comment module. A
 comment is a saved thread with an author. Every member who can read its target
 sees it. Members reply in one flat column. Comments are project data in SQLite,
 not graph data. They never touch Patch logs, authority, or Proposals.
@@ -1072,13 +1072,14 @@ rail, pins, composer, picker, and box tool for every surface. The viewer shell
 inlines its built bundle, so author HTML stays in its opaque frame
 ([invariant 10e](../../AGENTS.md#stable-invariants)). Space agent threads use
 the same module through `/api/agent-threads/{thread_id}/comment-threads`. They
-take artifact and reply targets, never Paper files.
+take artifact and reply targets, never Paper or code files.
 
 | Target | Readable by | Its agent |
 | --- | --- | --- |
 | Artifact | members who can read the artifact; a private one only by its owner | the artifact's origin chat |
 | Paper file | project members, while the file exists | the sender's open Coach chat |
 | Chat reply | members who can read its chat; a private one only by its owner | that chat |
+| Code file, as one chat shows it | members who can read that chat; a private one only by its owner | that chat |
 | Space thread artifact or reply | the thread owner only | that thread |
 
 `readable_comment_target` is the single readability check. Every comment route,
@@ -1099,6 +1100,8 @@ threads ([Deleting an artifact](#deleting-an-artifact)).
 Paper threads outlive their file, because a Paper file keeps its id through
 delete and restore. While the file is missing, its threads are hidden and its
 mentions are neither listed nor delivered.
+A code thread stays with its chat and path whether or not the file still exists, and its
+quote finds its lines wherever they move.
 [Comment storage](projects-spaces-and-operations.md#comment-operational-storage)
 owns the tables.
 
@@ -1111,7 +1114,7 @@ sent.
 An anchor is the thread's place on its target. Its kinds are whole, text, box,
 element, and pdf. [Comment models](../../src/rcp/comments/models.py) map each kind
 to the media types that admit it. Whole works on every viewable type. Text works
-on HTML, Markdown, plain text, Paper source and preview, and replies. Box works
+on HTML, Markdown, plain text, Paper source and preview, code files, and replies. Box works
 on HTML, raster images, and SVG. Element works on HTML, Paper preview, and the
 diff lines of a Paper turn's reply. Pdf works on PDFs. Any kind may carry a short
 location string that the browser computes.
@@ -1122,7 +1125,9 @@ its quote inside its surrounding text, then alone. For a chat reply or the Paper
 preview, the surrounding text comes from the block that holds the quote's start:
 its paragraph, list item, table cell, heading, block quote, or code block. The
 artifact viewer takes the text of the selection's common ancestor. The Paper source
-editor takes 160 characters on each side from the whole document. A reply quote that occurs once in its
+editor takes 160 characters on each side from the whole document. The code pane takes
+the quote and the 160 characters after it, so a short name that repeats nearby still
+finds its own line. A reply quote that occurs once in its
 reply keeps no other context, so its prompt shows the quote alone. The prompt
 flattens context to one line and keeps at most `COMMENT_CONTEXT_RENDER_CHARS` on
 each side of the quote. When the quote is not found exactly once in its context,
@@ -1158,7 +1163,7 @@ place. They ride the send path their target already uses:
 
 | Target | Entry point | Threads arrive as |
 | --- | --- | --- |
-| Chat reply or Paper file | the composer's new turn | message text |
+| Chat reply, Paper file, or code file | the composer's new turn | message text |
 | Any, while a turn runs | the composer's steer | message text, without crops |
 | Any, while a turn runs | the composer's Queue | as on a new turn, when it starts |
 | One artifact of this chat | the composer's new turn | artifact context selections |
@@ -1173,7 +1178,7 @@ record, so admission never reshapes the bubble. An origin-bound artifact edit
 keeps the artifact form. Turns sent before it show their full message.
 
 Each thread must be open and belong to the sending chat: its replies, its
-artifacts, or Paper for a Paper chat. Otherwise the send answers 409. A composer send carries threads of
+artifacts, its code, or Paper for a Paper chat. Otherwise the send answers 409. A composer send carries threads of
 at most one artifact, which must belong to this chat. A send carries at most
 `ARTIFACT_CONTEXT_MAX_SELECTIONS` threads. The typed text plus every rendered
 thread must fit `STEERING_MESSAGE_MAX_CHARS`; otherwise the send answers 422.

@@ -309,6 +309,31 @@ machine capability and canonical-path refusal; [terminal lifecycle](projects-spa
 owns expiry and metadata; [Terminals](interface-and-visual-design.md#terminals)
 owns layout and the cooperative-session warning.
 
+## Chat code API
+
+Routes under `/api/projects/{project_id}/chats/{chat_id}/code` read and edit the
+folders one chat's agent works in:
+
+| Route | Contract |
+| --- | --- |
+| `GET` | The repositories: `alias`, `root`, and `worktree` when the folder is the chat's own. |
+| `GET /{alias}/files` | `branch`, sorted `files`, and `truncated` past the listing limit. |
+| `GET /{alias}/search?query=` | Case-insensitive literal line matches and `truncated`. |
+| `GET /{alias}/file?path=&known_sha=` | `sha` and `text`. A null `sha` is a missing file; a null `text` is the version the caller holds. |
+| `PUT /{alias}/file` | Saves `text` over `expect_sha` and returns the new `sha`. A file that moved answers 409 `code_file_changed` with its current `sha` and `text`. |
+
+Every repository of the project shows. The one bound to the chat's ready
+[worktree](conversations-episodes-and-watchers.md#conversation-worktrees), or to its
+Auto-research run's, is that worktree. The server resolves the folder from the chat and
+alias, so no request names one. A chat not started yet reads the shared checkouts.
+Reads need project membership, and another member's private chat answers 404. Saving
+needs write admission. A refused path or file answers 422 with a `code` and `message`,
+and an unreachable host 503.
+
+[Member code edits](providers-and-containment.md#member-code-edits) owns which files
+open and how a save lands; [Code pane](interface-and-visual-design.md#code-pane) owns
+the surface.
+
 ## Since you last looked
 
 The pull-only digest follows the open graph target and is private to a member.

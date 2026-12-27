@@ -223,7 +223,9 @@ function OpenFile({
       if (document.visibilityState === "visible") void file.refresh(base, alias);
     };
     read();
-    const timer = setInterval(read, REFRESH_MS);
+    const timer = setInterval(() => {
+      if (!file.getSnapshot().error) read();
+    }, REFRESH_MS);
     document.addEventListener("visibilitychange", read);
     return () => {
       clearInterval(timer);

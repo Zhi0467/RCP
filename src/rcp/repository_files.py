@@ -34,7 +34,7 @@ def dispatch(request: dict) -> dict:
         return operations[request["operation"]](root, request)
     except CodeRefused as error:
         return {"refused": error.code, "message": str(error)}
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
         return {"refused": "code_unavailable", "message": str(error)}
 
 
@@ -133,12 +133,12 @@ def _search(root: Path, request: dict) -> dict:
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
     )
+    assert process.stdout is not None
     timer = threading.Timer(request["timeout"], process.kill)
     timer.start()
     matches: list[dict] = []
     truncated = False
     try:
-        assert process.stdout is not None
         for raw in process.stdout:
             path, _, rest = raw.partition(b"\0")
             number, _, text = rest.partition(b"\0")

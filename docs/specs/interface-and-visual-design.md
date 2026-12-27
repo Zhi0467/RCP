@@ -929,6 +929,41 @@ offers it; the route decides, and a refusal shows on the card. A sent-back quest
 reads "With the agent" and offers no answer form. An answer the parent agent gave
 names the agent where a member's name would be.
 
+## Code pane
+
+A Code button in the header of every chat view of a project opens the chat's code
+beside it, so reading, editing and commenting never leave the chat. The Paper coach
+and floating windows have none: Paper is the coach's editor, and a floating window
+has no room. The [code API](api-web-and-desktop-projections.md#chat-code-api) owns
+which folders and files show.
+
+The pane has a file tree, one search box over names and contents, the open file, Save
+and Close. Several repositories show as top folders. The Files button folds the tree;
+it starts folded over an open file in a pane narrower than 600px. The pane takes the
+width its edge was dragged to, kept per browser, and always leaves the chat 360px. A
+dock too narrow for both, a phone included, gets the pane over the chat, where the
+tree is its own full-width step. Code and Tasks and artifacts share the side, so
+opening one closes the other. Once open, the pane follows the member between chats
+and each chat reopens its own file; a window of 920px or less starts it closed.
+
+A repository file link in a reply opens in the pane at its line when the file is in
+one of the chat's folders. Images and files elsewhere keep their
+[preview](paper-artifacts-and-result-views.md#artifacts-inside-a-reply). A file that
+isn't editable text says so and offers that preview.
+
+Save is a button or Cmd/Ctrl+S, never automatic. **Why:** the member and the agent
+share the folder, and a half-typed line would break a run. Unsaved text shows as a
+dot, survives closing the pane and switching chats, and makes leaving the page ask
+first. The open file is reread every two seconds, because a remote host offers
+nothing to watch. A change from elsewhere merges in line by line and flashes, and the
+member's own lines stay. Lines both changed stay as the member wrote them until they
+choose Keep mine or Use agent's; Save waits for that. A deleted file says so, and
+Save puts it back. A file with mixed line endings opens read-only.
+
+A selection offers Comment, exactly as on a reply. The
+[shared thread](paper-artifacts-and-result-views.md#shared-comments) pins in the
+gutter of its first line, tints its lines, and docks at this chat's composer.
+
 ## Terminals
 
 [Terminal API](api-web-and-desktop-projections.md#member-terminal-api) owns

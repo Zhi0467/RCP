@@ -11,7 +11,7 @@ import {
 import { CommentPins } from "../comments/react/CommentPins";
 import { CommentThreadPopover } from "../comments/react/CommentThreadPopover";
 import { insideElement } from "../comments/react/domText.ts";
-import { MAX_QUOTE_CHARS, surroundingText } from "../comments/react/threadModel.ts";
+import { MAX_QUOTE_CHARS } from "../comments/react/threadModel.ts";
 import { useComments, type DockThreads } from "../comments/react/useComments";
 import {
   SelectionCommentButton,
@@ -26,6 +26,7 @@ import { commentedField, setCommented, type CommentedRange } from "./codeEditorS
 import { codeTargetId, type CodePlace } from "./codePlaces.ts";
 
 const PIN_WIDTH = 22;
+const CONTEXT_CHARS = 160;
 
 /** Shared comments on the open file: Comment on a selection, a pin on each quoted line,
  *  and the thread behind a pin. A new comment docks at the chat's composer. */
@@ -137,19 +138,21 @@ export function CodeComments({
     return {
       rect: end,
       firstLine: start ? { left: start.left, right: end.right, top: start.top } : undefined,
-      open: (point) =>
+      open: (point) => {
+        editor.contentDOM.blur();
         setOffer({
           target: { kind: "code", id: targetId },
           anchor: {
             kind: "text",
             text: quote,
-            surrounding_text: surroundingText(doc.toString(), from, to),
+            surrounding_text: doc.sliceString(from, to + CONTEXT_CHARS),
             comment: "",
             where: linesWhere(where, doc.lineAt(from).number, doc.lineAt(to).number),
           },
           drawnVersion: null,
           point,
-        }),
+        });
+      },
     };
   };
   const selection = useSelectionComment(canPost && !offer && shown !== null, resolve);
