@@ -1215,9 +1215,6 @@
 }
 
 @media (max-width: 560px) {
-  .auto-research-label {
-    display: none;
-  }
   .campaign-dialog > header,
   .campaign-dialog-fields,
   .campaign-dialog > footer {

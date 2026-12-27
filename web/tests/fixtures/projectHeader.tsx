@@ -84,8 +84,8 @@ function Header() {
           />
         </div>
         <div className="project-header-group project-action-group">
-          <button className="button secondary">
-            <Telescope size={14} /> <span className="auto-research-label">Auto-research</span>
+          <button className="icon-button" aria-label="Auto-research" title="Auto-research">
+            <Telescope size={16} />
           </button>
         </div>
       </div>
