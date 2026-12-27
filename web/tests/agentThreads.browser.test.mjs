@@ -2281,6 +2281,13 @@ test("a steered watcher wake leads its turn as one row and never shows its promp
         trigger: "watcher",
         timestamp: ago(5),
       }),
+      message("mail", "user", "Read the episode mailbox.", "op-mail", {
+        timestamp: ago(3),
+        mailbox_wake: "episode_mail",
+      }),
+      message("mail-answer", "assistant", "The ablation episode ended.", "op-mail", {
+        timestamp: ago(3),
+      }),
     ];
     for (const [width, height] of [
       [1280, 844],
@@ -2312,6 +2319,8 @@ test("a steered watcher wake leads its turn as one row and never shows its promp
         );
         assert.equal(await region.getByText("RCP watcher update", { exact: false }).count(), 0);
         assert.equal(await region.locator(".chat-turn-trigger.watcher").count(), 1);
+        assert.equal(await region.getByText("Read the episode mailbox.").count(), 0);
+        assert.equal(await region.getByText("Episode mail", { exact: true }).count(), 1);
         const tops = await Promise.all(
           [
             row,

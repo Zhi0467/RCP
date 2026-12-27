@@ -26,7 +26,9 @@ import type {
   AgentThreadQueueItem,
   Episode,
   GraphNode,
+  MailboxWake,
 } from "../core/types";
+import { MAILBOX_WAKE_LABEL } from "../agents/agentTasks";
 import { HandoffText } from "../agents/EpisodePlanCard";
 import { refsProfile } from "../graph/graphResources";
 import { useNarrowViewport } from "../ui/useNarrowViewport";
@@ -74,6 +76,10 @@ export function HandoffResult({
       </div>
     </div>
   );
+}
+
+export function MailboxWakeChip({ wake }: { wake: MailboxWake }) {
+  return <span className="chat-turn-trigger mail">{MAILBOX_WAKE_LABEL[wake]}</span>;
 }
 
 /** What woke the agent: each watcher's purpose and state, with its logs on hover. */

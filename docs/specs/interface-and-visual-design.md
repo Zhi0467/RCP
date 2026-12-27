@@ -764,7 +764,8 @@ commands; settling never reorders it. A recorded watcher prompt never shows its
 text to a person. It leads its turn, ahead of any steer, as one row with the
 Watcher chip, each watcher's purpose and whether it is done, checking in or could
 not be checked; its name and log paths are on hover. The answer then repeats no
-chip. A handoff result is one row with its Handoff
+chip. A turn woken by episode mail or a Bulletin mention shows only that chip,
+never RCP's instruction as a member's message. A handoff result is one row with its Handoff
 chip, the agent that ran it, and how it ended; the answer stays in that agent's thread.
 Project threads support node references, saved artifacts, and
 artifact-selection comments. Space threads render their own turn artifacts and

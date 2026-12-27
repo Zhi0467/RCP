@@ -11,6 +11,7 @@ import type {
   AgentTaskKind,
   ChatMessage,
   ChatEpisodeNotice,
+  MailboxWake,
   BrowserTurnStatus,
   ChatAttachmentDescriptor,
   ChatTrigger,
@@ -25,6 +26,7 @@ export interface TaskTranscriptLine {
   source?: ChatMessage["source"];
   senderName?: string | null;
   episode?: ChatEpisodeNotice | null;
+  mailboxWake?: MailboxWake | null;
   questionId?: string | null;
   browserStatus?: BrowserTurnStatus | null;
   lineId: string;
@@ -51,6 +53,16 @@ export interface TaskTranscriptLine {
   /** Holds the live progress of a running turn the human did not type. */
   running?: boolean;
 }
+
+/** A turn's own input, from a member or from RCP, rather than what its agent did. */
+export function isPromptLine(line: TaskTranscriptLine): boolean {
+  return line.role === "human" || line.role === "wake";
+}
+
+export const MAILBOX_WAKE_LABEL: Record<MailboxWake, string> = {
+  episode_mail: "Episode mail",
+  bulletin_mention: "Bulletin mention",
+};
 
 export function isActiveTask(task: AgentTask): boolean {
   return task.active;
@@ -115,8 +127,11 @@ export function taskKindLabel(kind: AgentTaskKind): string {
   }
 }
 
-/** The turn as a member reads it: their first line, else what kind of run it is. */
+/** The turn as a member reads it: their first line, else what woke it or its kind of run. */
 export function turnTitle(task: AgentTask): string {
+  if (task.request.chat_wake) return MAILBOX_WAKE_LABEL[task.request.chat_wake.kind];
+  if (task.request.trigger === "watcher")
+    return task.request.source === "handoff_report" ? "Handoff" : "Watcher";
   const message = textValue(task.request.message);
   return message ? message.trim().split("\n", 1)[0] : taskKindLabel(task.kind);
 }
@@ -303,11 +318,12 @@ export function chatMessageTranscriptLine(message: ChatMessage): TaskTranscriptL
     source: message.source,
     senderName: message.sender_name,
     episode: message.episode,
+    mailboxWake: message.mailbox_wake,
     questionId: message.question_id,
     role:
       message.role !== "user" || message.trigger === "agent"
         ? "agent"
-        : message.trigger === "watcher"
+        : message.trigger === "watcher" || message.mailbox_wake
           ? "wake"
           : "human",
     text: message.text,
@@ -381,7 +397,7 @@ export function reconcileChatHistoryArtifacts(
         // A failed turn keeps its error row, which carries its Retry.
         (task.failed && task.error))
     ) {
-      lines.push(...reconstructTaskTranscript([task]).filter((line) => line.role !== "human"));
+      lines.push(...reconstructTaskTranscript([task]).filter((line) => !isPromptLine(line)));
     }
   });
   return lines;
@@ -425,7 +441,8 @@ export function reconstructTaskTranscript(tasks: AgentTask[]): TaskTranscriptLin
         lineId: `task:${task.operation_id}:human`,
         source,
         questionId: task.question_id,
-        role: "human",
+        role: task.request.chat_wake ? "wake" : "human",
+        mailboxWake: task.request.chat_wake?.kind,
         text: message,
         taskId: task.operation_id,
         timestamp: task.created_at,
@@ -571,13 +588,13 @@ export function withoutRepeatedTurnPrompts(
 ): TaskTranscriptLine[] {
   const prompted = new Set(
     lines.flatMap((line) =>
-      line.role === "human" && !line.steering && !line.steerSending && !line.questionId
+      isPromptLine(line) && !line.steering && !line.steerSending && !line.questionId
         ? [line.taskId]
         : [],
     ),
   );
   return lines.filter((line) => {
-    if (line.role !== "human" || !line.lineId.startsWith("task:")) return true;
+    if (!isPromptLine(line) || !line.lineId.startsWith("task:")) return true;
     const seen = new Set<string>();
     for (let id = parentOf.get(line.taskId); id && !seen.has(id); id = parentOf.get(id)) {
       if (prompted.has(id)) return false;
@@ -637,8 +654,7 @@ export function orderTranscriptLines(lines: TaskTranscriptLine[]): TaskTranscrip
       );
   const at = (line: TaskTranscriptLine): [number, number] => {
     const time = comparableTime(line.timestamp);
-    if (line.steering || line.steerSending || line.role === "human" || line.role === "wake")
-      return [time, 0];
+    if (line.steering || line.steerSending || isPromptLine(line)) return [time, 0];
     return [Math.max(time, lastSteer.get(line.taskId) ?? time), 1];
   };
   return [...lines].sort((left, right) => {

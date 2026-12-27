@@ -850,6 +850,47 @@ def test_archive_waits_for_the_chats_live_turn(manifest, tmp_path, status):
     assert store.chat_archived(project_id, chat_id)
 
 
+def test_a_mailbox_wakes_prompt_is_not_a_members_message(manifest, tmp_path):
+    """The wake is read from the turn's task, so transcripts written earlier are named too."""
+    from rcp.background import AgentProcessControl, AgentTaskExecution
+    from rcp.storage import AgentTaskRecord
+    from tests.test_auto_research_children_storage import _identity
+
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    client = signed_in_client(app)
+    store = app.state.background_tasks.store
+    project_id = app.state.default_project_id
+    chat_id = str(uuid.uuid4())
+    member = RunRequest(chat_id=chat_id, chat_scope="project", message="go", mode="work")
+    woken = member.model_copy(
+        update={"chat_wake": {"kind": "episode_mail", "item_ids": ["mail"], "chains": []}}
+    )
+    for operation_id, request in (("typed", member), ("woken", woken)):
+        now = store.now()
+        store.create_agent_task(
+            AgentTaskRecord(
+                operation_id=operation_id,
+                project_id=project_id,
+                kind="project_chat",
+                status="succeeded",
+                request=request.model_dump(mode="json"),
+                created_at=now,
+                updated_at=now,
+                status_message="",
+                authorized_by=_identity(store),
+            )
+        )
+        execution = AgentTaskExecution(operation_id, store, AgentProcessControl())
+        _append_chat_exchange(app.state.service, request, "done", None, None, execution=execution)
+    messages = client.get(f"/api/projects/{project_id}/chats/{chat_id}").json()["messages"]
+    assert [(item["role"], item.get("mailbox_wake")) for item in messages] == [
+        ("user", None),
+        ("assistant", None),
+        ("user", "episode_mail"),
+        ("assistant", None),
+    ]
+
+
 def test_transcript_messages_show_when_their_turn_happened(manifest, tmp_path, monkeypatch):
     """A member message shows its turn's first attempt; a reply shows when it finished; a steer
     keeps its own send time. The transcript's tasks load in one batch, not one read per message.

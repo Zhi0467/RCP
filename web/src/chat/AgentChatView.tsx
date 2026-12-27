@@ -131,6 +131,7 @@ import { AgentThreadWelcome } from "../agents/AgentThreadWelcome";
 import {
   FreshSessionMarker,
   HandoffResult,
+  MailboxWakeChip,
   WatcherWake,
   RunChip,
   SchedulesPopover,
@@ -2708,6 +2709,7 @@ export function AgentChatView({
           }
           wakeBody={(line) => {
             const report = handoffReport(line);
+            if (line.mailboxWake) return <MailboxWakeChip wake={line.mailboxWake} />;
             if (!report) return <WatcherWake text={line.text} />;
             return (
               <HandoffResult

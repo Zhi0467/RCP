@@ -8,7 +8,7 @@ import type {
   ProviderLimitReading,
   ProviderLimitWindow,
 } from "../core/types";
-import type { TaskTranscriptLine } from "../agents/agentTasks";
+import { isPromptLine, type TaskTranscriptLine } from "../agents/agentTasks.ts";
 import { retryRefillsComposer, type ConversationAgentStatus } from "./chatWorkspace.ts";
 
 export type NextTaskAction = "resume" | "retry";
@@ -260,7 +260,7 @@ export function compactionAnchors(
     const compactions = task.agent_status?.compactions ?? [];
     if (!compactions.length) continue;
     const own = lines.filter((line) => line.taskId === task.operation_id);
-    const reply = own.find((line) => line.role !== "human" && line.role !== "wake");
+    const reply = own.find((line) => !isPromptLine(line));
     if (reply) anchors.set(reply.lineId, { placement: "before", compactions });
     else if (own.length) anchors.set(own.at(-1)!.lineId, { placement: "after", compactions });
   }

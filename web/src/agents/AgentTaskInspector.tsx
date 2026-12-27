@@ -39,7 +39,9 @@ export function AgentTaskInspector({
   onRetry,
   onClose,
 }: Props) {
-  const transcript = task ? reconstructTaskTranscript([task]) : [];
+  const transcript = (task ? reconstructTaskTranscript([task]) : []).filter(
+    (line) => line.role !== "wake",
+  );
   const attempts = task ? turnAttempts(task, tasks) : [];
   const promptReceipts = task?.debug_receipts?.filter(isPromptReceipt) ?? [];
   const contracts = task?.contracts ?? [];
