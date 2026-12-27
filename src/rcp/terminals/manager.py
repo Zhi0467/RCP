@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from rcp.agents.write_scope import RegisteredRepositoryRoot
+from rcp.chat_code import bound_worktree
 from rcp.config import Manifest
 from rcp.git_access import ensure_checkout_git_access, missing_deploy_key
 from rcp.git_identity import GitIdentity, write_git_identity
@@ -47,6 +48,8 @@ from rcp.terminals.models import (
     TerminalRuntime,
     TerminalSession,
     TerminalUnavailable,
+    TerminalWorktree,
+    terminal_slot,
 )
 from rcp.terminals.probe import TerminalProbe, TerminalProbeCache
 from rcp.terminals.profile import account_config_paths, shell_path
@@ -60,18 +63,22 @@ from rcp.terminals.runtime import (
 from rcp.terminals.utilities import (
     local_grants,
     resolve_repository,
+    resolve_worktree,
     save_metadata,
     timestamp,
 )
 from rcp.transport.run_stage import RemoteRunStage
 
 if TYPE_CHECKING:
+    from rcp.core.models import WorktreeBinding
     from rcp.storage import AppStore
     from rcp.storage.models import SpaceMachineRecord
 
 logger = logging.getLogger(__name__)
 
-RECORD_FIELDS = frozenset(field.name for field in dataclasses.fields(TerminalSession))
+RECORD_FIELDS = frozenset(
+    field.name for field in dataclasses.fields(TerminalSession) if field.name != "worktree_chat"
+)
 NULLABLE_FIELDS = frozenset({"ended_at", "termination_reason"})
 RETIRING_REFUSAL = (
     "An earlier terminal on this working tree could not be stopped, so its shell may "
@@ -96,10 +103,24 @@ def session_registration(session: TerminalSession) -> tuple[str, str]:
     return (session.declared_path, session.machine_id)
 
 
-def registration_lapse(manifest: Manifest, session: TerminalSession) -> str | None:
-    """Why this session's alias no longer names it, or None while it still does."""
+def registration_lapse(
+    manifest: Manifest, session: TerminalSession, worktree: WorktreeBinding | None = None
+) -> str | None:
+    """Why this session's alias no longer names it, or None while it still does.
+
+    ``worktree`` is what the session's chat is bound to now.
+    """
     if session.repository_id not in manifest.repository_map:
         return "repository_unregistered"
+    if session.worktree_chat:
+        held = (session.repository_id, session.declared_path, session.machine_id)
+        if worktree is None or held != (
+            worktree.repository_alias,
+            worktree.worktree_path,
+            worktree.machine_id,
+        ):
+            return "worktree_removed"
+        return None
     if session_registration(session) != manifest_registration(manifest, session.repository_id):
         return "repository_repointed"
     return None
@@ -152,8 +173,16 @@ class TerminalManager:
     def _bump_resource_generation(self, project_id: str) -> None:
         self._resource_generations[project_id] = self._resource_generations.get(project_id, 0) + 1
 
+    def _lapse(self, manifest: Manifest, session: TerminalSession) -> str | None:
+        worktree = (
+            bound_worktree(self.store, session.project_id, session.worktree_chat)
+            if session.worktree_chat
+            else None
+        )
+        return registration_lapse(manifest, session, worktree)
+
     async def _settle_registration(
-        self, project_id: str, manifest: Manifest, repository_alias: str
+        self, project_id: str, manifest: Manifest, repository_alias: str, worktree_chat: str = ""
     ) -> TerminalSession | None:
         """The session this alias still names, retiring one it no longer does.
 
@@ -163,13 +192,14 @@ class TerminalManager:
         a shell somewhere else. Collisions with sessions under other aliases
         or projects are decided by the tree an open resolves, not here.
         """
+        slot = terminal_slot(repository_alias, worktree_chat)
         for runtime in list(self.sessions.values()):
             session = runtime.session
-            if session.project_id != project_id or session.repository_id != repository_alias:
+            if session.project_id != project_id or session.slot != slot:
                 continue
             if runtime.retiring:
                 raise TerminalUnavailable(RETIRING_REFUSAL)
-            reason = registration_lapse(manifest, session)
+            reason = self._lapse(manifest, session)
             if reason is None:
                 return session
             await end_runtime(self, runtime, reason)
@@ -177,7 +207,7 @@ class TerminalManager:
         return None
 
     async def retire_repointed(
-        self, project_id: str, manifest: Manifest, repository_alias: str
+        self, project_id: str, manifest: Manifest, repository_alias: str, worktree_chat: str = ""
     ) -> None:
         """Settle one alias, for a caller whose answer is about that alias.
 
@@ -186,7 +216,7 @@ class TerminalManager:
         not mention. The polling list settles those.
         """
         async with self._lock:
-            await self._settle_registration(project_id, manifest, repository_alias)
+            await self._settle_registration(project_id, manifest, repository_alias, worktree_chat)
 
     async def reconcile_registrations(self, project_id: str, manifest: Manifest) -> None:
         """Retire this project's sessions whose alias has stopped naming them.
@@ -209,7 +239,7 @@ class TerminalManager:
             for runtime in list(self.sessions.values()):
                 if runtime.session.project_id != project_id:
                     continue
-                reason = registration_lapse(manifest, runtime.session)
+                reason = self._lapse(manifest, runtime.session)
                 if reason is not None:
                     stale.append((runtime, reason))
             if not stale:
@@ -247,7 +277,7 @@ class TerminalManager:
         tracked by its own `session_id`, so reconciling a record twice
         replaces its entry while two records never share one.
         """
-        retained = self._unresolved.setdefault((session.project_id, session.repository_id), [])
+        retained = self._unresolved.setdefault((session.project_id, session.slot), [])
         for index, existing in enumerate(retained):
             if existing.session_id == session.session_id:
                 retained[index] = session
@@ -259,7 +289,7 @@ class TerminalManager:
         session.ended_at = timestamp()
         session.termination_reason = reason
         save_metadata(self.directory, session)
-        key = (session.project_id, session.repository_id)
+        key = (session.project_id, session.slot)
         remaining = [
             item for item in self._unresolved.get(key, []) if item.session_id != session.session_id
         ]
@@ -269,7 +299,7 @@ class TerminalManager:
             self._unresolved.pop(key, None)
 
     async def _resolve_unfinished(
-        self, project_id: str, repository_alias: str, tree: tuple[str, str] | None = None
+        self, project_id: str, slot: str, tree: tuple[str, str] | None = None
     ) -> None:
         """Retry every retained record that speaks for this alias or this tree.
 
@@ -284,7 +314,7 @@ class TerminalManager:
             session
             for key, retained in self._unresolved.items()
             for session in retained
-            if key == (project_id, repository_alias)
+            if key == (project_id, slot)
             or (tree is not None and session.path and working_tree(session) == tree)
         ]
         if not speaking:
@@ -539,18 +569,24 @@ class TerminalManager:
         git_key: Path | None = None,
         machine_writable_paths: list[str] | None = None,
         require_new: bool = False,
+        worktree: TerminalWorktree | None = None,
     ) -> TerminalSession:
         """Open one shell; ``machine_writable_paths`` are its machine card's grants.
 
+        ``worktree`` opens it on that chat's worktree instead of the shared checkout.
+
         ``require_new`` refuses, under the same lock, to hand back an existing shell.
         """
-        key = (project_id, repository_alias)
+        worktree_chat = worktree.chat_id if worktree else ""
+        key = (project_id, terminal_slot(repository_alias, worktree_chat))
         async with self._lock:
             if not self._started:
                 raise TerminalUnavailable("Terminal manager has not completed startup cleanup.")
             if not self.membership_check(project_id, member_id):
                 raise PermissionError("Project membership is required to open a terminal.")
-            existing = await self._settle_registration(project_id, manifest, repository_alias)
+            existing = await self._settle_registration(
+                project_id, manifest, repository_alias, worktree_chat
+            )
             if existing is not None:
                 if require_new:
                     raise TerminalAlreadyOpen("A terminal is already open for this repository.")
@@ -577,6 +613,7 @@ class TerminalManager:
                 git_identity=git_identity,
                 git_key=git_key,
                 machine_writable_paths=machine_writable_paths or [],
+                worktree=worktree,
             )
         finally:
             self._opening.discard(key)
@@ -643,6 +680,7 @@ class TerminalManager:
         git_identity: GitIdentity | None,
         git_key: Path | None,
         machine_writable_paths: list[str],
+        worktree: TerminalWorktree | None,
     ) -> TerminalSession:
         """Probe, resolve and launch without the manager lock.
 
@@ -656,6 +694,7 @@ class TerminalManager:
         capability = await self.capability(machine, probe)
         if capability.backend is None:
             raise TerminalUnavailable(capability.reason)
+        remote_stage = RemoteRunStage(machine.host) if machine.host else None
         root, protected = await asyncio.to_thread(
             resolve_repository,
             manifest=manifest,
@@ -663,8 +702,20 @@ class TerminalManager:
             repository_id=repository_alias,
             inventory=repository_inventory,
             data_dir=self.data_dir,
-            remote_stage=RemoteRunStage(machine.host) if machine.host else None,
+            remote_stage=remote_stage,
         )
+        checkout = root
+        if worktree is not None:
+            root, protected = await asyncio.to_thread(
+                resolve_worktree,
+                manifest=manifest,
+                worktree=worktree.binding,
+                inventory=repository_inventory,
+                data_dir=self.data_dir,
+                protected=protected,
+                remote_stage=remote_stage,
+            )
+            machine_writable_paths = [*machine_writable_paths, worktree.binding.git_common_dir]
         granted: list[str] = []
         if not machine.host and capability.backend.containment == "mirrored":
             granted, owned_inside = await asyncio.to_thread(
@@ -677,12 +728,12 @@ class TerminalManager:
             if git_key is not None:
                 resolved = await asyncio.to_thread(
                     ensure_checkout_git_access,
-                    str(root),
+                    str(checkout),
                     str(git_key),
                     timeout=TERMINAL_STOP_TIMEOUT_SECONDS,
                 )
                 if resolved is None:
-                    raise RuntimeError(missing_deploy_key(str(root)))
+                    raise RuntimeError(missing_deploy_key(str(checkout)))
             if git_identity is not None:
                 identity_path = await asyncio.to_thread(
                     write_git_identity, self.data_dir, git_identity, git_path=shell_path()
@@ -694,8 +745,11 @@ class TerminalManager:
                 }
         # A record retained on this tree blocks the open whatever alias filed
         # it, and a stop that can now be finished releases it.
+        worktree_chat = worktree.chat_id if worktree else ""
         await self._resolve_unfinished(
-            project_id, repository_alias, (str(root), machine.machine_id)
+            project_id,
+            terminal_slot(repository_alias, worktree_chat),
+            (str(root), machine.machine_id),
         )
         session_id = uuid.uuid4().hex
         session = TerminalSession(
@@ -705,7 +759,8 @@ class TerminalManager:
             repository_id=repository_alias,
             path=str(root),
             machine_id=machine.machine_id,
-            declared_path=repository.path,
+            declared_path=worktree.binding.worktree_path if worktree else repository.path,
+            worktree_chat=worktree_chat,
             started_at=timestamp(),
             last_activity_at=timestamp(),
             unit=f"{self._unit_prefix}-{session_id}",

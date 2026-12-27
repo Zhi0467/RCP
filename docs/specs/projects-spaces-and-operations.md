@@ -290,8 +290,8 @@ boundary that matters is that each run still changes only its own project.
 
 ## Member terminal lifecycle
 
-`TerminalManager` admits one session per project/repository and one shell per
-resolved working tree across aliases/projects. Tree identity is resolved path
+`TerminalManager` admits one session per project/repository, one more per chat
+worktree of that repository, and one shell per resolved working tree across aliases/projects. Tree identity is resolved path
 plus machine id, not declaration spelling. An opening request reserves that
 identity so renames cannot admit another shell. Project members can attach/end their
 session; its starter remains the audit actor. Lost starter membership, account
@@ -317,7 +317,8 @@ even under a new alias.
 Startup reconciliation is bounded and concurrent, best-effort per record, never
 a server boot gate. Metadata must include every current field with correct string
 or end-field null types and a filename matching session id; defaults cannot turn
-a missing machine id into local authority. Unreadable records stay untouched and block
+a missing machine id into local authority. `worktree_chat` is the exception: it is
+written only for a worktree shell, so its absence means the shared checkout. Unreadable records stay untouched and block
 any identifiable project/repository. A record an older build wrote names its
 host; it is read through the [upgrade rule](#machine-identity-upgrade), and an
 unresolved one stays as written and keeps blocking. Unexpected reconciliation failures also
@@ -327,7 +328,8 @@ data-directory unit identities retire as mismatches without attempting a stop.
 Open retries every retained record matching alias or resolved tree and refuses
 until all owned units are confirmed gone; unreadable records can match only alias.
 
-Sessions pin declared path and machine id. List, open (before 404 or
+Sessions pin declared path and machine id. A worktree shell ends once its chat's
+ready binding no longer names that repository, folder and machine. List, open (before 404 or
 launch checks) and socket access retire changed/removed registrations. Stale
 aliases retire concurrently; open settles only its own alias. Failed retirement
 retries later and keeps the tree reserved. An unchanged running session returns

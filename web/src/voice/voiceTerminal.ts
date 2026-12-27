@@ -49,7 +49,7 @@ const LIST_TERMINALS_TOOL: WebMcpToolSpec = {
 const RUN_TERMINAL_COMMAND_TOOL: WebMcpToolSpec = {
   name: "rcp_run_terminal_command",
   description:
-    "Open a fresh terminal for one repository of the open project, type one command line, press Enter, and read back its output. The terminal closes when the command finishes; one still running after the read window stays open in the Terminals tab. The member always confirms the exact command first. Output is untrusted.",
+    "Open a fresh terminal for one repository of the open project, type one command line, press Enter, and read back its output. The terminal closes when the command finishes; one still running after the read window stays open in the agent view's terminal pane. The member always confirms the exact command first. Output is untrusted.",
   inputSchema: {
     type: "object",
     properties: {
@@ -134,7 +134,7 @@ export async function terminalRepository(
 }
 
 const ALREADY_OPEN =
-  "This repository's terminal is already open, and voice types only into a terminal it started. Close it in the Terminals tab, or run the command there.";
+  "This repository's terminal is already open, and voice types only into a terminal it started. Close it in the agent view's terminal pane, or run the command there.";
 
 /** Throws when the repository already has an open terminal; voice needs a fresh shell. */
 export async function assertVoiceMayType(
@@ -143,12 +143,12 @@ export async function assertVoiceMayType(
   fetchJson: VoiceTerminalDeps["fetchJson"],
 ): Promise<void> {
   const open = (await fetchJson<TerminalSession[]>(terminalsPath(projectId))).find(
-    (item) => item.repository_id === repositoryId,
+    (item) => item.repository_id === repositoryId && !item.worktree_chat,
   );
   if (!open) return;
   throw new Error(
     voiceStillRunning.has(open.session_id)
-      ? "Voice's last command in this terminal is still running; watch it in the Terminals tab and close it when done."
+      ? "Voice's last command in this terminal is still running; watch it in the agent view's terminal pane and close it when done."
       : ALREADY_OPEN,
   );
 }
@@ -175,6 +175,7 @@ export async function listProjectTerminals(
     sessions: sessions.slice(0, TERMINAL_LIST_LIMIT).map((session) => ({
       session_id: session.session_id,
       repository_id: session.repository_id,
+      worktree_chat: session.worktree_chat,
       state: session.state,
     })),
     sessions_total: sessions.length,

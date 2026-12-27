@@ -42,7 +42,8 @@ import {
   projectViewHash,
   sameGraphTarget,
 } from "../core/graphTarget";
-import { useCodePane } from "../code/useCodePane";
+import { TerminalButton } from "../terminals/TerminalButton";
+import { useSidePane, type SidePaneKind } from "./useSidePane";
 import { useCommentThreadRequest } from "../comments/commentThreadRequest";
 import { EpisodePlanDraftProvider, nodeLink } from "../agents/EpisodePlanCard";
 import { CardReveal, type CardReveals } from "./CardReveal";
@@ -400,6 +401,9 @@ const SYSTEM_DICTATION_ELSEWHERE =
 const NO_NODES: Readonly<Record<string, GraphNode>> = {};
 
 const NO_TASKS: AgentTask[] = [];
+const Terminals = lazy(() =>
+  import("../terminals/Terminals").then((module) => ({ default: module.Terminals })),
+);
 const CodePane = lazy(() =>
   import("../code/CodePane").then((module) => ({ default: module.CodePane })),
 );
@@ -531,7 +535,7 @@ export function AgentChatView({
   );
   const [paneWanted, setPaneOpenState] = useState(() => openPaneChatIds.has(chatId));
   const setPaneOpen = (open: boolean) => {
-    if (open) code.setOpen(false);
+    if (open) side.setOpen(null);
     if (open) openPaneChatIds.add(chatId);
     else openPaneChatIds.delete(chatId);
     setPaneOpenState(open);
@@ -774,13 +778,18 @@ export function AgentChatView({
   const [renaming, setRenaming] = useState(false);
   const [renamedTitle, setRenamedTitle] = useState<string | null>(null);
   const dockRef = useRef<HTMLDivElement>(null);
-  const code = useCodePane({
-    projectId: feed?.thread.project_id ?? projectId,
+  const sideProjectId = feed?.thread.project_id ?? projectId;
+  const side = useSidePane({
+    projectId: sideProjectId,
     chatId,
     dock: dockRef,
     enabled: presentation === "workspace" && !withoutCode,
   });
-  const paneOpen = paneWanted && !code.open;
+  const toggleSide = (kind: SidePaneKind) => {
+    if (side.open !== kind) setPaneOpen(false);
+    side.setOpen(side.open === kind ? null : kind);
+  };
+  const paneOpen = paneWanted && !side.open;
   const paneLayout = useAgentPaneLayout(dockRef, paneOpen);
   const dictationSpanRef = useRef<DictationSpan | null>(null);
   const dictationTimerRef = useRef<number | null>(null);
@@ -2093,7 +2102,7 @@ export function AgentChatView({
     repositories: project?.repositories ?? [],
     chatArtifacts,
     openCode: async (target) => {
-      const opened = await code.openLink(target);
+      const opened = await side.openLink(target);
       if (opened) setPaneOpen(false);
       return opened;
     },
@@ -2176,20 +2185,24 @@ export function AgentChatView({
       {cards.unavailable && <AgentCardsUnavailable />}
       {watcherToggle}
       {replyComments.headerButton}
-      {code.base && (
-        <button
-          className={`agent-pane-button code-pane-button${code.open ? " is-open" : ""}`}
-          type="button"
-          aria-expanded={code.open}
-          aria-label="Code"
-          title="Code"
-          onClick={() => {
-            if (!code.open) setPaneOpen(false);
-            code.setOpen(!code.open);
-          }}
-        >
-          <CodeXml size={14} />
-        </button>
+      {side.base && (
+        <>
+          <button
+            className={`agent-pane-button code-pane-button${side.open === "code" ? " is-open" : ""}`}
+            type="button"
+            aria-expanded={side.open === "code"}
+            aria-label="Code"
+            title="Code"
+            onClick={() => toggleSide("code")}
+          >
+            <CodeXml size={14} />
+          </button>
+          <TerminalButton
+            projectId={sideProjectId!}
+            open={side.open === "terminal"}
+            onClick={() => toggleSide("terminal")}
+          />
+        </>
       )}
       <button
         ref={paneButtonRef}
@@ -2512,9 +2525,9 @@ export function AgentChatView({
   const dock = (
     <div
       ref={dockRef}
-      className={`chat-dock ${presentation}${paneOpen && paneLayout.beside ? " pane-beside" : ""}${code.beside ? " code-beside" : ""}`}
+      className={`chat-dock ${presentation}${paneOpen && paneLayout.beside ? " pane-beside" : ""}${side.beside ? " side-beside" : ""}`}
       style={
-        code.beside ? ({ "--code-width": `${code.layout.width}px` } as CSSProperties) : undefined
+        side.beside ? ({ "--side-width": `${side.layout.width}px` } as CSSProperties) : undefined
       }
       role={presentation === "floating" ? "dialog" : "region"}
       aria-modal="false"
@@ -2546,21 +2559,34 @@ export function AgentChatView({
           )
         }
       />
-      {code.open && code.base && (
+      {side.open && side.base && (
         <Suspense fallback={null}>
-          <CodePane
-            key={code.base}
-            projectId={feed?.thread.project_id ?? projectId!}
-            chatId={chatId}
-            base={code.base}
-            asked={code.asked}
-            revision={newestTurnState}
-            layout={code.layout}
-            beside={code.beside}
-            dock={readOnly ? null : commentDock.dock}
-            canPost={!readOnly}
-            onClose={() => code.setOpen(false)}
-          />
+          {side.open === "code" ? (
+            <CodePane
+              key={side.base}
+              projectId={sideProjectId!}
+              chatId={chatId}
+              base={side.base}
+              asked={side.asked}
+              revision={newestTurnState}
+              layout={side.layout}
+              beside={side.beside}
+              dock={readOnly ? null : commentDock.dock}
+              canPost={!readOnly}
+              onClose={() => side.setOpen(null)}
+            />
+          ) : (
+            <Terminals
+              key={sideProjectId!}
+              projectId={sideProjectId!}
+              chatId={chatId}
+              codeBase={side.base}
+              revision={newestTurnState}
+              layout={side.layout}
+              beside={side.beside}
+              onClose={() => side.setOpen(null)}
+            />
+          )}
         </Suspense>
       )}
       {paneOpen && (
@@ -2923,7 +2949,7 @@ export function AgentChatView({
         <OpenCardsPill
           linesRef={chatLinesRef}
           onJump={showCard}
-          covered={(paneOpen && !paneLayout.beside) || (code.open && !code.beside)}
+          covered={(paneOpen && !paneLayout.beside) || (side.open !== null && !side.beside)}
         />
       </AgentWindowLines>
       {queue && (

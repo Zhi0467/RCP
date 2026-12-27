@@ -10,17 +10,23 @@ import {
   placeInCode,
   type CodePlace,
   type CodeRepository,
-} from "./codePlaces.ts";
+} from "../code/codePlaces.ts";
+import {
+  subscribeTerminalPaneRequest,
+  takeTerminalPaneRequest,
+} from "../terminals/terminalPaneRequest";
 
 const DEFAULT_WIDTH = 720;
 const MIN_WIDTH = 380;
 const MIN_CHAT_WIDTH = 360;
 
 /** The pane stays as the member left it while they move between chats. */
-let leftOpen = false;
+let leftOpen: SidePaneKind | null = null;
 
-/** Whether a chat shows its code, what it was asked to open, and where the pane sits. */
-export function useCodePane({
+export type SidePaneKind = "code" | "terminal";
+
+/** Which pane a chat shows, what its code was asked to open, and where the pane sits. */
+export function useSidePane({
   projectId,
   chatId,
   dock,
@@ -31,18 +37,26 @@ export function useCodePane({
   dock: RefObject<HTMLElement | null>;
   enabled: boolean;
 }) {
-  const [open, setOpenState] = useState(
-    () => enabled && leftOpen && window.innerWidth > TABLET_MAX_WIDTH_PX,
+  const [open, setOpenState] = useState<SidePaneKind | null>(() =>
+    enabled && leftOpen && window.innerWidth > TABLET_MAX_WIDTH_PX ? leftOpen : null,
   );
   const [asked, setAsked] = useState<{ chatId: string; place: CodePlace } | null>(null);
-  const setOpen = useCallback((next: boolean) => {
+  const setOpen = useCallback((next: SidePaneKind | null) => {
     leftOpen = next;
     setOpenState(next);
   }, []);
+  useEffect(() => {
+    if (!enabled) return;
+    const take = () => {
+      if (takeTerminalPaneRequest()) setOpen("terminal");
+    };
+    take();
+    return subscribeTerminalPaneRequest(take);
+  }, [enabled, setOpen]);
   const show = useCallback(
     (place: CodePlace) => {
       setAsked({ chatId, place });
-      setOpen(true);
+      setOpen("code");
     },
     [chatId, setOpen],
   );
@@ -89,19 +103,19 @@ export function useCodePane({
   }, [dock, open]);
   const maximum = Math.max(MIN_WIDTH, room.width - MIN_CHAT_WIDTH);
   const split = useStoredSplit(
-    "rcp:code-pane-width",
+    "rcp:side-pane-width",
     { minimum: MIN_WIDTH, maximum },
     DEFAULT_WIDTH,
   );
   const beside = room.width >= MIN_WIDTH + MIN_CHAT_WIDTH;
-  const shown = open && base !== null;
+  const shown = base === null ? null : open;
   return {
     base,
     open: shown,
     setOpen,
     openLink,
     asked: asked?.chatId === chatId ? asked.place : null,
-    beside: shown && beside,
+    beside: shown !== null && beside,
     layout: {
       top: room.top,
       width: beside ? split.width : room.width,
@@ -121,4 +135,4 @@ export function useCodePane({
   };
 }
 
-export type CodePaneLayout = ReturnType<typeof useCodePane>["layout"];
+export type SidePaneLayout = ReturnType<typeof useSidePane>["layout"];

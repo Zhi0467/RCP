@@ -33,6 +33,7 @@ export type WebMcpViewOwners = {
   openRunningConversation: (chatId: string) => void;
   openRunRoute: (hash: string) => void;
   openTab: (view: AppView) => void;
+  openTerminals: () => void;
   openArtifact: (record: ProjectArtifactRecord, projectId: string) => boolean | Promise<boolean>;
   /** False once the page has left this project or graph target. */
   isCurrent: (projectId: string, graphTarget: GraphTargetRef | undefined) => boolean;
@@ -52,7 +53,7 @@ const PROJECT_TABS: Record<string, AppView> = {
   research: "scientific",
   runs: "execution",
   artifacts: "artifacts",
-  terminals: "terminals",
+  terminals: "chats",
   agents: "chats",
   settings: "settings",
 };
@@ -80,7 +81,8 @@ export async function openProjectView(
       throw new Error(`A tab id is one of ${Object.keys(PROJECT_TABS).join(", ")}.`);
     }
     assertCurrent();
-    owners.openTab(PROJECT_TABS[id]);
+    if (id === "terminals") owners.openTerminals();
+    else owners.openTab(PROJECT_TABS[id]);
     return { project_id: project.id, kind, id, opened: true };
   }
   if (kind === "node") {
