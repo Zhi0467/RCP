@@ -18,6 +18,7 @@ import type {
   GraphTargetRef,
   SkillDefaults,
   WorktreeIntegrationOption,
+  QueuedSend,
 } from "../core/types";
 
 /** Mirrors rcp.limits.AGENT_NAME_MAX_CHARS: one cap for a conversation's stored agent name. */
@@ -240,7 +241,7 @@ export type StartConversationTask = (
   request: AgentTaskRequest,
   requestId?: string,
   graphTarget?: GraphTargetRef,
-) => Promise<AgentTask>;
+) => Promise<AgentTask | QueuedSend>;
 
 /** One ordinary chat-turn dispatch boundary shared by the visible composer
  * and non-UI callers. Admission and durable task recording remain in App's
@@ -249,7 +250,7 @@ export async function startConversationTurn(
   startTask: StartConversationTask,
   submission: ConversationTurnSubmission,
   requestId?: string,
-): Promise<AgentTask> {
+): Promise<AgentTask | QueuedSend> {
   return startTask(submission.kind, conversationTurnRequest(submission), requestId);
 }
 

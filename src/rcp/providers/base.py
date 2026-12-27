@@ -242,6 +242,7 @@ class ProviderSteeringState:
     can_steer: bool
     reason: str | None = None
     turn_id: str | None = None
+    ended: bool = False
 
 
 @dataclass(frozen=True)
@@ -277,7 +278,9 @@ class ProviderTurn:
         raise NotImplementedError
 
     def steering_state(self) -> ProviderSteeringState:
-        return ProviderSteeringState(False, "This runtime does not support live steering.")
+        return ProviderSteeringState(
+            False, "This runtime does not support live steering.", ended=True
+        )
 
     def render_steer(self, expected_turn_id: str, message_id: str, text: str) -> bytes:
         raise ValueError(self.steering_state().reason)
@@ -363,6 +366,7 @@ class _JsonlProviderTurn(ProviderTurn):
         return ProviderSteeringState(
             False,
             f"{self._profile.label} {self._profile.default_runtime} does not support live steering.",
+            ended=True,
         )
 
     def receive_line(self, line: str) -> ProviderRuntimeStep:

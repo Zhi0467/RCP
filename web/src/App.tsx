@@ -93,7 +93,7 @@ import {
   sameGraphTarget,
 } from "./core/graphTarget";
 import type { GraphEditingProps } from "./graph/canvasEditing";
-import type { GraphEditOptions } from "./core/types";
+import type { GraphEditOptions, QueuedSend } from "./core/types";
 import {
   TriangleAlert,
   ArrowLeft,
@@ -3210,7 +3210,7 @@ function MemberApp({
       requestId?: string,
       // A conversation opened in place from another graph posts to its own graph.
       target: GraphTargetRef = graphTarget,
-    ): Promise<AgentTask> => {
+    ): Promise<AgentTask | QueuedSend> => {
       const finishTaskStart = beginTaskStart();
       if (!finishTaskStart) throw new Error("Another task start is already being submitted.");
       const admissionId = requestId ?? crypto.randomUUID();
@@ -3221,7 +3221,7 @@ function MemberApp({
             ? beginTaskPublication(store, projectId)
             : null;
       try {
-        const task = await api<AgentTask>(
+        const task = await api<AgentTask | QueuedSend>(
           kind === "node_chat" || kind === "project_chat"
             ? graphTargetUrl(
                 projectAgentPath(apiBase, request.chat_id ?? admissionId, "turns"),
@@ -3237,6 +3237,10 @@ function MemberApp({
           // instead of holding the start lock with no answer.
           { attemptTimeoutMs: IDEMPOTENT_TASK_START_TIMEOUT_MS },
         );
+        if ("queue_id" in task) {
+          if (mutation && "queued" in mutation) mutation.queued();
+          return task;
+        }
         if (
           (kind === "node_chat" || kind === "project_chat") &&
           !sameGraphTarget(task.graph_target, target)

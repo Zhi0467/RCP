@@ -27,6 +27,7 @@ export interface PendingAgentWindowTurn {
   error?: string;
   /** The turn the backend admitted it as, once known. */
   operationId?: string;
+  queueId?: string;
 }
 
 /** A steer shown from Enter until its receipt or the history carries it. */
@@ -106,7 +107,7 @@ export function useAgentWindowLines({
     const onScreen =
       ids.some((id) => id && pendingTurnShownByHistory(id, messages)) ||
       tasks.some((task) => ids.includes(task.operation_id) && Boolean(task.request.message)) ||
-      humanLines > humanLinesAtSend.current.count;
+      (!pendingTurn.queueId && humanLines > humanLinesAtSend.current.count);
     return [
       ...lines,
       ...(!onScreen

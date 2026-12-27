@@ -732,8 +732,12 @@ the member dismisses it, types, or acts again. While a
 running turn can be steered and nothing is staged, Enter steers and Queue sits
 beside it; with an active turn or waiting rows otherwise, Enter queues, so a new
 message never jumps the line. While a turn of a steering provider is still opening,
-including one an answer just started, Send holds the message and steers it once
-the turn can take it. A message with files queues because a steer
+including one an answer just started, Send shows the message at once and steers it
+when the turn can take it. If that turn ends, stops or stays closed for 30 seconds
+first, the message goes out once as the next turn; it is never handed back. A sent
+message the server queued keeps its place in the transcript, marked "After this turn"
+with Edit and Remove, instead of moving to a row, and the first waiting row carries the
+same mark. A message with files queues because a steer
 carries text only. A refused queue send keeps its text and retries under the
 same key. Without a queue the composer keeps steer-or-wait. A provider pick
 moves to that provider's first model; a provider that declares its models lists

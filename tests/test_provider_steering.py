@@ -102,6 +102,39 @@ def test_claude_ready_on_initial_started_not_replay(tmp_path: Path):
     assert turn.steering_state().can_steer
 
 
+@pytest.mark.parametrize("provider", ["codex", "claude"])
+def test_a_turn_says_when_its_provider_can_take_no_more_steers(tmp_path: Path, provider: str):
+    process = SimpleNamespace(returncode=None, stdin=None)
+    opening = _turn(tmp_path, provider, ready=False)
+    if provider == "claude":
+        state = LiveProviderSteering(process, opening, threading.Event()).state()
+        assert (state.can_steer, state.ended) == (False, False)
+    steering = LiveProviderSteering(process, _turn(tmp_path, provider), threading.Event())
+    assert (steering.state().can_steer, steering.state().ended) == (True, False)
+    steering.close()
+    assert (steering.state().can_steer, steering.state().ended) == (False, True)
+
+
+def test_a_runtime_without_steering_never_opens(tmp_path: Path):
+    profile = profile_for("codex")
+    turn = profile.runtime(profile.legacy_runtime_id).turn(
+        ProviderTurnRequest(
+            prompt="Original prompt",
+            binary="codex",
+            cwd=tmp_path,
+            model=None,
+            reasoning=None,
+            session_id=None,
+            read_dirs=[],
+            write_dirs=[],
+            write_scope=None,
+            capability="discuss",
+            provider_version="0.153.2",
+        )
+    )
+    assert turn.steering_state().ended
+
+
 def test_claude_acknowledges_only_pending_generated_queued_command(tmp_path: Path):
     turn = _turn(tmp_path, "claude")
     turn_id = turn.steering_state().turn_id

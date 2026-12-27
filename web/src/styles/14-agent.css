@@ -1414,6 +1414,32 @@ button.approval-head {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.thread-queue-wait {
+  color: var(--faint);
+  flex: none;
+}
+.waiting-send-note {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  font-size: var(--type-sm);
+  gap: 4px;
+  height: 28px;
+  justify-content: flex-end;
+  margin-bottom: -12px;
+  transition:
+    height 0.2s ease,
+    margin 0.2s ease,
+    opacity 0.2s ease;
+}
+.waiting-send-note[data-started] {
+  height: 0;
+  margin-bottom: 0;
+  opacity: 0;
+}
+.waiting-send-note > span {
+  margin-right: 4px;
+}
 .thread-queue-files {
   align-items: center;
   display: inline-flex;
@@ -1428,7 +1454,7 @@ button.approval-head {
   flex: none;
   gap: 4px;
 }
-.thread-queue-row .icon-button {
+:is(.thread-queue-row, .waiting-send-note) .icon-button {
   background: transparent;
   border: 0;
   border-radius: 7px;
@@ -1440,17 +1466,17 @@ button.approval-head {
   padding: 0;
   width: 28px;
 }
-.thread-queue-row .icon-button:hover,
-.thread-queue-row .icon-button:focus-visible {
+:is(.thread-queue-row, .waiting-send-note) .icon-button:hover,
+:is(.thread-queue-row, .waiting-send-note) .icon-button:focus-visible {
   background: color-mix(in srgb, var(--ink) 8%, transparent);
   color: var(--ink);
 }
 /* Themes paint relief on every icon button; these stay flat. */
-:root[data-theme] .thread-queue-row .icon-button {
+:root[data-theme] :is(.thread-queue-row, .waiting-send-note) .icon-button {
   background-image: none;
   box-shadow: none;
 }
-:root[data-theme] .thread-queue-row .icon-button:is(:hover, :active) {
+:root[data-theme] :is(.thread-queue-row, .waiting-send-note) .icon-button:is(:hover, :active) {
   box-shadow: none;
   transform: none;
 }

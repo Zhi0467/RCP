@@ -4979,9 +4979,7 @@ test("a send right after an answer waits for the turn the answer starts and stee
     assert.deepEqual(steers, []);
 
     releaseFollowUp();
-    await page.waitForFunction(
-      () => document.querySelector('textarea[aria-label="Message"]').value === "",
-    );
+    for (let left = 100; !steers.length && left; left -= 1) await page.waitForTimeout(50);
     assert.deepEqual(steers, ["Only the fresh near-miss negatives"]);
     assert.deepEqual(fresh, []);
     assert.deepEqual(served.posted, []);
@@ -5050,5 +5048,269 @@ test("an open-cards pill tap lands on its card when lines above load during the 
     await thread.locator(".open-cards-pill:not([data-shown])").waitFor({ state: "attached" });
     assert.deepEqual(errors, []);
     await page.close();
+  });
+});
+
+/** Every painted frame's count of a message as a chat line, a queue row and an alert. */
+async function sampleMessage(page, text) {
+  await sampleFrames(
+    page,
+    (wanted) => {
+      const shown = (selector) =>
+        [...document.querySelectorAll(selector)].filter((item) => item.textContent.includes(wanted))
+          .length;
+      return {
+        lines: shown(".agent-chat-view-line"),
+        rows: shown(".thread-queue-row"),
+        alerts: document.querySelectorAll(".agent-chat-view [role='alert']").length,
+      };
+    },
+    text,
+  );
+}
+
+async function messageFrames(page) {
+  const { samples } = await page.evaluate(() => {
+    cancelAnimationFrame(window.frameLoop);
+    return { samples: window.frameSamples };
+  });
+  const sent = samples.findIndex((sample) => sample.state.lines > 0);
+  assert.ok(sent >= 0);
+  return samples.slice(sent).map((sample) => sample.state);
+}
+
+/** Moss with a turn the test moves through its states, and a newest turn it names. */
+async function serveTurns(page, tasks, latest) {
+  await page.route(/\/api\/agent-threads\/moss\/tasks\/[^/]+$/, (route) => {
+    const id = new URL(route.request().url()).pathname.split("/").at(-1);
+    return route.fulfill({ json: tasks[id] ?? settled(id) });
+  });
+  const threadRows = () =>
+    threads.map((thread) => ({
+      ...thread,
+      ...(thread.thread_id === "moss" ? { latest_operation_id: latest.id } : {}),
+      agent: null,
+      capabilities: capabilities[thread.kind],
+      archived: false,
+    }));
+  await page.route(/\/api\/agent-threads$/, (route) =>
+    route.fulfill({ json: { threads: threadRows() } }),
+  );
+  await page.route("**/api/agent-threads/moss/read", (route) =>
+    route.fulfill({ json: threadRows().find((thread) => thread.thread_id === "moss") }),
+  );
+}
+
+const liveTurn = (id, extra = {}) => ({
+  ...settled(id),
+  active: true,
+  settled: false,
+  finished: false,
+  attempt: 1,
+  steer_visible: true,
+  can_steer: false,
+  steer_turn_id: null,
+  status_message: "Working",
+  ...extra,
+});
+
+test("a send held for an opening turn goes out once as the next turn when that turn ends first", async () => {
+  await withFixture(async (browser, base) => {
+    for (const ending of ["settled", "settling", "failed", "stopped"]) {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await mockApi(page, []);
+      const served = { items: [], posted: [], deleted: [] };
+      await serveQueue(page, served);
+      const tasks = { "op-moss": liveTurn("op-moss", { steer_opening: true, can_pause: true }) };
+      const latest = { id: "op-moss" };
+      await serveTurns(page, tasks, latest);
+      const text = `Is anything running, ${ending}?`;
+      const turns = [];
+      await page.route("**/api/agent-threads/moss/turns", (route) => {
+        const request = route.request();
+        turns.push({
+          message: request.postDataJSON().message,
+          key: request.headers()["idempotency-key"],
+        });
+        if (ending === "settling") {
+          served.items = [queuedMessage("q-next", text, { turn_id: "op-next" })];
+          return route.fulfill({
+            status: 202,
+            json: { operation_id: null, queue_id: "q-next", turn_id: "op-next" },
+          });
+        }
+        latest.id = "op-next";
+        return route.fulfill({ status: 202, json: tasks["op-next"] });
+      });
+      tasks["op-next"] = liveTurn("op-next", { request: { chat_id: "moss", message: text } });
+
+      await page.goto(`${base}#/agent/moss`);
+      const moss = page.getByRole("region", { name: "Moss" });
+      const box = moss.getByRole("textbox", { name: "Message" });
+      await moss.locator(".agent-turn-live").waitFor();
+      await box.fill(text);
+      await sampleMessage(page, text);
+      await box.press("Enter");
+      const line = moss.locator(".agent-chat-view-line", { hasText: text });
+      await line.waitFor();
+      assert.equal(await box.inputValue(), "");
+      assert.deepEqual(turns, []);
+
+      if (ending === "stopped") {
+        await page.route("**/api/agent-threads/moss/tasks/op-moss/pause", (route) => {
+          tasks["op-moss"] = { ...settled("op-moss"), paused: true, status: "paused" };
+          return route.fulfill({ json: tasks["op-moss"] });
+        });
+        await moss.getByRole("button", { name: "Stop and send", exact: true }).click();
+      } else
+        tasks["op-moss"] =
+          ending === "settling"
+            ? liveTurn("op-moss", { status_message: "Saving results" })
+            : { ...settled("op-moss"), ...(ending === "failed" ? { failed: true } : {}) };
+      await moveWatermark(page);
+      if (ending === "settling") {
+        await line.getByText("After this turn").waitFor();
+        await shoot(page, "waiting-send-1440");
+        served.items = [];
+        latest.id = "op-next";
+        tasks["op-moss"] = settled("op-moss");
+        await moveWatermark(page);
+        await line.getByText("After this turn").waitFor({ state: "detached" });
+      }
+      await page.waitForTimeout(800);
+      const frames = await messageFrames(page);
+      assert.deepEqual(
+        frames.filter((frame) => frame.lines !== 1 || frame.rows || frame.alerts),
+        [],
+      );
+      assert.equal(turns.length, 1);
+      assert.equal(turns[0].message, text);
+      assert.match(turns[0].key, /^[0-9a-f-]{36}$/);
+      assert.deepEqual(served.posted, []);
+      assert.equal(await box.inputValue(), "");
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  });
+});
+
+test("a steer the turn can no longer take stays where it was sent until its own turn shows it", async () => {
+  await withFixture(async (browser, base) => {
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage({
+        viewport: { width, height: width === 390 ? 844 : 900 },
+      });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await mockApi(page, []);
+      const served = { items: [], posted: [], deleted: [] };
+      await serveQueue(page, served);
+      const text = "what is going on now";
+      const tasks = {
+        "op-moss": liveTurn("op-moss", { can_steer: true, steer_turn_id: "turn-1" }),
+        "op-next": liveTurn("op-next", { request: { chat_id: "moss", message: text } }),
+      };
+      const latest = { id: "op-moss" };
+      await serveTurns(page, tasks, latest);
+      const steers = [];
+      await page.route("**/api/agent-threads/moss/tasks/op-moss/steer", (route) => {
+        const body = route.request().postDataJSON();
+        steers.push(body.message);
+        served.items = [queuedMessage("q-next", text, { turn_id: "op-next" })];
+        return route.fulfill({
+          json: {
+            ...message(body.message_id, "user", body.message, "op-moss"),
+            queued: true,
+            queued_turn: { queue_id: "q-next", turn_id: "op-next" },
+          },
+        });
+      });
+
+      await page.goto(`${base}#/agent/moss`);
+      const moss = page.getByRole("region", { name: "Moss" });
+      const box = moss.getByRole("textbox", { name: "Message" });
+      await moss.locator(".agent-turn-live").waitFor();
+      await box.fill(text);
+      await sampleMessage(page, text);
+      await moss.locator(".chat-send-button").click();
+      const line = moss.locator(".agent-chat-view-line", { hasText: text });
+      await line.getByText("After this turn").waitFor();
+      await line.getByRole("button", { name: "Remove" }).waitFor();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      await shoot(page, `waiting-steer-${width}`);
+
+      tasks["op-moss"] = settled("op-moss");
+      await line.getByText("After this turn").waitFor({ state: "detached" });
+      await moss.locator(".agent-turn-live").waitFor();
+      served.items = [];
+      latest.id = "op-next";
+      await moveWatermark(page);
+      await page.waitForTimeout(800);
+      const frames = await messageFrames(page);
+      assert.deepEqual(
+        frames.filter((frame) => frame.lines !== 1 || frame.rows || frame.alerts),
+        [],
+      );
+      assert.deepEqual(steers, [text]);
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  });
+});
+
+test("a waiting send can be taken back, and a refused one shows its reason in the queue", async () => {
+  await withFixture(async (browser, base) => {
+    for (const ending of ["Edit", "Remove", "refused"]) {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      await mockApi(page, []);
+      const served = { items: [], posted: [], deleted: [] };
+      await serveQueue(page, served);
+      const text = "Then plot the loss";
+      await serveTurns(
+        page,
+        { "op-moss": liveTurn("op-moss", { steer_opening: true }) },
+        {
+          id: "op-moss",
+        },
+      );
+      await page.route("**/api/agent-threads/moss/turns", (route) => {
+        served.items = [queuedMessage("q-next", text, { turn_id: "op-next" })];
+        return route.fulfill({
+          status: 202,
+          json: { operation_id: null, queue_id: "q-next", turn_id: "op-next" },
+        });
+      });
+      await page.goto(`${base}#/agent/moss`);
+      const moss = page.getByRole("region", { name: "Moss" });
+      const box = moss.getByRole("textbox", { name: "Message" });
+      await moss.locator(".agent-turn-live").waitFor();
+      await page.clock.install();
+      await box.fill(text);
+      await box.press("Enter");
+      const line = moss.locator(".agent-chat-view-line", { hasText: text });
+      await line.waitFor();
+      await page.clock.fastForward(31_000);
+      await line.getByText("After this turn").waitFor();
+      if (ending === "refused") {
+        served.items = [
+          queuedMessage("q-next", text, {
+            turn_id: "op-next",
+            refusal_reason: "provider_unavailable",
+          }),
+        ];
+        await moveWatermark(page);
+        await page.clock.fastForward(5_000);
+        await moss.locator(".thread-queue-row[data-refused]").waitFor();
+      } else {
+        await line.getByRole("button", { name: ending }).click();
+        await page.clock.fastForward(1_000);
+      }
+      await line.waitFor({ state: "detached" });
+      assert.deepEqual(served.deleted, ending === "refused" ? [] : ["q-next"]);
+      assert.equal(await box.inputValue(), ending === "Edit" ? text : "");
+      await page.close();
+    }
   });
 });

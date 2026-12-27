@@ -261,6 +261,7 @@ def test_a_steer_after_the_turn_ends_becomes_the_next_turn(running_chat):
     assert response.json()["steering"]["status"] == "queued"
     assert run.receipts == []
     assert response.json()["queued"]
+    queued_turn = response.json()["queued_turn"]
     shown = run.app.state.service.chat_transcript(run.chat_id).messages
     assert body["message_id"] not in {message.message_id for message in shown}
     retried = run.client.post(run.url + "/steer", json=body)
@@ -279,7 +280,36 @@ def test_a_steer_after_the_turn_ends_becomes_the_next_turn(running_chat):
         detail="the steer did not start the next turn",
     )
     assert next_turn.request["message"] == body["message"]
+    assert next_turn.operation_id == queued_turn["turn_id"]
+    assert store.agent_thread_queue_item(queued_turn["queue_id"]).operation_id == (
+        next_turn.operation_id
+    )
     assert len(store.agent_tasks(run.project_id)) == 2
+
+
+@pytest.mark.parametrize(
+    ("state", "opening"),
+    [
+        (ProviderSteeringState(False, "Waiting for the provider."), True),
+        (ProviderSteeringState(True, turn_id="owned-turn"), False),
+        (ProviderSteeringState(False, "The turn is over.", ended=True), False),
+    ],
+)
+@pytest.mark.parametrize("launched", [True, False])
+def test_only_a_turn_whose_provider_has_yet_to_open_holds_a_steer(
+    running_chat, monkeypatch, state, opening, launched
+):
+    run = running_chat
+    monkeypatch.setattr(AgentProcessControl, "steering_state", lambda _control: state)
+    if not launched:
+        with run.background.store.connection() as connection:
+            connection.execute(
+                "UPDATE graph_runs SET runtime_id = '' WHERE operation_id = ?",
+                (run.operation_id,),
+            )
+    assert run.client.get(run.url).json()["steer_opening"] is opening
+    run.finish()
+    assert run.client.get(run.url).json()["steer_opening"] is False
 
 
 def test_message_uuid_reuse_with_changed_payload_is_rejected(running_chat):
