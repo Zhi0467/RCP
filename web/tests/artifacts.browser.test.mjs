@@ -405,6 +405,7 @@ test("universal cards preserve actions, refresh Keep, and resolve file citations
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.route("**/api/**", (route) => route.fulfill({ json: [] }));
+    await page.route("**/chats/*/code", (route) => route.fulfill({ json: { repositories: [] } }));
     await page.route("**/artifacts/image/content?*", (route) => route.fulfill({ status: 410 }));
     await page.route("**/artifacts/pdf/state", (route) =>
       route.fulfill({
@@ -562,7 +563,7 @@ test("universal cards preserve actions, refresh Keep, and resolve file citations
     assert.equal(await page.locator("#artifact-turn-image [data-artifact-action=keep]").count(), 1);
     assert.equal(await page.locator(".chat-artifact-omissions[role=status]").count(), 2);
     await page.locator('a[href="/scratch/turns/turn/artifacts/file.dat"]').click();
-    assert.equal(await page.evaluate(() => document.activeElement.id), "artifact-turn-file");
+    await page.waitForFunction(() => document.activeElement.id === "artifact-turn-file");
     // A path no repository or turn owns is an inert link, never a caption.
     await page.locator('a[href="/api/health"]').click();
     await page.waitForTimeout(100);

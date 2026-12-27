@@ -36,9 +36,15 @@ from rcp.repository_files import CodeRefused
 from rcp.storage import AppStore
 from rcp.transport import StateUnavailable
 
+
+def _chat_in_path(chat_id: str) -> str:
+    """Declares the chat for every chat route's schema; `read_checkouts` serves both prefixes."""
+    return chat_id
+
+
 router = APIRouter(
     prefix="/api/projects/{project_id}/chats/{chat_id}/code",
-    dependencies=[Depends(require_project_membership)],
+    dependencies=[Depends(require_project_membership), Depends(_chat_in_path)],
 )
 project_router = APIRouter(
     prefix="/api/projects/{project_id}/repositories/code",
