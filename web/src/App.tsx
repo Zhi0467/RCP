@@ -381,6 +381,7 @@ import { publishToolSurface, webMcpHostDefinitions } from "./voice/toolCatalog";
 import { voiceTerminalToolDefinitions } from "./voice/voiceTerminal";
 import { openTerminalSocket } from "./terminals/terminalSocket";
 import { useVoiceAgent, type VoicePageState } from "./voice/useVoiceAgent";
+import { useThreadReadAhead } from "./agents/useAgentThread";
 import { useAgentThreads } from "./agents/useAgentThreads";
 import { needsYouCardCount, useAgentCards } from "./agents/useAgentCards";
 import { useEpisodeActions } from "./experiments/episodeActions";
@@ -2756,7 +2757,16 @@ function MemberApp({
   };
 
   // The member's own thread for this project: Agents opens it, full width.
-  const agentThreads = useAgentThreads(Boolean(projectId) && view === "chats");
+  const agentThreads = useAgentThreads(Boolean(projectId));
+  const openProjectToken = JSON.stringify([...openProjectIds].sort());
+  const openProjectThreads = useMemo(() => {
+    const open = new Set(JSON.parse(openProjectToken) as string[]);
+    return (
+      agentThreads.threads?.filter(
+        (thread) => thread.project_id !== null && open.has(thread.project_id),
+      ) ?? null
+    );
+  }, [agentThreads.threads, openProjectToken]);
   const pendingAgentsEntry = useRef<{ projectId: string; chatId: string | null } | null>(null);
   const ownThreads = useMemo(
     () =>
@@ -2817,6 +2827,7 @@ function MemberApp({
 
   // The route names the open chat, so a project tab returns to the chat it left.
   const openChatId = view === "chats" && !agentsBoard ? (selectedChatId ?? undefined) : undefined;
+  useThreadReadAhead(projectId ? openProjectThreads : null, openChatId ?? null);
   const pendingChatId = requestedChat.chatId;
   useEffect(() => {
     if (view !== "chats" || !project?.id || pendingChatId) return;

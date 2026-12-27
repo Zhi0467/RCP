@@ -58,7 +58,7 @@ the thread (`bound_thread` in `storage/agent_threads.py`); member memory, the
 claims all use it. Loss of membership closes every thread of that project; after
 rejoining, the next list or command reopens threads closed for `access_lost`. The
 browser loads and polls the thread list only while the Space Agent view, a
-project's Agents view, or a voice session is active.
+project, or a voice session is active.
 Private project and Space branches may be archived and restored under the ordinary
 [conversation archive](#conversation-archive) rules. Listing threads preserves
 archive state, including when membership returns. It takes the write lock only

@@ -388,7 +388,11 @@ the same transcript, reading line, open details, list search and filter, and
 composer in its first frame; fresh data then updates it in place. Rebuilding
 each piece from caches would still reload frames and reset any state no cache
 covers. At most one Agents view is visible. A hidden view starts no requests,
-timers, or listeners; a read already in flight completes into it. Each kept view
+timers, or listeners. While any project shows, the member's threads in open project
+tabs are read ahead as on the space Agent page, so a hidden thread whose turn starts
+or ends gets its new turns; the returning view takes them before it paints. If that
+read has not finished, the loading pill marks the kept transcript as still being
+read, so an old "Starting turn" never passes for the current one. Each kept view
 retains its own presentation, so its resources admit at once when it shows
 again. A view is dropped when its project tab closes, when the backend changes,
 or when it is the least recently shown past the limit. A hidden view's actions

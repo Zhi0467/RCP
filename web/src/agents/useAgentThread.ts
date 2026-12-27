@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import {
   profileRunConfig,
   providerModels,
@@ -650,6 +658,18 @@ export function useAgentThread({
     } while (entry.again && alive.current);
     reloading.current = null;
   }, [refresh]);
+
+  /** A hidden view shown again takes what was read ahead while it was away, before it paints. */
+  useLayoutEffect(() => {
+    if (!threadId) return;
+    opened.current = false;
+    setFresh(false);
+    const kept = lastViews.get(threadId);
+    if (!kept || kept === viewRef.current) return;
+    seq.current.shown = ++seq.current.started;
+    setView(kept);
+    setTurnTasks(new Map(turnTaskCache.get(threadId)));
+  }, [threadId]);
 
   const refreshUpcoming = useCallback(async () => {
     const current = threadRef.current;
