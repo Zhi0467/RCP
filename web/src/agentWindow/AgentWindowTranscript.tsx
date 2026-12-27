@@ -95,8 +95,8 @@ interface Props {
   lineClassName?: (line: TaskTranscriptLine) => string;
   humanLead?: (line: TaskTranscriptLine) => ReactNode;
   humanBody?: (line: TaskTranscriptLine) => ReactNode | undefined;
-  /** An agent-side line its owner renders itself, such as a structured wake report. */
-  agentBody?: (line: TaskTranscriptLine) => ReactNode | undefined;
+  /** How the owner shows the prompt RCP wrote for a wake; without it the line has no text. */
+  wakeBody?: (line: TaskTranscriptLine) => ReactNode;
   /** What started a wake; a board chat names only watchers. */
   triggerChip?: (line: TaskTranscriptLine) => ReactNode;
   /** A window that shows browser loss once elsewhere keeps it off each turn. */
@@ -153,7 +153,7 @@ export function AgentWindowTranscript({
   lineClassName,
   humanLead,
   humanBody,
-  agentBody,
+  wakeBody,
   triggerChip = watcherChip,
   browserNotices = true,
   agentProgress,
@@ -279,7 +279,7 @@ export function AgentWindowTranscript({
           running: true,
         }));
   const statusLines = transcript.filter((line) => {
-    if (line.steering || line.role === "human" || line.role === "agent") return true;
+    if (line.steering || ["human", "wake", "agent"].includes(line.role)) return true;
     if (line.role === "error" && line.taskId === bannerTaskId) return false;
     const task = taskById.get(line.taskId);
     if (task && isRecoveringTask(task)) return false;
@@ -339,7 +339,7 @@ export function AgentWindowTranscript({
         const failedTurn = pendingLine && pendingTurn?.error ? pendingTurn : null;
         const plans = plansByLine.get(line.lineId);
         const divider = dividers.get(line.lineId);
-        const ownBody = line.role === "agent" ? agentBody?.(line) : undefined;
+        const ownBody = line.role === "wake" ? (wakeBody?.(line) ?? null) : undefined;
         const rowKey = rowKeys.get(line.lineId) ?? line.lineId;
         return (
           <TranscriptRow
@@ -347,7 +347,9 @@ export function AgentWindowTranscript({
             rowKey={rowKey}
             line={line}
             task={task}
-            className={limitLineTask ? "limit" : (lineClassName?.(line) ?? line.role)}
+            className={
+              limitLineTask ? "limit" : (lineClassName?.(line) ?? transcriptLineClass(line))
+            }
             lead={lineLead?.(line, task)}
             chip={triggerChip(line)}
             ownBody={ownBody}
@@ -827,8 +829,12 @@ const TranscriptRow = memo(function TranscriptRow({
   );
 }, sameRow);
 
+export function transcriptLineClass(line: TaskTranscriptLine): string {
+  return line.role === "wake" ? "agent" : line.role;
+}
+
 function watcherChip(line: TaskTranscriptLine): ReactNode {
-  return line.trigger === "watcher" ? (
+  return line.trigger === "watcher" && line.role !== "wake" ? (
     <span className="chat-turn-trigger watcher">Watcher</span>
   ) : null;
 }

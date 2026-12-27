@@ -8,7 +8,7 @@ import type {
   ProviderLimitReading,
   ProviderLimitWindow,
 } from "../core/types";
-import type { TaskTranscriptLine } from "../agents/agentTasks";
+import { isPromptLine, type TaskTranscriptLine } from "../agents/agentTasks.ts";
 import { retryRefillsComposer, type ConversationAgentStatus } from "./chatWorkspace.ts";
 
 export type NextTaskAction = "resume" | "retry";
@@ -249,7 +249,7 @@ export interface CompactionAnchor {
 
 /**
  * Where each compacted turn's divider goes: before the turn's first agent-side
- * line, or after its last line when the turn has only the human line so far.
+ * line, or after its last line when the turn has only its prompt so far.
  */
 export function compactionAnchors(
   lines: TaskTranscriptLine[],
@@ -260,7 +260,7 @@ export function compactionAnchors(
     const compactions = task.agent_status?.compactions ?? [];
     if (!compactions.length) continue;
     const own = lines.filter((line) => line.taskId === task.operation_id);
-    const reply = own.find((line) => line.role !== "human");
+    const reply = own.find((line) => !isPromptLine(line));
     if (reply) anchors.set(reply.lineId, { placement: "before", compactions });
     else if (own.length) anchors.set(own.at(-1)!.lineId, { placement: "after", compactions });
   }

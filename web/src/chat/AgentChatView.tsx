@@ -11,6 +11,7 @@ import {
   InlineTaskProgress,
   questionsInWindow,
   TurnProgress,
+  transcriptLineClass,
 } from "../agentWindow/AgentWindowTranscript";
 import {
   isRecoveringTask,
@@ -130,6 +131,8 @@ import { AgentThreadWelcome } from "../agents/AgentThreadWelcome";
 import {
   FreshSessionMarker,
   HandoffResult,
+  MailboxWakeChip,
+  WatcherWake,
   RunChip,
   SchedulesPopover,
   ThreadQueue,
@@ -631,8 +634,11 @@ export function AgentChatView({
   }, [shownPending, pendingShown, startingTurn, pendingTurn]);
   const shownLines = useMemo(() => transcript.filter((line) => !line.running), [transcript]);
   const liveLine = transcript.find((line) => line.running);
+  const wokenTurnIds = new Set(
+    transcript.filter((line) => line.role === "wake").map((line) => line.taskId),
+  );
   const watcherTrigger = (line: TaskTranscriptLine) =>
-    line.trigger !== "watcher" || handoffReport(line) ? null : (
+    line.trigger !== "watcher" || wokenTurnIds.has(line.taskId) ? null : (
       <span className="chat-turn-trigger watcher">Watcher</span>
     );
   const profile = project?.agent_profiles[profileName ?? surface] ?? null;
@@ -2695,7 +2701,7 @@ export function AgentChatView({
               ? "agent episode-notice"
               : line.trigger === "schedule" && line.role === "human"
                 ? "agent schedule-wake"
-                : line.role
+                : transcriptLineClass(line)
           }
           humanBody={(line) =>
             line.episode ? (
@@ -2704,9 +2710,10 @@ export function AgentChatView({
               <></>
             ) : undefined
           }
-          agentBody={(line) => {
+          wakeBody={(line) => {
             const report = handoffReport(line);
-            if (!report) return undefined;
+            if (line.mailboxWake) return <MailboxWakeChip wake={line.mailboxWake} />;
+            if (!report) return <WatcherWake text={line.text} />;
             return (
               <HandoffResult
                 report={report}

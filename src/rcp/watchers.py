@@ -393,7 +393,11 @@ class _GraphWatcherReplayDegraded(RuntimeError):
 
 
 def watcher_wake_message(ready: list[WatcherRecord]) -> str:
-    """Name each ready watcher and its checks for the agent it wakes."""
+    """Name each ready watcher and its checks for the agent it wakes.
+
+    The chat shows a person only what `watcherWakes` in
+    web/src/agents/agentThreadModel.ts reads from the list lines.
+    """
 
     lines = []
     for watcher in ready:

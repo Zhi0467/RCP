@@ -2284,6 +2284,88 @@ test("both thread kinds show the context ring, then the pane buttons, just left 
   });
 });
 
+test("a steered watcher wake leads its turn as one row and never shows its prompt", async () => {
+  await withFixture(async (browser, base) => {
+    const purpose = "Audit all six evaluation shards and report how many rewrites were recovered.";
+    const wake = [
+      message("ask", "user", "Start the audit.", "op-ask", { timestamp: ago(9) }),
+      message(
+        "wake",
+        "user",
+        "RCP watcher update: inspect their state.\n" +
+          `- watcher \`audit-shards\`: ${purpose}\n` +
+          "  - external check log `/scratch/audit/decode-0.log` (completed)",
+        "op-wake",
+        { trigger: "watcher", timestamp: ago(5) },
+      ),
+      message("steer", "user", "How much smaller are they?", "op-wake", {
+        timestamp: ago(4),
+        steering: { attempt: 1, turn_id: "t", status: "delivered", label: "", reason: null },
+      }),
+      message("answer", "assistant", "All six jobs finished.", "op-wake", {
+        trigger: "watcher",
+        timestamp: ago(5),
+      }),
+      message("mail", "user", "Read the episode mailbox.", "op-mail", {
+        timestamp: ago(3),
+        mailbox_wake: "episode_mail",
+      }),
+      message("mail-answer", "assistant", "The ablation episode ended.", "op-mail", {
+        timestamp: ago(3),
+      }),
+    ];
+    for (const [width, height] of [
+      [1280, 844],
+      [390, 844],
+    ]) {
+      const page = await browser.newPage({
+        viewport: { width, height },
+        deviceScaleFactor: shots ? 2 : 1,
+      });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await mockApi(page, []);
+      for (const [thread, name] of [
+        ["space", "Pip"],
+        ["moss", "Moss"],
+      ]) {
+        await page.route(`**/api/agent-threads/${thread}/transcript?*`, (route) =>
+          route.fulfill({ json: transcript(thread, wake) }),
+        );
+        await page.goto(`${base}#/agent/${thread}`);
+        const region = page.getByRole("region", { name });
+        const row = region.locator(".watcher-wake-row");
+        await row.waitFor();
+        assert.equal(await row.locator("strong").innerText(), purpose);
+        assert.equal(await row.locator("span").innerText(), "Done");
+        assert.equal(
+          await row.getAttribute("title"),
+          "audit-shards\n/scratch/audit/decode-0.log (completed)",
+        );
+        assert.equal(await region.getByText("RCP watcher update", { exact: false }).count(), 0);
+        assert.equal(await region.locator(".chat-turn-trigger.watcher").count(), 1);
+        assert.equal(await region.getByText("Read the episode mailbox.").count(), 0);
+        assert.equal(await region.getByText("Episode mail", { exact: true }).count(), 1);
+        const tops = await Promise.all(
+          [
+            row,
+            region.getByText("How much smaller are they?"),
+            region.getByText("All six jobs finished."),
+          ].map(async (item) => (await item.boundingBox()).y),
+        );
+        assert.deepEqual(
+          tops,
+          [...tops].sort((a, b) => a - b),
+        );
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+        if (shots) await page.screenshot({ path: `${shots}/watcher-wake-${thread}-${width}.png` });
+      }
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  });
+});
+
 test("handoff results read as one row and browser loss shows on its turn", async () => {
   await withFixture(async (browser, base) => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 844 } });

@@ -420,6 +420,45 @@ export function handoffReport(line: {
   }
 }
 
+export interface WatcherWakeItem {
+  purpose: string;
+  status: string;
+  unobservable: boolean;
+  /** The watcher's name and its logs, one per line. */
+  detail: string;
+}
+
+/** The watchers a wake's prompt names, for a person to read.
+ *
+ * Reads the list lines of `watcher_wake_message` and `watcher_check_in_message` in
+ * src/rcp/watchers.py; a prompt without any, such as an Experiment's, names none.
+ */
+export function watcherWakes(text: string): WatcherWakeItem[] {
+  const wakes: WatcherWakeItem[] = [];
+  for (const line of text.split("\n")) {
+    const watcher = /^- watcher `(.+?)`: (.+)$/.exec(line);
+    if (watcher) {
+      const checkIn = /^(.+)\. (Check-in \d+ of \d+) \(\d+%\): .+$/.exec(watcher[2]);
+      wakes.push({
+        purpose: checkIn?.[1] ?? watcher[2],
+        status: checkIn?.[2] ?? "Done",
+        unobservable: false,
+        detail: watcher[1],
+      });
+      continue;
+    }
+    const wake = wakes.at(-1);
+    if (!wake) continue;
+    if (/^ {2}- .*\(unobservable\b/.test(line)) {
+      wake.status = "Could not be checked";
+      wake.unobservable = true;
+    }
+    const log = /^ {2}- (?:external check )?log `(.+?)`(.*)$/.exec(line);
+    if (log) wake.detail += `\n${log[1]}${log[2]}`;
+  }
+  return wakes;
+}
+
 /** The browser's IANA zone, sent with each message so schedules default to it. */
 export function browserTimezone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";

@@ -823,6 +823,9 @@ def chat(
             elif task is not None and message.steering is None:
                 message.artifact_comments = _artifact_comments(store, task.request)
                 message.sent_comments = _sent_comments(task.request)
+                wake = task.request.get("chat_wake")
+                if message.question_id is None and isinstance(wake, dict):
+                    message.mailbox_wake = wake.get("kind")
     stamp_shown_at(store, transcript.messages, tasks)
     return transcript
 

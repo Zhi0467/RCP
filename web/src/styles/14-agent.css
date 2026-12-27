@@ -623,6 +623,28 @@
 .handoff-result[data-status="refused"] .handoff-result-status {
   color: var(--coral);
 }
+.watcher-wake {
+  align-items: baseline;
+  color: var(--muted);
+  display: flex;
+  font-size: var(--type-sm);
+  gap: 8px;
+  white-space: normal;
+}
+.watcher-wake > .chat-turn-trigger {
+  flex: none;
+  margin: 0;
+}
+.watcher-wake-row strong {
+  color: var(--ink);
+  font-weight: 650;
+}
+.watcher-wake-row span::before {
+  content: " · ";
+}
+.watcher-wake-row span[data-unobservable] {
+  color: var(--coral);
+}
 .agent-turn-live {
   align-items: center;
   color: var(--muted);

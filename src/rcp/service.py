@@ -403,6 +403,9 @@ class ChatMessage(BaseModel):
         default=None, exclude_if=lambda value: value is None
     )
     episode: ChatEpisodeNotice | None = Field(default=None, exclude_if=lambda value: value is None)
+    mailbox_wake: Literal["episode_mail", "bulletin_mention"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class ChatOriginView(ChatForkOrigin):

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -24,6 +25,7 @@ import {
   turnSteps,
   turnStepsSummary,
   upcomingSchedules,
+  watcherWakes,
 } from "../src/agents/agentThreadModel.ts";
 import {
   decideProposalCard,
@@ -116,6 +118,35 @@ test("a handoff wake reads as its report; any other line is not one", () => {
   assert.equal(handoffReport({ text }), null);
   assert.equal(handoffReport({ text: "Morning check-in", source }), null);
   assert.equal(handoffReport({ text: text.replace("{", ""), source }), null);
+});
+
+test("a watcher wake reads as its watchers' purposes, states and logs", () => {
+  const { ready, check_in } = JSON.parse(
+    readFileSync(new URL("../../tests/fixtures/watcher_wake_lines.json", import.meta.url), "utf8"),
+  );
+  assert.deepEqual(watcherWakes(["Prompt.", ...ready].join("\n")), [
+    {
+      purpose: "Score 2 of 3 shards: report recovery. See scratch/notes.md.",
+      status: "Done",
+      unobservable: false,
+      detail: "score-shards\n/scratch/run/score-0.log (completed)",
+    },
+    {
+      purpose: "Evaluation finishes",
+      status: "Could not be checked",
+      unobservable: true,
+      detail: "eval-host\n/scratch/run/eval.log (unobservable: SSH exited 255)",
+    },
+  ]);
+  assert.deepEqual(watcherWakes(["Prompt.", ...check_in, "Inspect."].join("\n")), [
+    {
+      purpose: "Train the long run",
+      status: "Check-in 1 of 2",
+      unobservable: false,
+      detail: "train-long\n/scratch/run/train.log",
+    },
+  ]);
+  assert.deepEqual(watcherWakes("Continue the bounded Experiment loop."), []);
 });
 
 test("a working thread reads live; an idle one reads how long ago it moved", () => {

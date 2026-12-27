@@ -295,6 +295,28 @@ test("a turn's reply follows the steers sent into it, delivered or still sending
   );
 });
 
+test("a mailbox wake's instruction is a wake line, from the task or the transcript", () => {
+  const woken = task({
+    operation_id: "wake",
+    request: {
+      message: "Read your open mentions.",
+      trigger: "human",
+      chat_wake: { kind: "bulletin_mention" },
+    },
+  });
+  const recorded = chatMessageTranscriptLine({
+    message_id: "m",
+    operation_id: "wake",
+    role: "user",
+    text: "Read your open mentions.",
+    timestamp: "2026-07-28T00:01:00Z",
+    trigger: "human",
+    mailbox_wake: "bulletin_mention",
+  });
+  for (const line of [reconstructTaskTranscript([woken])[0], recorded])
+    assert.deepEqual([line.role, line.mailboxWake], ["wake", "bulletin_mention"]);
+});
+
 test("task-only failures are merged into chronological chat history", () => {
   const durable = {
     message_id: "answer",

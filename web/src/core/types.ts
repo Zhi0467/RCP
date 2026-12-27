@@ -2229,6 +2229,8 @@ export interface AgentTaskRequest {
   control_decision_bundle?: ExperimentDecisionPin[];
   control_completion_criteria?: string[];
   watcher_ids?: string[];
+  /** Set on a turn that episode mail or a Bulletin mention woke. */
+  chat_wake?: { kind: MailboxWake } | null;
   workflow_ids?: string[] | null;
   skill_ids?: string[] | null;
   invoked_workflow_ids?: string[];
@@ -3277,7 +3279,11 @@ export interface ChatMessage {
   sender_name?: string | null;
   /** The started episode's pause, ending, or failed turn, when `source` is `episode`. */
   episode?: ChatEpisodeNotice | null;
+  /** The mailbox that woke this turn; RCP wrote the text, not a member. */
+  mailbox_wake?: MailboxWake | null;
 }
+
+export type MailboxWake = "episode_mail" | "bulletin_mention";
 
 export type ChatMessageSource = "voice" | "handoff" | "slack" | "mail" | "episode";
 

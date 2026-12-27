@@ -26,7 +26,9 @@ import type {
   AgentThreadQueueItem,
   Episode,
   GraphNode,
+  MailboxWake,
 } from "../core/types";
+import { MAILBOX_WAKE_LABEL } from "../agents/agentTasks";
 import { HandoffText } from "../agents/EpisodePlanCard";
 import { refsProfile } from "../graph/graphResources";
 import { useNarrowViewport } from "../ui/useNarrowViewport";
@@ -38,6 +40,7 @@ import {
   scheduleLimits,
   scheduleWhen,
   upcomingSchedules,
+  watcherWakes,
 } from "../agents/agentThreadModel";
 import {
   cancelThreadSchedule,
@@ -70,6 +73,27 @@ export function HandoffResult({
         <span className="handoff-result-status">
           {HANDOFF_STATUS[report.status] ?? report.status.replaceAll("_", " ")}
         </span>
+      </div>
+    </div>
+  );
+}
+
+export function MailboxWakeChip({ wake }: { wake: MailboxWake }) {
+  return <span className="chat-turn-trigger mail">{MAILBOX_WAKE_LABEL[wake]}</span>;
+}
+
+/** What woke the agent: each watcher's purpose and state, with its logs on hover. */
+export function WatcherWake({ text }: { text: string }) {
+  return (
+    <div className="watcher-wake">
+      <span className="chat-turn-trigger watcher">Watcher</span>
+      <div>
+        {watcherWakes(text).map((wake, index) => (
+          <div className="watcher-wake-row" key={index} title={wake.detail}>
+            <strong>{wake.purpose}</strong>
+            <span data-unobservable={wake.unobservable ? "" : undefined}>{wake.status}</span>
+          </div>
+        ))}
       </div>
     </div>
   );

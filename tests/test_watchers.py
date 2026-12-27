@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import fcntl
+import json
 import logging
 import os
 import shlex
@@ -9,6 +10,7 @@ import subprocess
 import sys
 from contextlib import suppress
 from datetime import datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -37,6 +39,8 @@ from rcp.watchers import (
     WatcherPoller,
     WatchSpec,
     run_watcher_check,
+    watcher_check_in_message,
+    watcher_wake_message,
 )
 
 from .helpers import (
@@ -869,3 +873,37 @@ def test_a_due_check_in_wakes_once_keeps_the_watcher_open_then_completion_closes
     _wake_into(store, wakes).deliver_ready_watchers(source="test")
     (completion,) = wakes
     assert store.watcher("train").wake_turn_id == completion
+
+
+def test_wake_prompts_keep_the_list_lines_the_chat_reads(store):
+    """web/tests/agentThreads.test.mjs reads the same fixture."""
+    lines = json.loads(
+        (Path(__file__).parent / "fixtures" / "watcher_wake_lines.json").read_text(encoding="utf-8")
+    )
+
+    def named(name: str, purpose: str, log: str, **check: object) -> WatcherRecord:
+        watcher = armed(store, name, expected_hours=4, check_in_at=(50, 90))
+        checks = [watcher.checks[0].model_copy(update={"log_path": log, **check})]
+        return watcher.model_copy(update={"purpose": purpose, "checks": checks})
+
+    def listed(message: str) -> list[str]:
+        return [line for line in message.splitlines() if line.lstrip().startswith("- ")]
+
+    ready = [
+        named(
+            "score-shards",
+            "Score 2 of 3 shards: report recovery. See scratch/notes.md.",
+            "/scratch/run/score-0.log",
+            completed_at=store.now(),
+        ),
+        named(
+            "eval-host",
+            "Evaluation finishes",
+            "/scratch/run/eval.log",
+            last_error="SSH exited 255",
+        ),
+    ]
+    assert listed(watcher_wake_message(ready)) == lines["ready"]
+    due = named("train-long", "Train the long run", "/scratch/run/train.log")
+    halfway = (datetime.fromisoformat(due.created_at) + timedelta(hours=2)).isoformat()
+    assert listed(watcher_check_in_message([due], halfway)) == lines["check_in"]

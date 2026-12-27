@@ -178,6 +178,14 @@ test("attempts: a detail missing from the list is still its own attempt", () => 
   );
 });
 
+test("turn title: a turn RCP woke is named by its cause, never its prompt", () => {
+  const title = (request) =>
+    turnTitle(task({ operation_id: "w", request: { message: "Read your state.", ...request } }));
+  assert.equal(title({ trigger: "watcher" }), "Watcher");
+  assert.equal(title({ trigger: "watcher", source: "handoff_report" }), "Handoff");
+  assert.equal(title({ trigger: "human", chat_wake: { kind: "episode_mail" } }), "Episode mail");
+});
+
 test("turn title: the member's first line, else the kind", () => {
   assert.equal(
     turnTitle(task({ operation_id: "a", request: { message: "Check the gap\nmore detail" } })),
