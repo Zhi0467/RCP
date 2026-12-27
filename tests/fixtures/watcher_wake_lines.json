@@ -1,0 +1,12 @@
+{
+  "ready": [
+    "- watcher `score-shards`: Score 2 of 3 shards: report recovery. See scratch/notes.md.",
+    "  - external check log `/scratch/run/score-0.log` (completed)",
+    "- watcher `eval-host`: Evaluation finishes",
+    "  - external check log `/scratch/run/eval.log` (unobservable: SSH exited 255)"
+  ],
+  "check_in": [
+    "- watcher `train-long`: Train the long run. Check-in 1 of 2 (50%): 2.0 h elapsed of 4 h expected.",
+    "  - log `/scratch/run/train.log`"
+  ]
+}

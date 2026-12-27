@@ -38,6 +38,7 @@ import {
   scheduleLimits,
   scheduleWhen,
   upcomingSchedules,
+  watcherWakes,
 } from "../agents/agentThreadModel";
 import {
   cancelThreadSchedule,
@@ -70,6 +71,23 @@ export function HandoffResult({
         <span className="handoff-result-status">
           {HANDOFF_STATUS[report.status] ?? report.status.replaceAll("_", " ")}
         </span>
+      </div>
+    </div>
+  );
+}
+
+/** What woke the agent: each watcher's purpose and state, with its logs on hover. */
+export function WatcherWake({ text }: { text: string }) {
+  return (
+    <div className="watcher-wake">
+      <span className="chat-turn-trigger watcher">Watcher</span>
+      <div>
+        {watcherWakes(text).map((wake, index) => (
+          <div className="watcher-wake-row" key={index} title={wake.detail}>
+            <strong>{wake.purpose}</strong>
+            <span data-unobservable={wake.unobservable ? "" : undefined}>{wake.status}</span>
+          </div>
+        ))}
       </div>
     </div>
   );

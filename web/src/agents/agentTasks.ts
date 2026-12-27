@@ -28,7 +28,8 @@ export interface TaskTranscriptLine {
   questionId?: string | null;
   browserStatus?: BrowserTurnStatus | null;
   lineId: string;
-  role: "human" | "agent" | "error" | "meta";
+  /** A `wake` is the prompt RCP wrote for its agent; its text is never shown as is. */
+  role: "human" | "wake" | "agent" | "error" | "meta";
   text: string;
   taskId: string;
   timestamp: string;
@@ -304,9 +305,11 @@ export function chatMessageTranscriptLine(message: ChatMessage): TaskTranscriptL
     episode: message.episode,
     questionId: message.question_id,
     role:
-      message.role === "user" && message.trigger !== "watcher" && message.trigger !== "agent"
-        ? "human"
-        : "agent",
+      message.role !== "user" || message.trigger === "agent"
+        ? "agent"
+        : message.trigger === "watcher"
+          ? "wake"
+          : "human",
     text: message.text,
     taskId: message.operation_id ?? message.message_id,
     timestamp: message.timestamp,
@@ -333,7 +336,7 @@ export function reconcileChatHistoryArtifacts(
   for (const line of lines) {
     if (!line.browserStatus) continue;
     const previous = browserLineByOperation.get(line.taskId);
-    if (!previous || (previous.role === "human" && line.role === "agent")) {
+    if (!previous || (previous.role !== "agent" && line.role === "agent")) {
       if (previous) previous.browserStatus = null;
       browserLineByOperation.set(line.taskId, line);
     } else line.browserStatus = null;
@@ -634,7 +637,8 @@ export function orderTranscriptLines(lines: TaskTranscriptLine[]): TaskTranscrip
       );
   const at = (line: TaskTranscriptLine): [number, number] => {
     const time = comparableTime(line.timestamp);
-    if (line.steering || line.steerSending || line.role === "human") return [time, 0];
+    if (line.steering || line.steerSending || line.role === "human" || line.role === "wake")
+      return [time, 0];
     return [Math.max(time, lastSteer.get(line.taskId) ?? time), 1];
   };
   return [...lines].sort((left, right) => {
