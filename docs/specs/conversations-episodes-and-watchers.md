@@ -240,13 +240,22 @@ message was waiting. Three rules hold in every phase of a turn:
 - Only the member's Queue button waits for a turn to end. Such a message never holds back
   a later sent one from the running turn.
 
-`deliver_sent_messages` is the one owner. It steers waiting rows oldest first under the
-chat's delivery lock, which a direct steer also takes; a direct steer is refused into the
-queue while an earlier sent message waits. The pass runs after each send and each
-settlement, and again shortly while a turn is opening. The transcript names a message
-before the row is claimed, and only a claimed message is written to the provider, so an
-unclaimed one was never sent; one the turn refuses returns to its place. It shows under
-the queued turn's derived id whether it started that turn or steered another.
+`deliver_sent_messages` is the one owner. It steers waiting rows oldest first. The pass runs
+after each send and each settlement, and again shortly while a turn is opening. The
+transcript names a message before the row is claimed, and only a claimed message is written
+to the provider, so an unclaimed one was never sent. It shows under the queued turn's
+derived id whether it started that turn or steered another.
+
+Every message handed to a turn, waiting or steered directly, first takes its place in the
+chat's `chat_delivery` line and keeps it until the provider accepts it or it is back in the
+queue. Only the first in line may be written. While the line is open no waiting message is
+steered or starts a turn, and a direct steer behind another delivery or a waiting sent
+message is refused into the queue. A refused message returns ahead of those sent after it.
+
+The acknowledgment timeout bounds that hold. A provider that never answers, or a turn or
+connection that dies, settles the message as unknown: it is never sent again, and the rest
+go on. The line lives in memory, so after a restart the unclaimed messages go on and a
+claimed one is not resent.
 
 A steer carries text and comment threads only. A sent message with files or picked skills
 therefore starts the next turn and holds the later ones behind it, as does any sent message

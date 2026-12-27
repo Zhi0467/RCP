@@ -4,13 +4,15 @@ import asyncio
 import json
 import sys
 import threading
+import time
 import uuid
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
 
 from rcp.agents import AgentEvent, AgentProcessControl, ProviderReadiness
+from rcp.limits import SENT_MESSAGE_OPENING_SECONDS
 from rcp.machine_cards import BACKEND_MACHINE_ID
 from rcp.providers import ProviderSteeringState, ProviderSteerReceipt
 from rcp.runs.chat import _append_chat_exchange
@@ -470,6 +472,109 @@ def test_a_message_the_turn_refuses_keeps_its_place_and_is_delivered_once(phases
     ]
 
 
+@pytest.fixture
+def first_unanswered(phases, monkeypatch):
+    """Every message's write is recorded; the first is not answered until the test does."""
+    run = phases
+    accept = AgentProcessControl.steer
+    run.written, run.first = [], Future()
+
+    def steer(control, turn_id, message_id, text):
+        run.written.append(text)
+        if len(run.written) == 1:
+            return run.first
+        return accept(control, turn_id, message_id, text)
+
+    monkeypatch.setattr(AgentProcessControl, "steer", steer)
+
+    def first_written():
+        wait_until(lambda: run.written, timeout=TASK_SETTLE_TIMEOUT, detail="nothing was written")
+
+    def answer(status):
+        run.first.set_result(ProviderSteerReceipt(status, "Test answer."))
+
+    def later_passes():
+        """Two delivery passes, each past the one that may already be armed."""
+        for _ in range(2):
+            run.app.state.reconcile_thread_handoffs()
+            time.sleep(SENT_MESSAGE_OPENING_SECONDS)
+
+    run.first_written, run.answer, run.later_passes = first_written, answer, later_passes
+    yield run
+    if not run.first.done():
+        answer("unknown")
+
+
+def test_a_later_message_waits_for_the_outcome_of_the_one_before(first_unanswered):
+    run = first_unanswered
+    run.hand("so know it", sent=True)
+    run.first_written()
+    run.hand("go and know it", sent=True)
+    late = run.client.post(run.url + "/steer", json=_body(message="and this"))
+    assert late.json()["steering"]["status"] == "queued"
+    run.later_passes()
+    assert run.written == ["so know it"]
+    run.answer("refused")
+    assert run.steered(3) == ["so know it", "go and know it", "and this"]
+    assert run.later_turns() == []
+
+
+def test_a_refused_direct_steer_goes_back_before_those_sent_after_it(first_unanswered):
+    run = first_unanswered
+    with ThreadPoolExecutor(1) as pool:
+        first = pool.submit(run.client.post, run.url + "/steer", json=_body(message="so know it"))
+        run.first_written()
+        run.hand("go and know it", sent=True)
+        run.later_passes()
+        assert run.written == ["so know it"]
+        run.answer("refused")
+        assert first.result(TASK_SETTLE_TIMEOUT).json()["steering"]["status"] == "queued"
+    assert run.steered(2) == ["so know it", "go and know it"]
+
+
+def test_a_message_refused_after_its_turn_ended_starts_the_next_one_first(first_unanswered):
+    run = first_unanswered
+    run.hand("so know it", sent=True)
+    run.first_written()
+    run.hand("go and know it", sent=True)
+    run.finish()
+    run.later_passes()
+    assert run.later_turns() == []
+    run.answer("refused")
+    assert run.next_turn().request["message"] == "so know it"
+    assert run.steered(1) == ["go and know it"]
+
+
+@pytest.mark.parametrize("answer", ["unknown", "delivered"])
+@pytest.mark.parametrize("sent", [True, False])
+def test_the_rest_go_on_once_a_dead_turn_answers_and_it_is_not_sent_again(
+    first_unanswered, answer, sent
+):
+    run = first_unanswered
+    run.hand("so know it", sent=True)
+    run.first_written()
+    run.hand("go and know it", sent=sent)
+    run.finish()
+    run.later_passes()
+    run.answer(answer)
+    assert run.next_turn().request["message"] == "go and know it"
+    run.later_passes()
+    assert run.written == ["so know it"]
+    assert len(run.later_turns()) == 1
+    assert run.waits() == []
+
+
+def test_a_message_the_agent_never_answers_does_not_hold_the_rest(first_unanswered, monkeypatch):
+    run = first_unanswered
+    monkeypatch.setattr("rcp.runs.steering.PROVIDER_STEER_ACK_TIMEOUT_SECONDS", 0.05)
+    run.hand("so know it", sent=True)
+    run.hand("go and know it", sent=True)
+    assert run.steered(1) == ["go and know it"]
+    run.later_passes()
+    assert run.written == ["so know it", "go and know it"]
+    assert run.waits() == []
+
+
 def test_message_uuid_reuse_with_changed_payload_is_rejected(running_chat):
     run = running_chat
     body = _body()
@@ -505,20 +610,22 @@ def test_unknown_reservation_survives_restart_and_overlapping_retry_without_rese
         assert duplicate.status_code == 200
         assert duplicate.json()["steering"]["status"] == "unknown"
         from rcp.background import BackgroundAgentTasks
-        from rcp.runs.steering import begin_chat_steer, finish_chat_steer
+        from rcp.runs.steering import begin_chat_steer, chat_delivery, finish_chat_steer
 
         restarted = BackgroundAgentTasks(run.background.store, run.background.stream)
         record = run.background.store.agent_task(run.operation_id)
         assert not chat_steering_state(restarted, record).can_steer
-        delivery = begin_chat_steer(
-            run.app.state.service,
-            restarted,
-            record,
-            message_id=body["message_id"],
-            attempt=1,
-            expected_turn_id="owned-turn",
-            text=body["message"],
-        )
+        with chat_delivery(run.chat_id) as place:
+            delivery = begin_chat_steer(
+                run.app.state.service,
+                restarted,
+                record,
+                place,
+                message_id=body["message_id"],
+                attempt=1,
+                expected_turn_id="owned-turn",
+                text=body["message"],
+            )
         stored = finish_chat_steer(run.app.state.service, restarted, record, delivery)
         assert stored.steering.status == "unknown"
         assert len(run.receipts) == 1

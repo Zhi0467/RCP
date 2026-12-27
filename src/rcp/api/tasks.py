@@ -89,6 +89,7 @@ from rcp.runs.space_chat import SpaceThreadOwner
 from rcp.runs.steering import (
     SteerDelivery,
     begin_chat_steer,
+    chat_delivery,
     chat_steer_action_label,
     chat_steering_state,
     chat_steering_visible,
@@ -947,32 +948,37 @@ def steer_agent_task(
     )
     service = task_owner(store, record, catalog=catalog)
     try:
-        with task_write_admission(record, http_request):
-            delivery = begin_chat_steer(
-                service,
-                background_tasks,
-                record,
-                message_id=str(body.message_id),
-                attempt=body.attempt,
-                expected_turn_id=body.expected_turn_id,
-                text=sent.text if sent is not None else body.message,
-                sent_comments=sent.shown if sent is not None else None,
-            )
-        message = finish_chat_steer(service, background_tasks, record, delivery)
-        if message.steering is not None and message.steering.status == "refused":
-            message = _queue_undelivered_steer(
-                service,
-                background_tasks,
-                record,
-                delivery,
-                message,
-                body,
-                http_request,
-                store=store,
-                catalog=catalog,
-                attachment_store=attachment_store,
-                user_id=author.user_id,
-            )
+        with chat_delivery(str(record.request.get("chat_id") or "")) as place:
+            with task_write_admission(record, http_request):
+                delivery = begin_chat_steer(
+                    service,
+                    background_tasks,
+                    record,
+                    place,
+                    message_id=str(body.message_id),
+                    attempt=body.attempt,
+                    expected_turn_id=body.expected_turn_id,
+                    text=sent.text if sent is not None else body.message,
+                    sent_comments=sent.shown if sent is not None else None,
+                )
+            message = finish_chat_steer(service, background_tasks, record, delivery)
+            if message.steering is not None and message.steering.status == "refused":
+                message = _queue_undelivered_steer(
+                    service,
+                    background_tasks,
+                    record,
+                    delivery,
+                    message,
+                    body,
+                    http_request,
+                    store=store,
+                    catalog=catalog,
+                    attachment_store=attachment_store,
+                    user_id=author.user_id,
+                    sent_at=place.sent_at,
+                )
+        if message.queued:
+            http_request.app.state.reconcile_thread_handoffs()
         if (
             sent is not None
             and message.steering is not None
@@ -1001,6 +1007,7 @@ def _queue_undelivered_steer(
     catalog: ProjectCatalog,
     attachment_store: ChatAttachmentStore,
     user_id: str,
+    sent_at: str,
 ) -> ChatMessage:
     """A steer the live turn cannot take waits in the chat's order for a turn that can."""
     from rcp.api.agent_threads import QueuedMessageBody, queue_message
@@ -1027,10 +1034,10 @@ def _queue_undelivered_steer(
                     sent=True,
                 ),
                 str(body.message_id),
+                sent_at=sent_at,
             )
     except HTTPException:
         return message
-    http_request.app.state.reconcile_thread_handoffs()
     return settle_steer_as_queued(service, background_tasks, record, delivery)
 
 
