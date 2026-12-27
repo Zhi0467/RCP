@@ -204,7 +204,6 @@ test("a code comment pins at its line and docks at the chat's composer", async (
   await page.getByRole("button", { name: "1 comment" }).waitFor();
   const pin = page.locator("button.rcp-comment-pin");
   await pin.waitFor();
-  // The first tint redraws the lines, so measure once both have settled.
   await page.waitForFunction(() => {
     const pinBox = document.querySelector("button.rcp-comment-pin")?.getBoundingClientRect();
     const lineBox = document.querySelectorAll(".cm-line")[13]?.getBoundingClientRect();
