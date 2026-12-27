@@ -876,7 +876,7 @@
   },
   "tests/agentThreads.browser.test.mjs": {
     "rcp/no-comments": {
-      "count": 51
+      "count": 50
     }
   },
   "tests/agentThreads.test.mjs": {
