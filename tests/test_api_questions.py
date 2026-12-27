@@ -425,6 +425,7 @@ def test_send_back_gates_live_parent_chat_and_legacy_child(manifest, tmp_path, m
     episode = store.episode(episode_id)
     assert episode is not None and episode.root_operation_id is not None
     wait_for_task(store, episode.root_operation_id, expect="succeeded")
+    member.turn("busy-parent-turn")
     question = _orchestrator_question(member, episode_id, episode.root_operation_id, "gates")
     route = f"/api/projects/{member.project_id}/questions/{question.question_id}/send-back"
 

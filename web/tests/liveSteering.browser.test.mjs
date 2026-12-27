@@ -26,12 +26,10 @@ for (const [actionLabel, receiptLabel] of [
       let requests = [];
       let outcome = "delivered";
       let receipt;
-      let gate = null;
       await page.route("**/api/agent-threads/steering-chat/tasks/task/steer*", async (route) => {
         const request = route.request().postDataJSON();
         requests.push(request);
         if (outcome === "disconnect") return route.abort("connectionfailed");
-        if (gate) await gate.promise;
         receipt = {
           message_id: request.message_id,
           operation_id: "task",
@@ -102,30 +100,12 @@ for (const [actionLabel, receiptLabel] of [
       assert.equal(requests.length, 2);
       assert.notEqual(requests[0].message_id, requests[1].message_id);
 
-      // While the receipt is awaited the composer is fenced, so the delivered text is
-      // exactly what is consumed and no later selection can leak into the next turn.
       outcome = "delivered";
-      let open;
-      gate = { promise: new Promise((resolve) => (open = resolve)) };
-      await composer.fill("A slow steer");
-      await sendSteer.click();
-      while (requests.length < 3) await new Promise((resolve) => setTimeout(resolve, 10));
-      await page.getByText("A slow steer", { exact: true }).waitFor();
-      assert.equal(await composer.inputValue(), "");
-      assert.equal(await composer.isDisabled(), true);
-      assert.equal(await page.getByRole("button", { name: "Add", exact: true }).isDisabled(), true);
-      gate = null;
-      open();
-      await page.getByText("A slow steer", { exact: true }).waitFor();
-      assert.equal(requests.length, 3);
-      await page.locator('textarea[aria-label="Message"]:enabled').waitFor();
-      assert.equal(await composer.inputValue(), "");
-
       outcome = "disconnect";
       await composer.fill("A steer with a lost response");
       await sendSteer.click();
       await page.getByText("Nothing was resent").waitFor();
-      assert.equal(requests.length, 4);
+      assert.equal(requests.length, 3);
       assert.equal(await composer.inputValue(), "A steer with a lost response");
 
       // The recorded runtime can be exec after a profile's app-server fallback. The
@@ -143,13 +123,117 @@ for (const [actionLabel, receiptLabel] of [
       assert.equal(await sendSteer.count(), 0);
       assert.equal(await startTurn.isDisabled(), true);
       await composer.press("Enter");
-      assert.equal(requests.length, 4);
+      assert.equal(requests.length, 3);
       assert.equal(await composer.inputValue(), "A steer with a lost response");
 
       await page.evaluate(() => window.setSteeringFixture({ steer_visible: false }));
       assert.equal(await sendSteer.count(), 0);
       assert.equal(await startTurn.isDisabled(), true);
-      assert.equal(requests.length, 4);
+      assert.equal(requests.length, 3);
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser?.close();
+      await server.close();
+    }
+  });
+}
+
+for (const width of [390, 1000]) {
+  test(`typing carries on while steers are on their way at ${width}px`, async () => {
+    const server = await createServer({
+      root: new URL("..", import.meta.url).pathname,
+      logLevel: "silent",
+      server: { host: "127.0.0.1", port: 0 },
+    });
+    let browser;
+    try {
+      await server.listen();
+      browser = await chromium.launch();
+      const page = await browser.newPage({ viewport: { width, height: 800 } });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      const steers = [];
+      await page.route("**/api/agent-threads/steering-chat/tasks/task/steer*", (route) => {
+        steers.push(route);
+      });
+      const written = async (count) => {
+        const deadline = Date.now() + 5000;
+        while (steers.length < count && Date.now() < deadline) await page.waitForTimeout(10);
+        await page.waitForTimeout(100);
+        assert.equal(steers.length, count);
+        return steers[count - 1].request().postDataJSON().message;
+      };
+      const accept = (route) => {
+        const request = route.request().postDataJSON();
+        return route.fulfill({
+          json: {
+            message_id: request.message_id,
+            operation_id: "task",
+            role: "user",
+            text: request.message,
+            timestamp: "2026-09-05T12:00:05Z",
+            mode: "discuss",
+            trigger: "human",
+            attachments: [],
+            queued: false,
+            steering: {
+              attempt: request.attempt,
+              turn_id: request.expected_turn_id,
+              status: "delivered",
+              label: "Delivered",
+              reason: null,
+            },
+          },
+        });
+      };
+      await page.goto(
+        `http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/liveSteering.html`,
+      );
+      const composer = page.getByRole("textbox", { name: "Message", exact: true });
+      const focused = () =>
+        composer.evaluate((element) => element === document.activeElement && !element.disabled);
+      await page.getByRole("button", { name: "Steer running turn", exact: true }).waitFor();
+      await composer.click();
+
+      await page.keyboard.type("one");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("two");
+      assert.equal(await composer.inputValue(), "two");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("thr");
+      assert.equal(await focused(), true);
+      assert.equal(await written(1), "one");
+      const lines = page.locator(".agent-chat-view-line.human");
+      assert.deepEqual((await lines.allInnerTexts()).map((text) => text.split("\n")[0]).slice(-2), [
+        "one",
+        "two",
+      ]);
+      await accept(steers[0]);
+      assert.equal(await written(2), "two");
+      await accept(steers[1]);
+      await page.keyboard.type("ee");
+      assert.equal(await composer.inputValue(), "three");
+      await page.getByRole("button", { name: "Steer running turn", exact: true }).click();
+      await page.keyboard.type("four");
+      assert.equal(await focused(), true);
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("fi");
+      assert.equal(await written(3), "three");
+
+      await steers[2].abort("connectionfailed");
+      await page.getByText("Nothing was resent").waitFor();
+      await page.waitForFunction(() =>
+        document.querySelector('textarea[aria-label="Message"]').value.includes("four"),
+      );
+      await page.keyboard.type("ve");
+      assert.equal(await composer.inputValue(), "three\n\nfour\n\nfive");
+      assert.equal(await focused(), true);
+      assert.equal(await written(3), "three");
+
+      await page.keyboard.press("Enter");
+      assert.equal(await written(4), "three\n\nfour\n\nfive");
+      await accept(steers[3]);
+      assert.equal(await composer.inputValue(), "");
       assert.deepEqual(errors, []);
     } finally {
       await browser?.close();

@@ -33,8 +33,9 @@ export function sendKeys(newKey: () => string = () => crypto.randomUUID()) {
       if (last?.ids !== ids) last = { ids, key: newKey() };
       return last.key;
     },
-    done() {
-      last = null;
+    /** Only the send that owns the key ends it; a later send may hold another by now. */
+    done(key = last?.key) {
+      if (last?.key === key) last = null;
     },
     failed(cause: unknown) {
       if (cause instanceof ApiError && cause.status < 500) last = null;

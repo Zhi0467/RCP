@@ -740,7 +740,11 @@ transcript and keeps its place until a turn takes it. It carries a mark, with Ed
 Remove, only when it has to wait out the running turn: files or skills go with the next
 turn, a provider without mid-turn input takes it after this one, and a later message goes
 after the one above it. A refused queue send keeps its text and retries under the
-same key. Without a queue the composer keeps steer-or-wait. A provider pick
+same key. The message box keeps its focus and takes typing while a send is on its way.
+Messages steered in a row leave one at a time, in order. One that fails goes back above
+what was typed since, with any still waiting behind it. Enter pressed while a new turn or
+a handed message is being submitted sends that draft next, unless it was edited or the
+submit failed. Without a queue the composer keeps steer-or-wait. A provider pick
 moves to that provider's first model; a provider that declares its models lists
 them before any probe. A send whose start failed keeps its Resend line when the
 member leaves and comes back.

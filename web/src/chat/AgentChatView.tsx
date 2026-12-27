@@ -705,6 +705,10 @@ export function AgentChatView({
   const draftKey = feed ? feed.draftKey : chatDraftStorageKey(actorId, project!.id, chatId);
   const [draft] = useState(() => createComposerDraft(readStorage(draftKey) ?? ""));
   const [submitting, setSubmitting] = useState(false);
+  /** The draft Enter was pressed on during a submit, sent after it if still unchanged. */
+  const [enterHeld, setEnterHeld] = useState<string | null>(null);
+  const lastSteer = useRef<Promise<boolean> | null>(null);
+  const returnedText = useRef("");
   const [submitNotice, setSubmitNotice] = useState<{ text: string; passing?: true } | null>(null);
   const setSubmitError = useCallback(
     (text: string | null) => setSubmitNotice(text === null ? null : { text }),
@@ -935,13 +939,13 @@ export function AgentChatView({
   const steeringTask = [...relatedTasks]
     .reverse()
     .find((task) => task.active && task.steer_visible && task.can_steer && task.steer_turn_id);
-  const awaitingSteerReceipt = (Boolean(steeringTask) && submitting) || Boolean(stop);
   const queueHolds = Boolean(
     queue?.some(
       (item) => item.kind === "handoff" || (item.kind === "message" && !item.refusal_reason),
     ),
   );
-  const queueable = Boolean(queue && (relatedActive || queueHolds));
+  const steering = pendingSteers.length > 0;
+  const queueable = Boolean(queue && (relatedActive || queueHolds || steering));
   const apiBase = project ? `/api/projects/${encodeURIComponent(project.id)}` : "";
   const inboxProjectId = feed ? feed.thread.project_id : (project?.id ?? null);
   const openInboxHere = inboxProjectId
@@ -990,7 +994,7 @@ export function AgentChatView({
       setSubmitError(errorMessage(error));
     }
   };
-  const attachDisabled = composer.full || composer.preparing || submitting || awaitingSteerReceipt;
+  const attachDisabled = composer.full || composer.preparing || submitting || Boolean(stop);
   const attachmentsUnready = composer.unready;
   const dictating = dictationState !== "idle" && dictationState !== "error";
   const kept = useKeptSpeech(draftKey);
@@ -1488,8 +1492,19 @@ export function AgentChatView({
     }
   };
 
+  /** Puts unsent text back above what was typed since, after any returned before it. */
+  const returnToDraft = (text: string) =>
+    draft.set((current) => {
+      const before = current.startsWith(returnedText.current) ? returnedText.current : "";
+      const typed = current.slice(before.length).replace(/^\n+/, "");
+      returnedText.current = [before, text].filter(Boolean).join("\n\n");
+      return [returnedText.current, typed].filter(Boolean).join("\n\n");
+    });
+
   /** Steers the running turn with the composer's text and any comment threads, whose
-   *  send key is the steer's message id. Resolves whether a receipt came back. */
+   *  send key is the steer's message id. The composer is free at once; each steer leaves
+   *  after the one before it, and returns to the draft with it if that one failed.
+   *  Resolves whether a receipt came back. */
   const steer = async (task: AgentTask, threads: CommentSend | null = null): Promise<boolean> => {
     const draftMessage = draft.get();
     const text = draftMessage.trim();
@@ -1548,26 +1563,34 @@ export function AgentChatView({
         }));
       setPendingSteers((current) => current.filter((entry) => entry !== pending));
     };
-    // Typing and skill selection are fenced while the receipt is awaited, so
-    // the delivered draft is exactly what is consumed.
-    draft.set((current) => (current === draftMessage ? "" : current));
+    draft.set("");
+    skills.reset();
     setSubmitError(null);
-    setSubmitting(true);
-    try {
-      settled(await endpoints.steer(task.operation_id, request));
-      skills.reset();
-      void feed?.refresh();
-      return true;
-    } catch (error) {
-      settled(null);
-      draft.set((current) => current || draftMessage);
-      setSubmitError(
-        `Steering receipt could not be read. Nothing was resent. ${error instanceof Error ? error.message : String(error)}`,
-      );
-      return false;
-    } finally {
-      setSubmitting(false);
-    }
+    const before = lastSteer.current;
+    const deliver = async () => {
+      if (before && !(await before)) {
+        settled(null);
+        returnToDraft(draftMessage);
+        return false;
+      }
+      try {
+        settled(await endpoints.steer(task.operation_id, request));
+        void feed?.refresh();
+        return true;
+      } catch (error) {
+        settled(null);
+        returnToDraft(draftMessage);
+        setSubmitError(
+          `Steering receipt could not be read. Nothing was resent. ${error instanceof Error ? error.message : String(error)}`,
+        );
+        return false;
+      }
+    };
+    const delivery = deliver();
+    lastSteer.current = delivery;
+    const delivered = await delivery;
+    if (lastSteer.current === delivery) lastSteer.current = null;
+    return delivered;
   };
 
   /** Everything a new turn launches with besides its text, for a dictated Send. */
@@ -1751,6 +1774,7 @@ export function AgentChatView({
     setSubmitError(null);
     setSubmitting(true);
     try {
+      await lastSteer.current;
       const started = await startTurn(turn.submission, turn.requestId, turn.handed);
       if (started && typeof started === "object" && "queue_id" in started) {
         setPendingTurn((current) => (current?.clientId === turn.clientId ? null : current));
@@ -1782,7 +1806,7 @@ export function AgentChatView({
           ? { ...current, sent: true, ...(operationId ? { operationId } : {}) }
           : current,
       );
-      draft.set((current) => (current === turn.draft ? "" : current));
+      if (turn.error) draft.set((current) => (current === turn.draft ? "" : current));
       skills.reset();
       composer.clear();
       if (turn.submission.supersedes)
@@ -1791,6 +1815,7 @@ export function AgentChatView({
         );
       return true;
     } catch (error) {
+      setEnterHeld(null);
       if (turn.handed === "send") sends.drop(turn.requestId);
       // A replaced backend admitted nothing and Reconnect is already offered, so
       // the text returns to the composer with no failed turn to resend. The
@@ -1799,7 +1824,7 @@ export function AgentChatView({
       if (error instanceof ApiError && error.code === "backend_instance_replaced") {
         if (!readStorage(draftKey)) writeStorage(draftKey, turn.draft);
         setPendingTurn((current) => (current?.clientId === turn.clientId ? null : current));
-        draft.set((current) => (current ? current : turn.draft));
+        if (draft.get() !== turn.draft) returnToDraft(turn.draft);
         return false;
       }
       // The request may never have reached the server, so the turn stays where it
@@ -1816,7 +1841,8 @@ export function AgentChatView({
       setPendingTurn((current) =>
         current?.clientId === turn.clientId ? { ...pending, error: reason } : current,
       );
-      draft.set((current) => current || turn.draft);
+      if (turn.handed) returnToDraft(turn.draft);
+      else draft.set((current) => current || turn.draft);
       if (!readStorage(draftKey)) writeStorage(draftKey, turn.draft);
       return false;
     } finally {
@@ -1849,13 +1875,11 @@ export function AgentChatView({
         return next;
       });
     sending(true);
+    const key = dockKeys.current.key(ids);
     try {
-      const sent = await deliver(
-        { ids, key: dockKeys.current.key(ids), items: shownDock.items },
-        queueing,
-      );
+      const sent = await deliver({ ids, key, items: shownDock.items }, queueing);
       if (sent) {
-        dockKeys.current.done();
+        dockKeys.current.done(key);
         commentDock.clear(ids);
       }
       return sent;
@@ -1885,7 +1909,7 @@ export function AgentChatView({
   const sendText = async (text: string) => {
     const typed = draft.get();
     draft.set(text);
-    const sent = await send(null);
+    const sent = send(null);
     if (typed) draft.set(typed);
     return sent;
   };
@@ -1910,11 +1934,10 @@ export function AgentChatView({
       return;
     }
     const ids = threads.map((thread) => thread.thread_id);
-    void send({ ids, key: dockKeys.current.key(ids), items: threads.map(dockedThread) }).then(
-      (sent) => {
-        if (sent) dockKeys.current.done();
-      },
-    );
+    const key = dockKeys.current.key(ids);
+    void send({ ids, key, items: threads.map(dockedThread) }).then((sent) => {
+      if (sent) dockKeys.current.done(key);
+    });
   };
   const latestSendSaved = useRef<DockThreads | null>(null);
   useLayoutEffect(() => {
@@ -2266,6 +2289,14 @@ export function AgentChatView({
     Boolean(stop) ||
     sendBlocked ||
     !(draftSendable || dictating || dockedCount);
+  const sendHeldEnter = useEffectEvent(() => {
+    if (submitting || enterHeld === null) return;
+    setEnterHeld(null);
+    if (draft.get() === enterHeld && !sendDisabled) void sendMessage();
+  });
+  useEffect(() => {
+    sendHeldEnter();
+  }, [submitting, enterHeld]);
   const stopSends =
     !submitting &&
     !queue?.some((item) => item.kind !== "mail") &&
@@ -2793,7 +2824,7 @@ export function AgentChatView({
                   <button
                     type="button"
                     className="button compact secondary"
-                    disabled={submitting || Boolean(stop) || liveTask.pausing}
+                    disabled={submitting || steering || Boolean(stop) || liveTask.pausing}
                     onClick={() => void stopTurn(liveTask)}
                   >
                     <Square size={11} /> {stopSends || waiting.length ? "Stop and send" : "Stop"}
@@ -2907,7 +2938,7 @@ export function AgentChatView({
               draft={draft}
               ref={textareaRef}
               aria-label="Message"
-              disabled={awaitingSteerReceipt}
+              disabled={Boolean(stop)}
               onChange={(event) => {
                 setSendAfterDictation(null);
                 if (dictating) stopDictation(true);
@@ -2919,7 +2950,8 @@ export function AgentChatView({
                 if (arrowScrollsTranscript(event, chatLinesRef.current)) return;
                 if (returnSends(event) && !event.nativeEvent.isComposing) {
                   event.preventDefault();
-                  if (!sendDisabled || dictating) void sendMessage();
+                  if (submitting) setEnterHeld(draft.get());
+                  else if (!sendDisabled || dictating) void sendMessage();
                 }
               }}
             />
@@ -3021,6 +3053,7 @@ export function AgentChatView({
                 className="icon-button primary chat-send-button"
                 type="button"
                 disabled={sendDisabled}
+                onMouseDown={(event) => event.preventDefault()}
                 title={sendReason ?? (steerable ? "Steer" : undefined)}
                 onClick={() => void sendMessage()}
                 aria-label={steerable ? steerable.steer_action_label || "Steer" : "Send"}
