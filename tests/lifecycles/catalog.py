@@ -985,6 +985,8 @@ AGENT_THREAD_QUEUE = Entry(
         AgentThreadStoreMixin.refuse_agent_thread_queue_item,
         AgentThreadStoreMixin.defer_agent_thread_queue_item,
         AgentThreadStoreMixin.clear_agent_thread_queue_deferral,
+        AgentThreadStoreMixin.claim_steered_queue_item,
+        AgentThreadStoreMixin.release_steered_queue_item,
         claim_queued_turn,
         _remove_member_agent_data,
         ProjectStoreMixin.delete_project_records,
@@ -995,6 +997,11 @@ AGENT_THREAD_QUEUE = Entry(
             "fifo_once",
             "A thread's oldest waiting message starts once, as one task, after its handoffs.",
             "code guard at claim_queued_turn",
+        ),
+        Rule(
+            "sent_in_order",
+            "Sent messages reach the agent in order, each into one running turn or as one task.",
+            "conversations spec: Sent messages",
         ),
         Rule(
             "removed_and_refused_never_start",

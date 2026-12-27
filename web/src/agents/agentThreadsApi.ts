@@ -152,7 +152,8 @@ export async function loadThreadQueue(
   return revalidatedRead(`${threadPath(thread.thread_id)}/queue`, request);
 }
 
-/** Queues a send's message, files, references, agent pick and skills; the request id makes a resend safe. */
+/** Hands over a message with its files, references, agent pick and skills: queued for after the
+ *  turn, or `sent` to join it. The request id makes a resend safe. */
 export function queueThreadTurn(
   thread: Pick<AgentThread, "thread_id">,
   {
@@ -168,6 +169,7 @@ export function queueThreadTurn(
     invoked_skill_ids,
     invoked_provider_skill_names,
     comment_thread_ids,
+    sent,
   }: Pick<
     AgentThreadTurnRequest,
     | "message"
@@ -182,10 +184,10 @@ export function queueThreadTurn(
     | "invoked_skill_ids"
     | "invoked_provider_skill_names"
     | "comment_thread_ids"
-  >,
+  > & { sent?: true },
   requestId: string,
   request: Request = api,
-): Promise<{ queue_id: string; operation_id: string | null }> {
+): Promise<QueuedSend> {
   return request(
     `${threadPath(thread.thread_id)}/queue`,
     {
@@ -203,6 +205,7 @@ export function queueThreadTurn(
         invoked_skill_ids,
         invoked_provider_skill_names,
         comment_thread_ids,
+        sent,
       }),
       headers: { "Idempotency-Key": requestId },
     },

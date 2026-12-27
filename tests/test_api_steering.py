@@ -242,13 +242,22 @@ def test_steer_reaches_another_members_page_while_the_turn_runs(running_chat):
     "changes",
     [{"attempt": 2}, {"expected_turn_id": "other-turn"}],
 )
-def test_stale_attempt_or_turn_is_queued_for_the_next_turn(running_chat, changes):
+def test_a_steer_naming_a_stale_attempt_or_turn_reaches_the_running_turn_once(
+    running_chat, changes
+):
     run = running_chat
     body = _body(**changes)
     response = run.client.post(run.url + "/steer", json=body)
     assert response.status_code == 200
     assert response.json()["steering"]["status"] == "queued"
-    assert run.receipts == []
+    turn_id = response.json()["queued_turn"]["turn_id"]
+    wait_until(
+        lambda: run.receipts,
+        timeout=TASK_SETTLE_TIMEOUT,
+        detail="the message did not reach the running turn",
+    )
+    assert run.receipts == [("owned-turn", turn_id, body["message"])]
+    assert run.background.store.waiting_sent_messages(run.chat_id) == []
 
 
 def test_a_steer_after_the_turn_ends_becomes_the_next_turn(running_chat):
@@ -287,29 +296,178 @@ def test_a_steer_after_the_turn_ends_becomes_the_next_turn(running_chat):
     assert len(store.agent_tasks(run.project_id)) == 2
 
 
-@pytest.mark.parametrize(
-    ("state", "opening"),
-    [
-        (ProviderSteeringState(False, "Waiting for the provider."), True),
-        (ProviderSteeringState(True, turn_id="owned-turn"), False),
-        (ProviderSteeringState(False, "The turn is over.", ended=True), False),
-    ],
-)
-@pytest.mark.parametrize("launched", [True, False])
-def test_only_a_turn_whose_provider_has_yet_to_open_holds_a_steer(
-    running_chat, monkeypatch, state, opening, launched
-):
+OPENING = ProviderSteeringState(False, "Waiting for the provider.")
+OPEN = ProviderSteeringState(True, turn_id="owned-turn")
+OVER = ProviderSteeringState(False, "The turn is over.", ended=True)
+
+
+@pytest.fixture
+def phases(running_chat, monkeypatch):
+    """The running turn's phase, set by the test, with every later turn held open."""
     run = running_chat
-    monkeypatch.setattr(AgentProcessControl, "steering_state", lambda _control: state)
-    if not launched:
-        with run.background.store.connection() as connection:
-            connection.execute(
-                "UPDATE graph_runs SET runtime_id = '' WHERE operation_id = ?",
-                (run.operation_id,),
-            )
-    assert run.client.get(run.url).json()["steer_opening"] is opening
+    run.phase = OPEN
+    release = threading.Event()
+    monkeypatch.setattr(AgentProcessControl, "steering_state", lambda _control: run.phase)
+
+    async def stream(_project_id, _kind, request, execution):
+        yield (
+            f"data: {AgentEvent(event='runtime', text='codex.app-server-stdio.v1').model_dump_json()}"
+            "\n\n"
+        )
+        assert await asyncio.to_thread(release.wait, TASK_SETTLE_TIMEOUT)
+        yield f"data: {AgentEvent(event='answer', text='Finished.').model_dump_json()}\n\n"
+        yield f"data: {AgentEvent(event='done').model_dump_json()}\n\n"
+
+    run.background.stream = stream
+
+    def hand(message, **fields):
+        response = run.client.post(
+            f"/api/agent-threads/{run.chat_id}/queue",
+            json={"message": message, **fields},
+            headers={"Idempotency-Key": str(uuid.uuid4())},
+        )
+        assert response.status_code == 202, response.text
+        return response.json()
+
+    def later_turns():
+        return [
+            task
+            for task in run.background.store.agent_tasks(run.project_id)
+            if task.operation_id != run.operation_id
+        ]
+
+    def next_turn():
+        return wait_until(
+            lambda: next((task for task in later_turns() if task.status == "running"), None),
+            timeout=TASK_SETTLE_TIMEOUT,
+            detail="no waiting message started the next turn",
+        )
+
+    def steered(count):
+        return wait_until(
+            lambda: [text for *_, text in run.receipts] if len(run.receipts) >= count else None,
+            timeout=TASK_SETTLE_TIMEOUT,
+            detail=f"{count} messages were not steered",
+        )
+
+    def waits():
+        items = run.client.get(f"/api/agent-threads/{run.chat_id}/queue").json()["items"]
+        return [(item["message"], item["sent"], item["waits_for"]) for item in items]
+
+    run.hand, run.later_turns, run.next_turn = hand, later_turns, next_turn
+    run.steered, run.waits = steered, waits
+    yield run
+    release.set()
+    wait_until(
+        lambda: all(task.status not in {"queued", "running"} for task in later_turns()),
+        timeout=TASK_SETTLE_TIMEOUT,
+        detail="a later turn did not settle",
+    )
+
+
+def test_messages_sent_while_a_turn_opens_join_it_in_order(phases):
+    run = phases
+    run.phase = OPENING
+    first = run.hand("so know it", sent=True)
+    run.hand("go and know it", sent=True)
+    assert run.waits() == [("so know it", True, None), ("go and know it", True, None)]
+    run.phase = OPEN
+    assert run.steered(2) == ["so know it", "go and know it"]
+    shown = wait_until(
+        lambda: (
+            [
+                message
+                for message in run.app.state.service.chat_transcript(run.chat_id).messages
+                if message.steering is not None and message.steering.status == "delivered"
+            ][1:]
+            and run.app.state.service.chat_transcript(run.chat_id).messages
+        ),
+        timeout=TASK_SETTLE_TIMEOUT,
+    )
+    assert [message.text for message in shown if message.steering] == [
+        "so know it",
+        "go and know it",
+    ]
+    assert first["turn_id"] in {message.message_id for message in shown}
+    assert run.waits() == []
+    assert run.later_turns() == []
+
+
+def test_a_steer_never_passes_a_message_that_still_waits(phases):
+    run = phases
+    run.phase = OPENING
+    run.hand("so know it", sent=True)
+    run.phase = OPEN
+    late = run.client.post(run.url + "/steer", json=_body(message="go and know it"))
+    assert late.status_code == 200, late.text
+    assert run.steered(2) == ["so know it", "go and know it"]
+    assert run.later_turns() == []
+
+
+def test_messages_sent_as_a_turn_wraps_up_start_the_next_turn_and_join_it(phases):
+    run = phases
+    run.phase = OVER
+    for text in ("??", "so know it", "go and know it"):
+        run.hand(text, sent=True)
+    assert run.receipts == []
+    run.phase = OPENING
     run.finish()
-    assert run.client.get(run.url).json()["steer_opening"] is False
+    started = run.next_turn()
+    assert started.request["message"] == "??"
+    run.phase = OPEN
+    assert run.steered(2) == ["so know it", "go and know it"]
+    assert [task.operation_id for task in run.later_turns()] == [started.operation_id]
+
+
+def test_only_the_queue_button_waits_out_a_turn_that_takes_messages(phases):
+    run = phases
+    run.hand("after this")
+    run.hand("now", sent=True)
+    assert run.steered(1) == ["now"]
+    assert run.waits() == [("after this", False, None)]
+
+
+def test_a_message_a_steer_cannot_carry_holds_the_later_ones_back(phases):
+    run = phases
+    run.hand("use the skill", sent=True, invoked_provider_skill_names=["plot"])
+    late = run.client.post(run.url + "/steer", json=_body(message="then plot it"))
+    assert late.json()["steering"]["status"] == "queued"
+    assert run.waits() == [
+        ("use the skill", True, "skills"),
+        ("then plot it", True, "earlier"),
+    ]
+    assert run.receipts == []
+    assert run.client.delete(
+        f"/api/agent-threads/{run.chat_id}/queue/"
+        f"{run.client.get(f'/api/agent-threads/{run.chat_id}/queue').json()['items'][0]['queue_id']}"
+    ).is_success
+    run.hand("and save it", sent=True)
+    assert run.steered(2) == ["then plot it", "and save it"]
+
+
+def test_a_message_the_turn_refuses_keeps_its_place_and_is_delivered_once(phases, monkeypatch):
+    run = phases
+    deliver = AgentProcessControl.steer
+    refusals = []
+
+    def refuse_first(control, turn_id, message_id, text):
+        if refusals:
+            return deliver(control, turn_id, message_id, text)
+        refusals.append(text)
+        future = Future()
+        future.set_result(ProviderSteerReceipt("refused", "Not now."))
+        return future
+
+    monkeypatch.setattr(AgentProcessControl, "steer", refuse_first)
+    run.hand("so know it", sent=True)
+    run.hand("go and know it", sent=True)
+    assert run.steered(2) == ["so know it", "go and know it"]
+    assert refusals == ["so know it"]
+    shown = run.app.state.service.chat_transcript(run.chat_id).messages
+    assert [message.text for message in shown if message.steering] == [
+        "so know it",
+        "go and know it",
+    ]
 
 
 def test_message_uuid_reuse_with_changed_payload_is_rejected(running_chat):

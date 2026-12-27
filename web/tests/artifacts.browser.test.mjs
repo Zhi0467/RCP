@@ -1463,7 +1463,9 @@ test("clicking the viewer's title renames the artifact", async () => {
     await page.locator(".artifact-viewer .artifact-name").click();
     const field = page.getByRole("textbox", { name: "Artifact name" });
     await field.fill("Plot fits");
+    const renamed = page.waitForResponse("**/api/projects/project/artifacts/plot");
     await field.press("Enter");
+    await renamed;
     assert.deepEqual(renames, [{ display_title: "Plot fits" }]);
     const viewer = page.locator(".artifact-viewer");
     const before = await viewer.boundingBox();

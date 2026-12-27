@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 import threading
 import uuid
+from collections import defaultdict
+from collections.abc import Callable
 from concurrent.futures import Future
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime
@@ -75,29 +77,12 @@ def chat_steering_state(
     return _live_steering_state(background, record)
 
 
-def chat_steer_opening(background: BackgroundAgentTasks, record: AgentTaskRecord) -> bool:
-    """Whether the attempt's provider turn has yet to open for a steer.
-
-    A turn whose provider ended still settles for a while; it never takes another.
-    Until launch the record names a placeholder runtime, so the live control decides.
-    """
-    if (
-        record.history_only
-        or record.status not in {"queued", "running"}
-        or not chat_steering_visible(background.store, record)
-    ):
-        return False
-    control = background.live_control(record.operation_id)
-    if control is None:
-        return False
+def provider_takes_steers(record: AgentTaskRecord) -> bool:
     try:
         profile = profile_for(str(record.request.get("provider")))
     except ValueError:
         return False
-    if not profile.runtime(profile.configured_runtime_id(None)).supports_steering:
-        return False
-    state = control.steering_state()
-    return not state.can_steer and not state.ended
+    return profile.runtime(profile.configured_runtime_id(None)).supports_steering
 
 
 def _live_steering_state(
@@ -208,7 +193,7 @@ def _record_steer(
     path = _steering_path(service, request)
     records = _chat_records(service, path)
     existing = next((item for item in records if item.uuid == message_id), None)
-    if existing is not None:
+    if existing is not None and (existing.steering is None or existing.steering.status != "queued"):
         return existing
     timestamp = datetime.now(UTC).isoformat()
     common = {
@@ -306,6 +291,8 @@ def _steer_receipt(
         if not state.can_steer
         else "The provider turn does not match."
         if state.turn_id != expected_turn_id
+        else "An earlier message still waits."
+        if background.store.waiting_sent_messages(str(current.request.get("chat_id") or ""))
         else None
     )
     return current, _receipt(
@@ -315,6 +302,14 @@ def _steer_receipt(
         refusal
         or "Provider acknowledgment has not been recorded; this message will not be resent.",
     )
+
+
+_DELIVERY_LOCKS: defaultdict[str, threading.Lock] = defaultdict(threading.Lock)
+
+
+def chat_delivery_lock(chat_id: str) -> threading.Lock:
+    """Held while one message is written to a chat's turn, so none passes an earlier one."""
+    return _DELIVERY_LOCKS[chat_id]
 
 
 SteerDelivery = tuple[_StoredChatRecord, Future[ProviderSteerReceipt] | None]
@@ -336,34 +331,41 @@ def begin_chat_steer(
         raise ValueError("Only human conversation turns can be steered.")
     request = load_stored_request(RunRequest, record.request, operation_id=record.operation_id)
     path = _steering_path(service, request)
-    with _steering_transaction(service):
-        records = _chat_records(service, path)
-        existing = next((item for item in records if item.uuid == message_id), None)
-        if existing is not None:
-            _require_same_steer(existing, record.operation_id, text, attempt, expected_turn_id)
-            return existing, None
-        current, receipt = _steer_receipt(
-            background, record.operation_id, attempt, expected_turn_id
-        )
-        stored = _record_steer(
-            service,
-            request,
-            current,
-            message_id=message_id,
-            text=text,
-            receipt=receipt,
-            sent_comments=sent_comments,
-        )
-    # Recorded before delivery, so other members see a queued steer too.
-    background.bump_steer_revision(record.operation_id)
-    assert stored.steering is not None
-    if stored.steering.status == "refused":
-        return stored, None
+    with chat_delivery_lock(str(request.chat_id)):
+        with _steering_transaction(service):
+            records = _chat_records(service, path)
+            existing = next((item for item in records if item.uuid == message_id), None)
+            if existing is not None:
+                _require_same_steer(existing, record.operation_id, text, attempt, expected_turn_id)
+                return existing, None
+            current, receipt = _steer_receipt(
+                background, record.operation_id, attempt, expected_turn_id
+            )
+            stored = _record_steer(
+                service,
+                request,
+                current,
+                message_id=message_id,
+                text=text,
+                receipt=receipt,
+                sent_comments=sent_comments,
+            )
+        # Recorded before delivery, so other members see a queued steer too.
+        background.bump_steer_revision(record.operation_id)
+        assert stored.steering is not None
+        if stored.steering.status == "refused":
+            return stored, None
+        return stored, _write_steer(background, record, stored)
 
+
+def _write_steer(
+    background: BackgroundAgentTasks, record: AgentTaskRecord, stored: _StoredChatRecord
+) -> Future[ProviderSteerReceipt]:
+    assert stored.steering is not None
     control = background.live_control(record.operation_id)
     try:
         if control is not None:
-            return stored, control.steer(expected_turn_id, message_id, text)
+            return control.steer(stored.steering.turn_id, stored.uuid, stored.text)
         result = ProviderSteerReceipt("refused", "The provider process completed before delivery.")
     except Exception:
         result = ProviderSteerReceipt(
@@ -371,7 +373,69 @@ def begin_chat_steer(
         )
     future: Future[ProviderSteerReceipt] = Future()
     future.set_result(result)
-    return stored, future
+    return future
+
+
+def steer_waiting_message(
+    service: ProjectService | SpaceThreadOwner,
+    background: BackgroundAgentTasks,
+    record: AgentTaskRecord,
+    *,
+    message_id: str,
+    text: str,
+    sent_comments: ChatSentComments | None,
+    waiting: Callable[[], bool],
+    claim: Callable[[], bool],
+    release: Callable[[], None],
+) -> bool:
+    """Steer a waiting message into the turn, or leave it waiting.
+
+    The transcript names it before `claim` takes it from the queue, and only a claimed
+    message is written, so an unclaimed one was never sent and can be delivered again.
+    `waiting` says, under the lock, that it is still the chat's oldest. The lock is not held
+    for the acknowledgment, because a direct steer waits for it inside its project admission.
+    """
+    request = load_stored_request(RunRequest, record.request, operation_id=record.operation_id)
+    state = chat_steering_state(background, record)
+    if not state.can_steer or state.turn_id is None:
+        return False
+    receipt = _receipt(
+        record.attempt,
+        state.turn_id,
+        "unknown",
+        "Provider acknowledgment has not been recorded; this message will not be resent.",
+    )
+
+    def reserve() -> _StoredChatRecord:
+        with _steering_transaction(service):
+            return _record_steer(
+                service,
+                request,
+                record,
+                message_id=message_id,
+                text=text,
+                receipt=receipt,
+                sent_comments=sent_comments,
+            )
+
+    with chat_delivery_lock(str(request.chat_id)):
+        if not waiting():
+            return False
+        stored = reserve()
+        if stored.steering != receipt or stored.operation_id != record.operation_id:
+            settle_steer_as_queued(service, background, record, (stored, None))
+            stored = reserve()
+        if not claim():
+            settle_steer_as_queued(service, background, record, (stored, None))
+            return False
+        delivery = (stored, _write_steer(background, record, stored))
+    background.bump_steer_revision(record.operation_id)
+    message = finish_chat_steer(service, background, record, delivery)
+    if message.steering is None or message.steering.status != "refused":
+        return True
+    settle_steer_as_queued(service, background, record, delivery)
+    release()
+    return False
 
 
 def finish_chat_steer(

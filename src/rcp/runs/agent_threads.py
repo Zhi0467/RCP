@@ -896,10 +896,16 @@ def latest_agent_turn(store, agent_id: str, *, ordinary: bool = False):
     return store._agent_task_record(row) if row is not None else None
 
 
+def agent_turn_active(store, agent_id: str) -> bool:
+    task = latest_agent_turn(store, agent_id)
+    return task is not None and store.has_active_chat_task(task.project_id, task.kind, agent_id)
+
+
 def agent_turn_busy(store, agent_id: str) -> bool:
+    """Whether a turn is active, or paused awaiting its member's decision."""
     task = latest_agent_turn(store, agent_id)
     if task is None:
         return False
-    return store.has_active_chat_task(
+    return agent_turn_active(store, agent_id) or store.has_resumable_paused_chat_task(
         task.project_id, task.kind, agent_id
-    ) or store.has_resumable_paused_chat_task(task.project_id, task.kind, agent_id)
+    )

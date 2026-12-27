@@ -7,23 +7,36 @@ import uuid
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from datetime import datetime
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from rcp.agents.agent_owner import chat_turn_kind
 from rcp.attachments import ChatAttachmentStore
-from rcp.comments.send import CommentSend, chat_turn_send
+from rcp.comments.send import CommentSend, chat_turn_send, thread_send_text
 from rcp.core.models import AuthorizedHuman
 from rcp.limits import (
     AGENT_HANDOFF_DELIVERY_TIMEOUT_SECONDS,
     AGENT_THREAD_QUEUE_MAX_CHARS,
     AGENT_THREAD_QUEUE_RETRY_SECONDS,
+    SENT_MESSAGE_LAUNCH_SECONDS,
+    SENT_MESSAGE_OPENING_SECONDS,
 )
 from rcp.projects import ProjectCatalog
 from rcp.runs.agent_thread_commands import _TRANSIENT_DELIVERY, _thread_request
-from rcp.runs.agent_threads import agent_turn_busy, latest_agent_turn
+from rcp.runs.agent_threads import (
+    agent_turn_active,
+    agent_turn_busy,
+    latest_agent_turn,
+    task_owner,
+)
 from rcp.runs.proposal_auto_refresh import proposal_auto_refresh_due
+from rcp.runs.steering import (
+    chat_steering_state,
+    chat_steering_visible,
+    provider_takes_steers,
+    steer_waiting_message,
+)
 from rcp.runs.turn_attachments import claim_turn_attachments
-from rcp.storage import AppStore
+from rcp.storage import AgentTaskRecord, AppStore
 from rcp.storage.agent_threads import AgentThreadQueueRecord
 from rcp.storage.agents import AgentRecord
 
@@ -138,6 +151,8 @@ def dispatch_thread_queue(
                 admitted.append(operation_id)
         except Exception:
             logger.exception("Queued message %s could not be deferred", row.queue_id)
+    for chat_id in store.chats_with_sent_messages():
+        _schedule_sent_messages(store, catalog, background, chat_id, 0, project_admission)
     if any(row.deferred_at is not None for row in store.pending_agent_thread_queue()):
         background.schedule_deferred_pass(
             "thread_queue",
@@ -147,6 +162,141 @@ def dispatch_thread_queue(
             ),
         )
     return admitted
+
+
+SentMessageWait = Literal["files", "skills", "agent", "earlier"]
+
+
+def _next_turn_only(row: AgentThreadQueueRecord) -> SentMessageWait | None:
+    """What a steer cannot carry, so the message has to start a turn."""
+    picks = row.picks
+    if row.attachment_set_id is not None:
+        return "files"
+    if picks.invoked_workflow_ids or picks.invoked_skill_ids or picks.invoked_provider_skill_names:
+        return "skills"
+    return None
+
+
+def _active_turn(store: AppStore, chat_id: str) -> AgentTaskRecord | None:
+    latest = latest_agent_turn(store, chat_id)
+    if latest is None:
+        return None
+    if latest.status in {"queued", "running"}:
+        return latest
+    return store.running_chat_task(latest.project_id, chat_id)
+
+
+def _turn_takes_messages(store: AppStore, turn: AgentTaskRecord) -> bool:
+    return chat_steering_visible(store, turn) and provider_takes_steers(turn)
+
+
+def sent_message_waits(
+    store: AppStore, chat_id: str, rows: list[AgentThreadQueueRecord]
+) -> dict[str, SentMessageWait]:
+    """Why each sent message waits out the active turn; one that only needs it to open is absent."""
+    sent = [row for row in rows if row.picks.sent and row.refusal_reason is None]
+    turn = _active_turn(store, chat_id) if sent else None
+    if turn is None:
+        return {}
+    if not _turn_takes_messages(store, turn):
+        return {row.queue_id: "agent" for row in sent}
+    waits: dict[str, SentMessageWait] = {}
+    for row in sent:
+        if reason := _next_turn_only(row) or ("earlier" if waits else None):
+            waits[row.queue_id] = reason
+    return waits
+
+
+def _schedule_sent_messages(
+    store: AppStore,
+    catalog: ProjectCatalog,
+    background: BackgroundAgentTasks,
+    chat_id: str,
+    delay: float,
+    project_admission: Callable[[str], AbstractContextManager[object]],
+) -> None:
+    def deliver() -> None:
+        again = deliver_sent_messages(store, catalog, background, chat_id)
+        if again is not None:
+            _schedule_sent_messages(store, catalog, background, chat_id, again, project_admission)
+
+    background.schedule_deferred_pass(f"sent_messages:{chat_id}", delay, deliver)
+
+
+def deliver_sent_messages(
+    store: AppStore,
+    catalog: ProjectCatalog,
+    background: BackgroundAgentTasks,
+    chat_id: str,
+) -> float | None:
+    """Steer a chat's waiting sent messages into its running turn, in the order sent.
+
+    One the turn cannot take holds every later one back, so none arrives out of order.
+    Returns when to look again, or None once the turn's settlement decides instead.
+    """
+    for row in store.waiting_sent_messages(chat_id):
+        turn = _active_turn(store, chat_id)
+        if turn is None or _next_turn_only(row) or not _turn_takes_messages(store, turn):
+            return None
+        control = background.live_control(turn.operation_id)
+        if control is None:
+            return SENT_MESSAGE_LAUNCH_SECONDS
+        state = control.steering_state()
+        if state.ended:
+            return None
+        if not chat_steering_state(background, turn).can_steer:
+            return SENT_MESSAGE_OPENING_SECONDS
+        if refusal := _member_refusal(store, store.agent(chat_id), row):
+            _refuse(store, catalog, row, refusal)
+            continue
+        if not _steer_row(store, catalog, background, turn, row):
+            return SENT_MESSAGE_OPENING_SECONDS
+    return None
+
+
+def _steer_row(
+    store: AppStore,
+    catalog: ProjectCatalog,
+    background: BackgroundAgentTasks,
+    turn: AgentTaskRecord,
+    row: AgentThreadQueueRecord,
+) -> bool:
+    if turn.project_id != store.space_id:
+        store.require_project_accepts_new_work(turn.project_id)
+    sent = (
+        thread_send_text(
+            store,
+            turn.project_id,
+            row.user_id,
+            row.picks.comment_thread_ids,
+            row.idempotency_key,
+            message=row.message,
+            chat_id=row.thread_id,
+            paper=turn.request.get("focus") == "paper",
+        )
+        if row.picks.comment_thread_ids
+        else None
+    )
+    service = task_owner(store, turn, catalog=catalog)
+    delivered = steer_waiting_message(
+        service,
+        background,
+        turn,
+        message_id=queued_turn_operation_id(row.queue_id),
+        text=sent.text if sent is not None else row.message,
+        sent_comments=sent.shown if sent is not None else None,
+        waiting=lambda: (
+            [item.queue_id for item in store.waiting_sent_messages(row.thread_id)[:1]]
+            == [row.queue_id]
+        ),
+        claim=lambda: store.claim_steered_queue_item(row.queue_id, turn.operation_id),
+        release=lambda: store.release_steered_queue_item(row.queue_id, turn.operation_id),
+    )
+    if delivered and sent is not None:
+        store.mark_threads_sent(
+            sent.rendered_through, turn.operation_id, row.idempotency_key, row.user_id
+        )
+    return delivered
 
 
 def admit_queued_message(
@@ -206,7 +356,30 @@ def _admit_queued_message(
 def _queue_ready(
     store: AppStore, thread: AgentRecord | None, row: AgentThreadQueueRecord
 ) -> AuthorizedHuman | str | None:
-    """The member to start as, a final refusal reason, or None while the thread is busy."""
+    """The member to start as, a final refusal reason, or None while the thread is busy.
+
+    A sent message does not wait out a paused turn: like any send there, it starts the next.
+    """
+    if refusal := _member_refusal(store, thread, row):
+        return refusal
+    assert thread is not None
+    member = store.space_user(row.user_id)
+    assert member is not None
+    if (
+        agent_turn_active(store, thread.agent_id)
+        if row.picks.sent
+        else agent_turn_busy(store, thread.agent_id)
+    ):
+        return None
+    return AuthorizedHuman(
+        space_id=store.space_id, user_id=row.user_id, display_name=member.display_name or ""
+    )
+
+
+def _member_refusal(
+    store: AppStore, thread: AgentRecord | None, row: AgentThreadQueueRecord
+) -> str | None:
+    """Why this member can never send the message to this chat, if so."""
     private_thread = store.agent_thread(row.thread_id)
     if (
         thread is None
@@ -223,11 +396,7 @@ def _queue_ready(
         return "member_removed"
     if not (member.display_name or "").strip():
         return "display_name_blank"
-    if agent_turn_busy(store, thread.agent_id):
-        return None
-    return AuthorizedHuman(
-        space_id=store.space_id, user_id=row.user_id, display_name=member.display_name or ""
-    )
+    return None
 
 
 def _start_queued_turn(

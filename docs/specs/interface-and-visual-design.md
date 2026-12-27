@@ -533,8 +533,8 @@ the package menu is open, they move the caret or the highlight as before.
 
 `/` selects packages. Arrow keys highlight a package, Enter chooses it,
 and Escape dismisses the picker. Selections are per turn. A steer carries no
-package, so while the agent runs a message with a chosen package queues for the
-next turn, and the send button shows Queue.
+package, so while the agent runs a message with a chosen package goes with the next
+turn.
 Settings supplies fresh-chat defaults. Sessions retain their profile.
 The + menu holds Upload file and From RCP, then the turn's options.
 From RCP stays open while the reader picks several items. Click or Enter picks a
@@ -733,16 +733,13 @@ which, like Edit, puts its text back in the draft. Rows grow in and collapse out
 Remove on a message that already started changes nothing: its row leaves, and a quiet
 notice says so and passes by itself. A failed action's notice in the chat stays until
 the member dismisses it, types, or acts again. While a
-running turn can be steered and nothing is staged, Enter steers and Queue sits
-beside it; with an active turn or waiting rows otherwise, Enter queues, so a new
-message never jumps the line. While a turn of a steering provider is still opening,
-including one an answer just started, Send shows the message at once and steers it
-when the turn can take it. If that turn ends, stops or stays closed for 30 seconds
-first, the message goes out once as the next turn; it is never handed back. A sent
-message the server queued keeps its place in the transcript, marked "After this turn"
-with Edit and Remove, instead of moving to a row, and the first waiting row carries the
-same mark. A message with files queues because a steer
-carries text only. A refused queue send keeps its text and retries under the
+turn runs, Enter always sends and Queue sits beside Send; only Queue waits for the turn to
+end. Text steers a turn that takes it. Any other
+[sent message](conversations-episodes-and-watchers.md#sent-messages) shows at once in the
+transcript and keeps its place until a turn takes it. It carries a mark, with Edit and
+Remove, only when it has to wait out the running turn: files or skills go with the next
+turn, a provider without mid-turn input takes it after this one, and a later message goes
+after the one above it. A refused queue send keeps its text and retries under the
 same key. Without a queue the composer keeps steer-or-wait. A provider pick
 moves to that provider's first model; a provider that declares its models lists
 them before any probe. A send whose start failed keeps its Resend line when the

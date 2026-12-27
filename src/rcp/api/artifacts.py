@@ -1090,7 +1090,7 @@ def _send_artifact_comments(
                         accessible_agent(store, chat_id, author.user_id),
                         project_id,
                         author.user_id,
-                        QueuedMessageBody(comment_thread_ids=body.thread_ids),
+                        QueuedMessageBody(comment_thread_ids=body.thread_ids, sent=True),
                         key,
                     )
                     if queued.removed_at is not None or queued.refusal_reason is not None:
