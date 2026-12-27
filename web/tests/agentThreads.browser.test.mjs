@@ -967,12 +967,16 @@ test("Pip refreshes an inline artifact version and docks a comment drawn on its 
     );
     let version = 1;
     let refusing = true;
+    let refusals = 0;
     let releaseState;
     const stateHeld = new Promise((resolve) => (releaseState = resolve));
     page.on("close", () => releaseState());
     await page.route("**/api/agent-threads/space/artifacts/report/state", async (route) => {
       await stateHeld;
-      if (refusing) return route.fulfill({ status: 503, json: { detail: "Preview unavailable" } });
+      if (refusing) {
+        refusals += 1;
+        return route.fulfill({ status: 503, json: { detail: "Preview unavailable" } });
+      }
       return route.fulfill({
         json: {
           current_version: `v${version}`,
@@ -1029,6 +1033,31 @@ test("Pip refreshes an inline artifact version and docks a comment drawn on its 
     await sameVersion;
     assert.equal(await frame.getAttribute("data-seen"), "retained-v2");
     if (shots) await page.screenshot({ path: `${shots}/space-artifact-inline-v2-390.png` });
+    const edge = () => embed.evaluate((element) => getComputedStyle(element).boxShadow);
+    const trouble = embed.getByRole("button", {
+      name: "Couldn't refresh this artifact. Retry",
+      exact: true,
+    });
+    refusing = true;
+    refusals = 0;
+    const refused = page.waitForResponse((response) =>
+      response.url().endsWith("/space/artifacts/report/state"),
+    );
+    await moveWatermark(page);
+    await refused;
+    await page.waitForTimeout(100);
+    assert.equal(await edge(), "none");
+    assert.equal(await trouble.count(), 0);
+    await trouble.waitFor();
+    assert.ok(refusals >= 3);
+    assert.equal(await edge(), "none");
+    assert.match(await trouble.getAttribute("title"), /Preview unavailable/);
+    assert.equal(await frame.getAttribute("data-seen"), "retained-v2");
+    if (shots) await page.screenshot({ path: `${shots}/space-artifact-refresh-trouble-390.png` });
+    refusing = false;
+    await trouble.click();
+    await trouble.waitFor({ state: "detached" });
+    assert.equal(await frame.getAttribute("data-seen"), "retained-v2");
     await page.frame({ url: /\/artifacts\/report\/viewer/ }).evaluate(() =>
       parent.postMessage(
         {
