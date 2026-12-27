@@ -27,11 +27,12 @@ export type SidePaneKind = "code" | "terminal";
 
 /** Which pane a chat shows, what its code was asked to open, and where the pane sits. */
 export function useSidePane({
-  projectId,
+  projectId: ownProjectId,
   chatId,
   dock,
   enabled,
 }: {
+  /** Null for a Space chat, whose pane takes the project of the file it opens. */
   projectId: string | null;
   chatId: string;
   dock: RefObject<HTMLElement | null>;
@@ -40,7 +41,13 @@ export function useSidePane({
   const [open, setOpenState] = useState<SidePaneKind | null>(() =>
     enabled && leftOpen && window.innerWidth > TABLET_MAX_WIDTH_PX ? leftOpen : null,
   );
-  const [asked, setAsked] = useState<{ chatId: string; place: CodePlace } | null>(null);
+  const [asked, setAsked] = useState<{
+    chatId: string;
+    projectId: string;
+    place: CodePlace;
+  } | null>(null);
+  const linked = asked?.chatId === chatId ? asked : null;
+  const projectId = ownProjectId ?? linked?.projectId ?? null;
   const setOpen = useCallback((next: SidePaneKind | null) => {
     leftOpen = next;
     setOpenState(next);
@@ -54,35 +61,38 @@ export function useSidePane({
     return subscribeTerminalPaneRequest(take);
   }, [enabled, setOpen]);
   const show = useCallback(
-    (place: CodePlace) => {
-      setAsked({ chatId, place });
+    (project: string, place: CodePlace) => {
+      setAsked({ chatId, projectId: project, place });
       setOpen("code");
     },
     [chatId, setOpen],
   );
   const base = enabled && projectId ? codeUrl(projectId, chatId) : null;
-  const baseRef = useRef(base);
-  baseRef.current = base;
+  const chatRef = useRef(chatId);
+  chatRef.current = chatId;
 
   /** Opens a linked file here; false leaves the link to its own preview. */
   const openLink = useCallback(
-    async (target: RepositoryFileTarget) => {
-      if (!base) return false;
-      const found = await api<{ repositories: CodeRepository[] }>(base).catch(() => null);
+    async (project: string, target: RepositoryFileTarget) => {
+      if (!enabled) return false;
+      const found = await api<{ repositories: CodeRepository[] }>(codeUrl(project, chatId)).catch(
+        () => null,
+      );
       const place = found && placeInCode(target, found.repositories);
       if (!place) return false;
-      if (baseRef.current === base) show(place);
+      if (chatRef.current === chatId) show(project, place);
       return true;
     },
-    [base, show],
+    [enabled, chatId, show],
   );
 
   const request = useCommentThreadRequest();
   useEffect(() => {
-    if (!enabled || request?.targetKind !== "code" || request.projectId !== projectId) return;
+    if (!enabled || !ownProjectId) return;
+    if (request?.targetKind !== "code" || request.projectId !== ownProjectId) return;
     const place = codeTargetPlace(request.targetId, chatId);
-    if (place) show(place);
-  }, [enabled, request, projectId, chatId, show]);
+    if (place) show(ownProjectId, place);
+  }, [enabled, request, ownProjectId, chatId, show]);
 
   const [room, setRoom] = useState({ top: 0, width: 0 });
   useLayoutEffect(() => {
@@ -110,11 +120,12 @@ export function useSidePane({
   const beside = room.width >= MIN_WIDTH + MIN_CHAT_WIDTH;
   const shown = base === null ? null : open;
   return {
+    projectId,
     base,
     open: shown,
     setOpen,
     openLink,
-    asked: asked?.chatId === chatId ? asked.place : null,
+    asked: linked?.place ?? null,
     beside: shown !== null && beside,
     layout: {
       top: room.top,

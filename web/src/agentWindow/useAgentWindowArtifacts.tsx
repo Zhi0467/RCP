@@ -75,8 +75,8 @@ export function useAgentWindowArtifacts({
   repositories?: ProjectSnapshot["repositories"];
   /** The chat's artifact list, whose names follow renames made anywhere. */
   chatArtifacts?: readonly RunArtifactEntry[];
-  /** Opens a file of the chat's own code beside it; false leaves it to its preview. */
-  openCode?: (target: RepositoryFileTarget) => Promise<boolean>;
+  /** Opens a file of the project's code beside the chat; false leaves it to its preview. */
+  openCode?: (projectId: string, target: RepositoryFileTarget) => Promise<boolean>;
 }) {
   const names = useMemo(
     () => new Map(chatArtifacts.map((entry) => [entry.artifact_id, entry.name])),
@@ -198,6 +198,11 @@ export function useAgentWindowArtifacts({
 
   // A repository file or saved artifact the reply references where it lives.
   const resolveOriginal = (href: string) => resolveReference(href, endpoints, repositories);
+  const openFile = async (projectId: string, target: RepositoryFileTarget) => {
+    if (openCode && (await openCode(projectId, target))) return;
+    if (isCurrent())
+      openRepositoryFilePanel({ projectId, path: target.path, line: target.line ?? undefined });
+  };
   const openOriginal = async (messageId: string, href: string) => {
     const found = await resolveOriginal(href);
     if (!isCurrent()) return;
@@ -208,18 +213,13 @@ export function useAgentWindowArtifacts({
     setRepositoryFileErrors((current) => withoutMapKey(current, messageId));
     if (found.kind === "artifact")
       openArtifactPanel({ projectId: found.projectId, artifactId: found.artifactId });
-    else
-      openRepositoryFilePanel({
-        projectId: found.projectId,
-        path: found.target.path,
-        line: found.target.line ?? undefined,
-      });
+    else await openFile(found.projectId, found.target);
   };
 
   const openRepositoryFile = async (messageId: string, taskId: string, href: string) => {
     if (artifactReferenceId(href)) return openOriginal(messageId, href);
-    const code = openCode && repositoryFileHrefTarget(href);
-    if (code && (await openCode(code))) {
+    const code = repositoryFileHrefTarget(href);
+    if (openCode && endpoints.projectId && code && (await openCode(endpoints.projectId, code))) {
       if (isCurrent()) setRepositoryFileErrors((current) => withoutMapKey(current, messageId));
       return;
     }
@@ -343,7 +343,13 @@ export function useAgentWindowArtifacts({
     // Any other repository file or saved artifact shows from where it lives.
     if (!found)
       return isReferenceHrefCandidate(src) ? (
-        <ReferenceEmbed key={src} href={src} title={alt} resolve={resolveOriginal} />
+        <ReferenceEmbed
+          key={src}
+          href={src}
+          title={alt}
+          resolve={resolveOriginal}
+          onExpandFile={(projectId, target) => void openFile(projectId, target)}
+        />
       ) : null;
     const { artifact } = found;
     // An older reply's task, or the earlier turn it cites, has aged out of the recent

@@ -951,8 +951,11 @@ tree is its own full-width step. Code, [Terminal](#terminals) and Tasks and arti
 share the side, so opening one closes the others. Once open, the pane follows the member between chats
 and each chat reopens its own file; a window of 920px or less starts it closed.
 
-A repository file link in a reply opens in the pane at its line when the file is in
-one of the chat's folders. Images and files elsewhere keep their
+A repository file link in a reply, and Expand on a file embedded in one, open in the
+pane at the cited line when the file is in one of the chat's folders. A Space chat has
+no code of its own, so its pane opens only from such a link, on that file's project and
+without comments. Images, Markdown, files elsewhere, and links in the Paper coach or a
+floating window keep their
 [preview](paper-artifacts-and-result-views.md#artifacts-inside-a-reply). A file that
 isn't editable text says so and offers that preview.
 

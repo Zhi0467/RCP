@@ -19,8 +19,14 @@ test("a linked file opens in the chat's own folder and keeps its line", () => {
   });
 });
 
-test("images, folders and files elsewhere keep their preview", () => {
-  for (const path of ["/work/app/plot.PNG", "/work/app/", "/work/other/a.py", "/work/apple/a.py"])
+test("images, Markdown, folders and files elsewhere keep their preview", () => {
+  for (const path of [
+    "/work/app/plot.PNG",
+    "/work/app/README.md",
+    "/work/app/",
+    "/work/other/a.py",
+    "/work/apple/a.py",
+  ])
     assert.equal(placeInCode({ path }, repositories), null, path);
   const nested = [...repositories, { alias: "sub", root: "/work/app/sub", worktree: false }];
   assert.equal(placeInCode({ path: "/work/app/sub/a.py" }, nested), null);

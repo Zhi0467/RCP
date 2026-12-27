@@ -18,14 +18,14 @@ export function codeUrl(projectId: string, chatId: string): string {
   return `/api/projects/${encodeURIComponent(projectId)}/chats/${encodeURIComponent(chatId)}/code`;
 }
 
-const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i;
+const RENDERED = /\.(png|jpe?g|gif|webp|svg|md|markdown)$/i;
 
 /** Where a linked file sits in the chat's folders; null keeps the link's own preview. */
 export function placeInCode(
   target: RepositoryFileTarget,
   repositories: readonly CodeRepository[],
 ): CodePlace | null {
-  if (IMAGE.test(target.path)) return null;
+  if (RENDERED.test(target.path)) return null;
   const inside = repositories.flatMap(({ alias, root }) => {
     const folder = `${root.replace(/\/+$/, "")}/`;
     return target.path.startsWith(folder) && target.path.length > folder.length

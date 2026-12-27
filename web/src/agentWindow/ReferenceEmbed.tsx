@@ -12,7 +12,7 @@ import {
 import type { AgentArtifactDescriptor, ProjectSnapshot } from "../core/types";
 import { InlineArtifact } from "../artifacts/InlineArtifact";
 import { artifactStateProfile } from "../artifacts/artifactResources";
-import { openArtifact, openRepositoryFile } from "../artifacts/artifactViewerModel";
+import { openArtifact } from "../artifacts/artifactViewerModel";
 import { INLINE_ARTIFACT_HEIGHT } from "../artifacts/inlineArtifacts";
 import { useNearFrame } from "../artifacts/useNearFrame";
 import type { AgentWindowEndpoints } from "./agentWindowEndpoints";
@@ -61,10 +61,12 @@ export function ReferenceEmbed({
   href,
   title,
   resolve,
+  onExpandFile,
 }: {
   href: string;
   title: string;
   resolve: (href: string) => Promise<ResolvedReference>;
+  onExpandFile: (projectId: string, target: RepositoryFileTarget) => void;
 }) {
   const [found, setFound] = useState<{ href: string; value: ResolvedReference } | null>(null);
   const resolveRef = useRef(resolve);
@@ -82,7 +84,14 @@ export function ReferenceEmbed({
   if (shown.kind === "unresolved")
     return <UnresolvedReference href={href} name={name} reason={shown.reason} />;
   if (shown.kind === "file")
-    return <RepositoryFileEmbed projectId={shown.projectId} target={shown.target} name={name} />;
+    return (
+      <RepositoryFileEmbed
+        projectId={shown.projectId}
+        target={shown.target}
+        name={name}
+        onExpand={() => onExpandFile(shown.projectId, shown.target)}
+      />
+    );
   return (
     <SavedArtifactEmbed
       href={href}
@@ -137,10 +146,12 @@ function RepositoryFileEmbed({
   projectId,
   target,
   name,
+  onExpand,
 }: {
   projectId: string;
   target: RepositoryFileTarget;
   name: string;
+  onExpand: () => void;
 }) {
   const url = repositoryFilePreviewUrl(projectId, target);
   // The route's HEAD validates the same window GET renders.
@@ -170,12 +181,7 @@ function RepositoryFileEmbed({
         <span className="chat-inline-artifact-name" title={target.path}>
           {name}
         </span>
-        <button
-          type="button"
-          onClick={() => openRepositoryFile({ projectId, path: target.path, line: target.line })}
-          title="Open in the viewer"
-          aria-label="Expand"
-        >
+        <button type="button" onClick={onExpand} title="Open" aria-label="Expand">
           <Maximize2 size={12} />
           <span className="chat-inline-artifact-label">Expand</span>
         </button>
