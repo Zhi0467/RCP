@@ -101,7 +101,7 @@
   },
   "src/artifacts/InlineArtifact.tsx": {
     "rcp/no-comments": {
-      "count": 9
+      "count": 6
     }
   },
   "src/artifacts/artifactViewerLayout.ts": {
@@ -1051,7 +1051,7 @@
   },
   "tests/experimentRecovery.browser.test.mjs": {
     "rcp/no-comments": {
-      "count": 13
+      "count": 10
     }
   },
   "tests/experimentRunDetail.test.mjs": {

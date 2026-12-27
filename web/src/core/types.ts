@@ -7,7 +7,6 @@ export type AppView =
   | "dag"
   | "execution"
   | "artifacts"
-  | "terminals"
   | "paper"
   | "settings"
   | "chats";
@@ -2694,6 +2693,7 @@ export interface AgentTask {
   //: owns the behaviour: Codex app-server injects into the turn, Claude
   //: stream-json queues a follow-up turn. The composer renders this verbatim.
   steer_action_label: string;
+  steer_opening?: boolean;
   active: boolean;
   queued: boolean;
   pausing: boolean;
@@ -3255,6 +3255,7 @@ export interface ChatMessage {
   message_id: string;
   steering?: SteerReceipt | null;
   queued?: boolean;
+  queued_turn?: { queue_id: string; turn_id: string } | null;
   operation_id?: string | null;
   role: "user" | "assistant";
   text: string;
@@ -4064,6 +4065,8 @@ export interface TerminalSession {
   containment: "mirrored" | "cooperative";
   protection_notice: string | null;
   repository_id: string;
+  /** The chat whose worktree the shell is on; null is the shared checkout. */
+  worktree_chat: string | null;
   path: string;
   state: "live" | "idle";
   running_work: TerminalWorkTurn[];
@@ -4354,6 +4357,12 @@ export interface AgentThreadTurnRequest {
   invoked_provider_skill_names?: string[];
 }
 
+export interface QueuedSend {
+  operation_id: null;
+  queue_id: string;
+  turn_id?: string;
+}
+
 /** One waiting item of a project thread, in the order it became ready. */
 export type AgentThreadQueueItem =
   | {
@@ -4366,6 +4375,8 @@ export type AgentThreadQueueItem =
   | {
       kind: "message";
       queue_id: string;
+      /** The task it starts as. */
+      turn_id?: string;
       message: string;
       created_at: string;
       /** Set once the queued turn can never start; Dismiss deletes it. */

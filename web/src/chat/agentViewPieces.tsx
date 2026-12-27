@@ -129,14 +129,52 @@ function MailQueueRow({
   );
 }
 
+export function WaitingSendNote({
+  wait,
+  onRemove,
+}: {
+  wait: string | null;
+  onRemove?: (edit: boolean) => void;
+}) {
+  return (
+    <div className="waiting-send-note" role="status" data-started={wait === null ? "" : undefined}>
+      <span>{wait}</span>
+      {wait !== null && onRemove && (
+        <>
+          <button
+            className="icon-button"
+            type="button"
+            aria-label="Edit"
+            title="Edit"
+            onClick={() => onRemove(true)}
+          >
+            <Pencil size={14} />
+          </button>
+          <button
+            className="icon-button"
+            type="button"
+            aria-label="Remove"
+            title="Remove"
+            onClick={() => onRemove(false)}
+          >
+            <X size={14} />
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function ThreadQueue({
   items,
+  wait = null,
   onRemove,
   onSendMail,
 }: {
   items: readonly AgentThreadQueueItem[];
+  wait?: string | null;
   /** Deletes the row; a dismissed refusal also returns its text to the draft. */
-  onRemove: (item: QueuedMessage, dismissed: boolean) => Promise<void>;
+  onRemove: (item: QueuedMessage, dismissed: boolean) => Promise<unknown>;
   /** Delivers every waiting mail row at once: steered into the turn, or a wake. */
   onSendMail?: () => Promise<"now" | "steered" | "next_turn">;
 }) {
@@ -144,6 +182,7 @@ export function ThreadQueue({
   const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set());
   const shown = items.filter((item) => item.kind !== "message" || !gone.has(item.queue_id));
   if (!shown.length) return null;
+  const first = shown.find((item) => item.kind === "message" && !item.refusal_reason);
   const forget = (id: string) => {
     setGone((known) => new Set([...known].filter((item) => item !== id)));
     setLeaving((known) => new Map([...known].filter(([item]) => item !== id)));
@@ -204,6 +243,7 @@ export function ThreadQueue({
               {reason && <span className="thread-queue-reason">{reason}</span>}
               {item.message}
             </span>
+            {wait && item === first && <span className="thread-queue-wait">{wait}</span>}
             {files > 0 && (
               <span className="thread-queue-files" aria-label={`${files} files`}>
                 <Paperclip size={12} aria-hidden="true" />

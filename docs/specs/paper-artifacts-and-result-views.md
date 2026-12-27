@@ -820,9 +820,9 @@ stop automatic reads until Retry. Transient failures keep polling. Versions and
 Undo reload frames. The HTML doctype stays before policy and bootstrap code.
 An absent doctype preserves quirks mode. Uncaught errors and rejections produce
 bounded plain text for the current channel. They do not hide content, live data,
-or Download. Panel notices sit beneath the frame. Inline errors use a red edge,
-an icon, and a tooltip. The first error appears immediately. Later summaries are
-rate-limited. Reloading or changing versions clears them. Ask to fix prefills a
+or Download. Panel notices sit beneath the frame. Inline page errors use one icon
+with a tooltip in the caption, never an edge around the artifact. The first error
+appears immediately. Later summaries are rate-limited. Reloading or changing versions clears them. Ask to fix prefills a
 comment for the human to send.
 
 ### Artifacts inside a reply
@@ -862,8 +862,13 @@ frame, form, object or base capability. Text stays script-free. The fixed embed
 height persists through loading, refreshes, and
 version changes. Content scrolls internally, and images are centered. The caption
 stays on one row until an action, avoiding chat motion. Frames mount near the
-reader in the chat scroll box. A mounted frame re-reads its state when the
+reader in the chat scroll box. Frames near the reader, and one being commented on, stay
+loaded. Beyond eight loaded frames across all chats, the ones left longest ago unload
+into their fixed-height box and load again when the reader returns, so a long session
+does not keep every artifact page it passed. A mounted frame re-reads its state when the
 project's artifacts watermark moves and reloads when the current version changes.
+A failed re-read keeps the shown version and stays silent while it retries. After
+three failures in a row the caption shows one Retry icon with the reason on hover.
 Live relay is one-way.
 
 An inline artifact opens with comment mode off, so the page takes its own

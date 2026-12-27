@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import {
   profileRunConfig,
   providerModels,
@@ -35,6 +43,7 @@ import type {
   ProjectSnapshot,
   ProviderReadiness,
   WatcherRecord,
+  QueuedSend,
 } from "../core/types";
 import type { PendingAgentWindowTurn } from "../agentWindow/useAgentWindowLines";
 import type { CardSource } from "./useAgentCards";
@@ -165,7 +174,7 @@ export interface AgentThreadFeed {
     submission: ConversationTurnSubmission,
     requestId: string,
     queue: boolean,
-  ) => Promise<string | { queue_id: string } | null>;
+  ) => Promise<string | QueuedSend | null>;
   control: (action: "pause" | "resume" | "retry", task: AgentTask) => Promise<void>;
   removeQueued: (item: QueuedMessage) => Promise<void>;
   rename: (title: string) => Promise<void>;
@@ -651,6 +660,18 @@ export function useAgentThread({
     reloading.current = null;
   }, [refresh]);
 
+  /** A hidden view shown again takes what was read ahead while it was away, before it paints. */
+  useLayoutEffect(() => {
+    if (!threadId) return;
+    opened.current = false;
+    setFresh(false);
+    const kept = lastViews.get(threadId);
+    if (!kept || kept === viewRef.current) return;
+    seq.current.shown = ++seq.current.started;
+    setView(kept);
+    setTurnTasks(new Map(turnTaskCache.get(threadId)));
+  }, [threadId]);
+
   const refreshUpcoming = useCallback(async () => {
     const current = threadRef.current;
     if (!current) return;
@@ -759,6 +780,7 @@ export function useAgentThread({
     () =>
       startingItem && {
         clientId: `queued:${startingItem.queue_id}`,
+        operationId: startingItem.turn_id,
         text: startingItem.message,
         timestamp: startingItem.created_at,
         mode: "work",
@@ -992,9 +1014,9 @@ export function useAgentThread({
         const sent = queue
           ? await queueThreadTurn(target, request, requestId)
           : await sendThreadTurn(target, request, requestId);
-        if ("queue_id" in sent && !queue) {
+        if (!queue && "queue_id" in sent && sent.operation_id === null) {
           void after();
-          return { queue_id: sent.queue_id };
+          return { ...sent, operation_id: null };
         }
         if ("queue_id" in sent)
           showQueue((items) =>

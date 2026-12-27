@@ -63,7 +63,10 @@ const repositories = [
     running_work: [],
   },
 ];
-async function fixture(t, { failLaunch = false, cooperative = false, mac = false } = {}) {
+async function fixture(
+  t,
+  { failLaunch = false, cooperative = false, mac = false, worktree = null } = {},
+) {
   let projectedRepositories = repositories.map((repository) =>
     cooperative && repository.eligible
       ? {
@@ -109,10 +112,12 @@ async function fixture(t, { failLaunch = false, cooperative = false, mac = false
       const repository = projectedRepositories.find(
         (repo) => repo.repository_id === request.postDataJSON().repository_id,
       );
+      const worktreeChat = request.postDataJSON().worktree_chat;
       const session = {
-        session_id: `${repository.repository_id}-session`,
+        session_id: `${repository.repository_id}-${worktreeChat ?? "session"}`,
         repository_id: repository.repository_id,
-        path: repository.path,
+        worktree_chat: worktreeChat,
+        path: worktreeChat ? worktree : repository.path,
         state: "live",
         containment: repository.containment,
         protection_notice: repository.containment === "cooperative" ? protectionNotice : null,
@@ -130,6 +135,11 @@ async function fixture(t, { failLaunch = false, cooperative = false, mac = false
     }
     return route.fulfill({ json: sessions });
   });
+  await page.route("**/api/projects/alpha/chats/chat/code", (route) =>
+    route.fulfill({
+      json: { repositories: worktree ? [{ alias: "code", root: worktree, worktree: true }] : [] },
+    }),
+  );
   await page.routeWebSocket("**/terminals/*/ws", (socket) => {
     connections++;
     latestSocket = socket;
@@ -141,7 +151,7 @@ async function fixture(t, { failLaunch = false, cooperative = false, mac = false
     });
   });
   await page.goto(`${origin}/tests/fixtures/terminals.html`);
-  await page.getByRole("button", { name: "Terminals", exact: true }).click();
+  await page.getByRole("button", { name: /^Terminal(: \d+ open)?$/ }).click();
   await page.getByRole("button", { name: "code /srv/project/code", exact: true }).waitFor();
   return {
     page,
@@ -171,23 +181,42 @@ async function fixture(t, { failLaunch = false, cooperative = false, mac = false
   };
 }
 
-test("Terminals hashes restore the project destination", async () => {
-  const { parseProjectHash, projectHashAfterViewChange } = await server.ssrLoadModule(
+test("a Terminals page link names the chats and asks for the pane", async () => {
+  const { parseProjectHash } = await server.ssrLoadModule(
     "/src/experiments/experimentBoardModel.ts",
   );
-  assert.equal(parseProjectHash("#/projects/alpha?view=terminals").view, "terminals");
-  assert.equal(
-    projectHashAfterViewChange("#/projects/alpha", "terminals"),
-    "#/projects/alpha?view=terminals",
-  );
-  assert.equal(
-    parseProjectHash(projectHashAfterViewChange("#/projects/alpha?view=terminals", "scientific"))
-      .view,
-    "scientific",
-  );
+  assert.equal(parseProjectHash("#/projects/alpha?view=terminals").view, "chats");
+  const { takeTerminalsLink } = await server.ssrLoadModule("/src/terminals/terminalPaneRequest.ts");
+  const location = { hash: "#/projects/alpha?view=terminals&branch_id=b" };
+  globalThis.window = {
+    location,
+    history: { state: null, replaceState: (_state, _title, hash) => (location.hash = hash) },
+  };
+  try {
+    assert.equal(takeTerminalsLink(), true);
+    assert.equal(location.hash, "#/projects/alpha?view=chats&branch_id=b");
+    assert.equal(takeTerminalsLink(), false);
+  } finally {
+    delete globalThis.window;
+  }
 });
 
-test("sessions reconnect after navigating, resize and type, expose Work on both rows, and end individually", async (t) => {
+test("a chat's worktree offers its own shell beside the shared checkout's", async (t) => {
+  const { page, opens } = await fixture(t, { worktree: "/srv/worktrees/chat/code" });
+  await page.getByRole("button", { name: "code /srv/worktrees/chat/code", exact: true }).click();
+  await page.locator(".xterm-rows").getByText("repository $").waitFor();
+  await page.getByRole("button", { name: "New terminal", exact: true }).click();
+  assert.equal(
+    await page.getByRole("button", { name: "code /srv/worktrees/chat/code", exact: true }).count(),
+    0,
+  );
+  await page.getByRole("button", { name: "code /srv/project/code", exact: true }).click();
+  await page.getByRole("button", { name: "Terminal: 2 open" }).waitFor();
+  assert.equal(opens(), 2);
+  assert.equal(await page.locator(".terminal-tab").count(), 2);
+});
+
+test("sessions reconnect after navigating, resize and type, expose Work, and end individually", async (t) => {
   const { page, input, opens, connections } = await fixture(t);
   assert.equal(
     await page.getByRole("button", { name: /remote \/remote\/code/ }).isDisabled(),
@@ -233,22 +262,23 @@ test("sessions reconnect after navigating, resize and type, expose Work on both 
   assert.equal(chunks.join(""), pasted);
   assert.ok(chunks.every((chunk) => Buffer.byteLength(chunk) <= 16384));
 
+  await page.getByRole("button", { name: "New terminal", exact: true }).click();
   await page.getByRole("button", { name: "notes /srv/project/notes", exact: true }).click();
-  await page.locator(".terminal-active-heading").filter({ hasText: "notes" }).waitFor();
+  await page.locator(".terminal-tab.selected").filter({ hasText: "notes" }).waitFor();
   assert.equal(await page.locator(".terminal-work-strip").count(), 0);
   assert.equal(await page.locator(".terminal-work-mark").count(), 1);
 
-  await page.getByRole("button", { name: "Research", exact: true }).click();
-  await page.getByRole("button", { name: "Terminals", exact: true }).click();
+  await page.getByRole("button", { name: "Close terminal pane" }).click();
+  await page.getByRole("button", { name: /^Terminal(: \d+ open)?$/ }).click();
   await page.getByRole("button", { name: "End code terminal" }).waitFor();
-  // Returning to Terminals reconnects asynchronously; wait for the socket itself.
+  // Reopening the pane reconnects asynchronously; wait for the socket itself.
   for (const deadline = Date.now() + 5000; connections() < 3 && Date.now() < deadline;)
     await page.waitForTimeout(50);
   await page.waitForFunction(() => !document.querySelector(".terminal-connection"));
   assert.equal(opens(), 2);
   assert.ok(connections() >= 3);
   await page.getByRole("button", { name: "End code terminal" }).click();
-  await page.getByRole("button", { name: "code /srv/project/code", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Terminal: 1 open" }).waitFor();
   assert.equal(await page.getByRole("button", { name: "End notes terminal" }).count(), 1);
 });
 
@@ -337,19 +367,15 @@ test("both themes and all modes show the cooperative warning, repaint the emulat
 test("launch failure displays the real missing systemd diagnostic", async (t) => {
   const { page } = await fixture(t, { failLaunch: true });
   await page.getByRole("button", { name: "code /srv/project/code", exact: true }).click();
-  await page.waitForFunction(() =>
-    document
-      .querySelector(".terminals-view button")
-      ?.title.includes("systemd-run; executable not found"),
-  );
+  await page.getByRole("alert").filter({ hasText: "systemd-run; executable not found" }).waitFor();
   assert.equal(await page.locator(".xterm-screen").count(), 0);
   assert.equal(await page.locator(".terminal-protection-warning").count(), 0);
 });
 
-test("Terminals tab hides for unavailable local machines and returns for cooperative support", async (t) => {
+test("the Terminal button hides for unavailable local machines and returns for cooperative support", async (t) => {
   const { page, setRepositories } = await fixture(t);
-  await page.getByRole("button", { name: "Research", exact: true }).click();
-  const tab = page.getByRole("button", { name: "Terminals", exact: true });
+  await page.getByRole("button", { name: "Close terminal pane" }).click();
+  const tab = page.getByRole("button", { name: /^Terminal(: \d+ open)?$/ });
   for (const unavailable of [[{ ...repositories[0], eligible: false, containment: null }], []]) {
     setRepositories(unavailable);
     await page.getByRole("button", { name: "Refresh project", exact: true }).click();
@@ -361,14 +387,14 @@ test("Terminals tab hides for unavailable local machines and returns for coopera
   }
 });
 
-test("an open session keeps the Terminals tab after its machine stops being eligible", async (t) => {
+test("an open session keeps the Terminal button after its machine stops being eligible", async (t) => {
   const { page, setRepositories, removeSessions } = await fixture(t);
   await page.getByRole("button", { name: "code /srv/project/code", exact: true }).click();
   await page.waitForFunction(() => !document.querySelector(".terminal-connection"));
-  await page.getByRole("button", { name: "Research", exact: true }).click();
-  const tab = page.getByRole("button", { name: "Terminals", exact: true });
+  await page.getByRole("button", { name: "Close terminal pane" }).click();
+  const tab = page.getByRole("button", { name: /^Terminal(: \d+ open)?$/ });
   // The machine can no longer launch a shell. One is already running on it,
-  // and this tab is the only way back to it and the only way to end it.
+  // and this button is the only way back to it and the only way to end it.
   setRepositories([{ ...repositories[0], eligible: false, containment: null }]);
   let settled = page.waitForResponse((response) =>
     response.url().endsWith("/api/projects/alpha/terminals"),
@@ -388,7 +414,7 @@ test("an open session keeps the Terminals tab after its machine stops being elig
 
 test("remote-only probe pending and failure remain visible and Refresh retries", async (t) => {
   const { page, setRepositories, probes } = await fixture(t);
-  await page.getByRole("button", { name: "Research", exact: true }).click();
+  await page.getByRole("button", { name: "Close terminal pane" }).click();
   setRepositories([
     {
       ...repositories[2],
@@ -398,7 +424,7 @@ test("remote-only probe pending and failure remain visible and Refresh retries",
     },
   ]);
   await page.getByRole("button", { name: "Refresh project", exact: true }).click();
-  await page.getByRole("button", { name: "Terminals", exact: true }).click();
+  await page.getByRole("button", { name: /^Terminal(: \d+ open)?$/ }).click();
   await page.getByRole("button", { name: /Checking remote terminal capability/ }).waitFor();
   const diagnostic = "SSH authentication failed: permission denied.";
   setRepositories([
@@ -414,9 +440,9 @@ test("remote-only probe pending and failure remain visible and Refresh retries",
   await row.waitFor();
   assert.ok(await row.isDisabled());
   assert.equal(probes(), 1);
-  await page.getByRole("button", { name: "Research", exact: true }).click();
+  await page.getByRole("button", { name: "Close terminal pane" }).click();
   await page.getByRole("button", { name: "Refresh project", exact: true }).click();
-  assert.ok(await page.getByRole("button", { name: "Terminals", exact: true }).isVisible());
+  assert.ok(await page.getByRole("button", { name: /^Terminal(: \d+ open)?$/ }).isVisible());
 });
 
 test("SSH link loss removes the session and retains the reason without reconnect", async (t) => {
@@ -451,9 +477,9 @@ test("an ordinary end leaves no banner behind", async (t) => {
   assert.equal(await page.getByRole("status").count(), 0);
 });
 
-test("a pending remote probe refreshes the tab without a project refresh", async (t) => {
+test("a pending remote probe refreshes the button without a project refresh", async (t) => {
   const { page, setRepositories } = await fixture(t);
-  await page.getByRole("button", { name: "Research", exact: true }).click();
+  await page.getByRole("button", { name: "Close terminal pane" }).click();
   setRepositories([{ ...repositories[2], probe_state: "pending" }]);
   const loaded = page.waitForResponse((response) =>
     response.url().endsWith("/terminals/repositories"),
@@ -461,7 +487,7 @@ test("a pending remote probe refreshes the tab without a project refresh", async
   await page.getByRole("button", { name: "Refresh project", exact: true }).click();
   await loaded;
   setRepositories([]);
-  await page.getByRole("button", { name: "Terminals", exact: true }).waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: /^Terminal(: \d+ open)?$/ }).waitFor({ state: "hidden" });
 });
 
 test("session polling cannot discard the SSH exit reason before it arrives", async (t) => {
@@ -470,7 +496,7 @@ test("session polling cannot discard the SSH exit reason before it arrives", asy
   await page.locator(".xterm-screen").waitFor();
   await page.waitForFunction(() => !document.querySelector(".terminal-connection"));
   removeSessions();
-  await page.getByRole("button", { name: "Refresh terminals", exact: true }).click();
+  await page.getByRole("button", { name: "Refresh project", exact: true }).click();
   await page.getByRole("status").filter({ hasText: "Session no longer running." }).waitFor();
   assert.equal(
     await page.getByRole("button", { name: "End code terminal", exact: true }).count(),

@@ -6,6 +6,7 @@ import tempfile
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from rcp.agents import grant_paths
 from rcp.agents.write_scope import (
@@ -18,6 +19,9 @@ from rcp.config import Manifest
 from rcp.terminals import profile
 from rcp.terminals.models import TerminalSession, TerminalUnavailable
 from rcp.transport.run_stage import RemoteRunStage
+
+if TYPE_CHECKING:
+    from rcp.core.models import WorktreeBinding
 
 
 def resolve_repository(
@@ -70,6 +74,42 @@ def resolve_repository(
     if any(root == Path(path) or Path(path) in root.parents for path in protected):
         raise TerminalUnavailable("Canonical state cannot be a terminal repository.")
     return root, protected
+
+
+def resolve_worktree(
+    *,
+    manifest: Manifest,
+    worktree: WorktreeBinding,
+    inventory: list[RegisteredRepositoryRoot],
+    data_dir: Path,
+    protected: list[str],
+    remote_stage: RemoteRunStage | None = None,
+) -> tuple[Path, list[str]]:
+    """A chat worktree's folder, and `protected` with its canonical-state denies added."""
+    registered = [item.path for item in inventory if item.machine == worktree.machine_id]
+    if remote_stage is not None:
+        canonical, home = remote_stage.canonical_directories(
+            [worktree.worktree_path, *registered], require_writable=False
+        )
+        root = Path(canonical[worktree.worktree_path])
+        others = [Path(canonical[path]) for path in registered]
+        forbidden = {Path("/"), Path(home), Path("/tmp"), Path("/private/tmp")}
+    else:
+        root = Path(worktree.worktree_path).resolve(strict=True)
+        others = [Path(path).expanduser().resolve() for path in registered]
+        forbidden = {Path("/"), Path.home().resolve(), Path(tempfile.gettempdir()).resolve()}
+        if not root.is_dir() or _overlap(root, data_dir.resolve()):
+            raise TerminalUnavailable("This chat's worktree is unavailable.")
+    if root in forbidden or any(_overlap(root, other) for other in others):
+        raise TerminalUnavailable("This chat's worktree overlaps another registered folder.")
+    return root, sorted(
+        {
+            *protected,
+            *protected_repository_paths(
+                manifest=manifest, repository_roots=[str(root)], remote_stage=remote_stage
+            ),
+        }
+    )
 
 
 def local_grants(
@@ -166,7 +206,10 @@ def save_metadata(directory: Path, session: TerminalSession) -> None:
     fd, temporary = tempfile.mkstemp(prefix=".terminal-", dir=directory)
     try:
         with os.fdopen(fd, "w") as stream:
-            json.dump(asdict(session), stream, sort_keys=True)
+            record = asdict(session)
+            if not session.worktree_chat:
+                del record["worktree_chat"]
+            json.dump(record, stream, sort_keys=True)
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, destination)

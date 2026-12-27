@@ -14,6 +14,7 @@ import { InlineArtifact } from "../artifacts/InlineArtifact";
 import { artifactStateProfile } from "../artifacts/artifactResources";
 import { openArtifact, openRepositoryFile } from "../artifacts/artifactViewerModel";
 import { INLINE_ARTIFACT_HEIGHT } from "../artifacts/inlineArtifacts";
+import { useNearFrame } from "../artifacts/useNearFrame";
 import type { AgentWindowEndpoints } from "./agentWindowEndpoints";
 
 /** An original a reply references, resolved to the project that holds it. */
@@ -164,14 +165,7 @@ function RepositoryFileEmbed({
     return <UnresolvedReference href={target.path} name={name} reason={checked.problem} />;
   return (
     <span className="chat-inline-artifact text" data-reference="file">
-      <span className="chat-inline-artifact-box" style={{ height: INLINE_ARTIFACT_HEIGHT }}>
-        <iframe
-          className="chat-inline-artifact-frame"
-          src={url}
-          title={name}
-          sandbox="allow-scripts"
-        />
-      </span>
+      <RepositoryFileFrame url={url} name={name} />
       <span className="chat-inline-artifact-bar">
         <span className="chat-inline-artifact-name" title={target.path}>
           {name}
@@ -186,6 +180,27 @@ function RepositoryFileEmbed({
           <span className="chat-inline-artifact-label">Expand</span>
         </button>
       </span>
+    </span>
+  );
+}
+
+function RepositoryFileFrame({ url, name }: { url: string; name: string }) {
+  const host = useRef<HTMLSpanElement>(null);
+  const near = useNearFrame(host);
+  return (
+    <span
+      ref={host}
+      className="chat-inline-artifact-box"
+      style={{ height: INLINE_ARTIFACT_HEIGHT }}
+    >
+      {near && (
+        <iframe
+          className="chat-inline-artifact-frame"
+          src={url}
+          title={name}
+          sandbox="allow-scripts"
+        />
+      )}
     </span>
   );
 }

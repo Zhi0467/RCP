@@ -104,6 +104,7 @@ async function openDemoProject(t, initialFreshness, options = {}) {
     transcripts: options.transcripts ?? {},
     artifacts: [],
     ownThreads: options.ownThreads ?? [],
+    agentThreadsVersion: 1,
     threadTasks: options.threadTasks ?? {},
   };
   const project = (id = "demo", target = mainTarget) => ({
@@ -188,6 +189,7 @@ async function openDemoProject(t, initialFreshness, options = {}) {
                 ? `chats:${state.archivedChats.join(",")}`
                 : (state.resourceVersions[resource.name] ?? "v1"),
         }),
+        agent_threads: { version: String(state.agentThreadsVersion) },
         epoch: state.epoch,
       };
       if (state.watermarkGate) await state.watermarkGate.promise;
@@ -294,6 +296,7 @@ async function openDemoProject(t, initialFreshness, options = {}) {
       const id = path.split("/").at(-2);
       if (state.ownThreads.some((thread) => thread.thread_id === id)) {
         json = { ...transcript(id, state.transcripts[id] ?? []), origin: null };
+        await state.payloadGates.get(path)?.promise;
         return route.fulfill({ json });
       }
       const found = state.chats.find((chat) => chat.chat_id === id);
@@ -311,6 +314,7 @@ async function openDemoProject(t, initialFreshness, options = {}) {
       json = state.tasks.find((task) => task.operation_id === path.split("/").at(-1)) ?? null;
     else if (/^\/api\/agent-threads\/[^/]+\/turns$/.test(path)) {
       state.taskStarts++;
+      if (state.taskQueued) return route.fulfill({ status: 202, json: state.taskQueued });
       if (state.taskRefusal) return route.fulfill({ status: 409, json: state.taskRefusal });
       return route.fulfill({ status: 500, json: { detail: "not modelled" } });
     } else if (path.endsWith("/chat-reads"))
@@ -1665,6 +1669,25 @@ test(
   },
 );
 
+test("a send the backend queued stays one sent line in a project chat", async (t) => {
+  const { page, state, errors } = await openedShell(t, { chats: [chat] });
+  await page.evaluate(() => (location.hash = "#/projects/demo?view=chats&chat=held-chat"));
+  await composer(page).fill("is anything running");
+  state.taskQueued = { operation_id: null, queue_id: "q-next", turn_id: "op-next" };
+  await composer(page).press("Enter");
+  const line = page.locator(".agent-chat-view-line", { hasText: "is anything running" });
+  await line.waitFor();
+  await page.waitForFunction(
+    () => document.querySelector('textarea[aria-label="Message"]').value === "",
+  );
+  await page.waitForTimeout(500);
+  assert.equal(state.taskStarts, 1);
+  assert.equal(await line.count(), 1);
+  assert.equal(await page.locator(".agent-chat-view-line.unsent").count(), 0);
+  assert.equal(await composer(page).inputValue(), "");
+  assert.deepEqual(errors, []);
+});
+
 test("a restarted backend is offered Reconnect at the next watermark beat", async (t) => {
   const { page, state } = await openedShell(t);
   state.health = { ...HEALTH, instance_id: "replacement" };
@@ -2717,6 +2740,57 @@ for (const viewport of [undefined, { width: 390, height: 844 }]) {
     );
   });
 }
+
+test("a project tab return shows the turn that ended meanwhile, before any new read answers", async (t) => {
+  const { page, errors, state } = await openKeptThread(t);
+  const moveThread = (change) => {
+    state.ownThreads = state.ownThreads.map((thread) =>
+      thread.thread_id === "demo-own" ? { ...thread, ...change } : thread,
+    );
+    state.agentThreadsVersion += 1;
+  };
+  state.threadTasks["turn-30"] = {
+    ...settled("turn-30"),
+    status: "queued",
+    active: true,
+    settled: false,
+  };
+  state.transcripts["demo-own"].push(message("q30", "user", "Question 30", "turn-30"));
+  moveThread({ latest_operation_id: "turn-30", live_state: "queued" });
+  await page.getByText("Question 30", { exact: true }).waitFor();
+  await page.evaluate(() => (location.hash = "#/projects/second"));
+  await page.getByText("Project for human (second)").first().waitFor();
+
+  state.threadTasks["turn-30"] = settled("turn-30");
+  state.transcripts["demo-own"].push(message("a30", "assistant", "Answered while away", "turn-30"));
+  const readAhead = page.waitForResponse((response) =>
+    response.url().includes("/demo-own/transcript"),
+  );
+  moveThread({ live_state: "idle", last_finished_at: "2026-10-10T12:05:00Z" });
+  await readAhead;
+  await page.waitForTimeout(500);
+
+  const held = Promise.withResolvers();
+  t.after(() => held.resolve());
+  state.payloadGates.set("/api/agent-threads/demo-own/transcript", held);
+  await page.locator(".project-dock-select").filter({ hasText: "(demo)" }).click();
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  assert.equal(await page.getByText("Answered while away", { exact: true }).isVisible(), true);
+  assert.equal(await page.locator(".catching-up-pill > span:visible").count(), 0);
+
+  await page.evaluate(() => (location.hash = "#/projects/second"));
+  await page.getByText("Project for human (second)").first().waitFor();
+  moveThread({ last_finished_at: "2026-10-10T12:06:00Z" });
+  await page.waitForTimeout(2500);
+  await page.locator(".project-dock-select").filter({ hasText: "(demo)" }).click();
+  await page.locator(".catching-up-pill > span:visible").waitFor();
+  held.resolve();
+  await page.locator(".catching-up-pill > span:visible").waitFor({ state: "detached" });
+  assert.deepEqual(
+    errors.filter((text) => !text.includes("Failed to load resource")),
+    [],
+  );
+});
 
 const keptViewCount = (page) =>
   page.evaluate(() => document.querySelectorAll(".kept-agent-views > *").length);

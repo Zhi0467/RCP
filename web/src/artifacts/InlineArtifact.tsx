@@ -1,5 +1,12 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { FileX, Maximize2, MessageSquarePlus, RefreshCw, TriangleAlert } from "lucide-react";
+import {
+  CloudOff,
+  FileX,
+  Maximize2,
+  MessageSquarePlus,
+  RefreshCw,
+  TriangleAlert,
+} from "lucide-react";
 import { useResource, useRefreshRuntime } from "../core/useResource";
 import type { ResourceProfile } from "../core/resourceStore";
 import { resourceKeyId } from "../core/resourceStore";
@@ -8,6 +15,7 @@ import { errorMessage } from "../core/errors";
 import type { AgentArtifactDescriptor } from "../core/types";
 import { INLINE_ARTIFACT_HEIGHT, inlineViewerUrl, type InlineSelection } from "./inlineArtifacts";
 import { useInlineShell } from "./useInlineShell";
+import { useNearFrame } from "./useNearFrame";
 import type { CommentThread } from "../comments/types.ts";
 import { useInlineArtifactPins, type PickInlineThread } from "./InlineArtifactPins";
 
@@ -97,8 +105,9 @@ export function InlineArtifact({
 }: InlineArtifactProps) {
   const host = useRef<HTMLSpanElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
-  const [near, setNear] = useState(false);
   const { store } = useRefreshRuntime();
+  const [commentChoice, setCommentChoice] = useState(false);
+  const near = useNearFrame(host, commentChoice);
   const owner = useId();
   const profile =
     stateProfile !== undefined
@@ -112,8 +121,6 @@ export function InlineArtifact({
   const state = resource.value;
   const error = resource.error ? errorMessage(resource.error) : "";
   const [pageError, setPageError] = useState<{ message: string; count: number } | null>(null);
-  // null until the reader presses the toggle; comment mode starts on.
-  const [commentChoice, setCommentChoice] = useState(false);
   const onVersionChangeRef = useRef(onVersionChange);
   onVersionChangeRef.current = onVersionChange;
   const freshSessionRef = useRef(false);
@@ -124,27 +131,6 @@ export function InlineArtifact({
   useEffect(() => {
     loadTask.current?.();
   }, []);
-
-  // A long chat mounts only the frames a reader is about to reach.
-  useEffect(() => {
-    const element = host.current;
-    if (!element || near) return;
-    if (typeof IntersectionObserver === "undefined") {
-      setNear(true);
-      return;
-    }
-    // The margin reaches past the chat's own scroll box only when that box is the root.
-    let root = element.parentElement;
-    while (root && !/auto|scroll/.test(getComputedStyle(root).overflowY)) root = root.parentElement;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) setNear(true);
-      },
-      { root, rootMargin: "800px 0px" },
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [near]);
 
   // A new version replaces the frame, so a comment staged on the old one has no
   // region left to point at.
@@ -197,11 +183,12 @@ export function InlineArtifact({
     );
   const resolvedViewer = profile === null ? (near ? viewerUrl : null) : state?.viewer_url;
   const source = resolvedViewer ? inlineViewerUrl(resolvedViewer) : null;
+  const retryState = () => profile && store.invalidate(resourceKeyId(profile.key));
   const pageErrorText = pageError ? `This page hit an error: ${pageError.message}` : "";
   return (
     <span
       ref={host}
-      className={`chat-inline-artifact ${artifact.view}${commentMode ? " commenting" : ""}${error || pageError ? " failed" : ""}`}
+      className={`chat-inline-artifact ${artifact.view}${commentMode ? " commenting" : ""}`}
       data-artifact-id={artifact.artifact_id}
     >
       {/* One box from mount on: the frame goes inside it rather than replacing it,
@@ -225,11 +212,7 @@ export function InlineArtifact({
           />
         ) : (
           error && (
-            <button
-              aria-label="Retry artifact"
-              title={error}
-              onClick={() => profile && store.invalidate(resourceKeyId(profile.key))}
-            >
+            <button aria-label="Retry artifact" title={error} onClick={retryState}>
               <RefreshCw size={14} />
             </button>
           )
@@ -273,6 +256,17 @@ export function InlineArtifact({
           </button>
         )}
         {download}
+        {source && resource.stale && (
+          <button
+            type="button"
+            className="chat-inline-artifact-refresh-trouble"
+            aria-label="Couldn't refresh this artifact. Retry"
+            title={`Couldn't refresh this artifact: ${error}`}
+            onClick={retryState}
+          >
+            <CloudOff size={12} />
+          </button>
+        )}
         {pageError &&
           (selectable ? (
             <button

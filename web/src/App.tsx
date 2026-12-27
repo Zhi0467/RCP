@@ -77,7 +77,6 @@ import {
 } from "./open/openLinkModel";
 import { ReconnectOverlay } from "./desktop/ReconnectOverlay";
 import { useRecheckOnRelease, useUpdateNotice } from "./desktop/useUpdateNotice";
-import { TerminalTab } from "./terminals/TerminalTab";
 import { GraphPicker } from "./graph/GraphPicker";
 import { ViewPicker, type ResearchLayout } from "./graph/ViewPicker";
 import { selectionAfterGraphSwitch } from "./graph/graphPickerModel";
@@ -93,7 +92,7 @@ import {
   sameGraphTarget,
 } from "./core/graphTarget";
 import type { GraphEditingProps } from "./graph/canvasEditing";
-import type { GraphEditOptions } from "./core/types";
+import type { GraphEditOptions, QueuedSend } from "./core/types";
 import {
   TriangleAlert,
   ArrowLeft,
@@ -114,7 +113,6 @@ import {
   RotateCw,
   Settings,
   Telescope,
-  SquareTerminal,
 } from "lucide-react";
 import {
   lazy,
@@ -379,6 +377,7 @@ import {
 } from "./webmcp/index";
 import { publishToolSurface, webMcpHostDefinitions } from "./voice/toolCatalog";
 import { voiceTerminalToolDefinitions } from "./voice/voiceTerminal";
+import { openTerminalPane, takeTerminalsLink } from "./terminals/terminalPaneRequest";
 import { openTerminalSocket } from "./terminals/terminalSocket";
 import { useVoiceAgent, type VoicePageState } from "./voice/useVoiceAgent";
 import { useAgentThreads } from "./agents/useAgentThreads";
@@ -462,6 +461,9 @@ export {
   transitionProjectionForRoute,
 } from "./transitionRouting";
 
+const ThreadReadAhead = lazy(() =>
+  import("./agents/ThreadReadAhead").then((module) => ({ default: module.ThreadReadAhead })),
+);
 const AttentionOverview = lazy(() =>
   import("./graph/GraphViews").then((module) => ({ default: module.AttentionOverview })),
 );
@@ -499,10 +501,6 @@ const Artifacts = lazy(() =>
   import("./artifacts/Artifacts").then((module) => ({ default: module.Artifacts })),
 );
 
-const Terminals = lazy(() =>
-  import("./terminals/Terminals").then((module) => ({ default: module.Terminals })),
-);
-
 const navItems: Array<{ view: AppView; label: string; icon: React.ReactNode }> = [
   { view: "overview", label: "Overview", icon: <LayoutList size={14} /> },
   { view: "attention", label: "Inbox", icon: <Inbox size={14} /> },
@@ -510,7 +508,6 @@ const navItems: Array<{ view: AppView; label: string; icon: React.ReactNode }> =
   { view: "execution", label: "Runs", icon: <FlaskConical size={14} /> },
   { view: "artifacts", label: "Files", icon: <Files size={14} /> },
   { view: "paper", label: "Paper", icon: <FileText size={14} /> },
-  { view: "terminals", label: "Terminals", icon: <SquareTerminal size={14} /> },
   { view: "chats", label: "Agents", icon: <MessageCircle size={14} /> },
   { view: "settings", label: "Settings", icon: <Settings size={14} /> },
 ];
@@ -2756,7 +2753,16 @@ function MemberApp({
   };
 
   // The member's own thread for this project: Agents opens it, full width.
-  const agentThreads = useAgentThreads(Boolean(projectId) && view === "chats");
+  const agentThreads = useAgentThreads(Boolean(projectId));
+  const openProjectToken = JSON.stringify([...openProjectIds].sort());
+  const openProjectThreads = useMemo(() => {
+    const open = new Set(JSON.parse(openProjectToken) as string[]);
+    return (
+      agentThreads.threads?.filter(
+        (thread) => thread.project_id !== null && open.has(thread.project_id),
+      ) ?? null
+    );
+  }, [agentThreads.threads, openProjectToken]);
   const pendingAgentsEntry = useRef<{ projectId: string; chatId: string | null } | null>(null);
   const ownThreads = useMemo(
     () =>
@@ -2795,6 +2801,15 @@ function MemberApp({
     pendingAgentsEntry.current = nextChatId || !projectId ? null : { projectId, chatId };
     openChats(nextChatId);
   };
+  const openTerminals = () => {
+    openTerminalPane();
+    if (!openChatId) reopenAgents();
+  };
+  const openTerminalsRef = useRef(openTerminals);
+  openTerminalsRef.current = openTerminals;
+  useEffect(() => {
+    if (project && takeTerminalsLink()) openTerminalsRef.current();
+  });
 
   // First entry loads threads lazily, then opens the remembered thread or the member's own.
   useEffect(() => {
@@ -3210,7 +3225,7 @@ function MemberApp({
       requestId?: string,
       // A conversation opened in place from another graph posts to its own graph.
       target: GraphTargetRef = graphTarget,
-    ): Promise<AgentTask> => {
+    ): Promise<AgentTask | QueuedSend> => {
       const finishTaskStart = beginTaskStart();
       if (!finishTaskStart) throw new Error("Another task start is already being submitted.");
       const admissionId = requestId ?? crypto.randomUUID();
@@ -3221,7 +3236,7 @@ function MemberApp({
             ? beginTaskPublication(store, projectId)
             : null;
       try {
-        const task = await api<AgentTask>(
+        const task = await api<AgentTask | QueuedSend>(
           kind === "node_chat" || kind === "project_chat"
             ? graphTargetUrl(
                 projectAgentPath(apiBase, request.chat_id ?? admissionId, "turns"),
@@ -3237,6 +3252,10 @@ function MemberApp({
           // instead of holding the start lock with no answer.
           { attemptTimeoutMs: IDEMPOTENT_TASK_START_TIMEOUT_MS },
         );
+        if ("queue_id" in task) {
+          if (mutation && "queued" in mutation) mutation.queued();
+          return task;
+        }
         if (
           (kind === "node_chat" || kind === "project_chat") &&
           !sameGraphTarget(task.graph_target, target)
@@ -4222,6 +4241,7 @@ function MemberApp({
         );
       },
       openTab: changeView,
+      openTerminals: () => openTerminalsRef.current(),
       openArtifact: showWebMcpArtifactViewer,
       isCurrent: (id, target) =>
         isActiveProject(id) && sameGraphTarget(activeGraphTargetRef.current, target),
@@ -4666,6 +4686,11 @@ function MemberApp({
   const withKeptAgentViews = (screen: ReactNode) => (
     <>
       {screen}
+      {projectId && openProjectThreads && (
+        <Suspense fallback={null}>
+          <ThreadReadAhead threads={openProjectThreads} openId={openChatId ?? null} />
+        </Suspense>
+      )}
       {keptAgentsContainer &&
         createPortal(
           <OpenMachineSettingsContext.Provider value={openMachineSettings}>
@@ -5346,38 +5371,28 @@ function MemberApp({
     store.invalidate(resourceKeyId(refsProfile(project.id).key));
     if (ref.kind === "branch") selectGraphRef({ kind: "branch", branch_id: ref.branch_id });
   };
-  const renderNavItem = (item: (typeof navItems)[number]) =>
-    item.view === "terminals" ? (
-      <TerminalTab
-        key={`terminals-${project.id}`}
-        projectId={project.id}
-        refreshKey={JSON.stringify([project.machines, project.repositories])}
-        active={view === "terminals"}
-        onClick={() => changeView("terminals")}
-        onError={reportErrorNotice}
-      />
-    ) : (
-      <button
-        key={item.view}
-        className={navItemActive(item.view, view) ? "active" : ""}
-        aria-current={navItemActive(item.view, view) ? "page" : undefined}
-        onClick={() => (item.view === "chats" ? reopenAgents() : openTab(item.view))}
-      >
-        {item.icon}
-        <span>{item.label}</span>
-        {item.view === "attention" && attentionCount > 0 && (
-          <small className="inbox-count">{attentionCount}</small>
-        )}
-        {item.view === "chats" && chatsIndicator && (
-          <small
-            className={`chats-indicator ${chatsIndicator}`}
-            aria-label={chatsIndicator === "active" ? "Chat task active" : "Unread chat result"}
-          >
-            {chatsIndicator === "active" ? "•" : unreadChatIds.size}
-          </small>
-        )}
-      </button>
-    );
+  const renderNavItem = (item: (typeof navItems)[number]) => (
+    <button
+      key={item.view}
+      className={navItemActive(item.view, view) ? "active" : ""}
+      aria-current={navItemActive(item.view, view) ? "page" : undefined}
+      onClick={() => (item.view === "chats" ? reopenAgents() : openTab(item.view))}
+    >
+      {item.icon}
+      <span>{item.label}</span>
+      {item.view === "attention" && attentionCount > 0 && (
+        <small className="inbox-count">{attentionCount}</small>
+      )}
+      {item.view === "chats" && chatsIndicator && (
+        <small
+          className={`chats-indicator ${chatsIndicator}`}
+          aria-label={chatsIndicator === "active" ? "Chat task active" : "Unread chat result"}
+        >
+          {chatsIndicator === "active" ? "•" : unreadChatIds.size}
+        </small>
+      )}
+    </button>
+  );
   const branchPicker = (
     <>
       {(graphView.stale || tasksUnavailable) && (
@@ -5920,7 +5935,6 @@ function MemberApp({
                   )}
                 </div>
               )}
-              {view === "terminals" && <Terminals key={project.id} projectId={project.id} />}
               {view === "execution" && (
                 <div className="combined-runs-view">
                   {experimentStartOverlap?.projectId === project.id && (

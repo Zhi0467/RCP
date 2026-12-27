@@ -41,10 +41,11 @@ for (const scenario of ["retry", "resume", "switch provider"]) {
       page.setDefaultTimeout(10000);
       const errors = [];
       const unexpectedRequests = [];
+      const ownThreads = Promise.withResolvers();
+      if (scenario !== "retry") ownThreads.resolve([]);
       const submissions = [];
       page.on("requestfailed", (request) => {
-        // The Terminals tab's projections are abandoned when the view unmounts
-        // mid-flight, and a Runs refresh supersedes an in-flight artifact list,
+        // Closing a chat abandons its Terminal button's reads. A Runs refresh supersedes an in-flight artifact list,
         // question read, or opened card's episode detail. A deliberate abort is
         // cleanup, not a failure.
         const url = new URL(request.url());
@@ -342,6 +343,7 @@ for (const scenario of ["retry", "resume", "switch provider"]) {
             source_checkout: true,
             update_command: null,
           };
+        else if (path === "/api/agent-threads") json = { threads: await ownThreads.promise };
         else if (path === "/api/agent-threads/cards")
           json = { proposal_cards: [], asked_cards: [] };
         else if (path === "/api/projects/demo/cards")
@@ -358,9 +360,7 @@ for (const scenario of ["retry", "resume", "switch provider"]) {
             "/api/projects/demo/watchers",
             "/api/projects/demo/history/summaries",
             "/api/projects/demo/transition-manifest",
-            // The Terminals tab's visibility is a project-level fact, so both
-            // projections it decides from load with the project on every view.
-            // An open session keeps the tab even where none can be launched.
+            // A chat view's Terminal button counts the open shells.
             "/api/projects/demo/terminals/repositories",
             "/api/projects/demo/terminals",
             // The graph picker lists the project's refs with the project.
@@ -419,7 +419,7 @@ for (const scenario of ["retry", "resume", "switch provider"]) {
       assert.deepEqual(errors, []);
 
       if (scenario === "retry") {
-        // Threads load on entering Agents, and the late list still opens our thread.
+        // A thread list still loading as Agents is entered opens our thread once it answers.
         const thread = {
           thread_id: "own-thread",
           kind: "project",
@@ -433,9 +433,6 @@ for (const scenario of ["retry", "resume", "switch provider"]) {
           browser_requested: true,
           is_default: true,
         };
-        await page.route("**/api/agent-threads", (route) =>
-          route.fulfill({ json: { threads: [thread] } }),
-        );
         await page.route("**/api/agent-threads/own-thread/schedules", (route) =>
           route.fulfill({ json: { schedules: [] } }),
         );
@@ -482,6 +479,7 @@ for (const scenario of ["retry", "resume", "switch provider"]) {
           .locator(".panel-picker-menu")
           .getByRole("button", { name: /^Agents/ })
           .click();
+        ownThreads.resolve([thread]);
         await page.getByRole("region", { name: "Moss", exact: true }).waitFor();
         await page
           .getByRole("complementary", { name: "Project conversations" })
