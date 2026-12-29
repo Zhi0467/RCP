@@ -367,7 +367,7 @@ Project truth scope is human-authored canonical membership, and the graph's
 `project_truth_scope` is its one source: `agents/project_repositories.py` reads
 it for every launch, and the manifest's `project.truth_scope` is only a mirror
 the history manager writes, as is the legacy `agent.default_run_truth_scope`.
-Every agent reads every project repository; the truth scope names the ones
+Every agent reads every project repository that has a machine assigned; the truth scope names the ones
 Work-like runs may write. Settings' **Agents can write** box on a repository row,
 and the same box when adding one, is that membership: toggling it appends one
 human approval `set_project_truth_scope`, never a manifest edit. There is no
@@ -408,7 +408,7 @@ outside it is rejected. A Patch may cite any project repository as
 `source_refs`.
 
 Every graph-capable run and group-context siblings receive
-pointers to every project repository. Work-like write containment separately
+pointers to every project repository that has a machine assigned. Work-like write containment separately
 permits exactly the admitted writable repositories on the execution machine,
 checked again at launch against the graph's current truth scope; context and
 write permission are not the same thing.

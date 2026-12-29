@@ -302,6 +302,26 @@ class AgentSchedulesStoreMixin(StoreMixinBase):
             ).fetchall()
         return [AgentSchedule.model_validate(dict(row)) for row in rows]
 
+    def member_agent_schedules(self, thread_id: str, user_id: str) -> list[AgentSchedule]:
+        """The agent's schedules whose creating turn this member authorized."""
+        with self.connection() as connection:
+            rows = connection.execute(
+                "SELECT agent_schedules.* FROM agent_schedules JOIN graph_runs "
+                "ON graph_runs.operation_id=created_operation_id "
+                "WHERE thread_id=? AND authorized_user_id=? "
+                "ORDER BY agent_schedules.created_at, schedule_id",
+                (thread_id, user_id),
+            ).fetchall()
+        return [AgentSchedule.model_validate(dict(row)) for row in rows]
+
+    def _member_agent_schedule(
+        self, connection: sqlite3.Connection, thread_id: str, schedule_id: str, user_id: str
+    ) -> AgentSchedule:
+        schedule = self._agent_schedule(connection, thread_id, schedule_id)
+        if _schedule_author(connection, schedule) != user_id:
+            raise KeyError(schedule_id)
+        return schedule
+
     def add_agent_schedule(
         self,
         *,
@@ -593,11 +613,7 @@ class AgentSchedulesStoreMixin(StoreMixinBase):
             connection.execute("BEGIN IMMEDIATE")
             thread = self._wake_thread(connection, schedules[0].thread_id, task)
             for schedule in schedules:
-                origin = connection.execute(
-                    "SELECT authorized_user_id FROM graph_runs WHERE operation_id=?",
-                    (schedule.created_operation_id,),
-                ).fetchone()
-                if origin is None or origin[0] != thread["user_id"]:
+                if _schedule_author(connection, schedule) != thread["user_id"]:
                     raise ValueError("schedule_member_mismatch")
             if self._thread_holds_wake(connection, thread, task) or not _notes_unchanged(
                 connection, schedules
@@ -652,6 +668,14 @@ def _notes_unchanged(connection: sqlite3.Connection, schedules: list[AgentSchedu
         ):
             return False
     return True
+
+
+def _schedule_author(connection: sqlite3.Connection, schedule: AgentSchedule) -> str | None:
+    origin = connection.execute(
+        "SELECT authorized_user_id FROM graph_runs WHERE operation_id=?",
+        (schedule.created_operation_id,),
+    ).fetchone()
+    return origin[0] if origin else None
 
 
 def schedule_agent(connection: sqlite3.Connection, task: AgentTaskRecord) -> dict:

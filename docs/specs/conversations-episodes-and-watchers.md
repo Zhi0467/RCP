@@ -156,8 +156,8 @@ client-request and watcher rows, and in the Space thread's own approval-card
 questions, whose action names the project. Other questions, episodes and
 notifications never carry it. `task_owner` in [`agent_threads.py`](../../src/rcp/runs/agent_threads.py)
 resolves a task row to its project service or Space owner for recovery, Stop,
-Pause, Resume, Retry, steering and sign-in settlement. A Space thread cannot
-branch and starts no episodes. A Space turn records the member's message at
+Pause, Resume, Retry, steering and sign-in settlement. A Space thread has no
+graph branch and starts no episodes; its conversation can be branched. A Space turn records the member's message at
 launch, once per turn: a Resume or Retry keeps its first attempt's record. A
 reply with no outcome file is not stated, as in project Work.
 
@@ -442,7 +442,7 @@ Each hand-over to the human produces one durable **Needs you** event, linked to
 its chat or episode. Parent-held questions produce none. Legacy questions keep
 the creation occurrence; other occurrences use the holder-change time. Send back
 invalidates the previous occurrence. `question_recipients` names who a question asks: a private
-thread's owner, otherwise every live project member. The event reaches those
+thread's owner, nobody for a shared chat's plan card, otherwise every live project member. The event reaches those
 members' devices under their device and preference filters, and the Space relay
 uses the same function. Delivery is independent of episode health; a health change
 caused by the question adds no second push. Dismissal, wakes and reauthorization
@@ -567,8 +567,8 @@ A human Retry of a settled Discuss chat turn is not a recovery.
 the task inspector, puts the turn's message into that chat's composer instead;
 attachments and references are not restored. Sending it carries
 `supersedes: <old operation id>`. Admission accepts only a settled Discuss turn
-of the same chat and records `transport_auto_retry_superseded` on it in the same
-transaction, so an owed transport or provider-login retry stands down. The old
+of the same chat and records `transport_auto_retry_superseded` on it just
+before the new turn is admitted, in its own transaction, so an owed transport or provider-login retry stands down. The old
 turn keeps its record and its Discuss label.
 
 ## Conversation archive
@@ -804,7 +804,7 @@ stage and master even while idle.
 
 Human chat turns and human Experiment invocations may `ask`; the question
 card receives answers while the composer remains steering. Viewer edits,
-consolidation, Paper, workers and child Work/Experiments cannot ask.
+consolidation, workers and child Work/Experiments cannot ask.
 [The command protocol](providers-and-containment.md#one-graph-output-channel)
 owns idempotency, allowed verbs and acknowledgement. Answers never change authority.
 
@@ -1032,7 +1032,7 @@ Admission requires decided `governed_by` Decisions with selected options and no
 pending Proposals, no open `blocked_by` Blocker, a nonterminal Experiment, and no
 live parent, unresolved automatic invocation or deliverable watcher on this
 target. A parent that armed no watcher and took no exit still blocks Run;
-**Stop loop** releases it even when the loop looks inactive.
+**Stop** releases it even when the loop looks inactive.
 
 Readiness separates graph and operational reasons and adds
 `isolated_start_reasons` for a prospective branch. Run waits while other-target
@@ -1303,7 +1303,7 @@ Project transfer refuses while any mail is undelivered and imports it delivered.
 
 The parent decides by default and first looks the question up in the graph's
 Decisions and beliefs, the approved plan, memory, the handoff and the chat; a
-recorded answer is used and cited, not escalated. `ESCALATION_REASONS` in
+recorded answer is used and cited, not escalated. `escalation_reasons()` in
 `runs/work_episode_controls.py` owns the shared Work and orchestrator rule:
 escalate when the decision exceeds approved turns, compute or money; contradicts
 an existing protected belief, a recorded Decision, or the approved goal,
@@ -1454,8 +1454,8 @@ turns with a note to the ended one, or in a later turn messages the running one.
 plan card is only for an Experiment with no continuable episode.
 
 **Why:** the member's Work message is the authorization a Runs click would be.
-An Experiment node's limit, which only a visible graph edit changes, still bounds
-its spend, and an Auto-research budget is the member's stated turn count. An
+An Experiment node's limit is the default for a new episode. The member's Start or
+added-turn count sets the actual ceiling, which bounds the episode's spend, and an Auto-research budget is the member's stated turn count. An
 Experiment turn starting another would chain episodes nobody authorized. A
 member's own chat acts for that member, so it may control what it started and the
 Experiment it runs, and only those. Merges stay approval cards.
@@ -1481,7 +1481,7 @@ revises its report in place. Why: an agent that stops to report at every gate
 moves the run's attention onto the human.
 
 Each invocation receives focused Experiment authority and a compact control file:
-phase, episode/target, turn number, charged count and whether this turn is
+phase, episode, turn number, charged count and whether this turn is
 charged, pinned Decisions, drift, completion criteria and delivered watchers. Watcher state is separate; no prior transcript is supplied.
 [Continuation prompts](providers-and-containment.md#continuation-prompts) owns
 wake/recovery deltas, master pointers and report revocation. Current inline
@@ -1507,16 +1507,15 @@ context, correction, watcher, settlement and report retain the exact graph targe
 
 ## Graceful Stop and recovery
 
-**Stop loop** persists intent before returning and before an unclaimed compatible
+**Stop** persists intent before returning and before an unclaimed compatible
 watcher can win a new claim. It means: finish the already-authorized turn, retain
 its valid Patch and semantic result, stop existing and newly emitted compatible
 watchers, and admit no automatic continuation. A later display-read failure
 returns the accepted Stop with operational state and unavailable graph readiness;
 it does not turn the durable Stop into a failed request.
 
-The current loop's Stop also retires unclaimed observations adopted from older
-episodes on the same Experiment, graph target, and execution machine. Their
-origin remains intact, but a later episode cannot revive their delivery.
+The current loop's Stop cancels the unclaimed watchers its chat holds, including
+those armed by earlier episodes it continues.
 Reconciliation of a historical Stop never retires a replacement episode's
 observations.
 
@@ -1538,8 +1537,8 @@ discard a valid Patch.
 Budget exhaustion starts no automatic wake. Pending completion remains visible
 and unconsumed. Once the final operational turn settles, non-Stop endings enter
 wrap-up; a later human **Add N turns** continues the same session with a new
-ceiling and may claim retained compatible completion as its invocation one, and
-**Start new episode** remains the fresh start.
+ceiling. Its first turn claims no watcher; a retained completion then wakes the run
+later. **Start new episode** remains the fresh start.
 
 ### Resume after provider usage limits
 
@@ -1725,8 +1724,8 @@ on every poll. Its watcher's current error names the latest reason, and the clai
 that finally wakes it clears that error.
 
 A human may also retire one live Experiment observer directly once its episode
-carries a durable ending. While the episode can still take a graceful **Stop
-loop** that control owns its watchers; after the ending fence Stop is refused, so
+carries a durable ending. While the episode can still take a graceful **Stop**,
+that control owns its watchers; after the ending fence Stop is refused, so
 the observer would otherwise keep the loop shut with no control but Cancel.
 Retiring is not cancelling: the observed job keeps running, and the retired
 observer can no longer deliver a retained completion. It is offered for a live external check and releases

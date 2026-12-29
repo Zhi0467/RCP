@@ -237,7 +237,8 @@ read and write `shared/`. A member's own thread turns also read and write that
 member's private folder: the Space thread, and each private project thread that
 runs on the backend machine. A private project thread on another machine gets no
 member folder, and its prompt says so. Space-thread turns receive no project
-memory root. Other members' folders are hidden from every run. Experiment,
+memory root. Other members' folders are never given to a run as
+memory, but they are not hidden from reads. Experiment,
 Auto-research roots and workers read and add notes; retaining existing notes is
 a prompt rule. Consolidation reads, edits, merges and prunes shared files,
 reports each change, and never touches member folders. Branch

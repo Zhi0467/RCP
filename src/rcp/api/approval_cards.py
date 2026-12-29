@@ -603,8 +603,8 @@ def _revise(
 ) -> dict[str, Any]:
     """Save the member's run fields into the plan card, and park or unpark it.
 
-    One conditional write on the hash the member saw; it never takes the Start claim.
-    Live pins that differ settle the card `stale`, as a Start would.
+    One conditional write on the hash the member saw. Only live pins that differ take
+    the Start claim, to settle the card `stale` as a Start would.
     """
     action = TypeAdapter(ApprovalAction).validate_python(card["action"])
     if body.start is not None and body.start.kind != action.kind:

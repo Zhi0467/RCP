@@ -1111,20 +1111,24 @@ class BulletinStoreMixin(StoreMixinBase):
             if task is None:
                 raise BulletinError("bulletin_forbidden")
             binding = task
+            target_json = task["graph_target_json"]
             if task["kind"] == "space_chat":
                 binding = connection.execute(
                     "SELECT * FROM space_turn_project_bindings WHERE operation_id=? AND project_id=?",
                     (operation_id, project_id),
                 ).fetchone()
-                if binding is None or not live_project_member(
-                    connection, project_id, task["authorized_user_id"]
+                if not live_project_member(connection, project_id, task["authorized_user_id"]) or (
+                    binding is None and subcommand not in {"read", "artifact"}
                 ):
                     raise BulletinError("bulletin_forbidden")
+                target_json = (
+                    binding["graph_target_json"] if binding else GraphTargetRef().model_dump_json()
+                )
             elif task["project_id"] != project_id:
                 raise BulletinError("bulletin_forbidden")
             if not bulletin_enabled_for_task(connection, operation_id):
                 raise BulletinError("bulletin_disabled")
-            target_key = GraphTargetRef.model_validate_json(binding["graph_target_json"]).key
+            target_key = GraphTargetRef.model_validate_json(target_json).key
             if channel is not None:
                 if channel == "main":
                     target_key = "main"
@@ -1143,6 +1147,8 @@ class BulletinStoreMixin(StoreMixinBase):
                     target_key = f"branch:{branches[0]['branch_id']}"
             if subcommand == "read":
                 return _list(connection, project_id, target_key, cursor, now=self.now())
+            if binding is None:
+                return {}
             # Replies, edits, and deletes land in the named post's channel.
             named = reply_to if subcommand == "post" else post_id
             named_channel = (

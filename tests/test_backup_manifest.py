@@ -87,6 +87,7 @@ def test_backup_root_classification_is_an_exact_closed_policy() -> None:
         "project-caches",
         "providers",
         "provider-homes",
+        "phone-access",
         "project-snapshots",
         "service-connections",
         "rcp-server.json",

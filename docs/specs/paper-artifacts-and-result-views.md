@@ -211,7 +211,8 @@ clicked block renders from. In an HTML preview the page reports only the word an
 how often its text showed that word before; the editor takes the same occurrence in
 the source with markup and scripts blanked. Text a script writes can shift the
 count, and a missing occurrence takes the last one. While the editor holds unsaved
-edits the page shows an older text, so a double-click does nothing. The preview's actions
+edits the page shows an older text, so the word is looked up in the newer text and can
+select another occurrence. The preview's actions
 (root choice, Download) sit in the panel header beside the Preview and Coach switch,
 so the PDF starts under it. A compile error shows its log in the pane, each location in
 bold, over the last good PDF when there is one so the pages do not move. Its one action,
@@ -590,13 +591,13 @@ names only the link.
 
 The turn shows "N files changed" with line totals, folded. A row opens the diff
 of the before version against the agent's version beside the chat; on a
-phone it takes the chat's place until it closes. A clash row
-is red, sorts first, and shows the agent's version beside the current file,
-where the human's text won. A diff line takes a shared comment on the reply
+phone it takes the chat's place until it closes. A clash row is red and
+sorts first. When the current file is text and not too large, its diff has a
+Coach/Current switch. A diff line takes a shared comment on the reply
 with an `element` anchor: `path` is the file, `label` the line, and `text` the
 line's text. Send returns it to the agent. Other members'
 saves never appear in a turn's list. A row whose diff base equals its last
-bytes is no change and is not listed, so an outside-turn write with no open
+bytes is not listed, unless it is a rename or a clash, so an outside-turn write with no open
 buffer, whose base is the turn-start version, drops out. A side over
 `PAPER_TURN_DIFF_MAX_BYTES` lists without counts and shows as too large to
 diff, with no text sent. `GET …/paper/turns/{op}` and
@@ -896,7 +897,7 @@ count is the running runs, parked cards and artifacts, it is pressed while the
 pane is open, and it has "Tasks and artifacts" as its hover name. In a dock at
 least 640px wide the pane is a 340px right column beside the chat; in a narrower
 dock it covers the chat at full width, and opening an artifact or going to a
-card closes it. Close and the button close it. Each chat keeps its open state for
+card closes it. The button closes it, and so does opening Code or a terminal. Each chat keeps its open state for
 the session, so a project tab or view switch reopens it as left.
 
 The pane has up to four sections in this order: Running, Parked, Ended and
@@ -1226,10 +1227,7 @@ Proposal, or revision.
 **Why:** shared RCP storage supplies version history without managed files beside
 human code. Artifacts intentionally do not travel with repository clones.
 
-### Save to Paper
 
-The viewer's **Save to Paper** picks a Paper folder and uploads the artifact's
-current version through the ordinary Paper upload.
 
 ### Deleting an artifact
 

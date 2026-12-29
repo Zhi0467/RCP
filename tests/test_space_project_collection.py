@@ -203,6 +203,7 @@ def test_space_binding_change_is_a_visible_rejection(manifest, tmp_path, monkeyp
 def test_space_remote_base_project_gets_a_read_only_client(manifest, tmp_path, monkeypatch):
     from rcp.runs.space_projects import prepare_space_projects
     from rcp.service import ProjectService
+    from tests.test_bulletin_commands import request as bulletin_request
 
     owner, request, execution, stage, found = _space_turn(manifest, tmp_path)
     (writer,) = found.writers
@@ -226,6 +227,13 @@ def test_space_remote_base_project_gets_a_read_only_client(manifest, tmp_path, m
     assert reader.project_id not in found.unreachable
     statuses = asyncio.run(_drive_reader_mailbox(reader, stage / "reader"))
     assert statuses == {"validate": "invalid", "graph_log": "ok"}
+    for command in (
+        bulletin_request("read"),
+        bulletin_request("artifact"),
+        bulletin_request("post", key="note", text="Hi"),
+    ):
+        answer = reader.command(command, None)
+        assert (answer.status == "ok") == (command.arguments.action != "post"), answer
     assert "--post" in writer.usage("rcp") and "--post" not in reader.usage("rcp")
 
 

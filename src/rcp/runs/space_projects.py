@@ -41,6 +41,7 @@ from rcp.transport import RunLockCancelled, StateUnavailable
 
 if TYPE_CHECKING:
     from rcp.runs.space_chat import SpaceThreadOwner
+    from rcp.transport.workspace_mailbox import RunStageMailbox
 
 # Why a member project is not writable in a Space turn: a stable code and a short
 # line for the agent and member. Raw exception text stays in receipts.
@@ -93,7 +94,12 @@ class SpaceProjectClient:
         lines = [f"- `{client} {form}`" for form in self._forms()]
         return "\n".join([*lines, render_graph_history(self.read_scope, client)])
 
-    def command(self, request: CommandRequest, identity: CommandTurnIdentity) -> CommandResponse:
+    def command(
+        self,
+        request: CommandRequest,
+        identity: CommandTurnIdentity,
+        mailbox: RunStageMailbox | None = None,
+    ) -> CommandResponse:
         if request.verb not in self.verbs:
             return CommandResponse(
                 request_id=request.request_id,
@@ -107,6 +113,7 @@ class SpaceProjectClient:
                 request,
                 post_allowed=self.posts,
                 turn_artifacts=False,
+                mailbox=mailbox,
                 project_id=self.project_id,
             )
         return handle_graph_history_command(self.service, self.read_scope, request)

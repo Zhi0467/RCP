@@ -325,7 +325,7 @@ Discuss, Work, Experiment, orchestration, correction, consolidation
 and Paper.
 
 Code defaults cover RCP databases/backups/checkpoints,
-mailbox checkpoints, service keys, remote Claude tokens, private sockets and
+mailbox checkpoints, service keys, private sockets and
 selected WebKit storage. They also cover `<data dir>/paper-git`, which holds each
 linked paper's deploy key and bare repository
 ([GitHub sync](paper-artifacts-and-result-views.md#github-sync)). It is hidden
@@ -393,8 +393,9 @@ from the manifest's card id; a repository pointer's route describes how the
 agent reaches it, not ownership. Its machine id and canonical path must match on
 the execution machine.
 
-Repository roots cannot be a broad parent/home/temp folder, app data, SQLite or
-canonical `.research`; such a launch is refused. An admitted root overlapping
+A repository root cannot be `/`, the account home, a temp root or, locally, overlap
+RCP's data directory; such a launch is refused. Canonical `.research` inside a root
+stays write-protected. An admitted root overlapping
 another project's or an unadmitted repository stays readable but is not a write
 root, and the launch proceeds. Provider auth/session/cache exceptions are runtime
 storage, not general project write roots.
@@ -702,8 +703,9 @@ workspace is not a turn-ending error) and off otherwise, the terminal sandbox of
 and all three permission lists, because `--settings` replaces each list it
 names. So the member's saved `auto` mode and their own allow and deny rules
 never reach an RCP launch. Every capability but session summaries runs with
-`--mode accept-edits`; RCP never passes `-p`, `--sandbox`, `--mode auto`,
-`--mode plan`, `--effort` or the skip-permissions flag.
+`--mode accept-edits`; a turn launch never passes `-p`, `--sandbox`,
+`--mode auto`, `--mode plan`, `--effort` or the skip-permissions flag. Only the usage
+and skill probes use `-p`.
 
 Work, orchestrate and the paper coach run agy's own tool set with `command(*)`
 and no `--agent`, because agy bills a custom-agent request at a higher rate.
@@ -1062,9 +1064,8 @@ The collection boundary is [invariant 4b](../../AGENTS.md#stable-invariants).
 Conversation graph changes collect only `patch.json` from their exact task stage.
 Ordinary Work also collects the `watchers/` folder and the required `outcome.json` there;
 the latter reports the turn outcome and grants no graph authority.
-Branch merge prefers it, then accepts exactly one patch-shaped JSON
-file if it is missing or not Patch-shaped. They inspect at most eight JSON files,
-`patch.json` first then filename order; multiple candidates are refused.
+Branch merge collects only `answers.json` from its stage, which must match the last
+passing `merge-answers check`; RCP builds the merge Patch from it.
 Local and remote collection read only regular files and never follow a link.
 The labelled final assistant message is the answer, separate from traces,
 reasoning, tool output and Patch verdict. Rejection preserves an existing answer.
@@ -1089,8 +1090,10 @@ and bound to their filename.
 keys reuse a question, changed arguments fail. Its result carries `question_id`
 and `pending`, `answered`, `dismissed`, `parked` or `withdrawn`; answered includes
 text, choices, `answered_by` and any `answered_question` wording; `withdrawn`
-means the question is read-only, including retired legacy relay copies. Fresh transport ids poll the same key under one deadline. Once any round
-delivered, later transport failure stays `unknown`. At deadline the agent may
+means the question is read-only, including retired legacy relay copies. Fresh transport ids poll the same key under one deadline. Once a round
+has returned `pending`, a later transport failure returns that `pending` result with
+a message that this check failed; a closed mailbox or an RCP outcome is reported as
+itself. At deadline the agent may
 repeat exactly or end its turn.
 
 New plain asks accept at most 300 characters in the decision and 80 per choice.
@@ -1367,9 +1370,8 @@ Compute metadata never grants authority and never includes credential contents
 or paths. Older rows that carry `active_compute_ids` keep loading; the field no
 longer selects anything.
 
-The backend probes every project machine from every machine currently selected
-by an agent execution profile. Readiness is therefore keyed by
-`(agent execution machine, target machine)`, not stored as one global fact.
+A member's check of one machine card probes that machine from every other machine
+that is some project's base. A machine without a host is not probed.
 SSH probes use the ordinary OpenSSH credentials already configured for the
 execution account, batch mode, a bounded connection timeout, and strict host-key
 checking. Strict host-key probes use a direct OpenSSH transport with connection
@@ -1378,10 +1380,8 @@ Results distinguish reachable, unreachable, authentication failure, and host-key
 failure. An authentication or host-key action names the exact agent machine on
 which the operator must repair ordinary SSH state. RCP has no key or password
 field and never imports, stores, stages, or transmits those credentials.
-Only explicit readiness refresh runs these SSH probes. Normal readiness polling
-returns the last authoritative matrix without network work and without waiting
-behind an explicit refresh of a slow target, and any machine route or
-execution-binding change invalidates that matrix. Provider readiness and compute
+Only that explicit check runs these probes. Reads return the card's last result,
+kept in process memory. Changing the card's own route clears its result. Provider readiness and compute
 status invalidate independently. Probe diagnostics cross one redacting,
 single-line boundary before projection, and the backend exports the status label
 and tone consumed by every UI surface. A changed route never inherits the old
@@ -1807,9 +1807,8 @@ scope. Codex app-server rechecks the actual journalled thread response against
 that contract, including its sandbox; recovery does not
 substitute a read-only capability or waive enforcement.
 
-At turn end it snapshots Patch, watcher handoff and maintenance files under
-digests. Before reading deliverables, finalizers restore that exact set, removing
-later maintenance files. Per-file and aggregate limits apply: overflow makes the
+At turn end it snapshots the Patch, the `watchers/` folder and the `plans/` folder
+under digests. Before reading deliverables, finalizers restore that exact set. Per-file and aggregate limits apply: overflow makes the
 whole set incomplete. Journals without snapshot metadata leave files alone.
 Every supervised launch also records its pinned native session, including each
 correction. A mismatched recorded session is refused before restoring Patch,
@@ -1899,8 +1898,9 @@ Claude's zero-cost Work startup probe uses enforced settings, stream-json and
 closed empty stdin. It proves CLI acceptance, not containment. Its availability
 and diagnostic are separate from general readiness and shown for profiles that
 can launch Work, including chat. Work/orchestrate refuse launch when this probe
-fails and enforce the version floor; a probe that could not run does not refuse; a historical Discuss run does neither, and
-Paper enforces only the version floor. Chat profiles are checked as Work, in
+fails and enforce the version floor; a probe that could not run does not refuse; a historical Discuss run does
+neither, except that OpenCode enforces its version floor for every capability. Paper
+chats are checked as Work. Chat profiles are checked as Work, in
 readiness and in `rcp server provider check`, so a provider that fails the probe
 or the floor is unavailable for chat; there is no Discuss fallback. Transport failures stay transport failures.
 
@@ -2144,7 +2144,8 @@ first within the render budget, followed by member ids and names, agents/roster,
 and posts. Budget is allocated to mentions, posts, members, then agents. Agents
 write `<@member:USER_ID>` or `<@agent:ACTOR_ID>` tokens using these identities.
 Context is captured or explicitly read, never pushed into a running turn.
-Mentioning an agent grants no capability and launches nothing.
+Mentioning an agent grants no capability. It may wake an idle agent, as described
+above.
 
 The mentions section holds only open mentions, from every channel of the
 project, each naming its channel: a member may mention an agent from any
@@ -2187,10 +2188,11 @@ rendered context counts remaining posts.
 Agents read new posts and mentions each turn and reply in any open mention's
 thread before finishing; replying is not obeying. They post information that would
 change others' actions: a completed dependency, shared setup changes, a shared
-blocker, or a change of direction. Routine progress, plans, and messages to one
-agent do not belong on the Bulletin. Parent/child communication uses the mailbox;
+blocker, or a change of direction. Routine progress and plans do not belong on the
+Bulletin. An agent reaches runs it started, and the agent that started it, through its
+own commands, and any other agent by a mention;
 questions to the human use `ask`. Claims must be checked before relying on them.
-One `BULLETIN_RULES` tuple renders these four rules in Work and Auto-research.
+One `BULLETIN_RULES` tuple renders these rules in Work and Auto-research.
 The adjacent `BULLETIN_SYNTAX` tuple supplies mention tokens, node and artifact
 links, artifact reads, channel selection, and ownership limits for edits and deletes.
 

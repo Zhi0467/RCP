@@ -125,6 +125,8 @@ test("discovery and execution intersect the real backend schema with the same GE
       "/result-views",
       "/result-views/{view_id}/preview",
       "/chats/{chat_id}/worktree",
+      "/chats/{chat_id}/code/{alias}/search",
+      "/repositories/code/{alias}/search",
       "/experiment-episodes",
       "/digest",
       "/episodes/{episode_id}/merge-preview",
@@ -194,6 +196,15 @@ test("URL confinement rejects other projects, dot encodings and non-GET argument
   );
 });
 
+const codeFiles = ["file", "view", "content"].flatMap((leaf) => [
+  `${prefix}/repositories/code/{alias}/${leaf}`,
+  `${prefix}/chats/{chat_id}/code/{alias}/${leaf}`,
+]);
+const codePath = (route) => ({
+  alias: "repo",
+  ...(route.includes("{chat_id}") && { chat_id: "chat" }),
+});
+
 test("credential denylist applies to repository path components and discovery publishes that same list", async (t) => {
   const { list, read, calls } = harness(t);
   assert.deepEqual(
@@ -229,7 +240,13 @@ test("credential denylist applies to repository path components and discovery pu
         query: { path: "repo/" + name },
       }),
     );
+    for (const route of codeFiles)
+      await assert.rejects(read.execute({ route, params: codePath(route), query: { path: name } }));
     assert.equal(calls.length, before);
+  }
+  for (const route of codeFiles) {
+    await read.execute({ route, params: codePath(route), query: { path: "src/id_utils.py" } });
+    assert.equal(new URL(calls.at(-1).url).searchParams.get("path"), "src/id_utils.py");
   }
   await read.execute({
     route: prefix + "/repositories/files/preview",

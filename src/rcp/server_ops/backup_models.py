@@ -68,6 +68,7 @@ BACKUP_APP_DATA_EXCLUSIONS = frozenset(
         # server signs in again rather than inheriting a token from an archive.
         "providers",
         "provider-homes",
+        "phone-access",
         "service-connections",
         "rcp-server.json",
         "rcp.lock",

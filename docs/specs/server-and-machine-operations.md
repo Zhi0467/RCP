@@ -231,8 +231,10 @@ failure.
 ## Machine authority and the operator surface
 
 There is no administrator member role. Installation, deployment, backup,
-restore, credential provisioning and removal of another human require machine
-authority, not a member token. Root coordinates installation, restore, update
+restore and removal of another human require machine authority, not a member token. A
+member may set up or cancel a project request they authorized, which prepares or
+removes its deploy keys and checkouts, and may update a provider CLI from a machine
+card. Root coordinates installation, restore, update
 and supervisor replacement. It drops to the service account for application and
 provider work. Privileged commands use a separate root-owned runtime, never the
 service-owned application environment. A command using the wrong identity
@@ -251,7 +253,7 @@ resumed installation.
 Online commands use the private service-account control socket. Offline work
 proves that the service has stopped and takes the instance lock. The
 authenticated, versioned probe advertises supported operations. No member HTTP
-route grants machine operations.
+route grants installation, deployment, backup, restore or removal of another member.
 [server_ops/control.py](../../src/rcp/server_ops/control.py) owns protocol
 negotiation. [models.py](../../src/rcp/server_ops/models.py) owns CLI requests
 and events rather than a copied field inventory here.
@@ -738,7 +740,8 @@ Before removing anything, cancel moves the request into cancellation handling
 (`operator_action_needed` with a disposition), which setup refuses to resume. A
 cleanup that stops partway therefore never leaves records that claim a removed
 checkout or key. Cleanup is idempotent. If a key or checkout cannot be removed,
-cancel refuses with the machine and exact path, the request stays in handling,
+cancel refuses with the machine and the checkout's exact path or the deploy key's
+label, the request stays in handling,
 and pressing Cancel again retries. The final disposition is written in the
 transition to `cancelled`. The revision bump makes a plan or completion already in flight
 stale. A backend without the team service can cancel only a request still

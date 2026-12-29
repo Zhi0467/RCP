@@ -125,8 +125,9 @@ Linux desktop packages, a hosted service, and multi-server failover.
 - Graph branches are episode branches or forks of exact heads, not free-form
   histories. There is no conflict viewer, repository rollback, orchestrator merge
   into main, frontend transition-rule engine, or user-authored rule language.
-- Watchers wake on completion, a met graph condition, or persistent
-  unobservability, never on intermediate output. Observation
+- Watchers wake on completion, a met graph condition, persistent
+  unobservability, or a scheduled check-in while the job runs, never on
+  intermediate output. Observation
   failures remain visible, as does the history of completed, stopped, or degraded
   work. There is no separate history-cleanup feature.
 - Parallel repository work has no exclusive repository lease. Shared-checkout

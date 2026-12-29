@@ -10,6 +10,7 @@ import uuid
 from collections.abc import AsyncGenerator, Callable
 from contextlib import AbstractContextManager, aclosing
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -698,7 +699,7 @@ def _start_space_mailboxes(turn: _SpaceTurn, lifecycles: list):
                 execution=execution,
                 budget=PatchValidationBudget() if writer else None,
                 validate=writer.validate if writer else None,
-                command_handler=client.command,
+                command_handler=partial(client.command, mailbox=staged.mailbox),
                 profile=client.profile,
             )
         )
