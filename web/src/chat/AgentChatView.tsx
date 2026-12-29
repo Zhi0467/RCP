@@ -2502,6 +2502,8 @@ export function AgentChatView({
               revision={newestTurnState}
               layout={side.layout}
               beside={side.beside}
+              full={side.full}
+              onFull={side.setFull}
               dock={readOnly ? null : commentDock.dock}
               canPost={!readOnly && sideProjectId !== null}
               onClose={() => side.setOpen(null)}
