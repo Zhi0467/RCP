@@ -99,7 +99,7 @@ export const PROJECT_READ_POLICY = {
   // which a branch-scoped read would mislabel as the displayed graph's.
   refusedQuery: ["refresh", "inventory"],
   windows: ["/history", "/history/summaries"],
-  codeFile: /\/code\/\{alias\}\/(file|view|content)$/,
+  codeFile: /\/code\/\{alias\}\/(file|view|content|diff)$/,
   // These listings deliberately span graph targets on main (watchers can opt in on a branch).
   projectWideOnMain: ["/tasks", "/watchers"],
   admits(template: string, operation: Operation): boolean {

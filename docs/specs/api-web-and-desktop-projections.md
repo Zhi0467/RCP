@@ -1322,7 +1322,7 @@ discovery and enforcement. It admits open-project GETs except downloads,
 redirect-only routes, and side-effecting reads: terminal/Experiment/digest
 reconciliation, episode merge preview, worktree Git contact, machine browser probes, and
 live artifact file snapshots. `refresh` and chat `inventory` flags are refused.
-Repository and code-view file reads reject credential path components, and code
+Repository and code-view file and diff reads reject credential path components, and code
 search is refused because a match can quote a credential file. Requests use validated route
 templates, remain same-origin/project, refuse redirects/SSE/binary, and cap bytes
 and duration. Identity loss cancels them. Branch-aware routes use the displayed

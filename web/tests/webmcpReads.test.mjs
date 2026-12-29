@@ -200,6 +200,7 @@ const codeFiles = ["file", "view", "content"].flatMap((leaf) => [
   `${prefix}/repositories/code/{alias}/${leaf}`,
   `${prefix}/chats/{chat_id}/code/{alias}/${leaf}`,
 ]);
+codeFiles.push(`${prefix}/chats/{chat_id}/code/{alias}/diff`);
 const codePath = (route) => ({
   alias: "repo",
   ...(route.includes("{chat_id}") && { chat_id: "chat" }),

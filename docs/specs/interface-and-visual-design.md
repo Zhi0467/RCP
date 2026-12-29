@@ -959,8 +959,9 @@ which folders and files show.
 
 The pane has a file tree, one search box over names and contents, the open file, Save
 and Close. The tree reads like VS Code's Explorer: compact full-width rows, a chevron on each
-folder, a line under each open folder, and an icon by file type in the theme's own colors. The
-line of the open file's folder is the darker one. A folder holding only one folder shares its row.
+folder, a line under each open folder, and an icon by file type in the theme's own colors. The lines show
+while the pointer is over the list and always on touch; the darker line of the open
+file's folder always shows. A folder holding only one folder shares its row.
 Up and Down walk the rows, Right opens a folder and Left closes it or goes to its parent. Open folders
 stay at the top while their files scroll, up to five deep, and opening a file scrolls the tree to
 it. The column's edge drags to a width kept per browser. A search lists each file by name with its
