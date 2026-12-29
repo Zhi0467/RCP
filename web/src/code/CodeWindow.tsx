@@ -93,6 +93,7 @@ export function CodeWindow({
           asked={place}
           revision={REVISION}
           beside={width >= TREE_BESIDE_WIDTH}
+          room={width}
           narrow
           canSave={inChat !== null}
           dock={inChat?.chat.comments ? dock : null}

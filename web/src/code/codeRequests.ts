@@ -15,6 +15,8 @@ export interface CodeMatch {
   text: string;
 }
 
+export type FoundMatch = CodeMatch & { alias: string };
+
 const kept = new Map<string, unknown>();
 
 /** Reads `url`, showing what it last answered meanwhile; null reads nothing. `at` names
@@ -70,7 +72,7 @@ export function useCodeSearch(base: string, repositories: readonly CodeRepositor
   const query = text.trim();
   const [found, setFound] = useState<{
     query: string;
-    matches: (CodeMatch & { alias: string })[];
+    matches: FoundMatch[];
     truncated: boolean;
     error: string | null;
   } | null>(null);

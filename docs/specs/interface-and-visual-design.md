@@ -955,7 +955,10 @@ The pane has a file tree, one search box over names and contents, the open file,
 and Close. The tree reads like VS Code's Explorer: compact full-width rows, a chevron on each
 folder, a line under each open folder, and an icon by file type in the theme's own colors. The
 line of the open file's folder is the darker one. A folder holding only one folder shares its row.
-Up and Down walk the rows, Right opens a folder and Left closes it or goes to its parent. Collapse
+Up and Down walk the rows, Right opens a folder and Left closes it or goes to its parent. Open folders
+stay at the top while their files scroll, up to five deep, and opening a file scrolls the tree to
+it. The column's edge drags to a width kept per browser. A search lists each file by name with its
+folder beside it, then the matching lines under their file with a count. Collapse
 folders shows while the pointer or focus is in the column, and always on a phone or touch screen.
 Several repositories show as top folders. The Files button folds the tree;
 it starts folded over an open file in a pane narrower than 600px. The pane takes the

@@ -1,10 +1,12 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type HTMLAttributes,
   type KeyboardEvent,
   type ReactNode,
@@ -14,6 +16,8 @@ import { EditorView } from "@codemirror/view";
 import { CopyMinus, Folder, GitBranch, PanelLeft, RotateCcw, Search } from "lucide-react";
 import { repositoryFilePreviewUrl } from "../core/repositoryFileLinks";
 import { useRepositoryFilePreview } from "../core/useRepositoryFilePreview";
+import { ResizeHandle } from "../ui/ResizeHandle";
+import { useStoredSplit } from "../ui/useStoredSplit";
 import type { DockThreads } from "../comments/react/useComments";
 import { CodeComments } from "./CodeComments";
 import { freshLines } from "./codeEditorState";
@@ -26,6 +30,7 @@ import {
 } from "./codeFile";
 import type { CodePlace, CodeRepository } from "./codePlaces.ts";
 import { useCodeRepositories, useCodeSearch, useCodeTree } from "./codeRequests";
+import { CodeMatches, splitPath } from "./CodeMatches";
 import { CodeFiles, FileRow, FolderRow, forgetOpenFolders, walkRows } from "./CodeTree";
 import "./code-pane.css";
 
@@ -33,6 +38,10 @@ const REFRESH_MS = 2000;
 /** Below this width the open file needs the whole view, so its tree starts folded. */
 export const TREE_BESIDE_WIDTH = 600;
 const NAME_MATCHES = 50;
+const TREE_WIDTH = 210;
+const TREE_MIN = 150;
+const TREE_MAX = 480;
+const FILE_MIN = 170;
 
 /** The file each chat last showed, and where the member had scrolled each file. */
 const lastPlaces = new Map<string, CodePlace>();
@@ -52,6 +61,7 @@ export function CodeView({
   asked,
   revision,
   beside,
+  room,
   narrow,
   canSave,
   dock,
@@ -70,6 +80,8 @@ export function CodeView({
   revision: string;
   /** Whether the tree and the file fit side by side. */
   beside: boolean;
+  /** The width the tree and the file share. */
+  room: number;
   /** Whether an asked file starts with the tree folded. */
   narrow: boolean;
   canSave: boolean;
@@ -116,6 +128,13 @@ export function CodeView({
   const branchOf = repository ?? listed[0];
   const tree = useCodeTree(base, branchOf, revision);
   const [collapsed, setCollapsed] = useState(0);
+  const bounds = {
+    minimum: TREE_MIN,
+    maximum: Math.max(TREE_MIN, Math.min(TREE_MAX, room - FILE_MIN)),
+  };
+  const split = useStoredSplit("rcp:code-tree-width", bounds, TREE_WIDTH);
+  const column = useRef<HTMLDivElement>(null);
+  const columnId = useId();
   const title = place && (listed.length > 1 ? `${place.alias}/${place.path}` : place.path);
   return frame({
     className: folded && place ? "tree-folded" : "",
@@ -126,7 +145,12 @@ export function CodeView({
     },
     children: (
       <>
-        <div className="code-tree">
+        <div
+          className="code-tree"
+          id={columnId}
+          ref={column}
+          style={{ "--code-tree-width": `${split.width}px` } as CSSProperties}
+        >
           <header className="paper-bar" {...bar}>
             <span className="code-branch" title={tree.value?.branch ?? undefined}>
               {tree.value?.branch && (
@@ -171,6 +195,22 @@ export function CodeView({
             onOpen={open}
           />
         </div>
+        {beside && !(folded && place) && (
+          <div className="code-divider">
+            <ResizeHandle
+              label="Resize files"
+              controls={columnId}
+              className="side-pane-resize"
+              width={split.width}
+              {...bounds}
+              widthAt={(clientX) => {
+                const left = column.current?.getBoundingClientRect().left;
+                return left === undefined ? null : clientX - left;
+              }}
+              onResize={split.resize}
+            />
+          </div>
+        )}
         <div className="code-main">
           {file && place && repository && title ? (
             <OpenFile
@@ -476,26 +516,20 @@ function CodeBrowser({
               <FileRow
                 key={`${alias}:${path}`}
                 path={path}
-                name={label(alias, path)}
+                {...splitPath(label(alias, path))}
                 selected={place?.alias === alias && place.path === path}
                 unsaved={false}
                 onOpen={() => onOpen({ alias, path })}
               />
             ))}
-            {found?.matches.map((match) => (
-              <button
-                type="button"
-                key={`${match.alias}:${match.path}:${match.line}`}
-                className="code-row code-hit"
-                onClick={() => onOpen(match)}
-                title={`${label(match.alias, match.path)}:${match.line}`}
-              >
-                <small>
-                  {label(match.alias, match.path)}:{match.line}
-                </small>
-                <Marked text={match.text} query={found.query} />
-              </button>
-            ))}
+            {found && (
+              <CodeMatches
+                matches={found.matches}
+                query={found.query}
+                label={label}
+                onOpen={onOpen}
+              />
+            )}
             {found?.truncated && <p className="code-none">More matches not shown</p>}
             {found?.error && <Refused message={found.error} />}
             {!search.searching && !found?.error && !named.length && !found?.matches.length && (
@@ -524,23 +558,6 @@ function Refused({ message, onRetry }: { message: string; onRetry?: () => void }
         </button>
       )}
     </p>
-  );
-}
-
-function Marked({ text, query }: { text: string; query: string }) {
-  const at = text.toLowerCase().indexOf(query.toLowerCase());
-  return (
-    <small className="code-hit-text">
-      {at < 0 ? (
-        text
-      ) : (
-        <>
-          {text.slice(0, at)}
-          <mark>{text.slice(at, at + query.length)}</mark>
-          {text.slice(at + query.length)}
-        </>
-      )}
-    </small>
   );
 }
 
@@ -586,7 +603,7 @@ function RepositoryFiles({
   const unsavedKeys = useSyncExternalStore(subscribeUnsaved, unsavedCodeKeys);
   const unsaved = useMemo(() => new Set(unsavedKeys.split("\n")), [unsavedKeys]);
   return (
-    <>
+    <div>
       {nested && <FolderRow name={alias} open={open} onToggle={() => setOpen((value) => !value)} />}
       {open && files && (
         <CodeFiles
@@ -596,6 +613,7 @@ function RepositoryFiles({
           unsaved={(path) => unsaved.has(codeFileKey(root, path))}
           guides={nested ? REPOSITORY_GUIDE : NO_GUIDES}
           collapsed={collapsed}
+          searching={searching}
           onOpen={(path) => onOpen({ alias, path })}
         />
       )}
@@ -603,6 +621,6 @@ function RepositoryFiles({
         <p className="code-none">Some files aren’t listed. Search finds them.</p>
       )}
       {open && tree.error && !files && <Refused message={tree.error} onRetry={tree.read} />}
-    </>
+    </div>
   );
 }
