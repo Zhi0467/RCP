@@ -16,7 +16,8 @@ neither Ambiguity creation nor ontology editing in Settings.
 
 An Experiment's `proxies` field lists `{stands_for, measure}` pairs.
 Its `limitations` field lists what the proxies and protocol miss.
-Both describe the design before results. An episode cannot edit either field.
+Both describe the design before results. An Experiment episode
+cannot edit either field.
 
 Model field descriptions and `RELATION_SPEC` own meanings, timing, and local
 method. The graph-rules renderer combines them with code-owned endpoints, id
@@ -339,10 +340,12 @@ ruleset are independent. When retiring a field, update
 adapter-introduced fields. Historical bytes never change.
 
 History written before a machine became its card holds machine aliases, which
-stay as written. A `RepositoryDescriptor` has no machine in new Patches; an old
-one's `machine` is inert text, omitted when empty so stored bytes replay
-unchanged. Accepting a repository whose descriptor names no card the project
-uses assigns the base machine; a repair from history keeps a descriptor's machine only when it is a card the
+stay as written. In new Patches a `RepositoryDescriptor.machine` is a card id:
+a team repository request writes the card it prepared, and adding an existing
+folder omits it. An old one's `machine` may be inert alias text. It is omitted
+when empty so stored bytes replay unchanged. Accepting a repository whose
+descriptor has no machine assigns the base machine; one naming a machine the
+project does not use is refused. A repair from history keeps a descriptor's machine only when it is a card the
 project uses, otherwise `""`. A `SourceRef.machine` is a card id in new refs
 and inert text in old ones. Cursor keys are `repo/provider/session`; an old
 four-part `repo/machine/provider/session` key is read without its machine

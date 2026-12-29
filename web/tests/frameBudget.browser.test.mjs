@@ -88,6 +88,14 @@ test("reading through a chat of artifacts keeps a bounded number of pages loaded
       .evaluateAll((embeds) => embeds.map((embed) => embed.getBoundingClientRect().height));
     assert.equal(new Set(heights.map(Math.round)).size, 1, "an unloaded embed changed height");
 
+    const shimmering = await lines.evaluate(
+      (element) =>
+        element
+          .getAnimations({ subtree: true })
+          .filter((animation) => animation.animationName === "chat-inline-artifact-loading").length,
+    );
+    assert.equal(shimmering, 0, "embeds away from the reader keep the page drawing");
+
     await moss.locator("[data-artifact-id=a12]").scrollIntoViewIfNeeded();
     await moss.locator("[data-artifact-id=a12] iframe").waitFor();
     assert.deepEqual(errors, []);

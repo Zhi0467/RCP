@@ -118,6 +118,7 @@ extend-exclude = [
 "src/rcp/regular_file_reader.py" = "py39"
 "src/rcp/regular_tree_reader.py" = "py39"
 "src/rcp/repository_files.py" = "py39"
+"src/rcp/repository_git.py" = "py39"
 "src/rcp/repository_window.py" = "py39"
 "src/rcp/server_ops/provider_cleanup.py" = "py39"
 "src/rcp/server_ops/remote_git_credentials.py" = "py39"

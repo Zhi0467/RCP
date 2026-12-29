@@ -62,14 +62,16 @@ class ClientRequestStoreMixin(StoreMixinBase):
         route: str,
         *,
         result_kind: Literal["operation", "episode"] = "operation",
+        any_member: bool = False,
     ) -> Iterator[ClientRequestRecord | None]:
+        """`any_member` lets every member's repeat of a derived key return the first result."""
         if key is None:
             yield None
             return
         with _LOCKS(f"{self.path.resolve()}:{project_id}:{key}"):
             existing = self.client_request(project_id, key)
             if existing is not None:
-                if existing.user_id != user_id or existing.route != route:
+                if existing.route != route or (existing.user_id != user_id and not any_member):
                     raise ClientRequestConflict("Request key belongs to another member or route.")
                 yield existing
                 return

@@ -158,8 +158,9 @@ Two constant code profiles grant semantic permission:
 
 Manifests cannot edit these profiles. Surface contracts narrow them.
 Every new human chat turn is Work under the ordinary profile; only a captured
-Work turn carries conversation graph authority. Historical Discuss runs, the
-scratch artifact edit and Paper expose no Patch. Experiment work has its focused policy.
+Work turn carries conversation graph authority. Historical Discuss runs and the
+scratch artifact edit expose no Patch. A Paper chat's turn is ordinary Work: it keeps
+the Work Patch channel and adds the Paper write root. Experiment work has its focused policy.
 A merge has no repository write roots unless it lands episode code.
 In that case, it gets exactly the local-merge roots used by chat Integrate:
 the episode worktree and shared checkout.
@@ -398,8 +399,8 @@ renders the same set. A project thread's action names its own project and may
 be any kind but an episode start. The Space thread's names any project the member belongs to and may
 be a Proposal judgment, truth membership, a branch merge or an episode merge:
 everything an Inbox, branch view or Settings decision takes, so the member never
-has to open the project to decide. An Auto-research start is the project thread's
-`episode` verb, so the Space thread hands it off. A project outside the member's
+has to open the project to decide. An Auto-research start is a plan card the project thread
+raises from a `plans/` file, so the Space thread hands it off. A project outside the member's
 set is refused before it is opened. The action supplies no choices or multiple
 selection; RCP offers Approve and Decline. The action models live in
 [`approval_actions.py`](../../src/rcp/approval_actions.py): Proposal judgment,
@@ -559,8 +560,8 @@ same method with the hash the member's draft started from. It writes only the
 member's run fields into the action, keeps the stored pins and the revising
 turn, and, when those fields change the action, issues a new request id and
 returns the new hash for the saving tab to adopt; otherwise the stored hash
-stands. Live pins that differ settle the card `stale`, as a Start would. It never
-takes the Start claim, so crash recovery never sees it.
+stands. A successful revision never takes the Start claim. When live pins differ, the
+revision claims the card and settles it `stale`, as a Start would.
 
 **Park for later** sets `shelved_at` in that same transaction and appends an
 inactive attention event; it sends the agent nothing. A parked card never

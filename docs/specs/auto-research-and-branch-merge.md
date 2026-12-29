@@ -75,12 +75,13 @@ without another spend.
 **Why:** visibility permits variants without cross-branch control authority.
 
 The root may also mail its own running child Experiment with `episode --message`
-and a body file. An idle child wakes to read it as ordinary episode mail unless
-the root passes `--no-wake`; a busy child reads it at its next turn. The
+and a body file. An idle child wakes to read it as ordinary episode mail. A busy
+child receives it in its running turn when its provider accepts live input,
+otherwise at its next turn. With `--no-wake` the mail neither wakes nor steers. The
 mail grants no graph authority. The key fixes the message id, so a replay returns
 the same message and a different body under the same key is refused. The message
-takes no turn limit. A child on its final invocation reads the mail only after a
-human adds turns, and the receipt says so. An ended or stopping child refuses new
+takes no turn limit. If a child on its final invocation does not receive the mail in
+that running turn, it reads it only after a human adds turns, and the receipt says so. An ended or stopping child refuses new
 mail; the root starts a new child instead. Episodes outside this root and worker ids are refused.
 Recovery returns a message already committed before a crash, even after the root
 stops.
@@ -202,7 +203,9 @@ Mail is Markdown hearsay in a star connecting the root to workers. The same
 table carries the
 [parent/child mailbox](conversations-episodes-and-watchers.md#work-started-episodes)
 to the chat that started an episode. Mail grants no
-graph authority and is not live injection.
+graph authority. Root and worker mail is never injected into a running turn.
+Parent/child mailbox mail is steered into a running Experiment invocation or
+parent-chat turn when its provider accepts live input.
 [Human steering](providers-and-containment.md#live-human-steering) remains a
 separate ordinary-chat channel.
 

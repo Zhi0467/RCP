@@ -199,9 +199,9 @@ class CoverageUpdate(_StrictPayload):
 
 
 class RepositoryDescriptor(_StrictPayload):
-    """A repository an agent proposed. `machine` is retained text from older Patches only.
+    """A repository to add. `machine` is a card id, or alias text in older Patches.
 
-    New descriptors leave it out; the accepting human's manifest names the card.
+    When it is absent, the accepting human's manifest names the card.
     """
 
     alias: Annotated[str, GraphField("content")]

@@ -43,7 +43,7 @@ class ScheduleRefused(ValueError):
 
 def _explain(exc: Exception) -> str:
     if isinstance(exc, KeyError):
-        return "schedule_not_found: no schedule with that id on this thread; run schedule list"
+        return "schedule_not_found: this member has no schedule with that id on this thread; run schedule list"
     code = str(exc)
     return f"{code}: {_STORE_REASONS[code]}" if code in _STORE_REASONS else code
 
@@ -352,13 +352,15 @@ def _mutate_schedule(
     args = command.arguments
     if args.action == "add":
         return _add_schedule(store, connection, task, thread, command)
+    schedule = store._member_agent_schedule(
+        connection, thread["thread_id"], args.schedule_id, thread["user_id"]
+    )
     if args.action == "cancel":
         store._cancel_agent_schedule(connection, thread["thread_id"], args.schedule_id)
         return args.schedule_id, {"cancelled": args.schedule_id}
     if args.action == "pause":
         store._pause_agent_schedule(connection, thread["thread_id"], args.schedule_id)
         return args.schedule_id, {"paused": args.schedule_id}
-    schedule = store._agent_schedule(connection, thread["thread_id"], args.schedule_id)
     due = resume_fire(schedule, datetime.fromisoformat(store.now()))
     schedule = store._reactivate_agent_schedule(
         connection,
@@ -383,7 +385,8 @@ def _schedule_result(store, task, thread: dict, command) -> dict[str, object]:
         )
     return {
         "schedules": [
-            item.model_dump(mode="json") for item in store.agent_schedules(thread["thread_id"])
+            item.model_dump(mode="json")
+            for item in store.member_agent_schedules(thread["thread_id"], thread["user_id"])
         ],
         **schedule_clock(member_timezone(store, task), datetime.fromisoformat(store.now())),
     }

@@ -1494,15 +1494,11 @@ def test_a_note_waiting_before_v74_wakes_with_the_fires_it_held(
     assert note["missed_fires"] == missed
 
 
-def test_shared_schedules_wake_as_each_creating_member(tmp_path, monkeypatch):
-    from types import SimpleNamespace
-
-    from rcp.background import BackgroundAgentTasks
+def _shared_agent_with_two_authors(tmp_path):
     from rcp.core.models import AuthorizedHuman
-    from rcp.runs.agent_schedules import dispatch_agent_schedules, handle_schedule
+    from rcp.runs.agent_schedules import handle_schedule
     from rcp.service import RunRequest, resolve_dispatch_authority
     from rcp.storage import AppStore
-    from tests.helpers import fake_launch_admitted
     from tests.test_storage import _project, _task_record
 
     store = AppStore(tmp_path / "state.sqlite3", space_kind="team")
@@ -1532,6 +1528,17 @@ def test_shared_schedules_wake_as_each_creating_member(tmp_path, monkeypatch):
         )
         assert added.status == "ok", added.message
     assert store.agent("shared").visibility == "shared"
+    return store, authors
+
+
+def test_shared_schedules_wake_as_each_creating_member(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from rcp.background import BackgroundAgentTasks
+    from rcp.runs.agent_schedules import dispatch_agent_schedules
+    from tests.helpers import fake_launch_admitted
+
+    store, authors = _shared_agent_with_two_authors(tmp_path)
     launched = []
     tasks = BackgroundAgentTasks(store, lambda *_args: None)
     fake_launch_admitted(monkeypatch, tasks, launched.append)
@@ -1549,3 +1556,24 @@ def test_shared_schedules_wake_as_each_creating_member(tmp_path, monkeypatch):
     assert len(launched) == 2
     assert store.agent_task(launched[1]).authorized_by == authors[1]
     assert all(row.pending_since is None for row in store.agent_schedules())
+
+
+def test_a_shared_agents_turn_controls_only_its_own_members_schedules(tmp_path):
+    from rcp.runs.agent_schedules import handle_schedule
+
+    store, _authors = _shared_agent_with_two_authors(tmp_path)
+    before = store.agent_schedules("shared")
+    ids = {item.note: item.schedule_id for item in before}
+    listed = handle_schedule(store, "Second", command(action="list"))
+    assert [item["note"] for item in listed.result["schedules"]] == ["Second"]
+    for action in ("pause", "resume", "cancel"):
+        refused = handle_schedule(
+            store, "Second", command(f"other-{action}", action=action, schedule_id=ids["First"])
+        )
+        assert _refusal(refused).startswith("schedule_not_found:")
+    assert store.agent_schedules("shared") == before
+    for action in ("pause", "resume", "cancel"):
+        own = handle_schedule(
+            store, "Second", command(f"own-{action}", action=action, schedule_id=ids["Second"])
+        )
+        assert own.status == "ok", own.message

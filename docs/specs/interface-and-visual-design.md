@@ -516,8 +516,9 @@ reader is more than one viewport above the bottom. It fades in and out, is a
 smoothly to the bottom, instantly under reduced motion, and the chat follows new
 content again from the click, even while the scroll is still moving.
 While an open card that needs the member (not parked, not settled) sits outside
-the visible transcript, a pill centered above the composer shows an inbox icon and the count of open cards. Every laid-out card
-labelled Needs you counts, and no other. Each thing the member must act on counts
+the visible transcript, a pill centered above the composer shows an inbox icon and the count of open cards. Every laid-out
+open card that waits on the member counts, including an unparked out-of-date or
+refreshing Proposal and a question labelled Agent is waiting. Each thing the member must act on counts
 once: a started plan card leaves the count to its run, whose open questions count
 as their own cards, and whose run card counts only while no question of its own is open. It rises above Jump to latest while that arrow
 shows. It hides while the agent pane covers the
@@ -539,7 +540,9 @@ Settings supplies fresh-chat defaults. Sessions retain their profile.
 The + menu holds Upload file and From RCP, then the turn's options.
 From RCP stays open while the reader picks several items. Click or Enter picks a
 row and marks it with a check; the same on a checked row removes it. Hover or
-Up and Down only highlight; Escape or ✕ closes without adding the highlighted row.
+Up and Down only highlight; ✕ closes without adding the highlighted row.
+Escape first closes a preview sheet, then leaves an open folder or clears the search,
+then closes.
 An open Reports or Artifacts folder grows a preview column to the right of the
 list, whose left edge never moves. The column shows the highlighted item through
 the saved-artifact inline embed, read-only in the same sandbox. It loads only
@@ -568,7 +571,7 @@ state reads Up to date or Updated,
 with the previous version on hover. Rounded wells below hold Compute, Agent CLI
 limits, writable paths, and hidden folders.
 Folder pickers have breadcrumbs, filtering and paging within one level, protected
-entries, and Use this folder.
+entries, and one button: Use, Add or Hide this folder.
 
 Compute has no launch picker or resource form. Its Slurm and Helper rows show
 status and route checks. The Helper row appears only on a machine agents run on.
@@ -624,7 +627,8 @@ on hover, keyboard focus, or tap.
 
 A finished turn whose task view sets `can_branch` also carries a git-branch
 icon, Branch from here, just before Turn details. Above phone width it appears
-on hover or keyboard focus; at phone width it always shows. It opens a one-item
+on hover or keyboard focus; at phone width or on a touch screen it always shows. It
+opens a one-item
 card styled like a row menu. Escape or a press outside closes it. The item opens
 a new chat whose history ends at that turn, through
 [branch any turn](conversations-episodes-and-watchers.md#branch-this-chat), and
@@ -655,8 +659,8 @@ which open and restore from their chat menu. Rows show
 the agent name, the project or Space (originals only), and a mark. The original
 Space row always shows the Space icon; every other row shows a spinner while
 live, a needs-you mark, an unread dot, or at rest the chat icon. Every row ends with live or the time since it last moved,
-which advances each minute; an unread row puts that time in a filled teal badge
-and bolds its name, so unread threads read at a glance. The rail folds like
+which advances each minute; an unread row bolds its name, and an original row also puts
+that time in a filled teal badge, so unread threads read at a glance. The rail folds like
 the Agents conversation list and remembers its fold per device. At phone width
 the rail is the list, and a chosen thread fills the screen.
 
@@ -682,11 +686,13 @@ Every agent view, the floating node chat included, uses one header row: the
 title on the left, then icon chips that each carry a count, in this order: on
 the original Space thread the Running button, then schedules, the run chip,
 running subagents, compactions, the context ring (`141k / 258k`), watchers, and comments. A chip
-shows only when it has something. The Tasks and artifacts pane button follows
+shows only when it has something, except the context ring, which always shows: until a
+turn reports context it holds the busiest usage limit or a dash. The Tasks and artifacts pane button follows
 them and always shows, with its count. A ⋯ menu ends the row; a floating window adds
 Minimize after it. The menu starts with Rename wherever the agent's name can be
 stored: a thread, or a project chat with history whose host does not title it.
-In a team space Copy link follows the first item. The host's actions follow,
+In a team space a project chat's Copy link follows the first item; a member thread has
+none. The host's actions follow,
 then Archive or Restore for a branch thread (an original thread never
 archives), New session, Fast, Browser use, the member's
 [Resume after usage limits](conversations-episodes-and-watchers.md#resume-after-provider-usage-limits)
@@ -723,8 +729,8 @@ composer holds a sendable message, Stop reads Stop and send: it stops the turn
 and sends that message as the next one. Shared node and project chats offer the same
 control beside the running status, including when a retry or resume shares its
 parent's prompt. They send the draft when that attempt confirms
-a member pause, while ordinary Send still steers the turn. With rows already waiting it stays
-Stop, so a new message never jumps the queue. Resume or Retry
+a member pause, while ordinary Send still steers the turn. It also reads Stop and send while a sent
+message still waits to be taken. With rows already waiting it stays Stop, so a new message never jumps the queue. Resume or Retry
 continues its turn, so the member's message shows once. Where the backend
 queues sends, what waits for the next turn shows as one-line rows above the
 composer, oldest first: a ready handoff with its chip and Space agent, each
@@ -839,7 +845,7 @@ Park for later first saves the same node edit, then stores the handoff, turn
 limit and agent on the card. The card folds in its turn to one line with its
 title and Parked, and a copy travels to the pane button; with reduced motion it
 only fades. Clicking the line expands the card in place and leaves it parked. A
-parked card offers Delete, Start, Run in this chat on an Experiment card, and
+parked card offers Unpark, Delete, Start, Run in this chat on an Experiment card, and
 Save while it has unsaved edits. Delete leaves the collapsed declined card in
 the transcript.
 
@@ -894,7 +900,7 @@ shows "Out of date" with an Open Inbox link. Each quiet line names the Proposal.
 Decline on a stale one withdraws it. A chat whose turns raised an unparked pending
 Proposal sits in Needs you. A failed card
 fetch hides the relayed cards and leaves the transcript as it is; an amber
-cards icon at the end of the scroll, in every agent view, says so on hover and
+cards icon in the header, before the watcher button, in every agent view, says so on hover and
 leaves at the next good read. In the Space thread, relayed Proposal, asked and
 plain question cards name their project, and a relayed question also names
 the run or chat that asked; an answer removes it. A Project Agent shows its own
@@ -952,13 +958,28 @@ has no room. Their file links open the code window. The [code API](api-web-and-d
 which folders and files show.
 
 The pane has a file tree, one search box over names and contents, the open file, Save
-and Close. Several repositories show as top folders. The Files button folds the tree;
+and Close. The tree reads like VS Code's Explorer: compact full-width rows, a chevron on each
+folder, a line under each open folder, and an icon by file type in the theme's own colors. The lines show
+while the pointer is over the list and always on touch; the darker line of the open
+file's folder always shows. A folder holding only one folder shares its row.
+Up and Down walk the rows, Right opens a folder and Left closes it or goes to its parent. Open folders
+stay at the top while their files scroll, up to five deep, and opening a file scrolls the tree to
+it. The column's edge drags to a width kept per browser. A search lists each file by name with its
+folder beside it, then the matching lines under their file with a count. Collapse
+folders shows while the pointer or focus is in the column, and always on a phone or touch screen.
+Several repositories show as top folders. The Files button folds the tree;
 it starts folded over an open file in a pane narrower than 600px. The pane takes the
 width its edge was dragged to, kept per browser, and always leaves the chat 360px. A
 dock too narrow for both, a phone included, gets the pane over the chat, where the
 tree is its own full-width step. Code, [Terminal](#terminals) and Tasks and artifacts
 share the side, so opening one closes the others. Once open, the pane follows the member between chats
 and each chat reopens its own file; a window of 920px or less starts it closed.
+
+A pane beside its chat has a Full screen button. Full screen fills the Agents page
+below the chat's header, hiding the chat and the agents list. The same button restores
+both. The chat stays mounted behind the code, so an unsent message survives. Closing the pane, opening
+another pane or switching chats also leaves full screen. A pane already over the chat
+has no such button.
 
 A repository file link in a reply, and Expand on a file embedded in one, open in the
 pane at the cited line when the file is in one of the chat's folders. A Space chat has
@@ -973,10 +994,19 @@ checkout linked from a chat with its own worktree, and an Inbox source open from
 project's shared checkouts, read-only and without comments. **Why:** the window must
 name the copy the link named, and only a chat's own folders are its to change.
 
-Images and Markdown keep their
-[preview](paper-artifacts-and-result-views.md#artifacts-inside-a-reply), except in a
-chat's worktree, which the preview cannot read, so they open as code. A file that isn't
-editable text shows that preview in place, or says why it can't open.
+Markdown, HTML, images, videos and PDFs open rendered, in the
+[artifact viewer](paper-artifacts-and-result-views.md#artifacts-inside-a-reply)'s own
+sandboxed shell or Paper's PDF view; every other file opens as source. Preview switches
+a Markdown, HTML or SVG file between the two. A cited line, a search hit or a comment
+link opens the source, which is also where comments are made. Preview shows the file as
+saved, so unsaved text keeps the source open and Preview off. **Why:** rendering a stale
+file beside the member's own edits would look like lost work. A rendered page follows
+changes on disk like the source does; in the chat's pane, an image, video or
+PDF is reread when a turn starts or ends, and the code window reads it when it opens. Links and images inside a rendered page stay inert, as in any artifact.
+
+A reply's link to an image or Markdown file in the shared checkout keeps its own
+preview window. Other files that aren't editable text show a bounded preview in place,
+or say why they can't open.
 
 Save is a button or Cmd/Ctrl+S, never automatic. **Why:** the member and the agent
 share the folder, and a half-typed line would break a run. Unsaved text shows as a
@@ -986,6 +1016,30 @@ nothing to watch. A change from elsewhere merges in line by line and flashes, an
 member's own lines stay. Lines both changed stay as the member wrote them until they
 choose Keep mine or Use agent's; Save waits for that. A deleted file says so, and
 Save puts it back. A file with mixed line endings opens read-only.
+
+### Changes
+
+Where the member can save, the column has two tabs, Files and Changes, and Changes shows
+how many files differ from the last commit. It works like VS Code's Source Control
+panel: a commit message over the Staged and Not staged files, each with Git's letter and
+a button that moves it to the other list. The tree shows the same letters. A file opens
+its diff in the file's place, staged or not as clicked, and Open file leaves the diff for
+the editor. The diff is reread while it shows.
+
+Pull and Push sit beside the branch with how many commits each would move. Several
+repositories stack, each with its own branch, message and buttons. The remote is asked
+for new commits when the tab opens and every three minutes while it stays open. With
+nothing staged the button reads Commit all and takes every listed change, but never while a
+file has a merge conflict. Cmd/Ctrl+Enter commits. A typed message survives closing the
+pane.
+
+A refusal shows Git's own words. When the staged files changed since the member saw
+them, the list updates and the commit waits for a second press. When the branch and its
+remote both have new commits, Ask the agent puts the merge in this chat's message box,
+unsent. [Member Git actions](providers-and-containment.md#member-git-actions) owns what
+each button may do. The panel has no discard, branch switch or force-push.
+
+### Code comments
 
 A selection offers Comment, exactly as on a reply. The
 [shared thread](paper-artifacts-and-result-views.md#shared-comments) pins in the

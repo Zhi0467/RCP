@@ -50,3 +50,11 @@ export function codeTargetPlace(targetId: string, chatId: string): CodePlace | n
   const [chat, alias, ...path] = targetId.split(":");
   return chat === chatId && alias && path.length ? { alias, path: path.join(":") } : null;
 }
+
+/** How a file shows rendered: text can also show its source, media never can, and null
+ *  is source only. Mirrors `ARTIFACT_MEDIA_TYPES` in src/rcp/artifacts.py. */
+export function renderedKind(path: string): "text" | "media" | "pdf" | null {
+  if (/\.(md|markdown|html?|svg)$/i.test(path)) return "text";
+  if (/\.(png|jpe?g|gif|webp|mp4|m4v|mov|webm)$/i.test(path)) return "media";
+  return /\.pdf$/i.test(path) ? "pdf" : null;
+}

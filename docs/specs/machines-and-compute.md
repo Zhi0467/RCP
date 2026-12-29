@@ -69,8 +69,10 @@ must place the work outside RCP's cgroup. A remote cgroup cannot prove
 separation from the local service. Proving survival after provider exit or
 service restart requires a live journey.
 
-systemd first probes `ReadOnlyPaths` for the protected paths with
-`ReadWritePaths` reopening the writable roots inside them. If only cooperative
+systemd first probes a mirrored launch with `ReadWritePaths` for the probe's own job
+root; the probe does not exercise `ReadOnlyPaths`. A real launch sets `ReadOnlyPaths`
+for the protected paths, with `ReadWritePaths` reopening the writable roots inside
+them. If only cooperative
 containment succeeds, the probe reports that limitation. Mirrored launches keep
 only these protected-path guards, so a job may write anywhere else the account
 can; the system and home are not made read-only. These are cooperative write guards. They do not isolate reads or
@@ -121,7 +123,8 @@ directories or claim that nothing ran.
 Work, Experiment and child Work expose
 `launch --key K --cwd <absolute-path> [--label TEXT] -- <argv...>` through the
 turn-bound process-tree broker. The working directory must be in write scope and
-outside protected paths. Validate-only credentials and other run kinds cannot
+outside protected paths, except that the turn's own workspace stays allowed when a
+protected path contains it. Validate-only credentials and other run kinds cannot
 launch. The response supplies the check to copy into a watcher file. The
 [compute job models](../../src/rcp/compute_jobs/models.py) own stored job,
 launch request and readiness fields. The watcher observes OS ownership and
@@ -159,7 +162,8 @@ Merge and Remove worktree check jobs started by every episode sharing the
 isolation owner. A live or unobservable job pauses both actions. RCP lists the
 jobs, and the human either cancels or confirms. Stopping a watcher does not
 prove job completion. A confirmed Merge with a code worktree always runs the
-code merge agent. The agent receives the confirmed jobs and stops them before it
+code merge agent. A squash Merge is refused instead, as is one whose target branch is
+missing or dirty. The agent receives the confirmed jobs and stops them before it
 merges. If a job still reads as unfinished afterwards, Merge keeps the worktree
 for a later Merge to remove. The gate itself never cancels a job. RCP runs a
 job's cancel action only on a human's Cancel or, for a helper job, a confirmed

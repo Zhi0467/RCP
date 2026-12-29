@@ -252,7 +252,7 @@ def admit_light_refresh(
     with (
         _LOCKS(f"{store.path.resolve()}:{project_id}:{key}"),
         store.client_request_admission(
-            project_id, authorized_by.user_id, str(key), "tasks/node_chat"
+            project_id, authorized_by.user_id, str(key), "tasks/node_chat", any_member=True
         ) as existing,
     ):
         if existing is not None:

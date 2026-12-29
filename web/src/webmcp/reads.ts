@@ -40,6 +40,8 @@ type Route = { template: string; parameters: Parameter[]; scope: "displayed_grap
  * /artifacts/{artifact_id}/download and
  * /tasks/{operation_id}/artifacts/{artifact_id}/download: attachment downloads.
  * /result-views and /result-views/{view_id}/preview: redirect-only aliases.
+ * /repositories/code/{alias}/search and /chats/{chat_id}/code/{alias}/search: matches
+ * can quote credential files, which the path check never sees.
  * /machines/{machine_id}/browser: every read runs a local or SSH readiness probe.
  * /artifacts/{artifact_id}/versions/{version_id}/live: an uncaptured live source
  * reads remote files or job logs over SSH on every request.
@@ -59,6 +61,8 @@ export const PROJECT_READ_POLICY = {
     "/experiment-episodes": "experiment_stop_settlement",
     "/digest": "member_digest_mark_creation",
     "/episodes/{episode_id}/merge-preview": "git_object_write",
+    "/repositories/code/{alias}/search": "credential_file_contents",
+    "/chats/{chat_id}/code/{alias}/search": "credential_file_contents",
     "/machines/{machine_id}/browser": "live_readiness_probe",
     "/artifacts/{artifact_id}/versions/{version_id}/live": "live_remote_snapshot",
   } as Record<string, string>,
@@ -95,6 +99,7 @@ export const PROJECT_READ_POLICY = {
   // which a branch-scoped read would mislabel as the displayed graph's.
   refusedQuery: ["refresh", "inventory"],
   windows: ["/history", "/history/summaries"],
+  codeFile: /\/code\/\{alias\}\/(file|view|content|diff)$/,
   // These listings deliberately span graph targets on main (watchers can opt in on a branch).
   projectWideOnMain: ["/tasks", "/watchers"],
   admits(template: string, operation: Operation): boolean {
@@ -263,7 +268,7 @@ export function buildReadUrl(
     }
   }
   if (
-    suffix.startsWith("/repositories/files") &&
+    (suffix.startsWith("/repositories/files") || PROJECT_READ_POLICY.codeFile.test(suffix)) &&
     (typeof query.path !== "string" || !PROJECT_READ_POLICY.admitsRepositoryPath(query.path))
   )
     throw new Error("Repository path refused.");

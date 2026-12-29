@@ -92,7 +92,7 @@ Graph generations stay out of the `agent_threads` version because that version
 reloads the open thread's transcript, questions and task. A remote project's
 generation moves only when this process publishes or captures it, so a card
 decided on another device can look open until then; its tap answers
-`proposal_not_pending`. A project with no display workspace yet has the token
+`proposal_decided`. A project with no display workspace yet has the token
 `unavailable`, so its cards refresh only on thread events until a tab opens it.
 Task, episode timeline, run-artifact, Bulletin and digest profiles also watch
 project `chats`; the client combines that token with the resource's own version.
@@ -335,7 +335,14 @@ folders one chat's agent works in:
 | `GET /{alias}/files` | `branch`, sorted `files`, and `truncated` past the listing limit. |
 | `GET /{alias}/search?query=` | Case-insensitive literal line matches and `truncated`. |
 | `GET /{alias}/file?path=&known_sha=` | `sha` and `text`. A null `sha` is a missing file; a null `text` is the version the caller holds. |
+| `GET /{alias}/view?path=` | The artifact viewer's inline shell around a Markdown, HTML, image or video file; 404 for any other type. |
+| `GET`, `HEAD /{alias}/content?path=` | The file rendered through the [artifact boundary](paper-artifacts-and-result-views.md), or its bytes for an image, video or PDF, up to `CODE_VIEW_MAX_BYTES`. The `ETag` names the file's bytes. |
 | `PUT /{alias}/file` | Saves `text` over `expect_sha` and returns the new `sha`. A file that moved answers 409 `code_file_changed` with its current `sha` and `text`. |
+| `GET /{alias}/changes` | [`CodeChanges`](../../src/rcp/api/chat_code.py): the branch, its upstream and distance, the staged and not staged files, and `index`, which names the staged content over its commit. |
+| `GET /{alias}/diff?path=&staged=` | Unified diff `lines` from the first hunk, `more` for lines left out, and `binary`. |
+| `POST /{alias}/stage`, `/unstage` | Moves the named `paths` and returns the new changes, as every action below does. |
+| `POST /{alias}/commit` | Commits the staged files with `message` if `index` still names them; otherwise 409 `code_index_changed` with the current `changes`. |
+| `POST /{alias}/remote/{action}` | `fetch`, `pull` or `push`. Commits on both sides answer 422 `code_git_diverged`. |
 
 Every repository of the project shows. The one bound to the chat's ready
 [worktree](conversations-episodes-and-watchers.md#conversation-worktrees), or to its
@@ -346,7 +353,7 @@ needs write admission. A refused path or file answers 422 with a `code` and `mes
 and an unreachable host 503.
 
 The same `GET` routes under `/api/projects/{project_id}/repositories/code` read the
-project's shared checkouts without a chat. They need project membership and never save.
+project's shared checkouts without a chat. They need project membership, never save, and have no changes, diff or Git actions.
 
 [Member code edits](providers-and-containment.md#member-code-edits) owns which files
 open and how a save lands; [Code pane](interface-and-visual-design.md#code-pane) owns
@@ -658,10 +665,10 @@ client reads `result` first for the outcome; `parked`; `pending`.
 return `409 approval_card` for these questions. The owner, or for a shared-chat
 plan card any member `plan_card_actor` admits, resolves through
 `POST /api/approval-cards/{question_id}` with
-`{decision: "approve" | "decline" | "park" | "save" | "run_here", pinned_sha256,
-start?}`; approving a plan card requires `start`. `park` and `save` are plan
+`{decision: "approve" | "decline" | "park" | "unpark" | "save" | "run_here", pinned_sha256,
+start?}`; approving a plan card requires `start`. `park`, `unpark` and `save` are plan
 card decisions that write the member's `start` fields into the card without
-settling it and return `{outcome: "parked" | "saved", pinned_sha256}` with the
+settling it and return `{outcome: "parked" | "unparked" | "saved", pinned_sha256}` with the
 new hash; `save` without `start` answers `422 start_required`. `run_here`, the
 decision behind Run in this chat, is an Experiment plan card's and requires
 `start` (`422 experiment_start_required`). Another kind answers
@@ -678,8 +685,9 @@ already decided. A derived Proposal card decides through
 `POST /api/approval-cards/proposals/{project_id}/{proposal_id:path}` with
 `{decision: "approved" | "rejected", branch_id?: string}`, where a null or absent
 `branch_id` means main; ids contain slashes, so the web encodes
-them. It returns `{proposal_id, status}`, `409 proposal_not_pending` when the
-Proposal is decided, withdrawn or stale, `409 graph_changed`, admission and fence
+them. It returns `{proposal_id, status}`, `409 proposal_decided` with its
+`status` when the Proposal is decided or withdrawn, `409 proposal_stale` when
+approving a stale one (a stale one can still be rejected), `409 graph_changed`, admission and fence
 refusals, 403, 404, 422 or 503. The
 [authority spec](authority-and-proposals.md#private-thread-approval-cards) owns
 pinning, admission and delivery.
@@ -871,8 +879,9 @@ ref; other visited refs stay dormant until reopened. There is no count cap or
 unvisited-ref warming. Closing a tab releases its resources.
 
 One completion-scheduled watermark request sends the complete open set. Active
-projects are due every second, hidden projects every third beat, and expired
-deadlines immediately. Only one request runs at a time, with a 15-second
+projects are due every beat, hidden projects every third beat, and expired
+deadlines immediately. A beat is one second, or 300 ms while the open agent thread's
+turn runs or a tapped card run awaits its read. Only one request runs at a time, with a 15-second
 browser timeout, which also covers time queued behind the browser's
 per-origin connection limit, and failure backoff of 3, 6, 12, then 30 seconds. A resource is marked
 stale, and the backend-contact mark shows, only after
@@ -891,8 +900,10 @@ the entry waits for the matching payload. An older in-flight observation cannot
 admit it. Independent shared owners keep separate entries. Failure shows loading
 or an error with retry, never a previous saved view. Ordinary active polling keeps
 the admitted view, drafts, and focus; a backend epoch change requires admission
-again. One exception covers every view the member already saw in this backend
-epoch. A presentation started with `showCached` exposes each id's current-epoch
+again. Two exceptions apply. Returning to the project entry last left, or to a kept
+agent view, admits its current-epoch values at once and revalidates them in place,
+so the cached-panel edit lock does not apply. The other covers every view the member
+already saw in this backend epoch. A presentation started with `showCached` exposes each id's current-epoch
 cache before admission while its status stays loading. Agent views (transcripts,
 cards, task progress) always use it, and the project panel uses it for any entry
 it has shown before, so returning to a tab, a view, or a chat paints its cached
@@ -1308,10 +1319,11 @@ download. Artifact payloads and omissions follow
 voice sends the same text. `rcp_list_read_routes` and `rcp_read` share the broad
 reader in `webmcp/reads.ts`. Its code-owned policy intersects backend OpenAPI for
 discovery and enforcement. It admits open-project GETs except downloads,
-redirect-only routes, and side-effecting reads: terminal/Experiment/digest/project
-reconciliation, merge preview, worktree Git contact, machine browser probes, and
+redirect-only routes, and side-effecting reads: terminal/Experiment/digest
+reconciliation, episode merge preview, worktree Git contact, machine browser probes, and
 live artifact file snapshots. `refresh` and chat `inventory` flags are refused.
-Repository reads reject credential path components. Requests use validated route
+Repository and code-view file and diff reads reject credential path components, and code
+search is refused because a match can quote a credential file. Requests use validated route
 templates, remain same-origin/project, refuse redirects/SSE/binary, and cap bytes
 and duration. Identity loss cancels them. Branch-aware routes use the displayed
 branch; history requires a bounded revision window. Results are paged and marked
@@ -1681,7 +1693,8 @@ has no missing-own-login row.
 Each signed-out login raises the notice described with the Sign-ins fold below;
 its icon-only dismiss hides that sign-out on this device until the login signs
 out again (a missing-own-login row, until an own login exists). Space Settings offers only the backend's methods: device-code flow
-with polling and a Cancel icon for its starter, one-shot token entry verified by
+with polling, paste-code flow (open the link, paste the returned code), a Cancel icon
+for anyone who may act on that login, one-shot token entry verified by
 a real request, Check sign-in, Sign out, and, on added shared logins, Remove
 from shared, confirmed once with the login's running count. Check sign-in is hidden while a token is unsent or a token-only
 account has none saved. Provider names never select UI behavior.
@@ -2043,7 +2056,8 @@ sign-ins and the tray order on hover. The viewer's
 own card is unnamed, and a Members card is named by its owner. A card shows, first match wins, Being removed,
 signing in (an Open sign-in button and any device code only to the starter; others see who), Signed out
 (flat and dashed, with no label; a Sign in button on the viewer's own and shared
-cards), Usage limit (amber edge; a limited login is still used
+cards), Limit until its reset time, or Usage limit when that time is unknown or
+estimated (amber edge; a limited login is still used
 when nothing else is free), or Ready. A failed action marks the card or panel
 with a red edge and one Retry icon whose hover is the error. Only the viewer's own and shared cards act: apart from Sign in, their actions sit
 behind a ⋯
@@ -2624,7 +2638,9 @@ self-mentions. This preference defaults on. Reconciliation retains durable
 observations across restarts. Deleting a post before reconciliation suppresses
 its notification; editing away a mention preserves the accepted event. Links open
 the channel in the Agents view, `#/projects/{project_id}?view=chats`, with
-`branch_id` for a branch channel. Agent mentions never wake or launch work.
+`branch_id` for a branch channel. An agent mention can wake an idle
+Work chat, Experiment chat or Auto-research orchestrator, under the rules in the
+[providers spec](providers-and-containment.md).
 
 ## Comment API
 
@@ -2785,7 +2801,8 @@ Space thread's approval card, or its turns raised an unparked pending Proposal).
 [chat state](interface-and-visual-design.md), also served as `chat_state` on each
 `GET /api/projects/{project_id}/chats` summary (null for an Auto-research
 orchestrator); a closed thread is done. Its waiting counts every live watcher of
-the chat and of the runs it started. `watching` counts only the active or
+the chat and of the runs it started, except watchers armed by an ended run that was
+not continued, and Auto-research workers' watchers. `watching` counts only the active or
 degraded watchers the thread armed outside a run; a run's watchers are counted
 once, on that run's Running row. `live_label` is the state's short text for the Running list, null
 when idle without watchers; a failure reads as a sign-in need when its
@@ -2911,20 +2928,20 @@ counted before the list is cut to `SPACE_RUNNING_MAX_ROWS`.
 
 Every per-agent action has one route under `/api/agent-threads/{thread_id}`:
 `turns`, `transcript`, `tasks/{operation_id}` with its `steer`, `pause`,
-`resume` and `retry`, `queue`, `attachments`, `title`, `read`, `browser`,
-`archive`, `branch`, `comment-threads`, `references`, `agent`, and
-`artifacts/{artifact_id}/state`. Each of these handlers resolves the agent once
+`resume` and `retry`, `attachments`, `title`, `read`, `browser`,
+`archive`, `branch` and `comment-threads`. Each of these handlers resolves the agent once
 ([`resolve_agent`](../../src/rcp/agents/agent_owner.py)); its placement picks
 the storage scope and write admission, and another member's private agent
-returns 404. `watchers` and `schedules` check access to the agent with
-`accessible_agent` and have their own rules (job Cancel above, schedules in
-their own section). `voice-entries` and `memory` serve only the thread's owner. A project agent that has no row yet takes a `project_id` query
+returns 404. `queue`, `watchers` and `schedules` check access to the agent with
+`accessible_agent` and have their own rules (job Cancel above, queue and schedules in
+their own sections). `agent`, `references` and `artifacts/{artifact_id}/state` serve
+only the caller's own thread. `voice-entries` and `memory` serve only the thread's owner. A project agent that has no row yet takes a `project_id` query
 parameter, checked against membership; once the row exists, a different
 `project_id` returns 404. A project agent's `turns` body is the chat send, and
 a `chat_id` naming another agent returns 422. A chat with turns or a pending
 branch keeps its own scope and node, whatever the body names, so a node chat's
 send stays a node turn. Its first send takes the body's `chat_scope`. `archive` and `branch`
-serve project agents only. A private project thread's Send must be
+serve project and Space agents. A private project thread's Send must be
 `project_chat` Work on main; anything else returns 422.
 
 The old project chat and task routes for these actions remain for one release
@@ -2937,7 +2954,7 @@ closed thread gets 404
 ([behavior](conversations-episodes-and-watchers.md#private-agent-threads)).
 `POST` takes a [`QueuedMessageBody`](../../src/rcp/api/agent_threads.py) with a
 UUID4 `Idempotency-Key`, needs a patch-capable identity, plus write admission
-for a project agent, and returns 202 `{queue_id, operation_id}`. It runs one
+for a project agent, and returns 202 `{queue_id, turn_id, operation_id}`. It runs one
 drain pass, so `operation_id` is set when that pass started the turn. It
 returns 422 for no text, files or comment threads, text over
 `AGENT_THREAD_QUEUE_MAX_CHARS`, a model or reasoning pick without its provider,
@@ -2977,13 +2994,15 @@ and the client id. Turn admission claims that set under its idempotency lock and
 releases it if no task was recorded. Retry retains the claimed batch.
 
 A Space thread sends with `POST /api/agent-threads/{thread_id}/turns`, body
-`{message?, provider?, model?, reasoning?, timezone?, attachment_set_id?, attachment_client_id?, comment_thread_ids?, invoked_workflow_ids?, invoked_skill_ids?}`.
+`{message?, provider?, model?, reasoning?, timezone?, attachment_set_id?, attachment_client_id?, comment_thread_ids?, invoked_workflow_ids?, invoked_skill_ids?, fast?, compact_first?}`.
 The attachment fields must be supplied together. A turn needs a nonempty message
 or `comment_thread_ids`: saved threads on this thread's replies or on artifacts
 its own turns produced ([Space comments](#comment-api)). It returns 202 with
 `{operation_id}`, 404 for an unowned thread, 422 for an invalid
-artifact comment, or 409 when admission refuses,
-such as a busy thread. It needs a patch-capable identity. Admission
+artifact comment, or 409 when admission refuses. With an `Idempotency-Key`, a send
+to a busy thread is queued and returns 202 with `operation_id: null`, `queue_id` and
+`turn_id`. Without a key, or with `supersedes` or `worktree_integration`, a busy
+thread returns 409. It needs a patch-capable identity. Admission
 honors a UUID4 `Idempotency-Key` through the same durable receipt as
 project chat: a replay by the same member and route returns the original operation.
 Its task reads and controls are `GET /api/agent-threads/{thread_id}/tasks/{operation_id}`

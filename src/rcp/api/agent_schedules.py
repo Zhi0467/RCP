@@ -26,17 +26,9 @@ def require_schedule_owner(
 
     accessible_agent(store, thread_id, user_id)
     if schedule_id is not None and not any(
-        item.schedule_id == schedule_id for item in _member_schedules(store, thread_id, user_id)
+        item.schedule_id == schedule_id for item in store.member_agent_schedules(thread_id, user_id)
     ):
         raise HTTPException(status_code=404, detail="Schedule not found")
-
-
-def _member_schedules(store: AppStore, thread_id: str, user_id: str) -> list:
-    def author(schedule) -> str | None:
-        task = store.agent_task(schedule.created_operation_id)
-        return task.authorized_by.user_id if task and task.authorized_by else None
-
-    return [item for item in store.agent_schedules(thread_id) if author(item) == user_id]
 
 
 @router.get("/api/agent-threads/{thread_id}/schedules")
@@ -46,7 +38,7 @@ def list_schedules(
     user = identity_access.acting_user(request)
     require_schedule_owner(store, thread_id, user.user_id)
     return {
-        "schedules": [_view(item) for item in _member_schedules(store, thread_id, user.user_id)]
+        "schedules": [_view(item) for item in store.member_agent_schedules(thread_id, user.user_id)]
     }
 
 

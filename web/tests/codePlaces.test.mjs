@@ -4,6 +4,7 @@ import {
   codeTargetId,
   codeTargetPlace,
   placeInCode,
+  renderedKind,
   sharedCodeUrl,
 } from "../src/code/codePlaces.ts";
 import { readsRendered } from "../src/core/repositoryFileLinks.ts";
@@ -48,4 +49,10 @@ test("a code comment's target names its chat, repository and file", () => {
   const id = codeTargetId("chat", { alias: "app", path: "a:b.py" });
   assert.deepEqual(codeTargetPlace(id, "chat"), { alias: "app", path: "a:b.py" });
   assert.equal(codeTargetPlace(id, "other"), null);
+});
+
+test("text that renders keeps a source, media and PDFs have none, and code only has one", () => {
+  const kinds = { "a.MD": "text", "a.html": "text", "a.svg": "text", "a.png": "media" };
+  Object.assign(kinds, { "a.mp4": "media", "a.pdf": "pdf", "a.py": null, md: null });
+  for (const [path, kind] of Object.entries(kinds)) assert.equal(renderedKind(path), kind, path);
 });

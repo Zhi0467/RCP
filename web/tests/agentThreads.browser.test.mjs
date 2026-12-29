@@ -1905,6 +1905,20 @@ test("Space and project replies link and embed repository files and saved artifa
             return route.fulfill({
               json: { branch: "main", files: ["train.py"], truncated: false },
             });
+          if (pathname.endsWith("/changes"))
+            return route.fulfill({
+              json: {
+                branch: "main",
+                upstream: null,
+                ahead: 0,
+                behind: 0,
+                index: "",
+                staged: [],
+                unstaged: [],
+                staged_count: 0,
+                unstaged_count: 0,
+              },
+            });
           const text = Array.from({ length: 400 }, (_, line) => `step_${line + 1}()`).join("\n");
           return route.fulfill({
             json: { sha: "v1", text: searchParams.get("known_sha") === "v1" ? null : text },

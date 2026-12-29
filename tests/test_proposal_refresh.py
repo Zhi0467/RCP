@@ -105,6 +105,9 @@ def test_refresh_starts_one_light_work_chat_only_when_stale(filed):
         [{"op": "withdraw_proposals", "proposals": [{"id": PROPOSAL, "reason": "Refiled."}]}],
     )
     assert client.post(url, json={}).json() == result
+    with store.connection() as connection:
+        connection.execute("UPDATE client_requests SET user_id='another-member'")
+    assert client.post(url, json={}).json() == result
 
 
 def test_cause_evidence_counts_when_its_edge_follows_the_proposal(manifest, tmp_path):

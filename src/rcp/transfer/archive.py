@@ -51,6 +51,7 @@ TRANSFER_APP_DATA_EXCLUDED_ROOTS = frozenset(
         "project-snapshots",
         "providers",
         "provider-homes",
+        "phone-access",
         "service-connections",
         "tools",
         "rcp-server.json",
