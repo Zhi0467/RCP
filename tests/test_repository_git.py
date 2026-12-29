@@ -208,6 +208,18 @@ def test_the_research_folder_is_neither_staged_nor_pulled_over(panel):
     assert not (root / ".research" / "other.md").exists()
 
 
+def test_a_pull_that_moves_a_file_out_of_the_research_folder_stops(panel):
+    client, base, root, _, other = panel
+    _colleague_pushes(other, ".research/note.md", "a note worth keeping")
+    _git(root, "pull", "-q", "--ff-only")
+    _git(other, "mv", ".research/note.md", "moved.md")
+    _git(other, "commit", "-qm", "Move")
+    _git(other, "push", "-q")
+    refused = client.post(f"{base}/remote/pull", json={})
+    assert refused.json()["detail"]["code"] == "code_path_protected"
+    assert (root / ".research" / "note.md").exists()
+
+
 def test_a_merge_conflict_shows_as_one_until_it_is_staged(panel):
     client, base, root, _, _ = panel
     _git(root, "switch", "-qc", "side")

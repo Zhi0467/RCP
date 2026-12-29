@@ -294,7 +294,8 @@ def _pull(root: Path, request: dict) -> dict:
         return now
     if now["ahead"]:
         raise _diverged()
-    coming = _git(root, request, "diff", "--name-only", "-z", "HEAD", "@{upstream}", reads=True)
+    listed = ("diff", "--name-only", "--no-renames", "-z", "HEAD", "@{upstream}")
+    coming = _git(root, request, *listed, reads=True)
     if any(protected(path) for path in coming.decode("utf-8", "replace").split("\0")):
         raise CodeRefused(
             "code_path_protected", "This pull changes RCP's own .research folder, so it stopped."

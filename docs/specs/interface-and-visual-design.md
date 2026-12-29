@@ -1029,7 +1029,7 @@ the editor. The diff is reread while it shows.
 Pull and Push sit beside the branch with how many commits each would move. Several
 repositories stack, each with its own branch, message and buttons. The remote is asked
 for new commits when the tab opens and every three minutes while it stays open. With
-nothing staged the button reads Commit all and takes every change, but never while a
+nothing staged the button reads Commit all and takes every listed change, but never while a
 file has a merge conflict. Cmd/Ctrl+Enter commits. A typed message survives closing the
 pane.
 
