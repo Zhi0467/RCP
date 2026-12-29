@@ -210,12 +210,20 @@ def git_act(
     return result
 
 
-def _git(store: AppStore, checkout: CodeCheckout, operation: str, **fields: object) -> dict:
+def _git(
+    store: AppStore,
+    checkout: CodeCheckout,
+    operation: str,
+    *,
+    timeout: float = limits.CODE_GIT_TIMEOUT_SECONDS,
+    **fields: object,
+) -> dict:
     return _run(
         store,
         checkout,
         operation,
         module=repository_git,
+        timeout=timeout,
         max_changes=limits.CODE_CHANGES_MAX_FILES,
         **fields,
     )

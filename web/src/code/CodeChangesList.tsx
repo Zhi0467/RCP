@@ -26,7 +26,8 @@ export function useWatchedChanges(
   );
   useEffect(() => {
     const read = () => {
-      if (document.visibilityState === "visible") all.forEach((git) => void git.read());
+      if (document.visibilityState !== "visible") return;
+      all.forEach((git) => void git.read().then(() => (watching ? git.checkRemote() : undefined)));
     };
     read();
     document.addEventListener("visibilitychange", read);
@@ -36,9 +37,6 @@ export function useWatchedChanges(
       clearInterval(timer);
     };
   }, [all, revision, watching]);
-  useEffect(() => {
-    if (watching) all.forEach((git) => void git.checkRemote());
-  }, [all, watching]);
   return { all, shown: useCodeGits(all) };
 }
 

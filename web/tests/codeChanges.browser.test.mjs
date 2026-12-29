@@ -134,6 +134,7 @@ test("a member reads a diff, stages the file, commits and pushes", async () => {
   });
   await group("Not staged").getByTitle("src/train.py").click();
   const diff = pane.locator(".code-diff");
+  assert.equal(requests[0][0], "fetch");
   await diff.locator(".code-added", { hasText: "b = 'working'" }).waitFor();
   assert.equal(await diff.locator(".code-removed").innerText(), "b = 2");
   assert.equal(await pane.locator(".code-counts").innerText(), "+2\n−1");

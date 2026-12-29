@@ -99,6 +99,8 @@ def _run(
 def _git(root: Path, request: dict, *arguments: str, data: bytes = b"", reads=False) -> bytes:
     code, out, error = _run(root, request, *arguments, data=data, reads=reads)
     if code:
+        if error.startswith("fatal: not a git repository"):
+            raise CodeRefused("code_git_missing", "This folder isn't a Git repository.")
         detail = error or out.decode("utf-8", "replace").strip()
         raise CodeRefused("code_git_failed", detail[-2000:] or "Git refused this.")
     return out

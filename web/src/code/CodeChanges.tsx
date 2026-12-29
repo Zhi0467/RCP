@@ -113,7 +113,8 @@ export function RepositoryChanges({
           <CodeSync git={git} onPulled={onPulled} />
         </header>
       )}
-      {failure && (
+      {failure?.code === "unread" && <p className="code-none">{failure.message}</p>}
+      {failure && failure.code !== "unread" && (
         <div className="code-notice code-git-failure" role="alert">
           <span>{failure.message}</span>
           {failure.code === "code_git_diverged" && onAsk && (

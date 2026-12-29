@@ -136,6 +136,27 @@ and swaps the new bytes in atomically, keeping the file's mode. If another write
 between, the displaced bytes go back and the save is refused with the newer text. Paper's
 folder module owns that swap.
 
+### Member Git actions
+
+[`repository_git`](../../src/rcp/repository_git.py) runs the Changes tab's Git on the
+checkout's own machine, shipped the same way. Each action is the member's, like a terminal
+command, and carries the same default Git identity. It runs the repository's hooks and uses
+the checkout's own Git transport, so it may take up to
+`CODE_GIT_WRITE_TIMEOUT_SECONDS`. Project write admission is checked before an action and
+not held during it. **Why:** a slow hook or remote must not stop the project.
+
+It neither waits for nor blocks a running agent, which may share the checkout and its index.
+So a commit carries the `index` value the member was shown and stops if the staged content
+or the commit under it changed. An agent that stages while a commit hook runs can still land
+in that commit.
+
+Pull only fast-forwards, and Git refuses it when it would replace an uncommitted edit. Push
+goes to the branch of the same name and never forces. **Why:** a branch cut from
+`origin/main` tracks it, and must not land there. `.research` changes are not listed until
+staged, cannot be staged here, and stop a pull that brings them. **Why:** only
+`StateWorkspace` writes canonical files. A Git that outlives its time limit is asked to stop
+first, so it removes its own lock.
+
 ## Task-engine ownership
 
 `BackgroundAgentTasks` owns common launch/runtime plumbing. Concrete owners keep

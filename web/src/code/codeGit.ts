@@ -38,7 +38,7 @@ export interface ShownDiff {
   staged: boolean;
 }
 
-const REMOTE_CHECK_MS = 60_000;
+const REMOTE_CHECK_MS = 180_000;
 const BLANK: CodeGitShown = { changes: null, busy: null, failure: null, message: "" };
 const kept = new Map<string, CodeGit>();
 
@@ -106,11 +106,13 @@ export class CodeGit {
 
   /** Ask the remote for new commits; being offline is not worth a message. */
   async checkRemote(): Promise<void> {
+    if (!this.shown.changes?.upstream || this.shown.busy) return;
     if (Date.now() - this.checked < REMOTE_CHECK_MS) return;
     this.checked = Date.now();
+    const turn = this.turn;
     try {
-      await this.post("remote/fetch", {});
-      await this.read();
+      const changes = await this.post("remote/fetch", {});
+      if (turn === this.turn) this.receive(changes);
     } catch {
       return;
     }

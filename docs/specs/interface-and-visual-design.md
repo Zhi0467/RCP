@@ -1010,6 +1010,30 @@ member's own lines stay. Lines both changed stay as the member wrote them until 
 choose Keep mine or Use agent's; Save waits for that. A deleted file says so, and
 Save puts it back. A file with mixed line endings opens read-only.
 
+### Changes
+
+Where the member can save, the column has two tabs, Files and Changes, and Changes shows
+how many files differ from the last commit. It works like VS Code's Source Control
+panel: a commit message over the Staged and Not staged files, each with Git's letter and
+a button that moves it to the other list. The tree shows the same letters. A file opens
+its diff in the file's place, staged or not as clicked, and Open file leaves the diff for
+the editor. The diff is reread while it shows.
+
+Pull and Push sit beside the branch with how many commits each would move. Several
+repositories stack, each with its own branch, message and buttons. The remote is asked
+for new commits when the tab opens and every three minutes while it stays open. With
+nothing staged the button reads Commit all and takes every change, but never while a
+file has a merge conflict. Cmd/Ctrl+Enter commits. A typed message survives closing the
+pane.
+
+A refusal shows Git's own words. When the staged files changed since the member saw
+them, the list updates and the commit waits for a second press. When the branch and its
+remote both have new commits, Ask the agent puts the merge in this chat's message box,
+unsent. [Member Git actions](providers-and-containment.md#member-git-actions) owns what
+each button may do. The panel has no discard, branch switch or force-push.
+
+### Code comments
+
 A selection offers Comment, exactly as on a reply. The
 [shared thread](paper-artifacts-and-result-views.md#shared-comments) pins in the
 gutter of its first line, tints its lines, and docks at this chat's composer.

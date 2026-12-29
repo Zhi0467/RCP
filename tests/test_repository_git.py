@@ -128,7 +128,6 @@ def test_a_commit_carries_the_member_and_only_what_they_saw_staged(panel):
     assert _git(root, "log", "-1", "--format=%B") == "# Raise a\n\nWhy not"
     assert _git(root, "log", "-1", "--format=%ae").endswith("@members.rcp.invalid")
     assert _git(root, "show", "--format=", "--name-only") == "src/train.py"
-    # Same files staged again, but over another commit.
     assert _commit(client, base, seen).status_code == 409
 
 
@@ -235,6 +234,11 @@ def test_the_projects_own_code_route_changes_nothing(panel):
     shared = f"{project}/repositories/code/repo-a"
     assert client.get(f"{shared}/changes").status_code == 404
     assert client.post(f"{shared}/remote/push", json={}).status_code in {404, 405}
+
+
+def test_a_folder_without_git_says_so(tmp_path):
+    request = {"operation": "changes", "root": str(tmp_path), "timeout": 5, "max_changes": 1}
+    assert repository_git.dispatch(request)["refused"] == "code_git_missing"
 
 
 def test_a_git_that_hangs_is_stopped_and_leaves_no_lock(tmp_path, monkeypatch):

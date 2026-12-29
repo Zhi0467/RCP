@@ -175,7 +175,7 @@ export function CodeView({
         >
           <header className="paper-bar" {...bar}>
             <span className="code-branch" title={tree.value?.branch ?? undefined}>
-              {tree.value?.branch && (
+              {tree.value?.branch && (tab === "files" || gits.all.length === 1) && (
                 <>
                   <GitBranch size={13} />
                   <span>{tree.value.branch}</span>
