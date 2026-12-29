@@ -388,6 +388,12 @@ _FROZEN_ROUTE_INVENTORY: tuple[RouteEntry, ...] = (
     (("GET",), "/api/projects/{project_id}/chats/{chat_id}/code/{alias}/content"),
     (("HEAD",), "/api/projects/{project_id}/chats/{chat_id}/code/{alias}/content"),
     (("PUT",), "/api/projects/{project_id}/chats/{chat_id}/code/{alias}/file"),
+    (("GET",), "/api/projects/{project_id}/chats/{chat_id}/code/{alias}/changes"),
+    (("GET",), "/api/projects/{project_id}/chats/{chat_id}/code/{alias}/diff"),
+    (("POST",), "/api/projects/{project_id}/chats/{chat_id}/code/{alias}/stage"),
+    (("POST",), "/api/projects/{project_id}/chats/{chat_id}/code/{alias}/unstage"),
+    (("POST",), "/api/projects/{project_id}/chats/{chat_id}/code/{alias}/commit"),
+    (("POST",), "/api/projects/{project_id}/chats/{chat_id}/code/{alias}/remote/{action}"),
     (("GET",), "/api/projects/{project_id}/repositories/code"),
     (("GET",), "/api/projects/{project_id}/repositories/code/{alias}/files"),
     (("GET",), "/api/projects/{project_id}/repositories/code/{alias}/search"),
@@ -546,8 +552,8 @@ def test_frozen_route_inventory(route_app: FastAPI) -> None:
     entries = tuple(_route_entry(route) for route in routes)
 
     assert len(entries) == len(_FROZEN_ROUTE_INVENTORY)
-    assert len(_FROZEN_ROUTE_INVENTORY) == 385
+    assert len(_FROZEN_ROUTE_INVENTORY) == 391
     assert frozenset(entries) == frozenset(_FROZEN_ROUTE_INVENTORY)
 
-    assert sum(isinstance(route, APIRoute) for route in routes) == 381
+    assert sum(isinstance(route, APIRoute) for route in routes) == 387
     assert len(routes) - sum(isinstance(route, APIRoute) for route in routes) == 4

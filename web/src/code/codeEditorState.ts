@@ -111,6 +111,10 @@ const highlight = HighlightStyle.define([
   { tag: tags.meta, color: "var(--muted)" },
 ]);
 
+export function codeColors(path: string): Extension {
+  return [language(path), syntaxHighlighting(highlight)];
+}
+
 /** Lines another writer just changed, which light up once. */
 export const freshLines = StateEffect.define<readonly number[]>();
 export interface CommentedRange {
@@ -188,8 +192,7 @@ export function codeExtensions(path: string, text: string, readOnly: boolean): E
     history(),
     indentUnit.of(indentation(text)),
     keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
-    language(path),
-    syntaxHighlighting(highlight),
+    codeColors(path),
     EditorView.lineWrapping,
     EditorView.contentAttributes.of({
       "aria-label": "Code",

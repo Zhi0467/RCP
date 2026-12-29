@@ -1,0 +1,233 @@
+.code-tree > .code-search[hidden],
+.code-files[hidden],
+.code-diff[hidden] {
+  display: none;
+}
+.code-tree > .code-tabs {
+  display: flex;
+  flex: none;
+  margin: 0 8px 8px;
+  min-width: calc(var(--code-tree-width) - 17px);
+}
+.code-tabs button {
+  flex: 1;
+}
+.code-tabs i,
+.code-group i {
+  color: var(--muted);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+.code-changes-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: 10px;
+}
+.code-changes + .code-changes {
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+}
+.code-changes-repository {
+  align-items: center;
+  display: flex;
+  font-size: 12px;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 6px 0 12px;
+}
+.code-sync {
+  display: flex;
+  flex: none;
+}
+.code-sync button,
+.code-act {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: 5px;
+  box-shadow: none;
+  color: var(--muted);
+  display: inline-flex;
+  flex: none;
+  font: 600 11.5px var(--mono);
+  gap: 2px;
+  height: 24px;
+  justify-content: center;
+  min-height: 24px;
+  min-width: 24px;
+  padding: 0 4px;
+}
+.code-sync button[data-waiting="true"] {
+  color: var(--paper-accent);
+}
+.code-sync button:disabled:not([data-busy="true"]),
+.code-act:disabled {
+  opacity: 0.45;
+}
+.code-sync button:hover:not(:disabled),
+.code-act:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--paper-ink) 9%, transparent);
+  color: var(--paper-ink);
+}
+.code-sync button[data-busy="true"] svg {
+  animation: code-syncing 1s ease-in-out infinite;
+}
+@keyframes code-syncing {
+  50% {
+    opacity: 0.25;
+  }
+}
+.code-commit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 8px 6px;
+}
+.code-commit textarea {
+  border-radius: 7px;
+  font: 12.5px/1.4 var(--ui);
+  min-height: 50px;
+  padding: 6px 9px;
+  resize: none;
+  width: 100%;
+}
+.code-commit .button {
+  justify-content: center;
+  min-height: 28px;
+  width: 100%;
+}
+.code-git-failure {
+  margin: 0 8px 8px;
+}
+.code-git-failure > span {
+  flex: 1 1 100%;
+  max-height: 180px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.code-group {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  font: 700 11px var(--ui);
+  min-height: 26px;
+  padding: 0 28px 0 12px;
+}
+.code-group > span {
+  flex: 1;
+}
+.code-change {
+  align-items: center;
+  display: flex;
+  padding-right: 8px;
+  position: relative;
+}
+.code-change:hover {
+  background: color-mix(in srgb, var(--paper-ink) 6%, transparent);
+}
+.code-change:has(> [aria-current]) {
+  background: color-mix(in srgb, var(--paper-accent) 20%, transparent);
+}
+.code-change > .code-row {
+  background: none;
+  flex: 1;
+  min-width: 0;
+  padding-right: 4px;
+}
+.code-change small {
+  color: var(--muted);
+  flex: 1 9 0;
+  font-size: 11px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-change .code-act {
+  height: 20px;
+  min-height: 20px;
+  min-width: 20px;
+  opacity: 0;
+  padding: 0;
+}
+.code-change:hover .code-act,
+.code-change:focus-within .code-act {
+  opacity: 1;
+}
+.code-change[data-change="D"] .code-name {
+  text-decoration: line-through;
+}
+.code-letter {
+  color: var(--paper-warning);
+  flex: none;
+  font: 700 11px var(--mono);
+  text-align: center;
+  width: 16px;
+}
+.code-row > .code-letter {
+  margin-left: auto;
+  margin-right: -2px;
+}
+.code-letter[data-change="A"],
+.code-letter[data-change="U"] {
+  color: var(--paper-success);
+}
+.code-letter[data-change="D"],
+.code-letter[data-change="!"] {
+  color: var(--paper-danger);
+}
+.code-counts {
+  display: flex;
+  flex: none;
+  font: 600 11.5px var(--mono);
+  gap: 6px;
+}
+.code-plus {
+  color: var(--paper-success);
+}
+.code-minus {
+  color: var(--paper-danger);
+}
+.code-diff .code-added {
+  background: var(--forest-soft);
+}
+.code-diff .code-removed {
+  background: var(--red-soft);
+}
+.code-diff .code-gap,
+.code-diff .code-signs {
+  color: var(--muted);
+}
+.code-diff .code-signs {
+  width: 16px;
+}
+@media (hover: none), (max-width: 560px) {
+  .code-change .code-act {
+    opacity: 1;
+  }
+}
+@media (max-width: 560px) {
+  .code-tabs button,
+  .code-commit .button,
+  .code-git-failure .button {
+    min-height: 44px;
+  }
+  .code-sync button,
+  .code-act,
+  .code-change .code-act {
+    height: 44px;
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .code-commit textarea {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .code-sync button[data-busy="true"] svg {
+    animation: none;
+  }
+}

@@ -6,6 +6,17 @@ import { createServer } from "vite";
 
 const sha = (text) => createHash("sha256").update(text).digest("hex");
 const source = Array.from({ length: 60 }, (_, index) => `value_${index + 1} = ${(index + 1) % 10}`);
+const NO_CHANGES = {
+  branch: "main",
+  upstream: null,
+  ahead: 0,
+  behind: 0,
+  index: "",
+  staged: [],
+  unstaged: [],
+  staged_count: 0,
+  unstaged_count: 0,
+};
 
 let server;
 let browser;
@@ -88,6 +99,7 @@ async function openPane(viewport, extra = [], fixture = "worktreeChat") {
       return route.fulfill({
         json: { branch: "main", files: [...disk.keys()].sort(), truncated: false },
       });
+    if (url.pathname.endsWith("/changes")) return route.fulfill({ json: NO_CHANGES });
     if (url.pathname.endsWith("/search"))
       return route.fulfill({
         json: {

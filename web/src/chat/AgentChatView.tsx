@@ -2506,6 +2506,17 @@ export function AgentChatView({
               onFull={side.setFull}
               dock={readOnly ? null : commentDock.dock}
               canPost={!readOnly && sideProjectId !== null}
+              onAsk={
+                readOnly
+                  ? undefined
+                  : (text) => {
+                      const typed = draft.get().trimEnd();
+                      updateMessage(typed ? `${typed}\n\n${text}` : text);
+                      if (side.beside) side.setFull(false);
+                      else side.setOpen(null);
+                      requestAnimationFrame(() => textareaRef.current?.focus());
+                    }
+              }
               onClose={() => side.setOpen(null)}
             />
           ) : (

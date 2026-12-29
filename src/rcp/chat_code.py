@@ -12,16 +12,20 @@ import shlex
 import subprocess
 from dataclasses import dataclass
 from importlib import resources
-from typing import TYPE_CHECKING
+from types import ModuleType
+from typing import TYPE_CHECKING, Literal
 
-from rcp import limits, repository_files
+from rcp import limits, repository_files, repository_git
 from rcp.machine_cards import host_of
 from rcp.transport.ssh import ssh_arguments
 from rcp.transport.state import StateUnavailable
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from rcp.config import Manifest
     from rcp.core.models import WorktreeBinding
+    from rcp.git_identity import GitIdentity
     from rcp.storage import AppStore
 
 
@@ -154,37 +158,113 @@ def _file(payload: dict) -> CodeFile:
     return CodeFile(payload["sha"], text)
 
 
-def _run(store: AppStore, checkout: CodeCheckout, operation: str, **fields: object) -> dict:
-    request = {
-        "operation": operation,
-        "root": checkout.root,
-        "timeout": limits.CODE_GIT_TIMEOUT_SECONDS,
-        **fields,
-    }
+class IndexChanged(Exception):
+    """Something was staged or committed after the member last saw this checkout."""
+
+    def __init__(self, changes: dict):
+        self.changes = changes
+        super().__init__("The staged files changed. Check them and commit again.")
+
+
+def git_changes(store: AppStore, checkout: CodeCheckout) -> dict:
+    return _git(store, checkout, "changes")
+
+
+def git_diff(store: AppStore, checkout: CodeCheckout, path: str, staged: bool) -> dict:
+    return _git(
+        store,
+        checkout,
+        "diff",
+        path=path,
+        staged=staged,
+        max_bytes=limits.CODE_FILE_MAX_BYTES,
+        max_lines=limits.CODE_DIFF_MAX_LINES,
+    )
+
+
+def git_act(
+    store: AppStore,
+    checkout: CodeCheckout,
+    operation: Literal["stage", "unstage", "commit", "fetch", "pull", "push"],
+    *,
+    identity: GitIdentity,
+    data_dir: Path,
+    **fields: object,
+) -> dict:
+    """Run one member action and return the changes after it. RCP never forces a push."""
     host = host_of(store, checkout.machine_id)
-    result = _on_host(host, request) if host else repository_files.dispatch(request)
+    result = _git(
+        store,
+        checkout,
+        operation,
+        timeout=limits.CODE_GIT_WRITE_TIMEOUT_SECONDS,
+        identity={
+            "user_id": identity.user_id,
+            "display_name": identity.display_name,
+            "data_dir": "~/.local/share/rcp" if host else str(data_dir),
+        },
+        **fields,
+    )
+    if result.pop("conflict", False):
+        raise IndexChanged(result)
+    return result
+
+
+def _git(
+    store: AppStore,
+    checkout: CodeCheckout,
+    operation: str,
+    *,
+    timeout: float = limits.CODE_GIT_TIMEOUT_SECONDS,
+    **fields: object,
+) -> dict:
+    return _run(
+        store,
+        checkout,
+        operation,
+        module=repository_git,
+        timeout=timeout,
+        max_changes=limits.CODE_CHANGES_MAX_FILES,
+        **fields,
+    )
+
+
+def _run(
+    store: AppStore,
+    checkout: CodeCheckout,
+    operation: str,
+    *,
+    module: ModuleType = repository_files,
+    timeout: float = limits.CODE_GIT_TIMEOUT_SECONDS,
+    **fields: object,
+) -> dict:
+    request = {"operation": operation, "root": checkout.root, "timeout": timeout, **fields}
+    host = host_of(store, checkout.machine_id)
+    result = _on_host(host, request, module.__name__) if host else module.dispatch(request)
     if "refused" in result:
         raise repository_files.CodeRefused(result["refused"], result["message"])
     return result
 
 
-def _on_host(host: str, request: dict) -> dict:
+def _on_host(host: str, request: dict, entry: str) -> dict:
     package = resources.files("rcp")
-    payload = {
-        "sources": {
-            "rcp.paper.folder_io": package.joinpath("paper", "folder_io.py").read_text("utf-8"),
-            "rcp.repository_files": package.joinpath("repository_files.py").read_text("utf-8"),
-        },
-        "entry": "rcp.repository_files",
-        "request": request,
+    sources = {
+        "rcp.paper.folder_io": package.joinpath("paper", "folder_io.py").read_text("utf-8"),
+        "rcp.repository_files": package.joinpath("repository_files.py").read_text("utf-8"),
     }
+    if entry == repository_git.__name__:
+        sources["rcp.git_identity"] = package.joinpath("git_identity.py").read_text("utf-8")
+        sources[entry] = package.joinpath("repository_git.py").read_text("utf-8")
+    payload = {"sources": sources, "entry": entry, "request": request}
     loader = package.joinpath("browser", "worker.py").read_text("utf-8")
     try:
         result = subprocess.run(
             ssh_arguments(host, shlex.join(["python3", "-I", "-c", loader])),
             input=json.dumps(payload).encode(),
             capture_output=True,
-            timeout=limits.CODE_HOST_TIMEOUT_SECONDS,
+            timeout=request["timeout"]
+            + limits.CODE_HOST_TIMEOUT_SECONDS
+            - limits.CODE_GIT_TIMEOUT_SECONDS,
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as error:

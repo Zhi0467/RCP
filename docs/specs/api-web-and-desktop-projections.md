@@ -338,6 +338,11 @@ folders one chat's agent works in:
 | `GET /{alias}/view?path=` | The artifact viewer's inline shell around a Markdown, HTML, image or video file; 404 for any other type. |
 | `GET`, `HEAD /{alias}/content?path=` | The file rendered through the [artifact boundary](paper-artifacts-and-result-views.md), or its bytes for an image, video or PDF, up to `CODE_VIEW_MAX_BYTES`. The `ETag` names the file's bytes. |
 | `PUT /{alias}/file` | Saves `text` over `expect_sha` and returns the new `sha`. A file that moved answers 409 `code_file_changed` with its current `sha` and `text`. |
+| `GET /{alias}/changes` | [`CodeChanges`](../../src/rcp/api/chat_code.py): the branch, its upstream and distance, the staged and not staged files, and `index`, which names the staged content over its commit. |
+| `GET /{alias}/diff?path=&staged=` | Unified diff `lines` from the first hunk, `more` for lines left out, and `binary`. |
+| `POST /{alias}/stage`, `/unstage` | Moves the named `paths` and returns the new changes, as every action below does. |
+| `POST /{alias}/commit` | Commits the staged files with `message` if `index` still names them; otherwise 409 `code_index_changed` with the current `changes`. |
+| `POST /{alias}/remote/{action}` | `fetch`, `pull` or `push`. Commits on both sides answer 422 `code_git_diverged`. |
 
 Every repository of the project shows. The one bound to the chat's ready
 [worktree](conversations-episodes-and-watchers.md#conversation-worktrees), or to its
@@ -348,7 +353,7 @@ needs write admission. A refused path or file answers 422 with a `code` and `mes
 and an unreachable host 503.
 
 The same `GET` routes under `/api/projects/{project_id}/repositories/code` read the
-project's shared checkouts without a chat. They need project membership and never save.
+project's shared checkouts without a chat. They need project membership, never save, and have no changes, diff or Git actions.
 
 [Member code edits](providers-and-containment.md#member-code-edits) owns which files
 open and how a save lands; [Code pane](interface-and-visual-design.md#code-pane) owns

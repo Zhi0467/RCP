@@ -28,6 +28,8 @@ export function CodePane({
   onFull: (full: boolean) => void;
   dock: DockThreads | null;
   canPost: boolean;
+  /** Puts text in this chat's message box. */
+  onAsk?: (text: string) => void;
   onClose: () => void;
 }) {
   return (
