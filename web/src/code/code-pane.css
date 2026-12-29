@@ -14,8 +14,7 @@
 .code-tree > * {
   min-width: 209px;
 }
-.code-tree > .code-search,
-.code-tree > .paper-tree {
+.code-tree > .code-search {
   min-width: 193px;
 }
 .code-pane.tree-folded .code-tree {
@@ -45,7 +44,6 @@
 .code-pane.full > .side-pane-resize {
   display: none;
 }
-/* Hidden in place, once covered, so the chat comes back exactly as it was left. */
 .chat-dock:has(> .code-pane.full) > :not(header, .side-pane) {
   transition: visibility 0s 0.2s;
   visibility: hidden;
@@ -131,15 +129,119 @@
   position: absolute;
 }
 .code-search input {
-  border-radius: 8px;
+  border-radius: 5px;
   font-size: 12px;
-  height: 30px;
-  min-height: 30px;
-  padding: 0 8px 0 29px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 8px 0 27px;
   width: 100%;
 }
-.code-pane .paper-tree {
-  margin: 0 6px 10px;
+.code-tree .paper-bar {
+  padding: 8px 6px 8px 12px;
+}
+.paper-bar .icon-button.code-collapse {
+  background: none;
+  border: 0;
+  border-radius: 5px;
+  box-shadow: none;
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.code-tree:hover .paper-bar .code-collapse,
+.code-tree:focus-within .paper-bar .code-collapse {
+  opacity: 1;
+}
+.paper-bar .icon-button.code-collapse:hover {
+  background: color-mix(in srgb, var(--paper-ink) 9%, transparent);
+  color: var(--paper-ink);
+}
+.code-files {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: 10px;
+}
+.code-row {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--paper-ink);
+  display: flex;
+  font: 400 12.5px/22px var(--ui);
+  gap: 5px;
+  min-height: 22px;
+  padding: 0 10px 0 8px;
+  text-align: left;
+  width: 100%;
+}
+.code-row:hover {
+  background: color-mix(in srgb, var(--paper-ink) 6%, transparent);
+}
+.code-row[aria-current] {
+  background: color-mix(in srgb, var(--paper-accent) 20%, transparent);
+}
+:root .code-files .code-row:focus-visible {
+  box-shadow: none;
+  outline: 1px solid var(--paper-accent);
+  outline-offset: -1px;
+}
+.code-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-guide {
+  align-self: stretch;
+  border-left: 1px solid transparent;
+  flex: none;
+  margin: 0 -1px 0 7px;
+  transition: border-color 0.15s ease;
+  width: 1px;
+}
+.code-files:hover .code-guide {
+  border-color: color-mix(in srgb, var(--paper-ink) 16%, transparent);
+}
+.code-files .code-guide.here {
+  border-color: color-mix(in srgb, var(--paper-ink) 38%, transparent);
+}
+.code-icon {
+  color: var(--muted);
+  display: grid;
+  flex: none;
+  font: 700 9px/1 var(--mono);
+  height: 16px;
+  letter-spacing: -0.4px;
+  place-items: center;
+  white-space: pre;
+  width: 16px;
+}
+.code-icon svg {
+  height: 14px;
+  width: 14px;
+}
+.code-icon.blue {
+  color: var(--paper-accent);
+}
+.code-icon.teal {
+  color: var(--paper-teal);
+}
+.code-icon.gold {
+  color: var(--paper-warning);
+}
+.code-icon.red {
+  color: var(--paper-danger);
+}
+.code-icon.green {
+  color: var(--paper-success);
+}
+.code-chevron {
+  transition: transform 0.12s ease;
+}
+[aria-expanded="true"] > .code-icon > .code-chevron {
+  transform: rotate(90deg);
 }
 .code-main {
   display: flex;
@@ -155,13 +257,15 @@
   height: 7px;
   width: 7px;
 }
-.paper-file > .code-dot {
+.code-row > .code-dot {
   margin-left: auto;
 }
-.paper-file.code-hit {
+.code-row.code-hit {
   align-items: stretch;
   display: grid;
   gap: 1px;
+  line-height: 1.4;
+  padding-block: 4px;
 }
 .code-hit small {
   color: var(--muted);
@@ -243,13 +347,25 @@
 .code-pane .cm-editor * {
   transition: none !important;
 }
+@media (hover: none), (max-width: 560px) {
+  .paper-bar .icon-button.code-collapse {
+    opacity: 1;
+  }
+}
+@media (hover: none) {
+  .code-files .code-guide:not(.here) {
+    border-color: color-mix(in srgb, var(--paper-ink) 16%, transparent);
+  }
+}
 @media (max-width: 560px) {
+  .code-row {
+    font-size: 14px;
+  }
   .code-search input {
     font-size: 16px;
     height: 44px;
   }
-  .code-pane .paper-file,
-  .code-pane .paper-folder,
+  .code-row,
   .code-pane .code-save,
   .code-notice .button {
     min-height: 44px;
@@ -263,7 +379,10 @@
   .chat-dock:has(> .code-pane.full) > :not(header, .side-pane) {
     transition: none;
   }
-  .code-tree {
+  .code-tree,
+  .code-collapse,
+  .code-guide,
+  .code-chevron {
     transition: none;
   }
   .code-fresh {

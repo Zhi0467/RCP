@@ -142,6 +142,8 @@ export function useSidePane({
     layout: {
       top: room.top,
       width: beside ? split.width : room.width,
+      /** The same width in CSS, which stays right while the dock itself moves. */
+      cssWidth: beside ? `min(${split.wanted}px, 100% - ${MIN_CHAT_WIDTH}px)` : undefined,
       handle: beside
         ? {
             width: split.width,
