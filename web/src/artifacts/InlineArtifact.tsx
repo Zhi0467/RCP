@@ -173,8 +173,8 @@ export function InlineArtifact({
         <span
           className="chat-inline-artifact-placeholder"
           style={{ height: INLINE_ARTIFACT_HEIGHT }}
-          role="status"
-          aria-label={`Loading ${title}`}
+          role={near ? "status" : undefined}
+          aria-label={near ? `Loading ${title}` : undefined}
         />
         <span className="chat-inline-artifact-bar">
           <span className="chat-inline-artifact-name">{title}</span>
@@ -196,7 +196,7 @@ export function InlineArtifact({
       <span
         className={source ? "chat-inline-artifact-box" : "chat-inline-artifact-placeholder"}
         style={{ height: INLINE_ARTIFACT_HEIGHT }}
-        role={source ? undefined : error ? "alert" : "status"}
+        role={source ? undefined : error ? "alert" : near ? "status" : undefined}
       >
         {source ? (
           <iframe
