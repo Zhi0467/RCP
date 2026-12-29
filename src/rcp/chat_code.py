@@ -112,6 +112,12 @@ def read_file(
     )
 
 
+def read_bytes(store: AppStore, checkout: CodeCheckout, path: str) -> bytes | None:
+    """A file's bytes to render, None when it is missing."""
+    found = _run(store, checkout, "read", path=path, max_bytes=limits.CODE_VIEW_MAX_BYTES)
+    return None if found["data"] is None else base64.b64decode(found["data"])
+
+
 def save_file(
     store: AppStore, checkout: CodeCheckout, path: str, text: str, expect_sha: str | None
 ) -> str:

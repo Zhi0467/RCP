@@ -214,6 +214,64 @@ def test_the_projects_own_code_route_never_saves_or_opens_protected_files(code):
     assert client.get(shared, params={"path": ".research/secret.md"}).status_code == 422
 
 
+def test_files_render_through_the_artifact_viewer_and_change_their_etag(code):
+    _, client, project, _, base, root = code
+    shared = f"/api/projects/{project}/repositories/code"
+    files = {
+        "notes & plan.md": (b"# Plan\n", "text/html", "RcpArtifactRenderer"),
+        "report.html": (b"<h1>Report</h1><script>1</script>", "text/html", "Report"),
+        "plot.png": (b"\x89PNG\r\n\x1a\n", "image/png", None),
+        "paper.pdf": (b"%PDF-1.4", "application/pdf", None),
+    }
+    for name, (data, media_type, shown) in files.items():
+        (root / name).write_bytes(data)
+        for prefix in (base, shared):
+            content = client.get(f"{prefix}/repo-a/content", params={"path": name})
+            assert content.status_code == 200, name
+            assert content.headers["content-type"].startswith(media_type)
+            opaque = content.text if name == "report.html" else str(content.headers)
+            assert "sandbox" in opaque and "allow-same-origin" not in opaque, name
+            assert shown in content.text if shown else content.content == data
+        shell = client.get(f"{base}/repo-a/view", params={"path": name})
+        assert shell.status_code == (404 if name == "paper.pdf" else 200)
+    shell = client.get(f"{base}/repo-a/view", params={"path": "notes & plan.md"}).text
+    assert f"{base}/repo-a/content?path=notes+%26+plan.md" in shell
+    assert 'sandbox="allow-scripts"' in shell
+
+    params = {"path": "plot.png"}
+    before = client.head(f"{base}/repo-a/content", params=params)
+    assert before.content == b""
+    assert (
+        client.head(f"{base}/repo-a/content", params=params).headers["etag"]
+        == (before.headers["etag"])
+    )
+    (root / "plot.png").write_bytes(b"\x89PNG\r\n\x1a\nnew")
+    assert (
+        client.head(f"{base}/repo-a/content", params=params).headers["etag"]
+        != (before.headers["etag"])
+    )
+
+
+def test_a_file_that_cannot_render_is_refused(code, monkeypatch):
+    _, client, _, _, base, root = code
+    (root / "fake.png").write_text("not a picture")
+    (root / "link.md").symlink_to(root / ".research" / "secret.md")
+    monkeypatch.setattr(chat_code.limits, "CODE_VIEW_MAX_BYTES", 1000)
+    (root / "big.html").write_text("x" * 1001)
+    for path, status in {
+        "fake.png": 422,
+        "link.md": 422,
+        "big.html": 422,
+        ".research/secret.md": 422,
+        "../outside.md": 422,
+        "absent.md": 404,
+    }.items():
+        response = client.get(f"{base}/repo-a/content", params={"path": path})
+        assert response.status_code == status, path
+    for path in ("new.py", "data.csv"):
+        assert client.get(f"{base}/repo-a/view", params={"path": path}).status_code == 404
+
+
 def test_another_members_private_chat_has_no_code_or_code_comments(code):
     store, client, project, _, base, _ = code
     private = next(
@@ -222,6 +280,9 @@ def test_another_members_private_chat_has_no_code_or_code_comments(code):
         if thread.project_id == project
     )
     assert client.get(base.rsplit("/", 2)[0] + f"/{private.thread_id}/code").status_code == 404
+    for route in ("view", "content"):
+        address = base.rsplit("/", 2)[0] + f"/{private.thread_id}/code/repo-a/{route}"
+        assert client.get(address, params={"path": "notes.md"}).status_code == 404
     listed = client.get(
         f"/api/projects/{project}/comment-threads",
         params={"target_kind": "code", "target_id": f"{private.thread_id}:repo-a:new.py"},

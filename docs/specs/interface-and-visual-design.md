@@ -973,10 +973,19 @@ checkout linked from a chat with its own worktree, and an Inbox source open from
 project's shared checkouts, read-only and without comments. **Why:** the window must
 name the copy the link named, and only a chat's own folders are its to change.
 
-Images and Markdown keep their
-[preview](paper-artifacts-and-result-views.md#artifacts-inside-a-reply), except in a
-chat's worktree, which the preview cannot read, so they open as code. A file that isn't
-editable text shows that preview in place, or says why it can't open.
+Markdown, HTML, images, videos and PDFs open rendered, in the
+[artifact viewer](paper-artifacts-and-result-views.md#artifacts-inside-a-reply)'s own
+sandboxed shell or Paper's PDF view; every other file opens as source. Preview switches
+a Markdown, HTML or SVG file between the two. A cited line, a search hit or a comment
+link opens the source, which is also where comments are made. Preview shows the file as
+saved, so unsaved text keeps the source open and Preview off. **Why:** rendering a stale
+file beside the member's own edits would look like lost work. A rendered page follows
+changes on disk like the source does; an image, video or PDF is reread when a turn
+starts or ends. Links and images inside a rendered page stay inert, as in any artifact.
+
+A reply's link to an image or Markdown file in the shared checkout keeps its own
+preview window. Other files that aren't editable text show a bounded preview in place,
+or say why they can't open.
 
 Save is a button or Cmd/Ctrl+S, never automatic. **Why:** the member and the agent
 share the folder, and a half-typed line would break a run. Unsaved text shows as a

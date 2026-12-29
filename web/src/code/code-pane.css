@@ -60,6 +60,19 @@
   min-height: 0;
   width: 100%;
 }
+.code-rendered {
+  border-radius: 9px;
+  margin: 0 10px 10px;
+  width: calc(100% - 20px);
+}
+.code-preview-toggle[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--cobalt) 20%, var(--sheet));
+  border-color: var(--cobalt);
+  color: var(--cobalt-dark);
+}
+.code-rendered.page {
+  padding: 16px 20px;
+}
 .code-branch {
   align-items: center;
   color: var(--muted);

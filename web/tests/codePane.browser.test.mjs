@@ -27,8 +27,11 @@ async function openPane(viewport) {
   const page = await browser.newPage({ viewport });
   const disk = new Map([
     ["src/train.py", `${source.join("\n")}\n`],
-    ["README.md", "# Hello\n"],
+    ["README.md", "# Hello\n\nintro\n"],
+    ["plot.png", "picture 1"],
+    ["report.html", "<p>report</p>"],
   ]);
+  const refused = new Set();
   const threads = [];
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -91,6 +94,19 @@ async function openPane(viewport) {
           truncated: false,
         },
       });
+    if (url.pathname.endsWith("/view")) {
+      const path = url.searchParams.get("path");
+      return route.fulfill({
+        contentType: "text/html",
+        body: `<p>rendered ${path}: ${disk.get(path).replaceAll("<", "&lt;")}</p>`,
+      });
+    }
+    if (url.pathname.endsWith("/content")) {
+      const path = url.searchParams.get("path");
+      return refused.has(path)
+        ? route.fulfill({ status: 422 })
+        : route.fulfill({ headers: { ETag: `"${sha(disk.get(path))}"` }, body: "" });
+    }
     if (request.method() === "PUT") {
       const { path, text, expect_sha } = request.postDataJSON();
       const current = disk.get(path);
@@ -110,6 +126,11 @@ async function openPane(viewport) {
       return route.fulfill({ json: { sha: sha(text) } });
     }
     const text = disk.get(url.searchParams.get("path"));
+    if (text.startsWith("picture") || text.length > 5000)
+      return route.fulfill({
+        status: 422,
+        json: { detail: { code: "code_file_binary", message: "This file isn't text." } },
+      });
     const known = url.searchParams.get("known_sha") === sha(text);
     return route.fulfill({ json: { sha: sha(text), text: known ? null : text } });
   });
@@ -127,7 +148,7 @@ async function openPane(viewport) {
     await pane.locator(".cm-content").waitFor();
   };
   const line = (number) => pane.locator(".cm-line").nth(number - 1);
-  return { page, pane, disk, errors, openFile, line };
+  return { page, pane, disk, errors, openFile, line, refused };
 }
 
 test("a member edits beside the chat while the agent changes the same file", async () => {
@@ -215,6 +236,72 @@ test("a code comment pins at its line and docks at the chat's composer", async (
     );
   });
   assert.equal(await pane.getByTitle("Unsaved").count(), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("Markdown opens rendered, edits as source, and previews what was saved", async () => {
+  for (const width of [1280, 390]) {
+    const { page, pane, disk, errors } = await openPane({ width, height: 800 });
+    await pane.getByRole("button", { name: "README.md" }).click();
+    const frame = pane.frameLocator("iframe.code-rendered");
+    await frame.getByText("rendered README.md: # Hello").waitFor();
+    assert.equal(await pane.locator(".cm-content").count(), 0);
+    disk.set("README.md", "# Agent\n\nintro\n");
+    await frame.getByText("rendered README.md: # Agent").waitFor();
+
+    const preview = pane.getByRole("button", { name: "Preview" });
+    assert.equal(await preview.getAttribute("aria-pressed"), "true");
+    if (width === 390) assert.ok((await preview.boundingBox()).height >= 44);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    await preview.click();
+    await pane.locator(".cm-line").first().click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" mine");
+    await pane.locator("header").getByTitle("Unsaved").waitFor();
+    assert.equal(await preview.isDisabled(), true);
+    await page.keyboard.press("ControlOrMeta+s");
+    await page.waitForFunction(() => !document.querySelector(".code-main .code-dot"));
+    assert.equal(await pane.locator(".cm-content").count(), 1);
+    await preview.click();
+    await frame.getByText("rendered README.md: # Agent mine").waitFor();
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
+
+test("a picture and a page too large to edit still render, and a refusal says why", async () => {
+  const { page, pane, disk, errors, refused } = await openPane({ width: 1280, height: 800 });
+  const frame = pane.frameLocator("iframe.code-rendered");
+  await pane.getByRole("button", { name: "plot.png" }).click();
+  await frame.getByText("rendered plot.png: picture 1").waitFor();
+  assert.equal(await pane.getByRole("button", { name: "Save", exact: true }).count(), 0);
+  assert.equal(await pane.getByRole("button", { name: "Preview" }).count(), 0);
+
+  disk.set("report.html", `<p>big</p>${"x".repeat(6000)}`);
+  await pane.getByRole("button", { name: "report.html" }).click();
+  await frame.getByText("rendered report.html: <p>big</p>").waitFor();
+
+  refused.add("plot.png");
+  await pane.getByRole("button", { name: "plot.png" }).click();
+  await pane.getByRole("alert").getByText("cannot be shown").waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a search hit in Markdown opens its source at the line", async () => {
+  const { page, pane, errors } = await openPane({ width: 1280, height: 800 });
+  await page.route("**/code/repo/search**", (route) =>
+    route.fulfill({
+      json: { matches: [{ path: "README.md", line: 3, text: "intro" }], truncated: false },
+    }),
+  );
+  await pane.getByRole("button", { name: "README.md" }).click();
+  await pane.locator("iframe.code-rendered").waitFor();
+  await pane.getByRole("searchbox", { name: "Search files and text" }).fill("intro");
+  await pane.getByTitle("README.md:3").click();
+  await pane.locator(".cm-line", { hasText: "intro" }).waitFor();
+  assert.equal(await pane.locator("iframe").count(), 0);
   assert.deepEqual(errors, []);
   await page.close();
 });
