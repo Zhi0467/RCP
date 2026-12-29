@@ -1270,6 +1270,8 @@
     color-mix(in srgb, var(--line) 30%, transparent) 70%
   );
   background-size: 300% 100%;
+}
+.chat-inline-artifact-placeholder[role="status"] {
   animation: chat-inline-artifact-loading 1.6s ease-in-out infinite;
 }
 .chat-inline-artifact-placeholder[role="alert"] {

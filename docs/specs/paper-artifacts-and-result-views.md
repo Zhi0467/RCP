@@ -866,7 +866,9 @@ stays on one row until an action, avoiding chat motion. Frames mount near the
 reader in the chat scroll box. Frames near the reader, and one being commented on, stay
 loaded. Beyond eight loaded frames across all chats, the ones left longest ago unload
 into their fixed-height box and load again when the reader returns, so a long session
-does not keep every artifact page it passed. A mounted frame re-reads its state when the
+does not keep every artifact page it passed. Only a box near the reader shimmers while
+it loads; an unloaded one stays still, since its animation would redraw the app nonstop.
+A mounted frame re-reads its state when the
 project's artifacts watermark moves and reloads when the current version changes.
 A failed re-read keeps the shown version and stays silent while it retries. After
 three failures in a row the caption shows one Retry icon with the reason on hover.
