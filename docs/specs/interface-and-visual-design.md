@@ -960,6 +960,12 @@ tree is its own full-width step. Code, [Terminal](#terminals) and Tasks and arti
 share the side, so opening one closes the others. Once open, the pane follows the member between chats
 and each chat reopens its own file; a window of 920px or less starts it closed.
 
+A pane beside its chat has a Full screen button. Full screen fills the Agents page
+below the chat's header, hiding the chat and the agents list. The same button restores
+both, with the chat's scroll position and unsent message. Closing the pane, opening
+another pane or switching chats also leaves full screen. A pane already over the chat
+has no such button.
+
 A repository file link in a reply, and Expand on a file embedded in one, open in the
 pane at the cited line when the file is in one of the chat's folders. A Space chat has
 no code of its own, so its pane opens only from such a link, on that file's project and

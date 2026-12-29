@@ -23,7 +23,7 @@ test.after(async () => {
   await server?.close();
 });
 
-async function openPane(viewport) {
+async function openPane(viewport, fixture = "worktreeChat") {
   const page = await browser.newPage({ viewport });
   const disk = new Map([
     ["src/train.py", `${source.join("\n")}\n`],
@@ -114,7 +114,7 @@ async function openPane(viewport) {
     return route.fulfill({ json: { sha: sha(text), text: known ? null : text } });
   });
   await page.goto(
-    `http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/worktreeChat.html`,
+    `http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/${fixture}.html`,
   );
   await page.getByRole("button", { name: "Code", exact: true }).click();
   const pane = page.getByRole("complementary", { name: "Code" });
@@ -219,6 +219,52 @@ test("a code comment pins at its line and docks at the chat's composer", async (
   await page.close();
 });
 
+test("full screen gives the code the whole Agents page, and leaving restores the chat", async () => {
+  const { page, pane, errors, openFile, line } = await openPane(
+    { width: 1280, height: 800 },
+    "agentsList",
+  );
+  await openFile();
+  await line(1).click();
+  await page.keyboard.type("kept ");
+  const list = page.getByRole("complementary", { name: "Project conversations" });
+  const message = page.locator(".chat-dock textarea").first();
+  await message.fill("half a thought");
+  const settled = (width) =>
+    page.waitForFunction((wanted) => {
+      const { width } = document.querySelector("#code-pane").getBoundingClientRect();
+      return Math.abs(width - wanted) < 1;
+    }, width);
+  const before = await pane.boundingBox();
+  const listBefore = await list.boundingBox();
+
+  await pane.getByRole("button", { name: "Full screen", exact: true }).click();
+  await settled(1280);
+  await list.waitFor({ state: "hidden" });
+  await message.waitFor({ state: "hidden" });
+  assert.equal(await line(1).innerText(), "kept value_1 = 1");
+  assert.ok(await page.getByRole("button", { name: "Code", exact: true }).isVisible());
+
+  await pane.getByRole("button", { name: "Exit full screen" }).click();
+  await settled(before.width);
+  await message.waitFor();
+  assert.equal(await message.inputValue(), "half a thought");
+  await page.waitForFunction(
+    (width) => document.querySelector(".conversation-list").offsetWidth === width,
+    Math.round(listBefore.width),
+  );
+
+  await pane.getByRole("button", { name: "Full screen", exact: true }).click();
+  await settled(1280);
+  await pane.getByRole("button", { name: "Close code" }).click();
+  await message.waitFor();
+  await list.waitFor();
+  await page.getByRole("button", { name: "Code", exact: true }).click();
+  await settled(before.width);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("on a phone the pane covers the chat and the tree gives way to the file", async () => {
   const { page, pane, errors, openFile } = await openPane({ width: 390, height: 780 });
   await openFile();
@@ -232,6 +278,7 @@ test("on a phone the pane covers the chat and the tree gives way to the file", a
     const target = await pane.getByRole("button", { name, exact: true }).boundingBox();
     assert.ok(target.height >= 44, name);
   }
+  assert.equal(await pane.getByRole("button", { name: "Full screen" }).count(), 0);
   await pane.getByRole("button", { name: "Files" }).click();
   await tree.waitFor();
   assert.deepEqual(errors, []);

@@ -52,9 +52,11 @@ export function useSidePane({
   } | null>(null);
   const linked = asked?.chatId === chatId ? asked : null;
   const projectId = ownProjectId ?? linked?.projectId ?? null;
+  const [fullChatId, setFullChatId] = useState<string | null>(null);
   const setOpen = useCallback((next: SidePaneKind | null) => {
     leftOpen = next;
     setOpenState(next);
+    if (next !== "code") setFullChatId(null);
   }, []);
   useEffect(() => {
     if (!enabled) return;
@@ -74,6 +76,7 @@ export function useSidePane({
   const base = enabled && projectId ? codeUrl(projectId, chatId) : null;
   const chatRef = useRef(chatId);
   chatRef.current = chatId;
+  if (fullChatId !== null && fullChatId !== chatId) setFullChatId(null);
 
   /** Opens a file of the chat's folders as code, here or in a window; false when none
    *  of them holds it. */
@@ -133,6 +136,9 @@ export function useSidePane({
     openLink,
     asked: linked?.place ?? null,
     beside: shown !== null && beside,
+    /** Whether the code fills the page, with the chat hidden behind it. */
+    full: shown === "code" && beside && fullChatId === chatId,
+    setFull: (full: boolean) => setFullChatId(full ? chatId : null),
     layout: {
       top: room.top,
       width: beside ? split.width : room.width,

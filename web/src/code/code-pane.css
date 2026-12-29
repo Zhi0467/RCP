@@ -32,6 +32,48 @@
   width: 100%;
   z-index: 5;
 }
+.side-pane.code-pane {
+  transition: width 0.2s ease;
+}
+.side-pane.code-pane:has(> .side-pane-resize:active) {
+  transition: none;
+}
+.side-pane.code-pane.full {
+  border-left: 0;
+  width: 100% !important;
+}
+.code-pane.full > .side-pane-resize {
+  display: none;
+}
+/* Hidden in place, once covered, so the chat comes back exactly as it was left. */
+.chat-dock:has(> .code-pane.full) > :not(header, .side-pane) {
+  transition: visibility 0s 0.2s;
+  visibility: hidden;
+}
+.chats-workspace:has(.side-pane.code-pane) {
+  transition: grid-template-columns 0.2s ease;
+}
+.chats-workspace:has(.conversation-resize-handle:active) {
+  transition: none;
+}
+.chats-workspace:has(.side-pane.code-pane) .conversation-list > * {
+  transition: opacity 0.1s ease;
+}
+.chats-workspace:has(.code-pane.full) {
+  grid-template-columns: 0 0 minmax(0, 1fr) !important;
+}
+.chats-workspace:has(.code-pane.full) .conversation-list {
+  overflow: hidden;
+  transition: visibility 0s 0.2s;
+  visibility: hidden;
+}
+.chats-workspace:has(.code-pane.full) .conversation-list > * {
+  opacity: 0;
+}
+.chats-workspace:has(.code-pane.full) .conversation-divider,
+.chats-workspace:has(.code-pane.full) .conversation-surface .conversation-list-fold {
+  visibility: hidden;
+}
 .code-window,
 .code-window > .code-pane {
   color: var(--paper-ink);
@@ -214,6 +256,13 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .side-pane.code-pane,
+  .chats-workspace:has(.side-pane.code-pane),
+  .chats-workspace:has(.side-pane.code-pane) .conversation-list,
+  .chats-workspace:has(.side-pane.code-pane) .conversation-list > *,
+  .chat-dock:has(> .code-pane.full) > :not(header, .side-pane) {
+    transition: none;
+  }
   .code-tree {
     transition: none;
   }
