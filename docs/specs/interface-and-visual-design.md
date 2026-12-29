@@ -952,7 +952,12 @@ has no room. Their file links open the code window. The [code API](api-web-and-d
 which folders and files show.
 
 The pane has a file tree, one search box over names and contents, the open file, Save
-and Close. Several repositories show as top folders. The Files button folds the tree;
+and Close. The tree reads like VS Code's Explorer: compact full-width rows, a chevron on each
+folder, a line under each open folder, and an icon by file type in the theme's own colors. The
+line of the open file's folder is the darker one. A folder holding only one folder shares its row.
+Up and Down walk the rows, Right opens a folder and Left closes it or goes to its parent. Collapse
+folders shows while the pointer or focus is in the column, and always on a phone or touch screen.
+Several repositories show as top folders. The Files button folds the tree;
 it starts folded over an open file in a pane narrower than 600px. The pane takes the
 width its edge was dragged to, kept per browser, and always leaves the chat 360px. A
 dock too narrow for both, a phone included, gets the pane over the chat, where the

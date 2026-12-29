@@ -11,7 +11,7 @@ import {
 } from "react";
 import type { StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { Eye, Folder, GitBranch, PanelLeft, RotateCcw, Search } from "lucide-react";
+import { CopyMinus, Eye, Folder, GitBranch, PanelLeft, RotateCcw, Search } from "lucide-react";
 import { repositoryFilePreviewUrl } from "../core/repositoryFileLinks";
 import { useRepositoryFilePreview } from "../core/useRepositoryFilePreview";
 import type { DockThreads } from "../comments/react/useComments";
@@ -28,7 +28,7 @@ import { useCommentThreadRequest } from "../comments/commentThreadRequest";
 import { codeTargetId, renderedKind, type CodePlace, type CodeRepository } from "./codePlaces.ts";
 import { RenderedFile, renderedUrl } from "./RenderedFile";
 import { useCodeRepositories, useCodeSearch, useCodeTree } from "./codeRequests";
-import { CodeFiles, FileRow, FolderRow } from "./CodeTree";
+import { CodeFiles, FileRow, FolderRow, forgetOpenFolders, walkRows } from "./CodeTree";
 import "./code-pane.css";
 
 const REFRESH_MS = 2000;
@@ -117,6 +117,7 @@ export function CodeView({
   };
   const branchOf = repository ?? listed[0];
   const tree = useCodeTree(base, branchOf, revision);
+  const [collapsed, setCollapsed] = useState(0);
   const title = place && (listed.length > 1 ? `${place.alias}/${place.path}` : place.path);
   return frame({
     className: folded && place ? "tree-folded" : "",
@@ -137,6 +138,18 @@ export function CodeView({
                 </>
               )}
             </span>
+            <button
+              type="button"
+              className="icon-button code-collapse"
+              aria-label="Collapse folders"
+              title="Collapse folders"
+              onClick={() => {
+                forgetOpenFolders(listed.map((item) => item.root));
+                setCollapsed((count) => count + 1);
+              }}
+            >
+              <CopyMinus size={15} />
+            </button>
             {place && !beside && (
               <button
                 type="button"
@@ -156,6 +169,7 @@ export function CodeView({
             onRetry={repositories.read}
             revision={revision}
             place={place}
+            collapsed={collapsed}
             onOpen={open}
           />
         </div>
@@ -193,6 +207,8 @@ export function CodeView({
 }
 
 const NO_REPOSITORIES: readonly CodeRepository[] = [];
+const NO_GUIDES: readonly string[] = [];
+const REPOSITORY_GUIDE: readonly string[] = [""];
 
 function OpenFile({
   file,
@@ -450,6 +466,7 @@ function CodeBrowser({
   onRetry,
   revision,
   place,
+  collapsed,
   onOpen,
 }: {
   base: string;
@@ -458,6 +475,7 @@ function CodeBrowser({
   onRetry: () => void;
   revision: string;
   place: CodePlace | null;
+  collapsed: number;
   onOpen: (place: CodePlace) => void;
 }) {
   const [text, setText] = useState("");
@@ -493,7 +511,7 @@ function CodeBrowser({
           onChange={(event) => setText(event.target.value)}
         />
       </label>
-      <div className="paper-tree">
+      <div className="code-files" onKeyDown={walkRows}>
         {error && !repositories.length && <Refused message={error} onRetry={onRetry} />}
         <div hidden={Boolean(wanted)}>
           {repositories.map((repository) => (
@@ -504,6 +522,7 @@ function CodeBrowser({
               nested={several}
               revision={revision}
               place={place}
+              collapsed={collapsed}
               searching={Boolean(wanted)}
               onNames={onNames}
               onOpen={onOpen}
@@ -517,26 +536,24 @@ function CodeBrowser({
                 key={`${alias}:${path}`}
                 path={path}
                 name={label(alias, path)}
-                depth={0}
                 selected={place?.alias === alias && place.path === path}
                 unsaved={false}
                 onOpen={() => onOpen({ alias, path })}
               />
             ))}
             {found?.matches.map((match) => (
-              <div className="paper-row" key={`${match.alias}:${match.path}:${match.line}`}>
-                <button
-                  type="button"
-                  className="paper-file code-hit"
-                  onClick={() => onOpen(match)}
-                  title={`${label(match.alias, match.path)}:${match.line}`}
-                >
-                  <small>
-                    {label(match.alias, match.path)}:{match.line}
-                  </small>
-                  <Marked text={match.text} query={found.query} />
-                </button>
-              </div>
+              <button
+                type="button"
+                key={`${match.alias}:${match.path}:${match.line}`}
+                className="code-row code-hit"
+                onClick={() => onOpen(match)}
+                title={`${label(match.alias, match.path)}:${match.line}`}
+              >
+                <small>
+                  {label(match.alias, match.path)}:{match.line}
+                </small>
+                <Marked text={match.text} query={found.query} />
+              </button>
             ))}
             {found?.truncated && <p className="code-none">More matches not shown</p>}
             {found?.error && <Refused message={found.error} />}
@@ -592,6 +609,7 @@ function RepositoryFiles({
   nested,
   revision,
   place,
+  collapsed,
   searching,
   onNames,
   onOpen,
@@ -601,6 +619,7 @@ function RepositoryFiles({
   nested: boolean;
   revision: string;
   place: CodePlace | null;
+  collapsed: number;
   searching: boolean;
   onNames: (alias: string, files: readonly string[]) => void;
   onOpen: (place: CodePlace) => void;
@@ -613,6 +632,11 @@ function RepositoryFiles({
     setRevealed(here);
     if (here !== null) setOpen(true);
   }
+  const [seen, setSeen] = useState(collapsed);
+  if (collapsed !== seen) {
+    setSeen(collapsed);
+    if (nested) setOpen(false);
+  }
   const tree = useCodeTree(base, open || searching ? repository : undefined, revision);
   const files = tree.value?.files;
   useEffect(() => {
@@ -622,16 +646,15 @@ function RepositoryFiles({
   const unsaved = useMemo(() => new Set(unsavedKeys.split("\n")), [unsavedKeys]);
   return (
     <>
-      {nested && (
-        <FolderRow name={alias} open={open} depth={0} onToggle={() => setOpen((value) => !value)} />
-      )}
+      {nested && <FolderRow name={alias} open={open} onToggle={() => setOpen((value) => !value)} />}
       {open && files && (
         <CodeFiles
           root={root}
           files={files}
           selected={here}
           unsaved={(path) => unsaved.has(codeFileKey(root, path))}
-          depth={nested ? 1 : 0}
+          guides={nested ? REPOSITORY_GUIDE : NO_GUIDES}
+          collapsed={collapsed}
           onOpen={(path) => onOpen({ alias, path })}
         />
       )}

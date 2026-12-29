@@ -23,13 +23,14 @@ test.after(async () => {
   await server?.close();
 });
 
-async function openPane(viewport) {
+async function openPane(viewport, extra = []) {
   const page = await browser.newPage({ viewport });
   const disk = new Map([
     ["src/train.py", `${source.join("\n")}\n`],
     ["README.md", "# Hello\n\nintro\n"],
     ["plot.png", "picture 1"],
     ["report.html", "<p>report</p>"],
+    ...extra,
   ]);
   const refused = new Set();
   const threads = [];
@@ -306,6 +307,38 @@ test("a search hit in Markdown opens its source at the line", async () => {
   await page.close();
 });
 
+test("the file tree joins lone folders, walks by arrow keys and collapses", async () => {
+  const { page, pane, errors } = await openPane({ width: 1280, height: 800 }, [
+    ["lib/core/deep/a.json", "{}\n"],
+    ["lib/core/deep/more/b.sh", "ls\n"],
+  ]);
+  const row = (name) => pane.getByRole("button", { name, exact: true });
+  const focused = () => page.evaluate(() => document.activeElement.textContent.trim());
+  await row("lib/core/deep").click();
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await focused(), "more");
+  await page.keyboard.press("ArrowRight");
+  await row("b.sh").waitFor();
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await focused(), "b.sh");
+  await page.keyboard.press("ArrowLeft");
+  assert.equal(await focused(), "more");
+  await page.keyboard.press("ArrowLeft");
+  await row("b.sh").waitFor({ state: "detached" });
+  const icon = (name) => row(name).locator("[data-kind]").getAttribute("data-kind");
+  assert.deepEqual([await icon("a.json"), await icon("README.md")], ["json", "markdown"]);
+
+  await row("a.json").click();
+  await pane.locator(".cm-content").waitFor();
+  assert.equal(await row("a.json").getAttribute("aria-current"), "true");
+  assert.equal((await row("a.json").boundingBox()).height, 22);
+  await row("Collapse folders").click();
+  await row("a.json").waitFor({ state: "detached" });
+  assert.equal(await row("lib/core/deep").getAttribute("aria-expanded"), "false");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("on a phone the pane covers the chat and the tree gives way to the file", async () => {
   const { page, pane, errors, openFile } = await openPane({ width: 390, height: 780 });
   await openFile();
@@ -321,6 +354,14 @@ test("on a phone the pane covers the chat and the tree gives way to the file", a
   }
   await pane.getByRole("button", { name: "Files" }).click();
   await tree.waitFor();
+  const file = await pane.getByRole("button", { name: "README.md", exact: true }).boundingBox();
+  assert.ok(file.height >= 44);
+  const collapse = pane.getByRole("button", { name: "Collapse folders" });
+  await page.mouse.move(195, 20);
+  await page.waitForFunction(
+    () => getComputedStyle(document.querySelector(".code-collapse")).opacity === "1",
+  );
+  assert.ok((await collapse.boundingBox()).height >= 44);
   assert.deepEqual(errors, []);
   await page.close();
 });
