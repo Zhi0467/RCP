@@ -42,7 +42,7 @@ def protected(path: str) -> bool:
     return any(part.casefold() in _PROTECTED for part in path.split("/"))
 
 
-def _code_path(value: str) -> str:
+def code_path(value: str) -> str:
     try:
         path = paper_path(value)
     except ValueError as error:
@@ -180,7 +180,7 @@ def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _contents(root: Path, path: str, max_bytes: int) -> bytes | None:
+def contents(root: Path, path: str, max_bytes: int) -> bytes | None:
     """The file's bytes, None when it is absent; anything else that can't be read refuses."""
     data = read(root, [path], max_bytes=max_bytes)[path]
     if data is not None:
@@ -201,7 +201,7 @@ def _shown(data: bytes | None) -> dict:
 
 
 def _read(root: Path, request: dict) -> dict:
-    data = _contents(root, _code_path(request["path"]), request["max_bytes"])
+    data = contents(root, code_path(request["path"]), request["max_bytes"])
     if data is not None and _sha(data) == request.get("known_sha"):
         return {"sha": _sha(data), "data": None}
     return _shown(data)
@@ -209,10 +209,10 @@ def _read(root: Path, request: dict) -> dict:
 
 def _save(root: Path, request: dict) -> dict:
     """Replace the file only while it still holds `expect_sha`, or create it for None."""
-    path = _code_path(request["path"])
+    path = code_path(request["path"])
     expected = request["expect_sha"]
     data = base64.b64decode(request["data"])
-    current = _contents(root, path, request["max_bytes"])
+    current = contents(root, path, request["max_bytes"])
     if (None if current is None else _sha(current)) != expected:
         return {"conflict": True, **_shown(current)}
     try:

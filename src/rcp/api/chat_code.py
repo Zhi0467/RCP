@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -16,13 +16,18 @@ from rcp.api.dependencies import (
     get_project_service,
     get_project_writer,
     get_store,
+    project_write_admission,
     require_project_membership,
     require_project_write_admission,
 )
 from rcp.chat_code import (
     CodeCheckout,
     CodeConflict,
+    IndexChanged,
     chat_checkouts,
+    git_act,
+    git_changes,
+    git_diff,
     list_files,
     read_file,
     save_file,
@@ -30,7 +35,13 @@ from rcp.chat_code import (
     shared_checkouts,
 )
 from rcp.config import Manifest
-from rcp.limits import CODE_FILE_MAX_BYTES, CODE_QUERY_MAX_CHARS
+from rcp.git_identity import GitIdentity
+from rcp.limits import (
+    CODE_CHANGES_MAX_FILES,
+    CODE_COMMIT_MESSAGE_MAX_CHARS,
+    CODE_FILE_MAX_BYTES,
+    CODE_QUERY_MAX_CHARS,
+)
 from rcp.projects import ProjectCatalog
 from rcp.repository_files import CodeRefused
 from rcp.storage import AppStore
@@ -50,6 +61,9 @@ project_router = APIRouter(
     prefix="/api/projects/{project_id}/repositories/code",
     dependencies=[Depends(require_project_membership)],
 )
+
+_RemoteAction = Literal["fetch", "pull", "push"]
+_Operation = Literal["stage", "unstage", "commit", _RemoteAction]
 
 ProjectDependency = Annotated[str, Depends(require_project_membership)]
 CatalogDependency = Annotated[ProjectCatalog, Depends(get_catalog)]
@@ -100,6 +114,50 @@ class SaveCode(BaseModel):
 
 class CodeSaved(BaseModel):
     sha: str
+
+
+class CodeChange(BaseModel):
+    """`change` is Git's letter: M, A, D, T, U for untracked, or ! for a merge conflict."""
+
+    path: str
+    change: str
+
+
+class CodeChanges(BaseModel):
+    """`index` names the staged content, which Commit sends back."""
+
+    branch: str | None
+    upstream: str | None
+    ahead: int
+    behind: int
+    index: str
+    staged: list[CodeChange]
+    unstaged: list[CodeChange]
+    staged_count: int
+    unstaged_count: int
+
+
+class CodeDiff(BaseModel):
+    """Unified diff lines from the first hunk on, and how many were left out."""
+
+    binary: bool
+    lines: list[str]
+    more: int
+
+
+class CodePaths(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    paths: list[Annotated[str, Field(min_length=1, max_length=1024)]] = Field(
+        min_length=1, max_length=CODE_CHANGES_MAX_FILES
+    )
+
+
+class CommitCode(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    message: str = Field(min_length=1, max_length=CODE_COMMIT_MESSAGE_MAX_CHARS, pattern=r"\S")
+    index: str
 
 
 def _checkouts(
@@ -221,3 +279,77 @@ def save_code_file(
                 "text": error.current.text,
             },
         ) from error
+
+
+@router.get("/{alias}/changes")
+def code_changes(
+    alias: str, *, checkouts: CheckoutsDependency, store: StoreDependency
+) -> CodeChanges:
+    with _refusals():
+        return CodeChanges.model_validate(git_changes(store, _checkout(checkouts, alias)))
+
+
+@router.get("/{alias}/diff")
+def code_diff(
+    alias: str,
+    path: Annotated[str, Query(min_length=1, max_length=1024)],
+    staged: bool = False,
+    *,
+    checkouts: CheckoutsDependency,
+    store: StoreDependency,
+) -> CodeDiff:
+    with _refusals():
+        return CodeDiff.model_validate(git_diff(store, _checkout(checkouts, alias), path, staged))
+
+
+def _act(request: Request, operation: _Operation, **fields: object) -> CodeChanges:
+    """Admission is checked, not held: a hook or a slow remote must not stop the project."""
+    project_id, chat_id, alias = (
+        request.path_params[name] for name in ("project_id", "chat_id", "alias")
+    )
+    member = get_identity_access(request).require_patch_capable_identity(request)
+    catalog, store = get_catalog(request), get_store(request)
+    with project_write_admission(project_id, request) as project:
+        manifest = get_project_writer(catalog, project).manifest
+        checkout = _checkout(_checkouts(request, store, manifest, project, chat_id), alias)
+    try:
+        with _refusals():
+            return CodeChanges.model_validate(
+                git_act(
+                    store,
+                    checkout,
+                    operation,
+                    identity=GitIdentity(member.user_id, member.display_name),
+                    data_dir=request.app.state.data_dir,
+                    **fields,
+                )
+            )
+    except IndexChanged as error:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "code_index_changed",
+                "message": str(error),
+                "changes": error.changes,
+            },
+        ) from error
+
+
+@router.post("/{alias}/stage")
+def stage_code(alias: str, body: CodePaths, request: Request) -> CodeChanges:
+    return _act(request, "stage", paths=body.paths)
+
+
+@router.post("/{alias}/unstage")
+def unstage_code(alias: str, body: CodePaths, request: Request) -> CodeChanges:
+    return _act(request, "unstage", paths=body.paths)
+
+
+@router.post("/{alias}/commit")
+def commit_code(alias: str, body: CommitCode, request: Request) -> CodeChanges:
+    return _act(request, "commit", message=body.message, index=body.index)
+
+
+@router.post("/{alias}/remote/{action}")
+def sync_code(alias: str, action: _RemoteAction, request: Request) -> CodeChanges:
+    return _act(request, action)

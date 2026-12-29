@@ -26,6 +26,10 @@ import {
 } from "./codeFile";
 import type { CodePlace, CodeRepository } from "./codePlaces.ts";
 import { useCodeRepositories, useCodeSearch, useCodeTree } from "./codeRequests";
+import { CodeChangesList, CodeTabs, useWatchedChanges } from "./CodeChangesList";
+import { CodeSync } from "./CodeChanges";
+import { CodeDiff } from "./CodeDiff";
+import { changeLetters, codeGit, currentDiff, type CodeGit, type ShownDiff } from "./codeGit";
 import { CodeFiles, FileRow, FolderRow, forgetOpenFolders, walkRows } from "./CodeTree";
 import "./code-pane.css";
 
@@ -50,12 +54,13 @@ export function CodeView({
   chatId,
   base,
   asked,
-  revision,
+  revision: turns,
   beside,
   narrow,
   canSave,
   dock,
   canPost,
+  onAsk,
   bar,
   controls,
   frame,
@@ -75,10 +80,13 @@ export function CodeView({
   canSave: boolean;
   dock: DockThreads | null;
   canPost: boolean;
+  onAsk?: (text: string) => void;
   bar?: HTMLAttributes<HTMLElement>;
   controls: ReactNode;
   frame: (frame: CodeFrame) => ReactNode;
 }) {
+  const [pulls, setPulls] = useState(0);
+  const revision = `${turns}:${pulls}`;
   const repositories = useCodeRepositories(base, revision);
   const listed = repositories.value?.repositories ?? NO_REPOSITORIES;
   const [place, setPlaceState] = useState<CodePlace | null>(
@@ -92,9 +100,12 @@ export function CodeView({
     },
     [chatId],
   );
+  const [tab, setTab] = useState<"files" | "changes">("files");
+  const [wantedDiff, setWantedDiff] = useState<ShownDiff | null>(null);
   const [taken, setTaken] = useState(asked);
   if (asked !== taken) {
     setTaken(asked);
+    setWantedDiff(null);
     if (asked) {
       setPlace(asked);
       if (narrow) setFolded(true);
@@ -108,17 +119,26 @@ export function CodeView({
   );
   const open = (next: CodePlace) => {
     setPlace(next);
+    setWantedDiff(null);
     if (!beside) setFolded(true);
   };
+  const watched = canSave ? listed : NO_REPOSITORIES;
+  const gits = useWatchedChanges(base, watched, revision, tab === "changes");
+  const diffAt = watched.findIndex((item) => item.alias === wantedDiff?.alias);
+  const diffChanges = gits.shown[diffAt]?.changes ?? null;
+  const diff = wantedDiff && diffAt >= 0 ? currentDiff(diffChanges, wantedDiff) : null;
+  const showsMain = diff !== null || place !== null;
   const save = () => {
-    if (file && place) void file.save(base, place.alias);
+    if (file && place && repository && !diff)
+      void file.save(base, place.alias).then(() => codeGit(base, repository).read());
   };
   const branchOf = repository ?? listed[0];
   const tree = useCodeTree(base, branchOf, revision);
   const [collapsed, setCollapsed] = useState(0);
-  const title = place && (listed.length > 1 ? `${place.alias}/${place.path}` : place.path);
+  const titleOf = ({ alias, path }: CodePlace) => (listed.length > 1 ? `${alias}/${path}` : path);
+  const title = place && titleOf(place);
   return frame({
-    className: folded && place ? "tree-folded" : "",
+    className: folded && showsMain ? "tree-folded" : "",
     onKeyDown: (event) => {
       if (event.key.toLowerCase() !== "s" || !(event.metaKey || event.ctrlKey)) return;
       event.preventDefault();
@@ -136,19 +156,25 @@ export function CodeView({
                 </>
               )}
             </span>
-            <button
-              type="button"
-              className="icon-button code-collapse"
-              aria-label="Collapse folders"
-              title="Collapse folders"
-              onClick={() => {
-                forgetOpenFolders(listed.map((item) => item.root));
-                setCollapsed((count) => count + 1);
-              }}
-            >
-              <CopyMinus size={15} />
-            </button>
-            {place && !beside && (
+            {tab === "files" ? (
+              <button
+                type="button"
+                className="icon-button code-collapse"
+                aria-label="Collapse folders"
+                title="Collapse folders"
+                onClick={() => {
+                  forgetOpenFolders(listed.map((item) => item.root));
+                  setCollapsed((count) => count + 1);
+                }}
+              >
+                <CopyMinus size={15} />
+              </button>
+            ) : (
+              gits.all.length === 1 && (
+                <CodeSync git={gits.all[0]} onPulled={() => setPulls((count) => count + 1)} />
+              )
+            )}
+            {showsMain && !beside && (
               <button
                 type="button"
                 className="icon-button"
@@ -158,9 +184,25 @@ export function CodeView({
                 <PanelLeft size={16} />
               </button>
             )}
-            {!place && !beside && controls}
+            {!showsMain && !beside && controls}
           </header>
+          {watched.length > 0 && <CodeTabs tab={tab} shown={gits.shown} onTab={setTab} />}
+          {tab === "changes" && (
+            <CodeChangesList
+              repositories={watched}
+              gits={gits.all}
+              diff={diff}
+              onShow={(next) => {
+                setWantedDiff(next);
+                if (!beside) setFolded(true);
+              }}
+              onPulled={() => setPulls((count) => count + 1)}
+              onAsk={onAsk}
+            />
+          )}
           <CodeBrowser
+            hidden={tab === "changes"}
+            gits={canSave ? gits.all : NO_GITS}
             base={base}
             repositories={listed}
             error={repositories.error}
@@ -172,7 +214,24 @@ export function CodeView({
           />
         </div>
         <div className="code-main">
-          {file && place && repository && title ? (
+          {diff ? (
+            <CodeDiff
+              url={gits.all[diffAt].url}
+              shown={diff}
+              title={titleOf(diff)}
+              deleted={
+                (diff.staged ? diffChanges?.staged : diffChanges?.unstaged)?.find(
+                  (item) => item.path === diff.path,
+                )?.change === "D"
+              }
+              index={diffChanges?.index}
+              treeFolded={folded}
+              bar={bar}
+              controls={controls}
+              onTree={() => setFolded((value) => !value)}
+              onOpen={() => open({ alias: diff.alias, path: diff.path })}
+            />
+          ) : file && place && repository && title ? (
             <OpenFile
               key={codeFileKey(repository.root, place.path)}
               file={file}
@@ -204,7 +263,9 @@ export function CodeView({
   });
 }
 
+const neverChanges = () => () => undefined;
 const NO_REPOSITORIES: readonly CodeRepository[] = [];
+const NO_GITS: readonly CodeGit[] = [];
 const NO_GUIDES: readonly string[] = [];
 const REPOSITORY_GUIDE: readonly string[] = [""];
 
@@ -401,6 +462,8 @@ function OpenFile({
 }
 
 function CodeBrowser({
+  hidden,
+  gits,
   base,
   repositories,
   error,
@@ -410,6 +473,9 @@ function CodeBrowser({
   collapsed,
   onOpen,
 }: {
+  hidden: boolean;
+  /** Each repository's changes, or none where nothing can be changed. */
+  gits: readonly CodeGit[];
   base: string;
   repositories: readonly CodeRepository[];
   error: string | null;
@@ -441,7 +507,7 @@ function CodeBrowser({
   const found = search.found;
   return (
     <>
-      <label className="code-search">
+      <label className="code-search" hidden={hidden}>
         <Search size={14} aria-hidden="true" />
         <input
           type="search"
@@ -452,11 +518,12 @@ function CodeBrowser({
           onChange={(event) => setText(event.target.value)}
         />
       </label>
-      <div className="code-files" onKeyDown={walkRows}>
+      <div className="code-files" hidden={hidden} onKeyDown={walkRows}>
         {error && !repositories.length && <Refused message={error} onRetry={onRetry} />}
         <div hidden={Boolean(wanted)}>
-          {repositories.map((repository) => (
+          {repositories.map((repository, index) => (
             <RepositoryFiles
+              git={gits[index]}
               key={`${repository.alias}:${repository.root}`}
               base={base}
               repository={repository}
@@ -545,6 +612,7 @@ function Marked({ text, query }: { text: string; query: string }) {
 }
 
 function RepositoryFiles({
+  git,
   base,
   repository,
   nested,
@@ -555,6 +623,7 @@ function RepositoryFiles({
   onNames,
   onOpen,
 }: {
+  git: CodeGit | undefined;
   base: string;
   repository: CodeRepository;
   nested: boolean;
@@ -583,6 +652,11 @@ function RepositoryFiles({
   useEffect(() => {
     if (files) onNames(alias, files);
   }, [alias, files, onNames]);
+  const changes = useSyncExternalStore(
+    git?.subscribe ?? neverChanges,
+    () => git?.getSnapshot().changes ?? null,
+  );
+  const letters = useMemo(() => changeLetters(changes), [changes]);
   const unsavedKeys = useSyncExternalStore(subscribeUnsaved, unsavedCodeKeys);
   const unsaved = useMemo(() => new Set(unsavedKeys.split("\n")), [unsavedKeys]);
   return (
@@ -593,6 +667,7 @@ function RepositoryFiles({
           root={root}
           files={files}
           selected={here}
+          letters={letters}
           unsaved={(path) => unsaved.has(codeFileKey(root, path))}
           guides={nested ? REPOSITORY_GUIDE : NO_GUIDES}
           collapsed={collapsed}

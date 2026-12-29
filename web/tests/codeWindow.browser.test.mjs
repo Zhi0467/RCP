@@ -6,6 +6,18 @@ import { createServer } from "vite";
 const lines = (name) =>
   `${Array.from({ length: 60 }, (_, index) => `${name}_${index + 1} = ${index}`).join("\n")}\n`;
 
+const NO_CHANGES = {
+  branch: "main",
+  upstream: null,
+  ahead: 0,
+  behind: 0,
+  index: "",
+  staged: [],
+  unstaged: [],
+  staged_count: 0,
+  unstaged_count: 0,
+};
+
 let server;
 let browser;
 test.before(async () => {
@@ -86,6 +98,7 @@ async function openPage(viewport, search = "") {
       return route.fulfill({
         json: { branch: name, files: ["src/other.py", "src/train.py"], truncated: false },
       });
+    if (url.pathname.endsWith("/changes")) return route.fulfill({ json: NO_CHANGES });
     if (!url.searchParams.get("path").endsWith(".py"))
       return route.fulfill({
         status: 422,

@@ -1,5 +1,6 @@
 import { Fragment, useMemo, useState, type KeyboardEvent } from "react";
 import { ChevronRight } from "lucide-react";
+import { ChangeLetter } from "./CodeChanges";
 import { CodeFileIcon } from "./CodeFileIcon";
 
 interface TreeFolder {
@@ -62,6 +63,7 @@ export function CodeFiles({
   files,
   selected,
   unsaved,
+  letters,
   guides,
   collapsed,
   onOpen,
@@ -70,6 +72,7 @@ export function CodeFiles({
   files: readonly string[];
   selected: string | null;
   unsaved: (path: string) => boolean;
+  letters: ReadonlyMap<string, string>;
   /** The folders already drawn around this tree, outermost first. */
   guides: readonly string[];
   /** Moves when the member collapses every folder. */
@@ -126,6 +129,7 @@ export function CodeFiles({
           here={here}
           selected={file.path === selected}
           unsaved={unsaved(file.path)}
+          change={letters.get(file.path)}
           onOpen={() => onOpen(file.path)}
         />
       ))}
@@ -197,6 +201,7 @@ export function FileRow({
   here = null,
   selected,
   unsaved,
+  change,
   onOpen,
 }: {
   path: string;
@@ -205,6 +210,7 @@ export function FileRow({
   here?: string | null;
   selected: boolean;
   unsaved: boolean;
+  change?: string;
   onOpen: () => void;
 }) {
   return (
@@ -219,6 +225,7 @@ export function FileRow({
       <CodeFileIcon name={path.slice(path.lastIndexOf("/") + 1)} />
       <span className="code-name">{name}</span>
       {unsaved && <i className="code-dot" title="Unsaved" />}
+      {change && <ChangeLetter change={change} />}
     </button>
   );
 }
