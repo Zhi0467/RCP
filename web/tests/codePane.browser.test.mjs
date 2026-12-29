@@ -339,6 +339,43 @@ test("the file tree joins lone folders, walks by arrow keys and collapses", asyn
   await page.close();
 });
 
+test("the file tree resizes, holds open folders in view and reveals the open file", async () => {
+  const many = Array.from({ length: 60 }, (_, index) => [`many/f${index}.py`, "x = 1\n"]);
+  const { page, pane, errors } = await openPane({ width: 1280, height: 800 }, many);
+  const row = (name) => pane.getByRole("button", { name, exact: true });
+  const list = pane.locator(".code-files");
+  await row("many").click();
+  await list.evaluate((element) => (element.scrollTop = 500));
+  const top = (await list.boundingBox()).y;
+  assert.equal((await row("many").boundingBox()).y, top);
+  await row("f30.py").click();
+  await row("many").click();
+  await row("f30.py").waitFor({ state: "detached" });
+  assert.ok((await row("many").boundingBox()).y >= top);
+
+  const search = pane.getByRole("searchbox", { name: "Search files and text" });
+  await search.fill("f55");
+  await row("f55.py many").click();
+  await search.fill("");
+  await page.waitForFunction(() => {
+    const view = document.querySelector(".code-files").getBoundingClientRect();
+    const box = document.querySelector(".code-files [aria-current]")?.getBoundingClientRect();
+    return box && box.height && box.top >= view.top + 22 && box.bottom <= view.bottom;
+  });
+
+  const handle = await pane.getByRole("separator", { name: "Resize files" }).boundingBox();
+  const width = async () => (await pane.locator(".code-tree").boundingBox()).width;
+  const before = await width();
+  await page.mouse.move(handle.x + 5, 400);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + 65, 400);
+  await page.mouse.up();
+  await page.waitForTimeout(250);
+  assert.ok(Math.abs((await width()) - before - 60) <= 6);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("on a phone the pane covers the chat and the tree gives way to the file", async () => {
   const { page, pane, errors, openFile } = await openPane({ width: 390, height: 780 });
   await openFile();

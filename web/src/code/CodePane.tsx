@@ -29,6 +29,7 @@ export function CodePane({
     <CodeView
       {...view}
       beside={beside}
+      room={layout.width}
       narrow={!beside || layout.width < TREE_BESIDE_WIDTH}
       canSave
       controls={
