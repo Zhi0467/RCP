@@ -24,7 +24,7 @@ export function SidePane({
     <aside
       id={id}
       className={`side-pane ${id}${beside ? "" : " covers"} ${className}`}
-      style={{ top: layout.top, width: beside ? layout.width : undefined }}
+      style={{ top: layout.top, width: layout.cssWidth }}
       aria-label={label}
       onKeyDown={onKeyDown}
     >

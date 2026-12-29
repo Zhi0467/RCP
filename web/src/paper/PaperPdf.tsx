@@ -1,3 +1,4 @@
+import "./paper-preview.css";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Download, LoaderCircle, RotateCcw } from "lucide-react";
 import { getDocument, GlobalWorkerOptions, TextLayer } from "pdfjs-dist";

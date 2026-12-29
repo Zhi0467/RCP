@@ -335,6 +335,8 @@ folders one chat's agent works in:
 | `GET /{alias}/files` | `branch`, sorted `files`, and `truncated` past the listing limit. |
 | `GET /{alias}/search?query=` | Case-insensitive literal line matches and `truncated`. |
 | `GET /{alias}/file?path=&known_sha=` | `sha` and `text`. A null `sha` is a missing file; a null `text` is the version the caller holds. |
+| `GET /{alias}/view?path=` | The artifact viewer's inline shell around a Markdown, HTML, image or video file; 404 for any other type. |
+| `GET`, `HEAD /{alias}/content?path=` | The file rendered through the [artifact boundary](paper-artifacts-and-result-views.md), or its bytes for an image, video or PDF, up to `CODE_VIEW_MAX_BYTES`. The `ETag` names the file's bytes. |
 | `PUT /{alias}/file` | Saves `text` over `expect_sha` and returns the new `sha`. A file that moved answers 409 `code_file_changed` with its current `sha` and `text`. |
 
 Every repository of the project shows. The one bound to the chat's ready

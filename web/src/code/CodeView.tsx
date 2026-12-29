@@ -1,19 +1,23 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type HTMLAttributes,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
 import type { StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { CopyMinus, Folder, GitBranch, PanelLeft, RotateCcw, Search } from "lucide-react";
+import { CopyMinus, Eye, Folder, GitBranch, PanelLeft, RotateCcw, Search } from "lucide-react";
 import { repositoryFilePreviewUrl } from "../core/repositoryFileLinks";
 import { useRepositoryFilePreview } from "../core/useRepositoryFilePreview";
+import { ResizeHandle } from "../ui/ResizeHandle";
+import { useStoredSplit } from "../ui/useStoredSplit";
 import type { DockThreads } from "../comments/react/useComments";
 import { CodeComments } from "./CodeComments";
 import { freshLines } from "./codeEditorState";
@@ -24,12 +28,15 @@ import {
   unsavedCodeKeys,
   type CodeFile,
 } from "./codeFile";
-import type { CodePlace, CodeRepository } from "./codePlaces.ts";
+import { useCommentThreadRequest } from "../comments/commentThreadRequest";
+import { codeTargetId, renderedKind, type CodePlace, type CodeRepository } from "./codePlaces.ts";
+import { RenderedFile, renderedUrl } from "./RenderedFile";
 import { useCodeRepositories, useCodeSearch, useCodeTree } from "./codeRequests";
 import { CodeChangesList, CodeTabs, useWatchedChanges } from "./CodeChangesList";
 import { CodeSync } from "./CodeChanges";
 import { CodeDiff } from "./CodeDiff";
 import { changeLetters, codeGit, currentDiff, type CodeGit, type ShownDiff } from "./codeGit";
+import { CodeMatches, splitPath } from "./CodeMatches";
 import { CodeFiles, FileRow, FolderRow, forgetOpenFolders, walkRows } from "./CodeTree";
 import "./code-pane.css";
 
@@ -37,6 +44,10 @@ const REFRESH_MS = 2000;
 /** Below this width the open file needs the whole view, so its tree starts folded. */
 export const TREE_BESIDE_WIDTH = 600;
 const NAME_MATCHES = 50;
+const TREE_WIDTH = 210;
+const TREE_MIN = 150;
+const TREE_MAX = 480;
+const FILE_MIN = 170;
 
 /** The file each chat last showed, and where the member had scrolled each file. */
 const lastPlaces = new Map<string, CodePlace>();
@@ -56,6 +67,7 @@ export function CodeView({
   asked,
   revision: turns,
   beside,
+  room,
   narrow,
   canSave,
   dock,
@@ -75,6 +87,8 @@ export function CodeView({
   revision: string;
   /** Whether the tree and the file fit side by side. */
   beside: boolean;
+  /** The width the tree and the file share. */
+  room: number;
   /** Whether an asked file starts with the tree folded. */
   narrow: boolean;
   canSave: boolean;
@@ -137,6 +151,13 @@ export function CodeView({
   const [collapsed, setCollapsed] = useState(0);
   const titleOf = ({ alias, path }: CodePlace) => (listed.length > 1 ? `${alias}/${path}` : path);
   const title = place && titleOf(place);
+  const bounds = {
+    minimum: TREE_MIN,
+    maximum: Math.max(TREE_MIN, Math.min(TREE_MAX, room - FILE_MIN)),
+  };
+  const split = useStoredSplit("rcp:code-tree-width", bounds, TREE_WIDTH);
+  const column = useRef<HTMLDivElement>(null);
+  const columnId = useId();
   return frame({
     className: folded && showsMain ? "tree-folded" : "",
     onKeyDown: (event) => {
@@ -146,7 +167,12 @@ export function CodeView({
     },
     children: (
       <>
-        <div className="code-tree">
+        <div
+          className="code-tree"
+          id={columnId}
+          ref={column}
+          style={{ "--code-tree-width": `${split.width}px` } as CSSProperties}
+        >
           <header className="paper-bar" {...bar}>
             <span className="code-branch" title={tree.value?.branch ?? undefined}>
               {tree.value?.branch && (
@@ -213,6 +239,22 @@ export function CodeView({
             onOpen={open}
           />
         </div>
+        {beside && !(folded && showsMain) && (
+          <div className="code-divider">
+            <ResizeHandle
+              label="Resize files"
+              controls={columnId}
+              className="side-pane-resize"
+              width={split.width}
+              {...bounds}
+              widthAt={(clientX) => {
+                const left = column.current?.getBoundingClientRect().left;
+                return left === undefined ? null : clientX - left;
+              }}
+              onResize={split.resize}
+            />
+          </div>
+        )}
         <div className="code-main">
           {diff ? (
             <CodeDiff
@@ -306,7 +348,26 @@ function OpenFile({
 }) {
   const state = useSyncExternalStore(file.subscribe, file.getSnapshot);
   const { alias } = repository;
+  const kind = renderedKind(place.path);
+  const isText = kind === null || kind === "text";
+  const [source, setSource] = useState(() => Boolean(place.line) || state.unsaved);
+  const [placed, setPlaced] = useState(place);
+  if (place !== placed) {
+    setPlaced(place);
+    if (place.line) setSource(true);
+  }
+  const request = useCommentThreadRequest();
+  if (
+    !source &&
+    chatId &&
+    request?.targetKind === "code" &&
+    request.targetId === codeTargetId(chatId, place)
+  )
+    setSource(true);
+  const editing = kind === null || (isText && (source || state.unsaved));
+  const [tools, setTools] = useState<HTMLElement | null>(null);
   useEffect(() => {
+    if (!isText) return;
     const read = () => {
       if (document.visibilityState === "visible") void file.refresh(base, alias);
     };
@@ -319,7 +380,7 @@ function OpenFile({
       clearInterval(timer);
       document.removeEventListener("visibilitychange", read);
     };
-  }, [file, base, alias, revision]);
+  }, [file, base, alias, revision, isText]);
 
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -356,7 +417,7 @@ function OpenFile({
       setShown(null);
       editor.destroy();
     };
-  }, [file, state.loaded]);
+  }, [file, state.loaded, editing]);
 
   useEffect(() => {
     const editor = view.current;
@@ -370,13 +431,19 @@ function OpenFile({
   }, [place, shown]);
 
   const previewUrl =
-    state.error && !repository.worktree
+    editing && state.error && !repository.worktree
       ? repositoryFilePreviewUrl(projectId, {
           path: `${repository.root.replace(/\/+$/, "")}/${place.path}`,
           line: place.line ?? null,
         })
       : null;
   const preview = useRepositoryFilePreview(previewUrl);
+  const unread = !editing && (!isText || state.error !== null);
+  const checked = useRepositoryFilePreview(
+    unread ? renderedUrl(base, place, "content") : null,
+    revision,
+  );
+  const version = unread ? (checked?.version ?? null) : state.sha;
   return (
     <>
       <header className="paper-bar" {...bar}>
@@ -395,6 +462,20 @@ function OpenFile({
         </strong>
         {state.unsaved && <i className="code-dot" title="Unsaved" />}
         <span className="paper-grow" />
+        {kind === "pdf" && <span ref={setTools} />}
+        {kind === "text" && state.loaded && (
+          <button
+            type="button"
+            className="icon-button code-preview-toggle"
+            aria-label="Preview"
+            title={state.unsaved ? "Save to preview" : "Preview"}
+            aria-pressed={!editing}
+            disabled={state.unsaved}
+            onClick={() => setSource(!source)}
+          >
+            <Eye size={16} />
+          </button>
+        )}
         {state.loaded && canSave && (
           <button
             type="button"
@@ -433,7 +514,25 @@ function OpenFile({
           </button>
         </div>
       )}
-      {previewUrl && preview && !preview.problem ? (
+      {!editing ? (
+        checked?.problem ? (
+          <div className="code-refused" role="alert">
+            <p>{state.error ?? checked.problem}</p>
+          </div>
+        ) : (
+          version && (
+            <RenderedFile
+              projectId={projectId}
+              base={base}
+              place={place}
+              version={version}
+              pdf={kind === "pdf"}
+              title={title}
+              tools={tools}
+            />
+          )
+        )
+      ) : previewUrl && preview && !preview.problem ? (
         <iframe className="code-preview" src={previewUrl} title={title} />
       ) : state.error ? (
         (!previewUrl || preview) && (
@@ -543,26 +642,20 @@ function CodeBrowser({
               <FileRow
                 key={`${alias}:${path}`}
                 path={path}
-                name={label(alias, path)}
+                {...splitPath(label(alias, path))}
                 selected={place?.alias === alias && place.path === path}
                 unsaved={false}
                 onOpen={() => onOpen({ alias, path })}
               />
             ))}
-            {found?.matches.map((match) => (
-              <button
-                type="button"
-                key={`${match.alias}:${match.path}:${match.line}`}
-                className="code-row code-hit"
-                onClick={() => onOpen(match)}
-                title={`${label(match.alias, match.path)}:${match.line}`}
-              >
-                <small>
-                  {label(match.alias, match.path)}:{match.line}
-                </small>
-                <Marked text={match.text} query={found.query} />
-              </button>
-            ))}
+            {found && (
+              <CodeMatches
+                matches={found.matches}
+                query={found.query}
+                label={label}
+                onOpen={onOpen}
+              />
+            )}
             {found?.truncated && <p className="code-none">More matches not shown</p>}
             {found?.error && <Refused message={found.error} />}
             {!search.searching && !found?.error && !named.length && !found?.matches.length && (
@@ -591,23 +684,6 @@ function Refused({ message, onRetry }: { message: string; onRetry?: () => void }
         </button>
       )}
     </p>
-  );
-}
-
-function Marked({ text, query }: { text: string; query: string }) {
-  const at = text.toLowerCase().indexOf(query.toLowerCase());
-  return (
-    <small className="code-hit-text">
-      {at < 0 ? (
-        text
-      ) : (
-        <>
-          {text.slice(0, at)}
-          <mark>{text.slice(at, at + query.length)}</mark>
-          {text.slice(at + query.length)}
-        </>
-      )}
-    </small>
   );
 }
 
@@ -660,7 +736,7 @@ function RepositoryFiles({
   const unsavedKeys = useSyncExternalStore(subscribeUnsaved, unsavedCodeKeys);
   const unsaved = useMemo(() => new Set(unsavedKeys.split("\n")), [unsavedKeys]);
   return (
-    <>
+    <div>
       {nested && <FolderRow name={alias} open={open} onToggle={() => setOpen((value) => !value)} />}
       {open && files && (
         <CodeFiles
@@ -671,6 +747,7 @@ function RepositoryFiles({
           unsaved={(path) => unsaved.has(codeFileKey(root, path))}
           guides={nested ? REPOSITORY_GUIDE : NO_GUIDES}
           collapsed={collapsed}
+          searching={searching}
           onOpen={(path) => onOpen({ alias, path })}
         />
       )}
@@ -678,6 +755,6 @@ function RepositoryFiles({
         <p className="code-none">Some files aren’t listed. Search finds them.</p>
       )}
       {open && tree.error && !files && <Refused message={tree.error} onRetry={tree.read} />}
-    </>
+    </div>
   );
 }

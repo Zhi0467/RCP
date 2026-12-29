@@ -130,7 +130,8 @@ task, Patch or graph change, and it neither waits for nor blocks a running agent
 
 Files are what Git tracks or would track. `.git` and `.research` are refused at any depth
 and in any letter case, and links, special files, non-text files and files over
-`CODE_FILE_MAX_BYTES` do not open. A save carries the hash of the text it was edited from
+`CODE_FILE_MAX_BYTES` do not open as text. Rendering takes the same paths, any file type
+and up to `CODE_VIEW_MAX_BYTES`, and never saves. A save carries the hash of the text it was edited from
 and swaps the new bytes in atomically, keeping the file's mode. If another writer lands in
 between, the displaced bytes go back and the save is refused with the newer text. Paper's
 folder module owns that swap.

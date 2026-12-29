@@ -1,4 +1,13 @@
-import { Fragment, useMemo, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import { flushSync } from "react-dom";
 import { ChevronRight } from "lucide-react";
 import { ChangeLetter } from "./CodeChanges";
 import { CodeFileIcon } from "./CodeFileIcon";
@@ -66,6 +75,7 @@ export function CodeFiles({
   letters,
   guides,
   collapsed,
+  searching,
   onOpen,
 }: {
   root: string;
@@ -77,6 +87,8 @@ export function CodeFiles({
   guides: readonly string[];
   /** Moves when the member collapses every folder. */
   collapsed: number;
+  /** Whether search results stand in the tree's place. */
+  searching: boolean;
   onOpen: (path: string) => void;
 }) {
   const tree = useMemo(() => codeTree(files), [files]);
@@ -96,14 +108,19 @@ export function CodeFiles({
     setSeen(collapsed);
     setOpenState(NONE_OPEN);
   }
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = host.current?.querySelector<HTMLElement>("[aria-current]");
+    if (row) reveal(row);
+  }, [selected, searching]);
   const home = selected?.includes("/") ? selected.slice(0, selected.lastIndexOf("/")) : "";
   const here = selected === null ? null : home;
-  const rows = (folder: TreeFolder, around: readonly string[]): React.ReactNode => (
+  const rows = (folder: TreeFolder, around: readonly string[]): ReactNode => (
     <>
       {folder.folders.map((item) => {
         const shown = open.has(item.path);
         return (
-          <Fragment key={item.path}>
+          <div key={item.path}>
             <FolderRow
               name={item.name}
               open={shown}
@@ -117,7 +134,7 @@ export function CodeFiles({
               }}
             />
             {shown && rows(item, [...around, item.path])}
-          </Fragment>
+          </div>
         );
       })}
       {folder.files.map((file) => (
@@ -135,7 +152,18 @@ export function CodeFiles({
       ))}
     </>
   );
-  return rows(tree, guides);
+  return <div ref={host}>{rows(tree, guides)}</div>;
+}
+
+/** Centers a row that is out of view or under the folders held at the top. */
+function reveal(row: HTMLElement) {
+  const list = row.closest(".code-files");
+  const box = row.getBoundingClientRect();
+  if (!list || !box.height) return;
+  const view = list.getBoundingClientRect();
+  const held = parseFloat(getComputedStyle(row).scrollMarginTop) || 0;
+  if (box.top >= view.top + held && box.bottom <= view.bottom) return;
+  list.scrollTop += box.top - view.top - (view.height - box.height) / 2;
 }
 
 /** Up and Down walk the rows, Right opens a folder, Left closes it or goes to its parent. */
@@ -164,7 +192,13 @@ export function walkRows(event: KeyboardEvent<HTMLElement>) {
   event.preventDefault();
 }
 
-function Guides({ guides, here }: { guides: readonly string[]; here: string | null }) {
+/** Folders nested deeper than this scroll away with their files. */
+const HELD_FOLDERS = 5;
+
+export const rowDepth = (guides: readonly string[]) =>
+  ({ "--depth": Math.min(guides.length, HELD_FOLDERS) }) as CSSProperties;
+
+export function Guides({ guides, here }: { guides: readonly string[]; here: string | null }) {
   return guides.map((path) => (
     <span key={path} className={`code-guide${path === here ? " here" : ""}`} />
   ));
@@ -184,7 +218,16 @@ export function FolderRow({
   onToggle: () => void;
 }) {
   return (
-    <button type="button" className="code-row" aria-expanded={open} onClick={onToggle}>
+    <button
+      type="button"
+      className={`code-row${guides.length < HELD_FOLDERS ? " holds" : ""}`}
+      aria-expanded={open}
+      style={rowDepth(guides)}
+      onClick={(event) => {
+        flushSync(onToggle);
+        event.currentTarget.scrollIntoView({ block: "nearest" });
+      }}
+    >
       <Guides guides={guides} here={here} />
       <span className="code-icon" aria-hidden="true">
         <ChevronRight className="code-chevron" />
@@ -197,6 +240,7 @@ export function FolderRow({
 export function FileRow({
   path,
   name,
+  folder,
   guides = [],
   here = null,
   selected,
@@ -206,6 +250,8 @@ export function FileRow({
 }: {
   path: string;
   name: string;
+  /** Where the file sits, shown when its row stands outside the tree. */
+  folder?: string;
   guides?: readonly string[];
   here?: string | null;
   selected: boolean;
@@ -219,11 +265,13 @@ export function FileRow({
       className="code-row"
       aria-current={selected || undefined}
       title={path}
+      style={rowDepth(guides)}
       onClick={onOpen}
     >
       <Guides guides={guides} here={here} />
-      <CodeFileIcon name={path.slice(path.lastIndexOf("/") + 1)} />
+      <CodeFileIcon name={name} />
       <span className="code-name">{name}</span>
+      {folder && <span className="code-folder">{folder}</span>}
       {unsaved && <i className="code-dot" title="Unsaved" />}
       {change && <ChangeLetter change={change} />}
     </button>

@@ -955,7 +955,10 @@ The pane has a file tree, one search box over names and contents, the open file,
 and Close. The tree reads like VS Code's Explorer: compact full-width rows, a chevron on each
 folder, a line under each open folder, and an icon by file type in the theme's own colors. The
 line of the open file's folder is the darker one. A folder holding only one folder shares its row.
-Up and Down walk the rows, Right opens a folder and Left closes it or goes to its parent. Collapse
+Up and Down walk the rows, Right opens a folder and Left closes it or goes to its parent. Open folders
+stay at the top while their files scroll, up to five deep, and opening a file scrolls the tree to
+it. The column's edge drags to a width kept per browser. A search lists each file by name with its
+folder beside it, then the matching lines under their file with a count. Collapse
 folders shows while the pointer or focus is in the column, and always on a phone or touch screen.
 Several repositories show as top folders. The Files button folds the tree;
 it starts folded over an open file in a pane narrower than 600px. The pane takes the
@@ -964,6 +967,12 @@ dock too narrow for both, a phone included, gets the pane over the chat, where t
 tree is its own full-width step. Code, [Terminal](#terminals) and Tasks and artifacts
 share the side, so opening one closes the others. Once open, the pane follows the member between chats
 and each chat reopens its own file; a window of 920px or less starts it closed.
+
+A pane beside its chat has a Full screen button. Full screen fills the Agents page
+below the chat's header, hiding the chat and the agents list. The same button restores
+both. The chat stays mounted behind the code, so an unsent message survives. Closing the pane, opening
+another pane or switching chats also leaves full screen. A pane already over the chat
+has no such button.
 
 A repository file link in a reply, and Expand on a file embedded in one, open in the
 pane at the cited line when the file is in one of the chat's folders. A Space chat has
@@ -978,10 +987,19 @@ checkout linked from a chat with its own worktree, and an Inbox source open from
 project's shared checkouts, read-only and without comments. **Why:** the window must
 name the copy the link named, and only a chat's own folders are its to change.
 
-Images and Markdown keep their
-[preview](paper-artifacts-and-result-views.md#artifacts-inside-a-reply), except in a
-chat's worktree, which the preview cannot read, so they open as code. A file that isn't
-editable text shows that preview in place, or says why it can't open.
+Markdown, HTML, images, videos and PDFs open rendered, in the
+[artifact viewer](paper-artifacts-and-result-views.md#artifacts-inside-a-reply)'s own
+sandboxed shell or Paper's PDF view; every other file opens as source. Preview switches
+a Markdown, HTML or SVG file between the two. A cited line, a search hit or a comment
+link opens the source, which is also where comments are made. Preview shows the file as
+saved, so unsaved text keeps the source open and Preview off. **Why:** rendering a stale
+file beside the member's own edits would look like lost work. A rendered page follows
+changes on disk like the source does; an image, video or PDF is reread when a turn
+starts or ends. Links and images inside a rendered page stay inert, as in any artifact.
+
+A reply's link to an image or Markdown file in the shared checkout keeps its own
+preview window. Other files that aren't editable text show a bounded preview in place,
+or say why they can't open.
 
 Save is a button or Cmd/Ctrl+S, never automatic. **Why:** the member and the agent
 share the folder, and a half-typed line would break a run. Unsaved text shows as a

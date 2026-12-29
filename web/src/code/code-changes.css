@@ -7,7 +7,7 @@
   display: flex;
   flex: none;
   margin: 0 8px 8px;
-  min-width: 193px;
+  min-width: calc(var(--code-tree-width) - 17px);
 }
 .code-tabs button {
   flex: 1;

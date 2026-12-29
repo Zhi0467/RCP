@@ -202,12 +202,14 @@ test("commits on both sides go to the agent, after what was already typed", asyn
   git.ahead = 1;
   const composer = page.getByRole("textbox", { name: "Message", exact: true });
   await composer.fill("Hello");
+  await button("Full screen").click();
   await button("Pull").click();
   await pane.getByRole("button", { name: "Ask the agent" }).click();
   assert.equal(
     await composer.inputValue(),
     "Hello\n\nIn /repo, merge origin/main into main, then push it.",
   );
+  await page.waitForFunction(() => document.activeElement.getAttribute("aria-label") === "Message");
   await done();
 });
 

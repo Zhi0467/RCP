@@ -12,6 +12,8 @@ interface Contents {
 
 export interface CodeFileShown {
   loaded: boolean;
+  /** The version on disk that was last read or saved here. */
+  sha: string | null;
   /** Why the file does not open. */
   error: string | null;
   unsaved: boolean;
@@ -93,6 +95,7 @@ export class CodeFile {
   private theirs: { sha: string; text: string } | null = null;
   private shown: CodeFileShown = {
     loaded: false,
+    sha: null,
     error: null,
     unsaved: false,
     saving: false,
@@ -200,7 +203,7 @@ export class CodeFile {
       });
       this.base = this.state.doc;
       this.sha = sha;
-      this.show({ loaded: true, error: null, readOnly: this.locked() });
+      this.show({ loaded: true, sha, error: null, readOnly: this.locked() });
       return;
     }
     this.show({ missing: false });
@@ -235,7 +238,7 @@ export class CodeFile {
     this.eol = lineEnding(text);
     this.base = Text.of(split(text));
     this.theirs = null;
-    this.show({ clash: null, saveError: null, readOnly: this.locked() });
+    this.show({ sha, clash: null, saveError: null, readOnly: this.locked() });
     this.showUnsaved();
   }
 
