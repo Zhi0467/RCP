@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,6 +11,7 @@ import pytest
 import tomlkit
 from pydantic import ValidationError
 
+import rcp
 from rcp.config import (
     AGENT_EXECUTION_PROFILES,
     Manifest,
@@ -83,6 +85,7 @@ def test_backup_root_classification_is_an_exact_closed_policy() -> None:
         "chat-attachments",
         "jobs",
         "paper-snapshots",
+        "paper-engines",
         "paper-git",
         "project-caches",
         "providers",
@@ -123,6 +126,23 @@ def test_backup_root_classification_is_an_exact_closed_policy() -> None:
         "proposals.json",
         "research.md",
     } == BACKUP_RESEARCH_EXCLUSIONS
+
+
+def test_every_data_folder_the_source_creates_is_classified_for_backup(tmp_path: Path) -> None:
+    source = Path(rcp.__file__).parent
+    named = {
+        name
+        for module in source.rglob("*.py")
+        for name in re.findall(r'\bdata_dir / "([^"]+)"', module.read_text(encoding="utf-8"))
+    }
+    assert "paper-engines" in named
+    for name in named:
+        (tmp_path / name).touch()
+
+    plan = inspect_app_data_capture_plan(tmp_path)
+
+    assert plan.unclassified_entries == ()
+    assert plan.complete
 
 
 def _store(tmp_path: Path) -> AppStore:

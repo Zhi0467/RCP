@@ -61,6 +61,7 @@ BACKUP_APP_DATA_EXCLUSIONS = frozenset(
         "chat-attachments",
         "jobs",
         "paper-snapshots",
+        "paper-engines",
         "paper-git",
         "project-caches",
         "project-snapshots",

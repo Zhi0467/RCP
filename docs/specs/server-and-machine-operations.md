@@ -890,8 +890,8 @@ One immutable online SQLite snapshot determines referenced durable bytes:
 canonical main and branch history, typed chats, Paper identity and History,
 facts, artifacts and sealed imported histories. Artifact capture holds its
 pruning lock. Live credentials
-and provider homes, source Git, caches, temporary stages and materialized
-outputs are excluded. Space transcripts at
+and provider homes, source Git, caches, downloaded Paper engines, temporary
+stages and materialized outputs are excluded. Space transcripts at
 `<data_dir>/agent-threads/<user_id>/<thread_id>.jsonl` are captured through their
 last complete line; sibling thread stages stay excluded. Local memory notes
 under `<data_dir>/memory/<project_id>` are captured with their SQLite migration
