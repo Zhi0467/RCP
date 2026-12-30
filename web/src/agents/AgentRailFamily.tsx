@@ -1,9 +1,9 @@
-import type { RunningRow } from "../core/types";
 import { RunMark } from "./AgentMark";
 import { AgentRailRow, type RailActions, type RailFold } from "./AgentRailRow";
 import {
   foldedSignal,
   runSignal,
+  type RunRow,
   sinceLabel,
   threadPlace,
   threadSignal,
@@ -15,7 +15,7 @@ const SIGNAL_NOTES = { needs_you: ", needs you", live: ", working", unread: ", u
 const counted = (count: number, one: string, many: string) =>
   count ? [`${count} ${count === 1 ? one : many}`] : [];
 
-function RailRun({ run, now }: { run: RunningRow; now: number }) {
+function RailRun({ run, now }: { run: RunRow; now: number }) {
   const signal = runSignal(run);
   return (
     <div className="thread-row is-branch is-run">
@@ -40,7 +40,7 @@ export function AgentRailFamily({
   ...row
 }: {
   family: ThreadFamily;
-  runs: RunningRow[];
+  runs: RunRow[];
   folded: boolean;
   onToggle: () => void;
   openThreadId: string | null;
@@ -72,7 +72,7 @@ export function AgentRailFamily({
         }
       : undefined;
   return (
-    <div className="thread-family" data-space={original?.kind === "space" ? "" : undefined}>
+    <div className="thread-family" data-space={original && !original.project_id ? "" : undefined}>
       {original && <AgentRailRow {...row} thread={original} branch={false} fold={fold} />}
       {count > 0 && (
         <div

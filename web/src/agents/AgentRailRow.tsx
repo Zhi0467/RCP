@@ -65,7 +65,7 @@ export function AgentRailRow({
   const live = threadIsLive(thread);
   const unread = threadShowsUnread(thread, openThreadId);
   const signal = threadSignal(thread, openThreadId);
-  const place = thread.kind === "space" ? "Space" : (thread.project_name ?? "");
+  const place = thread.project_id ? (thread.project_name ?? "") : "Space";
   const latestId = thread.latest_operation_id;
   const task = latest?.operation_id === latestId ? latest : null;
 

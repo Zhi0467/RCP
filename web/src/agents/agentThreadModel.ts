@@ -10,6 +10,7 @@ import type {
   ChatMessage,
   ChatTranscript,
   RunningRow,
+  RunningRowKind,
 } from "../core/types";
 
 /** How long ago, as the Agents list shows it: now, 12m, 3h, then a date. */
@@ -96,10 +97,13 @@ export function foldedSignal(signals: readonly (ThreadSignal | null)[]): ThreadS
   );
 }
 
+/** A Running row that is an Experiment or Auto-research run, not a thread. */
+export type RunRow = RunningRow & { kind: Exclude<RunningRowKind, "thread"> };
+
 /** A project's open Experiments and Auto-research runs, newest first. */
-export function projectRuns(rows: readonly RunningRow[], projectId: string | null): RunningRow[] {
+export function projectRuns(rows: readonly RunningRow[], projectId: string | null): RunRow[] {
   return rows
-    .filter((row) => row.kind !== "thread" && row.project_id === projectId)
+    .filter((row): row is RunRow => row.kind !== "thread" && row.project_id === projectId)
     .sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
 }
 

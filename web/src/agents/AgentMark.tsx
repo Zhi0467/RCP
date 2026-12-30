@@ -6,8 +6,8 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { FlaskConical, Telescope } from "lucide-react";
-import type { AgentThread, RunningRow } from "../core/types";
+import { FlaskConical, Telescope, type LucideIcon } from "lucide-react";
+import type { AgentThread } from "../core/types";
 import { avatarTone, stablePick } from "../ui/Avatar";
 import {
   CALL_MS,
@@ -19,7 +19,7 @@ import {
   type MarkMotion,
   type WorkingMove,
 } from "./agentMarkMotion";
-import { runSignal, threadPlace, type ThreadSignal } from "./agentThreadModel";
+import { runSignal, threadPlace, type RunRow, type ThreadSignal } from "./agentThreadModel";
 
 type Shape = { body: ReactNode; faceY: number };
 
@@ -187,7 +187,7 @@ export function AgentMark({
   useMotion(mark, calling ? "call" : moving && signal === "live" ? move : null, tempo);
   const place = threadPlace(thread);
   const shape =
-    thread.kind === "space"
+    thread.project_id === null
       ? SPACE_SHAPE
       : PROJECT_SHAPES[stablePick(place, PROJECT_SHAPES.length)];
   return (
@@ -224,14 +224,20 @@ function AgentMarkBadge({ signal }: { signal: ThreadSignal | null }) {
   );
 }
 
+type RunLook = { Icon: LucideIcon; motion: MarkMotion; bubbles: boolean };
+
+const RUN_LOOKS: Record<RunRow["kind"], RunLook> = {
+  experiment_loop: { Icon: FlaskConical, motion: "brew", bubbles: true },
+  auto_research: { Icon: Telescope, motion: "scan", bubbles: false },
+};
+
 /** A run's icon: a running Experiment's flask swirls and bubbles, an Auto-research telescope sweeps. */
-export function RunMark({ run }: { run: RunningRow }) {
+export function RunMark({ run }: { run: RunRow }) {
   const mark = useRef<HTMLSpanElement>(null);
   const signal = runSignal(run);
   const moving = useMoving(mark, signal === "live");
-  const research = run.kind === "auto_research";
-  useMotion(mark, moving ? (research ? "scan" : "brew") : null, 1);
-  const Icon = research ? Telescope : FlaskConical;
+  const { Icon, motion, bubbles } = RUN_LOOKS[run.kind];
+  useMotion(mark, moving ? motion : null, 1);
   return (
     <span
       ref={mark}
@@ -243,7 +249,7 @@ export function RunMark({ run }: { run: RunningRow }) {
       <span className="agent-mark-figure">
         <Icon />
       </span>
-      {signal === "live" && !research && (
+      {signal === "live" && bubbles && (
         <span className="agent-mark-bubbles">
           <i />
           <i />
