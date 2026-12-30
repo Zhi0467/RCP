@@ -1182,7 +1182,10 @@ comment send, the member's bubble shows the typed text, then each thread's chip
 quote on one line with its newest sent post under it. The composer shows that
 bubble at Enter, before admission, from the chips it sends. The server keeps the
 same view as `sent_comments` on the turn's request or the steer's transcript
-record, so admission never reshapes the bubble. An origin-bound artifact edit
+record, so admission never reshapes the bubble. It belongs to that one message: a
+turn RCP starts from an earlier turn's request copies none of its
+[message inputs](conversations-episodes-and-watchers.md#native-chat-context), and
+a stored copy on such a turn is not shown. An origin-bound artifact edit
 keeps the artifact form. Turns sent before it show their full message.
 
 Each thread must be open and belong to the sending chat: its replies, its

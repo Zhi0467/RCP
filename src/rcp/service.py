@@ -1123,6 +1123,31 @@ class ArtifactEditAdmission(BaseModel):
     origin_bound: bool = True
 
 
+MESSAGE_INPUT_FIELDS = frozenset(
+    {
+        "message",
+        "source",
+        "sent_comments",
+        "handoff_report",
+        "chat_wake",
+        "compact_first",
+        "artifact_context",
+        "artifact_edit",
+        "watcher_ids",
+        "check_in_watcher_ids",
+        "invoked_workflow_ids",
+        "invoked_skill_ids",
+        "invoked_provider_skill_names",
+        "resolved_provider_skills",
+        "attachment_set_id",
+        "attachment_client_id",
+        "attachment_batch_id",
+        "attachments",
+        "references",
+    }
+)
+
+
 class RunRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -1219,6 +1244,13 @@ class RunRequest(BaseModel):
     references: list[ProjectReferenceSelector] = Field(
         default_factory=list, max_length=CHAT_ATTACHMENT_MAX_COUNT
     )
+
+    @classmethod
+    def for_next_turn(cls, previous: Mapping[str, object]) -> RunRequest:
+        """A stored turn's settings for a turn RCP starts, without its message's own inputs."""
+        return cls.model_validate(
+            {key: value for key, value in previous.items() if key not in MESSAGE_INPUT_FIELDS}
+        )
 
     @model_validator(mode="after")
     def paper_focus_always_works(self) -> RunRequest:

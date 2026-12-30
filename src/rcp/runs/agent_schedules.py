@@ -564,27 +564,13 @@ def schedule_wake_task(poller, origin, message: str, now: datetime):
     if previous is None:
         raise ValueError("schedule_thread_has_no_admitted_turn")
     thread = poller.store.agent_thread(agent_id)
-    request = RunRequest.model_validate(previous.request).model_copy(
+    request = RunRequest.for_next_turn(previous.request).model_copy(
         update={
             **(thread_agent(poller.store, thread) if thread is not None else {}),
             "session_id": None,
             "browser_requested": poller.store.chat_browser_requested(project_id, agent_id),
             "message": message,
             "trigger": "schedule",
-            "source": None,
-            "attachments": [],
-            "references": [],
-            "artifact_context": None,
-            "artifact_edit": None,
-            "attachment_batch_id": None,
-            "attachment_set_id": None,
-            "attachment_client_id": None,
-            "watcher_ids": [],
-            "check_in_watcher_ids": [],
-            "invoked_workflow_ids": [],
-            "invoked_skill_ids": [],
-            "invoked_provider_skill_names": [],
-            "resolved_provider_skills": [],
         }
     )
     operation_id = str(uuid4())

@@ -1899,15 +1899,8 @@ def reconcile_chat_question_answers(
                     # other path; a refusal leaves the answer unclaimed.
                     background_tasks.admit_provider_task(
                         origin_task.project_id,
-                        RunRequest.model_validate(
-                            {
-                                **origin_task.request,
-                                "session_id": question.origin.native_session_id,
-                                "invoked_workflow_ids": [],
-                                "invoked_skill_ids": [],
-                                "invoked_provider_skill_names": [],
-                                "resolved_provider_skills": [],
-                            }
+                        RunRequest.for_next_turn(origin_task.request).model_copy(
+                            update={"session_id": question.origin.native_session_id}
                         ),
                         authorized_by=origin_task.authorized_by,
                         machine_id=(

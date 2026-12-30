@@ -641,6 +641,10 @@ chat had in another native session since that session's last turn.
   notification task without provider launch or Retry. Deferred wakes replace one
   visible reason until admitted.
   **Why:** the watcher belongs to the conversation, and the human chose its agent.
+- A turn RCP starts from an earlier turn's request (a question answer, wake or
+  scheduled turn) takes that chat's settings and none of `MESSAGE_INPUT_FIELDS`:
+  the message, its comments, attachments, picks, source and compaction. Copied
+  comments would show the member's earlier message in place of the new one.
 
 Every resolution records `chat_session_resolution`. Fresh-session reasons are
 `no_session_yet`, `session_history_only`, `session_recovery_abandoned`,
