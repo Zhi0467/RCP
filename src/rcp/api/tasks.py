@@ -20,7 +20,7 @@ from rcp.agents.agent_owner import (
     task_retry_overrides,
     task_write_admission,
 )
-from rcp.api.chats import _artifact_comments
+from rcp.api.chats import _artifact_comments, _sent_comments
 from rcp.api.conditional_reads import conditional_json
 from rcp.api.dependencies import (
     get_artifact_mutation_locks,
@@ -331,6 +331,8 @@ def _agent_task_response(
         response.update(can_resume=False, can_retry=False)
     if refused_worker:
         response.update(can_resume=False, can_retry=True)
+    if record.request.get("sent_comments") is not None and _sent_comments(store, record) is None:
+        response["request"] = {**record.request, "sent_comments": None}
     if record.kind in {"node_chat", "project_chat"}:
         if record.request.get("trigger", "human") == "human":
             comments = _artifact_comments(store, record.request)

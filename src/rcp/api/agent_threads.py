@@ -941,7 +941,7 @@ def read_thread_transcript(
             task = tasks.get(message.operation_id or "")
             if message.role == "user" and task is not None and message.steering is None:
                 message.artifact_comments = _artifact_comments(store, task.request)
-                message.sent_comments = _sent_comments(task.request)
+                message.sent_comments = _sent_comments(store, task)
         stamp_shown_at(store, transcript.messages, tasks)
         return transcript.model_copy(update={"origin": origin})
     return ChatTranscript(

@@ -433,9 +433,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
             self._require_chat_wake_binding(connection, task)
             # The answer is an ordinary turn: any artifact it changes in place
             # becomes that artifact's next version, as session tracking finds it.
-            request = RunRequest.model_validate(
-                {**task.request, "artifact_context": None, "artifact_edit": None}
-            ).model_copy(
+            request = RunRequest.for_next_turn(task.request).model_copy(
                 update={
                     "browser_requested": self._chat_browser_requested(
                         connection, origin.project_id, origin.owner_id
@@ -443,18 +441,6 @@ class AgentTaskStoreMixin(StoreMixinBase):
                     "session_id": origin.native_session_id,
                     "message": question.answer or "\n".join(question.chosen_choices),
                     "trigger": "human",
-                    "chat_wake": None,
-                    "attachments": [],
-                    "references": [],
-                    "attachment_batch_id": None,
-                    "attachment_set_id": None,
-                    "attachment_client_id": None,
-                    "watcher_ids": [],
-                    "check_in_watcher_ids": [],
-                    "invoked_workflow_ids": [],
-                    "invoked_skill_ids": [],
-                    "invoked_provider_skill_names": [],
-                    "resolved_provider_skills": [],
                 }
             )
             now = self.now()
@@ -783,9 +769,7 @@ class AgentTaskStoreMixin(StoreMixinBase):
                 )
                 claimed = [item["message_id"] for item in items]
                 item_chains = {item["message_id"]: chains[item["episode_id"]] for item in items}
-            request = RunRequest.model_validate(
-                {**task.request, "artifact_context": None, "artifact_edit": None}
-            ).model_copy(
+            request = RunRequest.for_next_turn(task.request).model_copy(
                 update={
                     "browser_requested": cast("AppStore", self)._chat_browser_requested(
                         connection, project_id, chat_id
@@ -795,17 +779,6 @@ class AgentTaskStoreMixin(StoreMixinBase):
                     if cause == "episode_mail"
                     else "Read your open Bulletin mentions.",
                     "trigger": "human",
-                    "attachments": [],
-                    "references": [],
-                    "attachment_batch_id": None,
-                    "attachment_set_id": None,
-                    "attachment_client_id": None,
-                    "watcher_ids": [],
-                    "check_in_watcher_ids": [],
-                    "invoked_workflow_ids": [],
-                    "invoked_skill_ids": [],
-                    "invoked_provider_skill_names": [],
-                    "resolved_provider_skills": [],
                     "chat_wake": {
                         "kind": cause,
                         "item_ids": claimed,
