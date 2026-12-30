@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
+from rcp.api.tasks import _agent_task_response
+from rcp.background import BackgroundAgentTasks
 from rcp.machine_cards import BACKEND_MACHINE_ID
-from rcp.service import RunRequest, resolve_dispatch_authority
+from rcp.service import MESSAGE_INPUT_FIELDS, RunRequest, resolve_dispatch_authority
 from rcp.storage import AgentTaskRecord, AppStore
 from rcp.storage.question_models import QuestionOrigin
 from tests.test_auto_research_children_storage import _identity, _project
@@ -851,3 +854,103 @@ def test_followup_refuses_an_origin_session_the_sweep_marked(tmp_path):
         )
     with pytest.raises(ValueError, match="question_origin_session_unavailable"):
         store.admit_chat_question_followup(question.question_id)
+
+
+_CARRIED_FIELDS = {
+    "browser_requested",
+    "timezone",
+    "provider",
+    "run_truth_scope",
+    "model",
+    "reasoning",
+    "fast",
+    "run_on",
+    "chat_scope",
+    "node_id",
+    "chat_id",
+    "session_id",
+    "fork_session_id",
+    "fork_source_cwd",
+    "fork_source_machine_id",
+    "fork_source_operation_id",
+    "started_from_operation_id",
+    "mode",
+    "focus",
+    "isolation_owner_episode_id",
+    "code_worktree",
+    "graph_isolation",
+    "branch_name",
+    "worktree",
+    "worktree_integration",
+    "worktree_integration_target",
+    "trigger",
+    "patch_kind",
+    "control_node_id",
+    "control_revision",
+    "control_episode_id",
+    "control_invocation",
+    "control_invocation_ceiling",
+    "charge_turn",
+    "control_decision_bundle",
+    "control_completion_criteria",
+    "control_overridden_blocker_ids",
+    "workflow_ids",
+    "skill_ids",
+    "resolved_skill_packages",
+}
+
+
+def test_every_request_field_is_either_carried_or_one_messages_own():
+    """A new field must say whether a turn RCP starts later may copy it."""
+    assert _CARRIED_FIELDS.isdisjoint(MESSAGE_INPUT_FIELDS)
+    assert set(RunRequest.model_fields) == _CARRIED_FIELDS | MESSAGE_INPUT_FIELDS
+
+
+def test_answer_turn_leaves_the_asking_messages_own_inputs_behind(tmp_path):
+    store = AppStore(tmp_path / "store.sqlite3")
+    question = _answered(store)
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE graph_runs SET request_json = json_patch(request_json, ?) "
+            "WHERE operation_id = 'origin'",
+            (
+                json.dumps(
+                    {
+                        "sent_comments": {"message": "v3 or v4?", "quotes": []},
+                        "source": "voice",
+                        "compact_first": True,
+                    }
+                ),
+            ),
+        )
+    followup = RunRequest.model_validate(
+        store.admit_chat_question_followup(question.question_id).request
+    )
+    assert followup.message == "Use route A"
+    assert followup.sent_comments is None
+    assert followup.source is None
+    assert not followup.compact_first
+
+
+def test_a_stored_answer_turn_never_shows_the_asking_messages_comments(tmp_path):
+    """Answer turns admitted before the fix keep the copied comments on their request."""
+    from rcp.api.chats import _sent_comments
+
+    store = AppStore(tmp_path / "store.sqlite3")
+    followup = store.admit_chat_question_followup(_answered(store).question_id)
+    with store.connection() as connection:
+        connection.execute(
+            "UPDATE graph_runs SET request_json = json_set(request_json, "
+            "'$.sent_comments', json(?))",
+            (json.dumps({"message": "v3 or v4?", "quotes": []}),),
+        )
+    assert _sent_comments(store, store.agent_task("origin")).message == "v3 or v4?"
+    assert _sent_comments(store, store.agent_task(followup.operation_id)) is None
+    served = _agent_task_response(
+        store,
+        store.agent_task(followup.operation_id),
+        BackgroundAgentTasks(store, lambda *args: None),
+    )
+    assert served["question_id"] is not None
+    assert served["request"]["message"] == "Use route A"
+    assert served["request"]["sent_comments"] is None

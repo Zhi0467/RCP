@@ -59,27 +59,15 @@ def reconcile_experiment_question_answers(
             results[question.question_id] = "question_origin_missing"
             continue
         try:
-            request = RunRequest.model_validate(asking.request).model_copy(
+            request = RunRequest.for_next_turn(asking.request).model_copy(
                 update={
                     "session_id": origin.native_session_id,
                     "message": question.answer or "\n".join(question.chosen_choices),
                     "trigger": "watcher",
-                    "watcher_ids": [],
-                    "check_in_watcher_ids": [],
                     "control_episode_id": episode.episode_id,
                     "control_invocation": store.next_episode_invocation(episode.episode_id),
                     "control_invocation_ceiling": episode.invocation_ceiling,
                     "charge_turn": False,
-                    "chat_wake": None,
-                    "attachments": [],
-                    "references": [],
-                    "attachment_batch_id": None,
-                    "attachment_set_id": None,
-                    "attachment_client_id": None,
-                    "invoked_workflow_ids": [],
-                    "invoked_skill_ids": [],
-                    "invoked_provider_skill_names": [],
-                    "resolved_provider_skills": [],
                 }
             )
             # Continuation admission may have refreshed graph pins under explicit human authority.

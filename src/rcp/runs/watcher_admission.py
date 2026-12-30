@@ -46,7 +46,7 @@ def start_plain_watcher_wake(
     if latest is None:
         return None
     watcher_ids = [watcher.watcher_id for watcher in ready]
-    request = RunRequest.model_validate(latest.request).model_copy(
+    request = RunRequest.for_next_turn(latest.request).model_copy(
         update={
             "message": watcher_check_in_message(ready, store.now())
             if check_in
@@ -55,15 +55,8 @@ def start_plain_watcher_wake(
             "mode": "work",
             "trigger": "watcher",
             "patch_kind": "work",
-            "invoked_workflow_ids": [],
-            "invoked_skill_ids": [],
             "watcher_ids": [] if check_in else watcher_ids,
             "check_in_watcher_ids": watcher_ids if check_in else [],
-            "attachments": [],
-            "attachment_batch_id": None,
-            "artifact_context": None,
-            "artifact_edit": None,
-            "sent_comments": None,
             "browser_requested": store.chat_browser_requested(project_id, agent_id),
         }
     )

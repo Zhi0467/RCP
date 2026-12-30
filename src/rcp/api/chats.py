@@ -822,7 +822,7 @@ def chat(
                 )
             elif task is not None and message.steering is None:
                 message.artifact_comments = _artifact_comments(store, task.request)
-                message.sent_comments = _sent_comments(task.request)
+                message.sent_comments = _sent_comments(store, task)
                 wake = task.request.get("chat_wake")
                 if message.question_id is None and isinstance(wake, dict):
                     message.mailbox_wake = wake.get("kind")
@@ -914,9 +914,18 @@ def _missing_parents(
     }
 
 
-def _sent_comments(request: dict[str, object]) -> ChatSentComments | None:
-    raw = request.get("sent_comments")
-    return ChatSentComments.model_validate(raw) if raw is not None else None
+def _sent_comments(store: AppStore, task: AgentTaskRecord) -> ChatSentComments | None:
+    """What the member wrote with this turn's comments. Turns RCP started once stored a copy
+    of an earlier message's, which is not theirs to show."""
+    raw = task.request.get("sent_comments")
+    if (
+        raw is None
+        or task.request.get("trigger", "human") != "human"
+        or task.request.get("chat_wake") is not None
+        or store.question_for_followup(task.operation_id) is not None
+    ):
+        return None
+    return ChatSentComments.model_validate(raw)
 
 
 def _artifact_comments(store: AppStore, request: dict[str, object]) -> ChatArtifactComments | None:
