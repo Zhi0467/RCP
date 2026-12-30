@@ -592,3 +592,52 @@ test("a rail row's menu offers what its thread supports and shows a refusal", as
     await page.close();
   });
 });
+
+for (const width of [1440, 390]) {
+  test(`a project's open runs list under its agent, count in its fold, and open their page at ${width}px`, async () => {
+    await withFixture(async (browser, base) => {
+      const page = await browser.newPage({ viewport: { width, height: 844 } });
+      await mockBranches(page, []);
+      const run = (id, overrides) => ({
+        kind: "experiment_loop",
+        id,
+        project_id: "p2",
+        project_name: "Tokenizer ablations",
+        title: id,
+        needs_you: false,
+        label: "Running",
+        tone: "running",
+        watching: 0,
+        at: new Date().toISOString(),
+        link: `#/projects/p2/targets/main/episode/${id}`,
+        ...overrides,
+      });
+      const rows = [
+        run("Vocab 32k", { needs_you: true, label: "Needs action", tone: "actionable" }),
+        run("Merge sweep", { label: "Waiting on watchers", tone: "waiting" }),
+        run("biscuit", { kind: "thread", title: "Biscuit", tone: null }),
+      ];
+      await page.route("**/api/agent-threads/running", (route) =>
+        route.fulfill({ json: { rows, needs: 1, total: 3 } }),
+      );
+      await page.goto(`${base}#/agent`);
+      const rail = page.getByRole("listbox", { name: "Threads" });
+      const under = rail.getByRole("group", { name: "Under Biscuit" });
+      const links = under.getByRole("link");
+      await links.nth(1).waitFor();
+      assert.equal(await rail.getByRole("link").count(), 2);
+      assert.equal(await under.locator('[data-signal="needs_you"]').count(), 1);
+      assert.match(await links.nth(1).getAttribute("title"), /Waiting on watchers/);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+
+      const fold = rail.getByRole("button", { name: /2 runs of Biscuit/ });
+      await fold.click();
+      await links.first().waitFor({ state: "detached" });
+      assert.equal(await fold.getAttribute("data-signal"), "needs_you");
+      await fold.click();
+      await links.nth(1).click();
+      assert.equal(await page.evaluate(() => decodeURIComponent(location.hash)), rows[1].link);
+      await page.close();
+    });
+  });
+}

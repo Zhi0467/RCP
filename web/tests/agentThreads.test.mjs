@@ -16,7 +16,9 @@ import {
   parseAgentHash,
   agentThreadHash,
   foldedSignal,
+  projectRuns,
   railThreads,
+  runSignal,
   threadFamilies,
   threadSignal,
   scheduleLimits,
@@ -140,10 +142,31 @@ test("folded branches show their most pressing signal, and the open thread is ne
   const unread = thread({ thread_id: "unread", unread: true });
   assert.equal(threadSignal(needs, null), "needs_you");
   assert.equal(threadSignal(unread, "unread"), null);
-  assert.equal(foldedSignal([unread, live, needs], null), "needs_you");
-  assert.equal(foldedSignal([unread, live], null), "live");
-  assert.equal(foldedSignal([unread], null), "unread");
-  assert.equal(foldedSignal([thread({ thread_id: "rest" })], null), null);
+  assert.equal(foldedSignal(["unread", "live", null, "needs_you"]), "needs_you");
+  assert.equal(foldedSignal(["unread", "live"]), "live");
+  assert.equal(foldedSignal([null, "unread"]), "unread");
+  assert.equal(foldedSignal([null]), null);
+  assert.equal(threadSignal(live, null), "live");
+});
+
+test("a project's agent lists its own open runs, newest first, and never its threads", () => {
+  const run = (id, overrides) => ({ kind: "experiment_loop", id, project_id: "p", ...overrides });
+  const rows = [
+    run("old", { at: "2026-12-01T00:00:00Z", needs_you: true, tone: "actionable" }),
+    run("new", { at: "2026-12-02T00:00:00Z", tone: "running" }),
+    run("wait", { at: null, tone: "waiting" }),
+    run("agent", { kind: "thread" }),
+    run("other", { project_id: "q" }),
+  ];
+  const mine = projectRuns(rows, "p");
+  assert.deepEqual(
+    mine.map((row) => [row.id, runSignal(row)]),
+    [
+      ["new", "live"],
+      ["old", "needs_you"],
+      ["wait", null],
+    ],
+  );
 });
 
 test("a handoff wake reads as its report; any other line is not one", () => {

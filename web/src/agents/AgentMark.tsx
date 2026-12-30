@@ -47,6 +47,22 @@ const SIGNAL_TITLES: Record<ThreadSignal, string> = {
   unread: "Unread",
 };
 
+/** The ring or dot over a mark. */
+export function AgentMarkSignal({ signal }: { signal: ThreadSignal | null }) {
+  return (
+    <>
+      {signal === "live" && (
+        <svg className="agent-mark-ring spin" viewBox="0 0 40 40">
+          <circle cx={20} cy={20} r={18.5} pathLength={100} />
+        </svg>
+      )}
+      {(signal === "needs_you" || signal === "unread") && (
+        <span className="agent-mark-badge" data-signal={signal} />
+      )}
+    </>
+  );
+}
+
 /**
  * An agent's face. Its shape and tone follow its place, so a branch looks like
  * its original; the eyes open while the agent works, waits or wants reading.
@@ -84,14 +100,7 @@ export function AgentMark({
           )}
         </g>
       </svg>
-      {signal === "live" && (
-        <svg className="agent-mark-ring spin" viewBox="0 0 40 40">
-          <circle cx={20} cy={20} r={18.5} pathLength={100} />
-        </svg>
-      )}
-      {(signal === "needs_you" || signal === "unread") && (
-        <span className="agent-mark-badge" data-signal={signal} />
-      )}
+      <AgentMarkSignal signal={signal} />
     </span>
   );
 }

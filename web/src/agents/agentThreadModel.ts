@@ -9,6 +9,7 @@ import type {
   ApprovalCard,
   ChatMessage,
   ChatTranscript,
+  RunningRow,
 } from "../core/types";
 
 /** How long ago, as the Agents list shows it: now, 12m, 3h, then a date. */
@@ -82,15 +83,24 @@ export function threadSignal(
   return threadShowsUnread(thread, openThreadId) ? "unread" : null;
 }
 
-/** What folded branches still show: the most pressing signal any of them carries. */
-export function foldedSignal(
-  branches: readonly AgentThread[],
-  openThreadId: string | null,
-): ThreadSignal | null {
-  const signals = branches.map((branch) => threadSignal(branch, openThreadId));
+/** A run's mark beside the threads' own: it needs the member, or work is under way. */
+export function runSignal(run: Pick<RunningRow, "needs_you" | "tone">): ThreadSignal | null {
+  if (run.needs_you) return "needs_you";
+  return run.tone === "running" ? "live" : null;
+}
+
+/** What a folded list still shows: the most pressing signal any of its rows carries. */
+export function foldedSignal(signals: readonly (ThreadSignal | null)[]): ThreadSignal | null {
   return (
     (["needs_you", "live", "unread"] as const).find((signal) => signals.includes(signal)) ?? null
   );
+}
+
+/** A project's open Experiments and Auto-research runs, newest first. */
+export function projectRuns(rows: readonly RunningRow[], projectId: string | null): RunningRow[] {
+  return rows
+    .filter((row) => row.kind !== "thread" && row.project_id === projectId)
+    .sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
 }
 
 /** The thread on screen is being read, so only other threads show the unread mark. */

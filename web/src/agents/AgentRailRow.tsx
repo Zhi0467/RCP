@@ -1,4 +1,4 @@
-import { ChevronDown, GitBranch, LoaderCircle } from "lucide-react";
+import { ChevronDown, ListTree, LoaderCircle } from "lucide-react";
 import { useRef, useState } from "react";
 import { AgentRename } from "../chat/AgentRename";
 import { branchChat } from "../core/api";
@@ -7,11 +7,11 @@ import { OverflowMenu, type OverflowMenuItem } from "../ui/OverflowMenu";
 import { AgentMark } from "./AgentMark";
 import {
   agentThreadHash,
-  foldedSignal,
   threadIsLive,
   threadShowsUnread,
   threadSignal,
   threadTimeLabel,
+  type ThreadSignal,
 } from "./agentThreadModel";
 import {
   controlThreadTask,
@@ -29,6 +29,19 @@ export type RailActions = {
   run: (action: () => Promise<unknown>) => void;
 };
 
+/** The count on an original that folds the rows beneath it. */
+export type RailFold = {
+  count: number;
+  label: string;
+  folded: boolean;
+  /** What the folded rows still show. */
+  signal: ThreadSignal | null;
+  /** The open thread is folded away here. */
+  holdsOpen: boolean;
+  listId: string;
+  onToggle: () => void;
+};
+
 /** One thread of the rail: its face, name and time, and the ⋯ menu of what it supports. */
 export function AgentRailRow({
   thread,
@@ -42,8 +55,7 @@ export function AgentRailRow({
   branch: boolean;
   openThreadId: string | null;
   now: number;
-  /** The original's branches and whether they are folded away. */
-  fold?: { branches: AgentThread[]; folded: boolean; listId: string; onToggle: () => void };
+  fold?: RailFold;
   actions: RailActions;
 }) {
   const [renaming, setRenaming] = useState(false);
@@ -120,16 +132,6 @@ export function AgentRailRow({
         ),
     });
 
-  const foldSignal = fold?.folded ? foldedSignal(fold.branches, openThreadId) : null;
-  const holdsOpen = fold?.folded && fold.branches.some((item) => item.thread_id === openThreadId);
-  const foldCount = fold
-    ? `${fold.branches.length} branch${fold.branches.length === 1 ? "" : "es"}`
-    : "";
-  const foldNote = { needs_you: ", needs you", live: ", working", unread: ", unread" };
-  const foldLabel = fold
-    ? `${fold.folded ? "Show" : "Hide"} ${foldCount} of ${thread.agent_name}${foldSignal ? foldNote[foldSignal] : ""}`
-    : "";
-
   return (
     <div className={`thread-row${branch ? " is-branch" : ""}${fold ? " has-branches" : ""}`}>
       {renaming ? (
@@ -170,22 +172,22 @@ export function AgentRailRow({
           {fold && (
             <button
               type="button"
-              className={`thread-fold${holdsOpen ? " holds-open" : ""}`}
+              className={`thread-fold${fold.holdsOpen ? " holds-open" : ""}`}
               aria-expanded={!fold.folded}
               aria-controls={fold.listId}
-              aria-label={foldLabel}
-              title={foldLabel}
-              data-signal={foldSignal ?? undefined}
+              aria-label={fold.label}
+              title={fold.label}
+              data-signal={fold.signal ?? undefined}
               onClick={fold.onToggle}
             >
-              {foldSignal === "live" ? (
+              {fold.signal === "live" ? (
                 <LoaderCircle className="spin" size={11} aria-hidden="true" />
-              ) : foldSignal ? (
+              ) : fold.signal ? (
                 <span className="thread-fold-dot" aria-hidden="true" />
               ) : (
-                <GitBranch size={11} aria-hidden="true" />
+                <ListTree size={11} aria-hidden="true" />
               )}
-              {fold.branches.length}
+              {fold.count}
               <ChevronDown className="thread-fold-chevron" size={11} aria-hidden="true" />
             </button>
           )}

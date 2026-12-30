@@ -7,14 +7,17 @@ import { readPref, writePref } from "../core/prefStorage";
 import type { AgentThread } from "../core/types";
 import { useThreadReadAhead } from "./useAgentThread";
 import { useAgentThreads } from "./useAgentThreads";
+import { useRunningList } from "./useRunningList";
 import { useNarrowViewport } from "../ui/useNarrowViewport";
 import type { VoiceAgent } from "../voice/useVoiceAgent";
 import { AgentChatView } from "../chat/AgentChatView";
-import { AgentRailRow, type RailActions } from "./AgentRailRow";
+import { AgentRailFamily } from "./AgentRailFamily";
+import type { RailActions } from "./AgentRailRow";
 import { RunningPopover } from "./RunningPopover";
 import {
   agentThreadHash,
   chosenThread,
+  projectRuns,
   railThreads,
   threadFamilies,
   threadPlace,
@@ -101,6 +104,7 @@ export function AgentHome({
       action().catch((failure: unknown) => setActionError(errorMessage(failure)));
     },
   };
+  const running = useRunningList();
   const now = useMinuteClock();
   const showRail = narrow ? open === null : !folded;
   return (
@@ -166,44 +170,24 @@ export function AgentHome({
           </p>
         )}
         <div role="listbox" aria-label="Threads">
-          {threadFamilies(rail).map(({ original, branches }) => {
+          {threadFamilies(rail).map((family) => {
+            const { original, branches } = family;
             const place = threadPlace(original ?? branches[0]);
-            const folded = original !== null && foldedPlaces.includes(place);
-            const listId = `agent-branches-${place}`;
-            const row = { openThreadId: open?.thread_id ?? null, now, actions };
             return (
-              <div
-                className="thread-family"
-                data-space={original && isSpace(original) ? "" : undefined}
+              <AgentRailFamily
                 key={original?.thread_id ?? `branches:${place}`}
-              >
-                {original && (
-                  <AgentRailRow
-                    {...row}
-                    thread={original}
-                    branch={false}
-                    fold={
-                      branches.length > 0
-                        ? { branches, folded, listId, onToggle: () => toggleBranches(place) }
-                        : undefined
-                    }
-                  />
-                )}
-                {branches.length > 0 && (
-                  <div
-                    className={`thread-branches${folded ? " is-folded" : ""}${original ? "" : " is-loose"}`}
-                    id={listId}
-                    role="group"
-                    aria-label={original ? `Branches of ${original.agent_name}` : "Branches"}
-                  >
-                    <div>
-                      {branches.map((branch) => (
-                        <AgentRailRow {...row} key={branch.thread_id} thread={branch} branch />
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
+                family={family}
+                runs={
+                  original?.project_id
+                    ? projectRuns(running.list?.rows ?? [], original.project_id)
+                    : []
+                }
+                folded={original !== null && foldedPlaces.includes(place)}
+                onToggle={() => toggleBranches(place)}
+                openThreadId={open?.thread_id ?? null}
+                now={now}
+                actions={actions}
+              />
             );
           })}
         </div>
@@ -220,7 +204,7 @@ export function AgentHome({
             revision={revision}
             voice={voice}
             onThreadChanged={patch}
-            headerTools={isSpace(open) && open.is_default && <RunningPopover />}
+            headerTools={isSpace(open) && open.is_default && <RunningPopover {...running} />}
             reloadThreads={reload}
             leading={
               narrow ? (

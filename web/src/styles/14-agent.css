@@ -307,6 +307,39 @@
 .space-agent .is-branch .agent-row-title {
   font-weight: 500;
 }
+/* A project's open run opens its own page, so it is a link with the run's icon, not a face. */
+.space-agent .is-run > a {
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: inherit;
+  display: grid;
+  gap: 0 10px;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  min-height: 36px;
+  padding: 4px 10px 4px 8px;
+  text-decoration: none;
+  transition: background-color 0.14s ease;
+}
+.space-agent .is-run > a:hover {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.is-run .agent-mark {
+  align-items: center;
+  color: var(--muted);
+  justify-content: center;
+}
+.is-run .agent-mark > svg:first-child {
+  height: 15px;
+  width: 15px;
+}
+.is-run time {
+  color: var(--muted);
+  font-size: var(--type-2xs);
+}
+.is-run time.live {
+  color: var(--slate);
+}
 
 .thread-row-menu {
   position: absolute;
@@ -400,7 +433,11 @@
 /* The menu takes the time's place on hover; without hover, or on a phone, both show. */
 @media (hover: hover) and (min-width: 561px) {
   .space-agent
-    .thread-row:is(:hover, :has(:focus-visible), :has([aria-haspopup][aria-expanded="true"]))
+    .thread-row:not(.is-run):is(
+      :hover,
+      :has(:focus-visible),
+      :has([aria-haspopup][aria-expanded="true"])
+    )
     time {
     visibility: hidden;
   }
@@ -1968,6 +2005,10 @@ button.approval-head {
   }
   :root .space-agent .conversation-list .thread-row.is-branch [role="option"] {
     min-height: 48px;
+  }
+  .space-agent .is-run > a {
+    min-height: 48px;
+    padding-right: 48px;
   }
   .space-agent .thread-row.has-branches .agent-row-meta {
     padding-right: 0;

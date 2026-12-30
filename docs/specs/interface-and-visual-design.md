@@ -668,10 +668,17 @@ last moved, which advances each minute; an unread row bolds its name, and an
 original row also puts that time in a filled teal badge, so unread threads read
 at a glance.
 
-An original with branches carries their count, which folds and unfolds them; the
-fold is remembered per device, and opening a branch unfolds its place. While
-folded, the count shows its branches' most pressing signal: needs you, then live,
-then unread, and it is tinted while it holds the open branch.
+After its branches, a project's original lists that project's open Experiments and
+Auto-research runs, newest first: the
+[Running list's](conversations-episodes-and-watchers.md#private-agent-threads)
+episode rows, whoever started them, so ended runs leave. A run shows its kind's
+icon in place of a face, the same ring or amber dot, its title, and its health
+text on hover. It opens its run.
+
+An original with rows beneath it carries their count, which folds and unfolds
+them; the fold is remembered per device, and opening a branch unfolds its place.
+While folded, the count shows its rows' most pressing signal: needs you, then
+live, then unread, and it is tinted while it holds the open branch.
 
 A row's ⋯ menu takes the time's place on hover and always shows on a phone or
 without hover. It holds Rename, Mark as read while unread, Stop while live or
