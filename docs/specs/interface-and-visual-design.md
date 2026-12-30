@@ -652,15 +652,33 @@ Agent on the first visit. Explicit Projects, Agent thread, project, and
 project-group links take precedence. The Projects tab opens `#/cards` in every
 space, so it stays an explicit link that never collides with `#/projects/<id>`.
 Agent has a left rail with the member's Space thread first, then each project
-thread, newest created first, so a row keeps its place as agents work. Each place's branch threads sit indented under its original, in the
-server's order; an archived branch leaves the rail unless it is open, and an
-All/Archived filter appears while any is archived. Archived lists those branches,
-which open and restore from their chat menu. Rows show
-the agent name, the project or Space (originals only), and a mark. The original
-Space row always shows the Space icon; every other row shows a spinner while
-live, a needs-you mark, an unread dot, or at rest the chat icon. Every row ends with live or the time since it last moved,
-which advances each minute; an unread row bolds its name, and an original row also puts
-that time in a filled teal badge, so unread threads read at a glance. The rail folds like
+thread, newest created first, so a row keeps its place as agents work. Each
+place's branch threads hang under its original by a line, in the server's order;
+an archived branch leaves the rail unless it is open, and an All/Archived filter
+appears while any is archived. Archived lists those branches.
+
+Rows lie flat on the rail; only the open one is lit. Each shows the agent name,
+the project or Space (originals only), and a face whose shape and tone follow its
+place, so a branch is its original's face, smaller. The Space alone has the
+petalled shape, and no face is amber. The eyes are open while the agent works,
+waits on a watcher, needs the member or is unread, and closed at rest. A ring
+turns while a turn is live, an amber dot means needs you and a blue one unread,
+in that order when several hold. Every row ends with live or the time since it
+last moved, which advances each minute; an unread row bolds its name, and an
+original row also puts that time in a filled teal badge, so unread threads read
+at a glance.
+
+An original with branches carries their count, which folds and unfolds them; the
+fold is remembered per device, and opening a branch unfolds its place. While
+folded, the count shows its branches' most pressing signal: needs you, then live,
+then unread, and it is tinted while it holds the open branch.
+
+A row's ⋯ menu takes the time's place on hover and always shows on a phone or
+without hover. It holds Rename, Mark as read while unread, Stop while live or
+Branch from latest turn once settled, Open project, and for a branch Archive or
+Restore. Opening the menu reads the latest turn, whose task view decides whether
+Stop or Branch is enabled. A refused action restores the row and shows its reason
+above the list. The rail folds like
 the Agents conversation list and remembers its fold per device. At phone width
 the rail is the list, and a chosen thread fills the screen.
 

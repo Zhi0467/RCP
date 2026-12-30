@@ -452,3 +452,143 @@ test("a project branch row renames and archives before the answer and returns wh
     await page.close();
   });
 });
+
+for (const width of [1440, 390]) {
+  test(`a place's branches fold away, stay folded, and still show what needs the member at ${width}px`, async () => {
+    await withFixture(async (browser, base) => {
+      const page = await browser.newPage({ viewport: { width, height: 844 } });
+      await mockBranches(page, []);
+      const listed = [
+        threads[0],
+        threads[2],
+        { ...threads[2], thread_id: "ask", is_default: false, agent_name: "Vocab sweep" },
+        { ...threads[2], thread_id: "rest", is_default: false, agent_name: "Merge rules" },
+      ];
+      listed[2] = { ...listed[2], live_state: "needs_you", chat_state: "needs_you" };
+      listed[3] = { ...listed[3], live_state: "idle", chat_state: "done" };
+      await page.route("**/api/agent-threads", (route) =>
+        route.fulfill({
+          json: {
+            threads: listed.map((item) => ({
+              ...item,
+              agent: null,
+              archived: false,
+              capabilities: capabilities[item.kind],
+            })),
+          },
+        }),
+      );
+      await page.goto(`${base}#/agent`);
+      const rail = page.getByRole("listbox", { name: "Threads" });
+      const branches = rail.locator(".is-branch").getByRole("option");
+      await branches.nth(1).waitFor();
+      const fold = rail.getByRole("button", { name: /2 branches of Biscuit/ });
+      assert.equal(await fold.getAttribute("data-signal"), null);
+      await fold.click();
+      await branches.first().waitFor({ state: "detached" });
+      assert.equal(await fold.getAttribute("aria-expanded"), "false");
+      assert.equal(await fold.getAttribute("data-signal"), "needs_you");
+      assert.match(await fold.getAttribute("aria-label"), /needs you/);
+
+      await page.reload();
+      await fold.waitFor();
+      assert.equal(await fold.getAttribute("aria-expanded"), "false");
+      assert.equal(await branches.count(), 0);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+
+      await page.evaluate(() => (window.location.hash = "#/agent/rest"));
+      await page.getByRole("region", { name: "Merge rules" }).waitFor();
+      if (width === 390) await page.getByRole("button", { name: "Threads" }).click();
+      await branches.nth(1).waitFor();
+      assert.equal(await fold.getAttribute("aria-expanded"), "true");
+      await page.close();
+    });
+  });
+}
+
+test("a rail row's menu offers what its thread supports and shows a refusal", async () => {
+  await withFixture(async (browser, base) => {
+    const writes = [];
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await mockBranches(page, writes);
+    const list = [
+      { ...threads[0], latest_operation_id: "op-space" },
+      { ...threads[1], latest_operation_id: "op-moss" },
+      { ...mossBranch, latest_operation_id: null },
+      { ...threads[2], latest_operation_id: "op-biscuit" },
+    ];
+    let titled = null;
+    await page.route("**/api/agent-threads", (route) =>
+      route.fulfill({
+        json: {
+          threads: list.map((item) => ({
+            ...item,
+            agent: null,
+            archived: false,
+            capabilities: capabilities[item.kind],
+          })),
+        },
+      }),
+    );
+    await page.route("**/api/agent-threads/biscuit/tasks/op-biscuit", (route) =>
+      route.fulfill({
+        json: { ...settled("op-biscuit"), active: true, settled: false, can_pause: true },
+      }),
+    );
+    await page.route("**/api/agent-threads/biscuit/tasks/op-biscuit/pause", (route) => {
+      writes.push({ path: new URL(route.request().url()).pathname });
+      return route.fulfill({ json: settled("op-biscuit") });
+    });
+    await page.route("**/api/agent-threads/moss/tasks/op-moss", (route) =>
+      route.fulfill({ json: { ...settled("op-moss"), can_branch: false } }),
+    );
+    await page.route("**/api/agent-threads/moss-lr/title", async (route) => {
+      titled = route.request().postDataJSON().title;
+      return route.fulfill({ status: 500, json: { detail: "Rename refused" } });
+    });
+    await page.goto(`${base}#/agent/space`);
+    const rail = page.getByRole("listbox", { name: "Threads" });
+    await rail.getByRole("option").first().waitFor();
+    const openMenu = async (name) => {
+      await rail.getByRole("option", { name: new RegExp(`^${name},`) }).hover();
+      await rail.getByRole("button", { name: `More actions for ${name}` }).click();
+      return page.getByRole("menuitem").allTextContents();
+    };
+
+    assert.deepEqual(await openMenu("Moss"), [
+      "Rename",
+      "Mark as read",
+      "Branch from latest turn",
+      "Open project",
+    ]);
+    assert.equal(
+      await page.getByRole("menuitem", { name: "Branch from latest turn" }).isDisabled(),
+      true,
+    );
+    await Promise.all([
+      page.waitForRequest((request) => request.url().endsWith("/agent-threads/moss/read")),
+      page.getByRole("menuitem", { name: "Mark as read" }).click(),
+    ]);
+
+    assert.deepEqual(await openMenu("Biscuit"), ["Rename", "Stop", "Open project"]);
+    await Promise.all([
+      page.waitForRequest((request) => request.url().endsWith("/op-biscuit/pause")),
+      page.getByRole("menuitem", { name: "Stop" }).click(),
+    ]);
+
+    assert.deepEqual(await openMenu("LR ablation"), ["Rename", "Open project", "Archive"]);
+    await page.getByRole("menuitem", { name: "Rename" }).click();
+    await page.getByRole("textbox", { name: "Agent name" }).fill("LR sweep");
+    await page.getByRole("textbox", { name: "Agent name" }).press("Enter");
+    await page.getByRole("alert").filter({ hasText: "Rename refused" }).waitFor();
+    assert.equal(titled, "LR sweep");
+    await rail.getByRole("option", { name: /^LR ablation,/ }).waitFor();
+
+    assert.deepEqual(await openMenu("Pip"), ["Rename", "Branch from latest turn"]);
+    await page.getByRole("menuitem", { name: "Branch from latest turn" }).click();
+    await page.waitForFunction(() => window.location.hash === "#/agent/space-new");
+    const made = writes.find((write) => write.path === "/api/agent-threads/space/branch");
+    assert.equal(made.body.operation_id, "op-space");
+    await page.close();
+  });
+});

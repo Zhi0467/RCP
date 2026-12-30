@@ -15,7 +15,10 @@ import {
   oneShotPassed,
   parseAgentHash,
   agentThreadHash,
+  foldedSignal,
   railThreads,
+  threadFamilies,
+  threadSignal,
   scheduleLimits,
   scheduleWhen,
   threadShowsUnread,
@@ -104,6 +107,43 @@ test("each place's branches nest under its original, and the default is the orig
     ],
   );
   assert.equal(chosenThread([spaceBranch, space], null).thread_id, "space");
+});
+
+test("branches gather under their original, and archived ones listed alone have none", () => {
+  const branch = (overrides) => thread({ is_default: false, ...overrides });
+  const ids = (families) =>
+    families.map((family) => [
+      family.original?.thread_id ?? null,
+      family.branches.map((item) => item.thread_id),
+    ]);
+  const rows = railThreads([
+    space,
+    thread({ thread_id: "a" }),
+    branch({ thread_id: "a1" }),
+    branch({ thread_id: "a2" }),
+    thread({ thread_id: "b", project_id: "q" }),
+    branch({ thread_id: "b1", project_id: "q" }),
+  ]);
+  assert.deepEqual(ids(threadFamilies(rows)), [
+    ["space", []],
+    ["a", ["a1", "a2"]],
+    ["b", ["b1"]],
+  ]);
+  assert.deepEqual(ids(threadFamilies(rows.filter((row) => row.branch))), [
+    [null, ["a1", "a2", "b1"]],
+  ]);
+});
+
+test("folded branches show their most pressing signal, and the open thread is never unread", () => {
+  const live = thread({ thread_id: "live", live_state: "running", chat_state: "working" });
+  const needs = thread({ thread_id: "needs", chat_state: "needs_you", unread: true });
+  const unread = thread({ thread_id: "unread", unread: true });
+  assert.equal(threadSignal(needs, null), "needs_you");
+  assert.equal(threadSignal(unread, "unread"), null);
+  assert.equal(foldedSignal([unread, live, needs], null), "needs_you");
+  assert.equal(foldedSignal([unread, live], null), "live");
+  assert.equal(foldedSignal([unread], null), "unread");
+  assert.equal(foldedSignal([thread({ thread_id: "rest" })], null), null);
 });
 
 test("a handoff wake reads as its report; any other line is not one", () => {

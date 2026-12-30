@@ -1,12 +1,6 @@
-import {
-  ArrowLeft,
-  LayoutGrid,
-  LoaderCircle,
-  MessageCircle,
-  PanelLeft,
-  TriangleAlert,
-} from "lucide-react";
+import { ArrowLeft, LoaderCircle, PanelLeft, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
+import { errorMessage } from "../core/errors";
 import { useMinuteClock } from "../core/useMinuteClock";
 import { isChatListToggleShortcut } from "../chat/chatLayout";
 import { readPref, writePref } from "../core/prefStorage";
@@ -16,70 +10,28 @@ import { useAgentThreads } from "./useAgentThreads";
 import { useNarrowViewport } from "../ui/useNarrowViewport";
 import type { VoiceAgent } from "../voice/useVoiceAgent";
 import { AgentChatView } from "../chat/AgentChatView";
+import { AgentRailRow, type RailActions } from "./AgentRailRow";
 import { RunningPopover } from "./RunningPopover";
 import {
   agentThreadHash,
   chosenThread,
   railThreads,
-  threadIsLive,
-  threadShowsUnread,
-  threadTimeLabel,
+  threadFamilies,
+  threadPlace,
 } from "./agentThreadModel";
 
 const RAIL_FOLDED_KEY = "rcp:agent-rail-collapsed";
+const FOLDED_BRANCHES_KEY = "rcp:agent-rail-folded-branches";
 const isSpace = (thread: AgentThread) => thread.kind === "space";
 
-function RailRow({
-  thread,
-  branch,
-  active,
-  now,
-  onOpen,
-}: {
-  thread: AgentThread;
-  branch: boolean;
-  active: boolean;
-  now: number;
-  onOpen: () => void;
-}) {
-  const space = isSpace(thread);
-  const subtitle = space ? "Space" : (thread.project_name ?? "");
-  const unread = threadShowsUnread(thread, active ? thread.thread_id : null);
-  return (
-    <div className={`agent-row thread-row${branch ? " is-branch" : ""}`}>
-      <button
-        type="button"
-        role="option"
-        aria-selected={active}
-        aria-current={active ? "page" : undefined}
-        aria-label={`${thread.agent_name}, ${subtitle}${unread ? ", unread" : ""}${thread.chat_state === "needs_you" ? ", needs you" : ""}`}
-        className={`${active ? "active" : ""}${unread ? " has-unread" : ""}`}
-        data-state={thread.live_state}
-        onClick={onOpen}
-      >
-        <span className="thread-row-icon" aria-hidden="true">
-          {space && !branch ? (
-            <LayoutGrid size={15} />
-          ) : threadIsLive(thread) ? (
-            <LoaderCircle className="spin" size={14} />
-          ) : thread.chat_state === "needs_you" ? (
-            <span className="needs-you-dot" />
-          ) : unread ? (
-            <span className="unread-dot" />
-          ) : (
-            <MessageCircle size={14} />
-          )}
-        </span>
-        <span className="agent-row-body">
-          <span className="agent-row-title">{thread.agent_name}</span>
-          {!branch && <span className="agent-row-meta">{subtitle}</span>}
-        </span>
-        <time className={threadIsLive(thread) ? "live" : undefined}>
-          {threadTimeLabel(thread, now)}
-        </time>
-      </button>
-    </div>
-  );
+/** The places whose branches this device keeps folded. */
+function readFoldedPlaces(): string[] {
+  try {
+    const stored: unknown = JSON.parse(readPref(FOLDED_BRANCHES_KEY) ?? "[]");
+    return Array.isArray(stored) ? stored.filter((place) => typeof place === "string") : [];
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -127,6 +79,28 @@ export function AgentHome({
       ? row.branch && row.thread.archived
       : !row.branch || !row.thread.archived || row.thread.thread_id === open?.thread_id,
   );
+  const [foldedPlaces, setFoldedPlaces] = useState(readFoldedPlaces);
+  useEffect(() => writePref(FOLDED_BRANCHES_KEY, JSON.stringify(foldedPlaces)), [foldedPlaces]);
+  const openBranch = open && !open.is_default ? open : null;
+  const [revealedBranch, setRevealedBranch] = useState<string | null>(null);
+  if ((openBranch?.thread_id ?? null) !== revealedBranch) {
+    setRevealedBranch(openBranch?.thread_id ?? null);
+    if (openBranch)
+      setFoldedPlaces((places) => places.filter((place) => place !== threadPlace(openBranch)));
+  }
+  const toggleBranches = (place: string) =>
+    setFoldedPlaces((places) =>
+      places.includes(place) ? places.filter((item) => item !== place) : [...places, place],
+    );
+  const [actionError, setActionError] = useState<string | null>(null);
+  const actions: RailActions = {
+    patch,
+    reload,
+    run: (action) => {
+      setActionError(null);
+      action().catch((failure: unknown) => setActionError(errorMessage(failure)));
+    },
+  };
   const now = useMinuteClock();
   const showRail = narrow ? open === null : !folded;
   return (
@@ -181,26 +155,57 @@ export function AgentHome({
             <TriangleAlert size={14} /> {error}
           </p>
         )}
+        {actionError && (
+          <p className="agent-list-error" role="alert">
+            {actionError}
+          </p>
+        )}
         {!threads && !error && (
           <p className="agent-rail-loading" role="status">
             <LoaderCircle className="spin" size={14} />
           </p>
         )}
         <div role="listbox" aria-label="Threads">
-          {rail.map(({ thread, branch }, index) => (
-            <div key={thread.thread_id}>
-              <RailRow
-                thread={thread}
-                branch={branch}
-                active={thread.thread_id === open?.thread_id}
-                now={now}
-                onOpen={() => (window.location.hash = agentThreadHash(thread.thread_id))}
-              />
-              {isSpace(thread) && index < rail.length - 1 && !isSpace(rail[index + 1].thread) && (
-                <div className="thread-rail-divider" aria-hidden="true" />
-              )}
-            </div>
-          ))}
+          {threadFamilies(rail).map(({ original, branches }) => {
+            const place = threadPlace(original ?? branches[0]);
+            const folded = original !== null && foldedPlaces.includes(place);
+            const listId = `agent-branches-${place}`;
+            const row = { openThreadId: open?.thread_id ?? null, now, actions };
+            return (
+              <div
+                className="thread-family"
+                data-space={original && isSpace(original) ? "" : undefined}
+                key={original?.thread_id ?? `branches:${place}`}
+              >
+                {original && (
+                  <AgentRailRow
+                    {...row}
+                    thread={original}
+                    branch={false}
+                    fold={
+                      branches.length > 0
+                        ? { branches, folded, listId, onToggle: () => toggleBranches(place) }
+                        : undefined
+                    }
+                  />
+                )}
+                {branches.length > 0 && (
+                  <div
+                    className={`thread-branches${folded ? " is-folded" : ""}${original ? "" : " is-loose"}`}
+                    id={listId}
+                    role="group"
+                    aria-label={original ? `Branches of ${original.agent_name}` : "Branches"}
+                  >
+                    <div>
+                      {branches.map((branch) => (
+                        <AgentRailRow {...row} key={branch.thread_id} thread={branch} branch />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </aside>
       {open && (

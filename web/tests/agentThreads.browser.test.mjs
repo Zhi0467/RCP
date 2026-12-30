@@ -132,7 +132,7 @@ test("the space Agent view lists threads, opens one, and resolves a card by tap"
     assert.match(await options.first().getAttribute("aria-label"), /^Pip,/);
     assert.equal(await options.first().getAttribute("aria-selected"), "true");
     // Only Moss carries a mark: it needs the member, which outranks its unread reply.
-    assert.equal(await rail.locator(".thread-row-icon > span").count(), 1);
+    assert.equal(await rail.locator(".agent-mark-badge").count(), 1);
     const thread = page.getByRole("region", { name: "Pip" });
     await thread.locator(".chat-progress").waitFor();
     assert.equal(await thread.locator(".chat-progress li").count(), 4);

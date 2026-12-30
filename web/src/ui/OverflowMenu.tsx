@@ -35,6 +35,7 @@ export function OverflowMenu({
   listClassName,
   portal = false,
   disabled = false,
+  onOpen,
 }: {
   label: string;
   items: readonly OverflowMenuItem[];
@@ -44,6 +45,8 @@ export function OverflowMenu({
   listClassName?: string;
   portal?: boolean;
   disabled?: boolean;
+  /** The menu is opening, so the host can read what its items depend on. */
+  onOpen?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [place, setPlace] = useState<PopoverPlacement | null>(null);
@@ -144,7 +147,10 @@ export function OverflowMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={disabled}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          if (!open) onOpen?.();
+          setOpen(!open);
+        }}
       >
         <Ellipsis size={16} />
       </button>

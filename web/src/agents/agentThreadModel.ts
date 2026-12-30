@@ -49,6 +49,50 @@ export function railThreads(threads: readonly AgentThread[]): RailRow[] {
   ];
 }
 
+/** The place a thread belongs to: its project, or the Space. A place's branches share it. */
+export function threadPlace(thread: Pick<AgentThread, "project_id">): string {
+  return thread.project_id ?? "space";
+}
+
+export type ThreadFamily = { original: AgentThread | null; branches: AgentThread[] };
+
+/** Rail rows gathered into each original with its branches; a branch listed
+ *  without its original stands in a family that has none. */
+export function threadFamilies(rows: readonly RailRow[]): ThreadFamily[] {
+  const families: ThreadFamily[] = [];
+  for (const { thread, branch } of rows) {
+    const last = families.at(-1);
+    if (!branch) families.push({ original: thread, branches: [] });
+    else if (last && (last.original === null || threadPlace(last.original) === threadPlace(thread)))
+      last.branches.push(thread);
+    else families.push({ original: null, branches: [thread] });
+  }
+  return families;
+}
+
+export type ThreadSignal = "needs_you" | "live" | "unread";
+
+/** The one mark a thread's row carries, the most pressing first. */
+export function threadSignal(
+  thread: AgentThread,
+  openThreadId: string | null,
+): ThreadSignal | null {
+  if (threadIsLive(thread)) return "live";
+  if (thread.chat_state === "needs_you") return "needs_you";
+  return threadShowsUnread(thread, openThreadId) ? "unread" : null;
+}
+
+/** What folded branches still show: the most pressing signal any of them carries. */
+export function foldedSignal(
+  branches: readonly AgentThread[],
+  openThreadId: string | null,
+): ThreadSignal | null {
+  const signals = branches.map((branch) => threadSignal(branch, openThreadId));
+  return (
+    (["needs_you", "live", "unread"] as const).find((signal) => signals.includes(signal)) ?? null
+  );
+}
+
 /** The thread on screen is being read, so only other threads show the unread mark. */
 export function threadShowsUnread(
   thread: Pick<AgentThread, "thread_id" | "unread">,

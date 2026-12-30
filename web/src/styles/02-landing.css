@@ -66,19 +66,19 @@
   justify-content: center;
   width: 27px;
 }
-.landing-identity-avatar[data-avatar-tone="1"] {
+[data-avatar-tone="1"] {
   --avatar: var(--indigo);
 }
-.landing-identity-avatar[data-avatar-tone="2"] {
+[data-avatar-tone="2"] {
   --avatar: var(--moss);
 }
-.landing-identity-avatar[data-avatar-tone="3"] {
+[data-avatar-tone="3"] {
   --avatar: var(--plum);
 }
-.landing-identity-avatar[data-avatar-tone="4"] {
+[data-avatar-tone="4"] {
   --avatar: var(--teal);
 }
-.landing-identity-avatar[data-avatar-tone="5"] {
+[data-avatar-tone="5"] {
   --avatar: var(--mustard);
 }
 .landing-identity-avatar.large {
