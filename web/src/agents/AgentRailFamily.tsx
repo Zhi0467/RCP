@@ -1,6 +1,5 @@
-import { FlaskConical, Telescope } from "lucide-react";
 import type { RunningRow } from "../core/types";
-import { AgentMarkSignal } from "./AgentMark";
+import { RunMark } from "./AgentMark";
 import { AgentRailRow, type RailActions, type RailFold } from "./AgentRailRow";
 import {
   foldedSignal,
@@ -18,14 +17,10 @@ const counted = (count: number, one: string, many: string) =>
 
 function RailRun({ run, now }: { run: RunningRow; now: number }) {
   const signal = runSignal(run);
-  const Icon = run.kind === "auto_research" ? Telescope : FlaskConical;
   return (
     <div className="thread-row is-branch is-run">
       <a href={run.link} title={`${run.title}\n${run.label}`}>
-        <span className="agent-mark" aria-hidden="true">
-          <Icon size={15} />
-          <AgentMarkSignal signal={signal} />
-        </span>
+        <RunMark run={run} />
         <span className="agent-row-title">{run.title}</span>
         <span className="visually-hidden">, {run.label}</span>
         <time className={signal === "live" ? "live" : undefined}>

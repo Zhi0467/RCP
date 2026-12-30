@@ -641,3 +641,47 @@ for (const width of [1440, 390]) {
     });
   });
 }
+
+test("only working and waiting faces move, off the page's thread, and reduced motion stills them", async () => {
+  await withFixture(async (browser, base) => {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 844 } });
+    await mockApi(page, []);
+    const states = [
+      ["idle", "done"],
+      ["running", "working"],
+      ["needs_you", "needs_you"],
+    ];
+    await page.route("**/api/agent-threads", (route) =>
+      route.fulfill({
+        json: {
+          threads: threads.slice(0, 3).map((thread, index) => ({
+            ...thread,
+            agent: null,
+            archived: false,
+            unread: false,
+            live_state: states[index][0],
+            chat_state: states[index][1],
+            capabilities: capabilities[thread.kind],
+          })),
+        },
+      }),
+    );
+    await page.goto(`${base}#/agent`);
+    const working = page.locator('.agent-mark[data-mood="live"]');
+    await page.locator(".agent-mark[data-moving]").nth(1).waitFor();
+    const kinds = (mark) =>
+      mark.evaluate((node) =>
+        node.getAnimations({ subtree: true }).map((animation) => animation.constructor.name),
+      );
+    const playing = await kinds(working);
+    assert.ok(playing.length > 1);
+    assert.deepEqual([...new Set(playing)], ["Animation"]);
+    assert.deepEqual(await kinds(page.locator(".agent-mark:not([data-mood])").first()), []);
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.locator(".agent-mark[data-moving]").first().waitFor({ state: "detached" });
+    assert.equal(await working.getAttribute("data-move"), "charge");
+    assert.deepEqual(await kinds(working), []);
+    await page.close();
+  });
+});

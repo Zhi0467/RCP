@@ -190,6 +190,7 @@
 
 .agent-mark {
   --mark: var(--avatar, var(--oxblood));
+  --u: 0.3px;
   display: inline-flex;
   flex: none;
   height: 30px;
@@ -217,25 +218,22 @@
 .agent-mark-eyes {
   fill: var(--accent-ink);
 }
-.agent-mark-eyes path {
+.agent-mark-eyes .is-shut {
   fill: none;
   stroke: var(--accent-ink);
   stroke-linecap: round;
   stroke-width: 1.7px;
 }
-.agent-mark .agent-mark-ring {
-  height: calc(100% + 8px);
-  left: -4px;
-  position: absolute;
-  top: -4px;
-  width: calc(100% + 8px);
+.agent-mark-pupil {
+  fill: color-mix(in srgb, var(--mark) 70%, var(--walnut));
 }
-.agent-mark-ring circle {
-  fill: none;
-  stroke: var(--slate);
-  stroke-dasharray: 28 72;
-  stroke-linecap: round;
-  stroke-width: 2px;
+.agent-mark-figure,
+.agent-mark-flames,
+.agent-mark-lines,
+.agent-mark-dust {
+  inset: 0;
+  position: absolute;
+  transform-origin: 50% 92%;
 }
 .agent-mark-badge {
   border: 2px solid var(--paper-deep);
@@ -248,13 +246,60 @@
 }
 .agent-mark-badge[data-signal="needs_you"],
 .thread-fold[data-signal="needs_you"] .thread-fold-dot {
-  background: color-mix(in srgb, var(--mustard) 35%, #ffab1a);
+  background: #ffab1a;
+}
+.agent-mark-badge[data-signal="needs_you"] {
+  border: 0;
+  bottom: auto;
+  color: #3a2600;
+  font-size: 11px;
+  font-weight: 850;
+  height: 14px;
+  line-height: 14px;
+  right: -6px;
+  text-align: center;
+  top: -5px;
+  width: 14px;
 }
 .agent-mark-badge[data-signal="unread"],
 .thread-fold[data-signal="unread"] .thread-fold-dot {
   background: var(--indigo);
 }
 
+/* agentMarkMotion.ts moves these parts. A still working mark leans into its charge. */
+.agent-mark[data-move="charge"] .agent-mark-figure {
+  transform: rotate(13deg);
+}
+.agent-mark-lines i {
+  background: var(--mark);
+  border-radius: 2px;
+  height: 7%;
+  opacity: 0.6;
+  position: absolute;
+  right: 94%;
+  top: 50%;
+  width: 26%;
+}
+.agent-mark-lines i:first-child {
+  top: 24%;
+  width: 18%;
+}
+.agent-mark-lines i:last-child {
+  top: 76%;
+  width: 20%;
+}
+.agent-mark-dust i {
+  background: var(--mark);
+  border-radius: 50%;
+  bottom: 0;
+  height: 12%;
+  left: 44%;
+  position: absolute;
+  width: 12%;
+}
+.agent-mark-flames path {
+  fill: color-mix(in srgb, var(--mark) 42%, var(--sheet));
+}
 /* A branch hangs from its original's face by a line, and is that face, smaller. */
 .thread-branches {
   display: grid;
@@ -297,12 +342,19 @@
   padding-block: 4px;
 }
 .is-branch .agent-mark {
+  --u: 0.2px;
   height: 20px;
   width: 20px;
 }
-.is-branch .agent-mark-badge {
+.is-branch .agent-mark-badge[data-signal="unread"] {
   height: 10px;
   width: 10px;
+}
+.is-branch .agent-mark-badge[data-signal="needs_you"] {
+  font-size: 9px;
+  height: 11px;
+  line-height: 11px;
+  width: 11px;
 }
 .space-agent .is-branch .agent-row-title {
   font-weight: 500;
@@ -325,13 +377,26 @@
   background: color-mix(in srgb, var(--ink) 6%, transparent);
 }
 .is-run .agent-mark {
-  align-items: center;
   color: var(--muted);
-  justify-content: center;
 }
-.is-run .agent-mark > svg:first-child {
-  height: 15px;
-  width: 15px;
+.is-run .agent-mark[data-mood="live"] {
+  color: var(--slate);
+}
+.is-run .agent-mark-figure {
+  inset: 2px;
+}
+.agent-mark-bubbles i {
+  background: currentcolor;
+  border-radius: 50%;
+  height: 3px;
+  left: 6px;
+  position: absolute;
+  top: -1px;
+  width: 3px;
+}
+.agent-mark-bubbles i:last-child {
+  left: 11px;
+  top: -3px;
 }
 .is-run time {
   color: var(--muted);
@@ -407,6 +472,7 @@
 }
 .thread-fold[data-signal="live"] svg:first-child {
   color: var(--slate);
+  fill: currentcolor;
 }
 .thread-row-rename {
   align-items: center;

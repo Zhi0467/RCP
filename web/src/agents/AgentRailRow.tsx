@@ -1,4 +1,4 @@
-import { ChevronDown, ListTree, LoaderCircle } from "lucide-react";
+import { ChevronDown, ListTree, Zap } from "lucide-react";
 import { useRef, useState } from "react";
 import { AgentRename } from "../chat/AgentRename";
 import { branchChat } from "../core/api";
@@ -181,7 +181,7 @@ export function AgentRailRow({
               onClick={fold.onToggle}
             >
               {fold.signal === "live" ? (
-                <LoaderCircle className="spin" size={11} aria-hidden="true" />
+                <Zap size={11} aria-hidden="true" />
               ) : fold.signal ? (
                 <span className="thread-fold-dot" aria-hidden="true" />
               ) : (

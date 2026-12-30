@@ -1,3 +1,4 @@
+import { moveMs, moveTempo, nextMove } from "../src/agents/agentMarkMotion.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
@@ -757,4 +758,18 @@ test("the open thread never shows as unread", () => {
   assert.equal(threadShowsUnread(thread, null), true);
   assert.equal(threadShowsUnread(thread, "t1"), false);
   assert.equal(threadShowsUnread({ thread_id: "t1", unread: false }, "t2"), false);
+});
+
+test("a working agent never repeats a move, reaches all three, and ends each on a whole beat", () => {
+  const seen = new Set([0, 0.4, 0.9].map((random) => nextMove(null, random)));
+  assert.equal(seen.size, 3);
+  for (const move of seen)
+    for (const random of [0, 0.5, 0.999]) {
+      assert.notEqual(nextMove(move, random), move);
+      const beat = move === "pound" ? 600 : 400;
+      const played = moveMs(move, 1, random);
+      assert.equal(played % beat, 0);
+      assert.ok(played >= 3_900 && played <= 8_300);
+    }
+  assert.notEqual(moveTempo(0, 9), moveTempo(8, 9));
 });

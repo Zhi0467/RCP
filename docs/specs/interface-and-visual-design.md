@@ -98,6 +98,8 @@ reason on hover and Retry on click. A member's failed action holds its error
 over the foot of the transcript instead of adding a row.
 Ambient decoration, such as Snowbound's snowfall, may move continuously when it
 sits behind content and never shifts layout. It stops under reduced motion.
+Agent faces move only while on screen, and hold a still pose under reduced
+motion. **Why:** many can work at once, so they must cost the page almost nothing.
 
 ## Phone layout
 
@@ -661,9 +663,12 @@ Rows lie flat on the rail; only the open one is lit. Each shows the agent name,
 the project or Space (originals only), and a face whose shape and tone follow its
 place, so a branch is its original's face, smaller. The Space alone has the
 petalled shape, and no face is amber. The eyes are open while the agent works,
-waits on a watcher, needs the member or is unread, and closed at rest. A ring
-turns while a turn is live, an amber dot means needs you and a blue one unread,
-in that order when several hold. Every row ends with live or the time since it
+waits on a watcher, needs the member or is unread, and closed at rest. While a
+turn is live the face glares and charges, pounds or powers up, another at random
+every few seconds and each agent at its own pace. One that needs the member
+stares wide-eyed under an amber "!" and hops now and then. A resting face is
+still, and an unread one adds a blue dot. The first of live, needs you and unread
+that holds shows. Every row ends with live or the time since it
 last moved, which advances each minute; an unread row bolds its name, and an
 original row also puts that time in a filled teal badge, so unread threads read
 at a glance.
@@ -672,7 +677,8 @@ After its branches, a project's original lists that project's open Experiments a
 Auto-research runs, newest first: the
 [Running list's](conversations-episodes-and-watchers.md#private-agent-threads)
 episode rows, whoever started them, so ended runs leave. A run shows its kind's
-icon in place of a face, the same ring or amber dot, its title, and its health
+icon in place of a face, a flask that bubbles or a telescope that sweeps while it
+runs, the same amber "!", its title, and its health
 text on hover. It opens its run.
 
 An original with rows beneath it carries their count, which folds and unfolds
