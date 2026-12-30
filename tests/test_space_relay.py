@@ -145,6 +145,7 @@ def test_running_lists_live_episodes_and_the_members_own_active_thread(
             "title": entry["title"],
             "needs_you": entry["run_section"] == "actionable",
             "label": entry["health_label"],
+            "tone": entry["health_tone"],
             "watching": 1 if episode_id == current_episode else 0,
             "at": entry["last_activity_at"],
             "link": f"#/projects/{project_id}/targets/{quote(target, safe='')}"
@@ -158,6 +159,7 @@ def test_running_lists_live_episodes_and_the_members_own_active_thread(
         "title": thread["agent_name"],
         "needs_you": False,
         "label": "",
+        "tone": None,
         "watching": 1,
         "at": store.agent_thread(thread_id).created_at,
         "link": f"#/agent/{thread_id}",

@@ -1,3 +1,4 @@
+import { moveMs, moveTempo, nextMove } from "../src/agents/agentMarkMotion.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
@@ -15,7 +16,12 @@ import {
   oneShotPassed,
   parseAgentHash,
   agentThreadHash,
+  foldedSignal,
+  projectRuns,
   railThreads,
+  runSignal,
+  threadFamilies,
+  threadSignal,
   scheduleLimits,
   scheduleWhen,
   threadShowsUnread,
@@ -104,6 +110,64 @@ test("each place's branches nest under its original, and the default is the orig
     ],
   );
   assert.equal(chosenThread([spaceBranch, space], null).thread_id, "space");
+});
+
+test("branches gather under their original, and archived ones listed alone have none", () => {
+  const branch = (overrides) => thread({ is_default: false, ...overrides });
+  const ids = (families) =>
+    families.map((family) => [
+      family.original?.thread_id ?? null,
+      family.branches.map((item) => item.thread_id),
+    ]);
+  const rows = railThreads([
+    space,
+    thread({ thread_id: "a" }),
+    branch({ thread_id: "a1" }),
+    branch({ thread_id: "a2" }),
+    thread({ thread_id: "b", project_id: "q" }),
+    branch({ thread_id: "b1", project_id: "q" }),
+  ]);
+  assert.deepEqual(ids(threadFamilies(rows)), [
+    ["space", []],
+    ["a", ["a1", "a2"]],
+    ["b", ["b1"]],
+  ]);
+  assert.deepEqual(ids(threadFamilies(rows.filter((row) => row.branch))), [
+    [null, ["a1", "a2", "b1"]],
+  ]);
+});
+
+test("folded branches show their most pressing signal, and the open thread is never unread", () => {
+  const live = thread({ thread_id: "live", live_state: "running", chat_state: "working" });
+  const needs = thread({ thread_id: "needs", chat_state: "needs_you", unread: true });
+  const unread = thread({ thread_id: "unread", unread: true });
+  assert.equal(threadSignal(needs, null), "needs_you");
+  assert.equal(threadSignal(unread, "unread"), null);
+  assert.equal(foldedSignal(["unread", "live", null, "needs_you"]), "needs_you");
+  assert.equal(foldedSignal(["unread", "live"]), "live");
+  assert.equal(foldedSignal([null, "unread"]), "unread");
+  assert.equal(foldedSignal([null]), null);
+  assert.equal(threadSignal(live, null), "live");
+});
+
+test("a project's agent lists its own open runs, newest first, and never its threads", () => {
+  const run = (id, overrides) => ({ kind: "experiment_loop", id, project_id: "p", ...overrides });
+  const rows = [
+    run("old", { at: "2026-12-01T00:00:00Z", needs_you: true, tone: "actionable" }),
+    run("new", { at: "2026-12-02T00:00:00Z", tone: "running" }),
+    run("wait", { at: null, tone: "waiting" }),
+    run("agent", { kind: "thread" }),
+    run("other", { project_id: "q" }),
+  ];
+  const mine = projectRuns(rows, "p");
+  assert.deepEqual(
+    mine.map((row) => [row.id, runSignal(row)]),
+    [
+      ["new", "live"],
+      ["old", "needs_you"],
+      ["wait", null],
+    ],
+  );
 });
 
 test("a handoff wake reads as its report; any other line is not one", () => {
@@ -694,4 +758,18 @@ test("the open thread never shows as unread", () => {
   assert.equal(threadShowsUnread(thread, null), true);
   assert.equal(threadShowsUnread(thread, "t1"), false);
   assert.equal(threadShowsUnread({ thread_id: "t1", unread: false }, "t2"), false);
+});
+
+test("a working agent never repeats a move, reaches all three, and ends each on a whole beat", () => {
+  const seen = new Set([0, 0.4, 0.9].map((random) => nextMove(null, random)));
+  assert.equal(seen.size, 3);
+  for (const move of seen)
+    for (const random of [0, 0.5, 0.999]) {
+      assert.notEqual(nextMove(move, random), move);
+      const beat = move === "pound" ? 600 : 400;
+      const played = moveMs(move, 1, random);
+      assert.equal(played % beat, 0);
+      assert.ok(played >= 3_900 && played <= 8_300);
+    }
+  assert.notEqual(moveTempo(0, 9), moveTempo(8, 9));
 });

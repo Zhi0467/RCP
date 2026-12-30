@@ -2,11 +2,16 @@ import type { ReactNode } from "react";
 
 export const AVATAR_TONES = 6;
 
+/** The same id always picks the same one of `count` looks. */
+export function stablePick(id: string, count: number): number {
+  let hash = 0;
+  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return hash % count;
+}
+
 /** A person's tone follows their user id, so they look the same on every surface. */
 export function avatarTone(userId: string): number {
-  let hash = 0;
-  for (const char of userId) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  return hash % AVATAR_TONES;
+  return stablePick(userId, AVATAR_TONES);
 }
 
 export function initialOf(displayName: string): string {

@@ -1,8 +1,8 @@
 {
-  "initial": 406000,
+  "initial": 407500,
   "chunks": {
-    "index": 310500,
-    "index css": 96000,
+    "index": 310800,
+    "index css": 97000,
     "PaperWorkspace": 290000,
     "chatMarkdown": 140000,
     "PaperPdf": 140000,

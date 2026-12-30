@@ -9,6 +9,8 @@ import type {
   ApprovalCard,
   ChatMessage,
   ChatTranscript,
+  RunningRow,
+  RunningRowKind,
 } from "../core/types";
 
 /** How long ago, as the Agents list shows it: now, 12m, 3h, then a date. */
@@ -47,6 +49,62 @@ export function railThreads(threads: readonly AgentThread[]): RailRow[] {
       .filter((thread) => !thread.is_default && !placed.has(place(thread)))
       .map((thread) => ({ thread, branch: true })),
   ];
+}
+
+/** The place a thread belongs to: its project, or the Space. A place's branches share it. */
+export function threadPlace(thread: Pick<AgentThread, "project_id">): string {
+  return thread.project_id ?? "space";
+}
+
+export type ThreadFamily = { original: AgentThread | null; branches: AgentThread[] };
+
+/** Rail rows gathered into each original with its branches; a branch listed
+ *  without its original stands in a family that has none. */
+export function threadFamilies(rows: readonly RailRow[]): ThreadFamily[] {
+  const families: ThreadFamily[] = [];
+  for (const { thread, branch } of rows) {
+    const last = families.at(-1);
+    if (!branch) families.push({ original: thread, branches: [] });
+    else if (last && (last.original === null || threadPlace(last.original) === threadPlace(thread)))
+      last.branches.push(thread);
+    else families.push({ original: null, branches: [thread] });
+  }
+  return families;
+}
+
+export type ThreadSignal = "needs_you" | "live" | "unread";
+
+/** The one mark a thread's row carries, the most pressing first. */
+export function threadSignal(
+  thread: AgentThread,
+  openThreadId: string | null,
+): ThreadSignal | null {
+  if (threadIsLive(thread)) return "live";
+  if (thread.chat_state === "needs_you") return "needs_you";
+  return threadShowsUnread(thread, openThreadId) ? "unread" : null;
+}
+
+/** A run's mark beside the threads' own: it needs the member, or work is under way. */
+export function runSignal(run: Pick<RunningRow, "needs_you" | "tone">): ThreadSignal | null {
+  if (run.needs_you) return "needs_you";
+  return run.tone === "running" ? "live" : null;
+}
+
+/** What a folded list still shows: the most pressing signal any of its rows carries. */
+export function foldedSignal(signals: readonly (ThreadSignal | null)[]): ThreadSignal | null {
+  return (
+    (["needs_you", "live", "unread"] as const).find((signal) => signals.includes(signal)) ?? null
+  );
+}
+
+/** A Running row that is an Experiment or Auto-research run, not a thread. */
+export type RunRow = RunningRow & { kind: Exclude<RunningRowKind, "thread"> };
+
+/** A project's open Experiments and Auto-research runs, newest first. */
+export function projectRuns(rows: readonly RunningRow[], projectId: string | null): RunRow[] {
+  return rows
+    .filter((row): row is RunRow => row.kind !== "thread" && row.project_id === projectId)
+    .sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
 }
 
 /** The thread on screen is being read, so only other threads show the unread mark. */

@@ -4703,6 +4703,8 @@ export interface RunningRow {
   title: string;
   needs_you: boolean;
   label: string;
+  /** A run's health tone; null for a thread. */
+  tone?: RunTone | null;
   watching: number;
   at: string | null;
   /** The app hash that opens the run or thread. */

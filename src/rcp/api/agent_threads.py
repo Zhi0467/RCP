@@ -105,6 +105,7 @@ from rcp.limits import (
 from rcp.projects import ProjectCatalog
 from rcp.providers import ProviderId
 from rcp.repository_preview import repository_for_path
+from rcp.run_presentation import RunTone
 from rcp.runs.agent_names import DEFAULT_AGENT_NAMES
 from rcp.runs.agent_thread_commands import sent_thread_agent, store_thread_pick
 from rcp.runs.agent_thread_queue import (
@@ -653,6 +654,8 @@ class RunningRow(BaseModel):
     title: str
     needs_you: bool
     label: str
+    tone: RunTone | None = None
+    """A run's health tone, which tells work under way from waiting; null for a thread."""
     watching: int
     at: str | None
     link: str
@@ -701,6 +704,7 @@ def running_list(
             title=entry.title,
             needs_you=entry.run_section == "actionable",
             label=entry.health_label,
+            tone=entry.health_tone,
             watching=watching.get(entry.episode_id, 0),
             at=entry.last_activity_at,
             link=_episode_link(entry.project_id, entry.graph_target, entry.episode_id),
