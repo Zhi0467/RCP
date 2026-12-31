@@ -28,15 +28,15 @@
   font-variant-numeric: tabular-nums;
   gap: 6px;
   min-height: var(--pill-size);
+  inset-inline: 0;
+  margin-inline: auto;
   padding: 0 12px;
-  left: 50%;
   pointer-events: auto;
   position: absolute;
-  transform: translateX(-50%);
-  transition: bottom 150ms ease;
+  width: fit-content;
 }
-.open-cards-pill:has(~ .agent-chat-view-jump[data-shown]) > .button {
-  bottom: calc(12px + var(--pill-size) + 8px);
+.open-cards-pill[data-open] ~ .agent-chat-view-jump > button.icon-button {
+  bottom: calc(12px + var(--jump-size) + 8px);
 }
 .catching-up-pill {
   --card-lift: 0px;
@@ -67,7 +67,8 @@
   transform: translateX(-50%);
   white-space: nowrap;
 }
-.catching-up-pill:has(~ .open-cards-pill[data-shown]) {
+.catching-up-pill:has(~ .open-cards-pill[data-shown]),
+.catching-up-pill:has(~ .open-cards-pill[data-open] ~ .agent-chat-view-jump[data-shown]) {
   --card-lift: calc(var(--pill-size) + 8px);
 }
 .catching-up-pill:has(~ .agent-chat-view-jump[data-shown]) {
@@ -89,8 +90,7 @@
     animation: none;
   }
   .open-cards-pill,
-  .open-cards-pill[data-shown],
-  .open-cards-pill > .button {
+  .open-cards-pill[data-shown] {
     transition: none;
   }
   .open-cards-pill,

@@ -5022,9 +5022,9 @@ test("open cards out of view show a counted pill that scrolls to the next one an
           pill.left + pill.width / 2,
           pill.top + pill.height / 2,
         );
-        return pill.bottom <= jump.top && hit?.closest(".open-cards-pill") !== null;
+        return jump.bottom <= pill.top && hit?.closest(".open-cards-pill") !== null;
       });
-      await shootUnify(page, `open-cards-pill-above-jump-${width}`);
+      await shootUnify(page, `open-cards-pill-below-jump-${width}`);
       if (width === 390) {
         const paneButton = thread.locator('button[aria-label="Tasks and artifacts"]');
         await paneButton.click();
@@ -5370,6 +5370,80 @@ test("an open-cards pill tap lands on its card when lines above load during the 
     await thread.locator(".open-cards-pill:not([data-shown])").waitFor({ state: "attached" });
     assert.deepEqual(errors, []);
     await page.close();
+  });
+});
+
+test("a click anywhere on the open-cards pill reaches its card, and a second click there stays", async () => {
+  await withFixture(async (browser, base) => {
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage({
+        viewport: { width, height: width === 390 ? 844 : 900 },
+      });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await mockApi(page, []);
+      await page.route("**/api/projects/p1/chats/moss/questions", (route) =>
+        route.fulfill({ json: [] }),
+      );
+      await serveCards(page, {
+        proposals: [proposalCard("proposal/a", "H2 standing → supported")],
+        asked: [],
+      });
+      const later = Array.from({ length: 40 }, (_, index) =>
+        message(`l${index}a`, "assistant", "Validation loss is flat.", `op-later-${index}`, {
+          timestamp: ago(7 - index / 8),
+        }),
+      );
+      await page.route("**/api/agent-threads/moss/transcript?*", (route) =>
+        route.fulfill({ json: transcript("moss", [...mossTranscript.messages, ...later]) }),
+      );
+      await page.goto(`${base}#/agent/moss`);
+      const thread = page.getByRole("region", { name: "Moss" });
+      const lines = thread.locator(".agent-chat-view-lines");
+      const pill = thread.locator(".open-cards-pill[data-shown] button");
+      const jump = thread.locator(".agent-chat-view-jump[data-shown] button");
+      const cardInView = () =>
+        page.waitForFunction(() => {
+          const card = document.querySelector(".approval-card[data-needs-you]");
+          const view = card.closest(".agent-chat-view-lines").getBoundingClientRect();
+          const box = card.getBoundingClientRect();
+          return box.bottom > view.top && box.top < view.bottom;
+        });
+      for (const side of ["left", "right"]) {
+        await pill.waitFor();
+        await page.waitForTimeout(200);
+        const rest = await pill.boundingBox();
+        const x = side === "left" ? rest.x + 5 : rest.x + rest.width - 5;
+        const y = rest.y + rest.height / 2;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.waitForTimeout(50);
+        assert.equal((await pill.boundingBox()).x, rest.x);
+        await page.mouse.up();
+        await jump.waitFor();
+        await page.waitForTimeout(200);
+        await page.mouse.click(x, y);
+        await cardInView();
+        await page.waitForTimeout(400);
+        await page.mouse.click(x, y);
+        await page.waitForTimeout(400);
+        await cardInView();
+        await shootUnify(page, `open-cards-pill-arrived-${width}`);
+        await jump.click();
+        await lines.evaluate(
+          (element) =>
+            new Promise((resolve) => {
+              const settle = () =>
+                element.scrollHeight - element.scrollTop - element.clientHeight <= 1
+                  ? resolve()
+                  : requestAnimationFrame(settle);
+              settle();
+            }),
+        );
+      }
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
   });
 });
 

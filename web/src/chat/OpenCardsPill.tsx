@@ -27,7 +27,8 @@ export function nextOffscreenCard(
  * Counts the transcript's laid-out open cards while any of them sits outside the view,
  * and visits the next one on a tap. Cards mark themselves with `data-needs-you`.
  * While any card is open it holds its own height at the transcript's end, so the
- * last card scrolls clear of it whether it shows or not.
+ * last card scrolls clear of it whether it shows or not, and Jump to latest sits above
+ * its place, so neither button ever takes the other's spot under the pointer.
  */
 export function OpenCardsPill({
   linesRef,
@@ -99,7 +100,11 @@ export function OpenCardsPill({
     if (next) onJump(next);
   };
   return (
-    <div className="open-cards-pill" data-shown={shown || undefined}>
+    <div
+      className="open-cards-pill"
+      data-open={counted.length > 0 || undefined}
+      data-shown={shown || undefined}
+    >
       <button
         type="button"
         className="button secondary"
