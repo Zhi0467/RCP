@@ -66,9 +66,11 @@ export function AgentRailFamily({
         ...runs.map(runSignal),
       ])
     : null;
+  const chats = runs.filter((run) => run.kind === "chat").length;
   const contents = [
     ...counted(branches.length, "branch", "branches"),
-    ...counted(runs.length, "run", "runs"),
+    ...counted(runs.length - chats, "run", "runs"),
+    ...counted(chats, "chat", "chats"),
   ].join(" and ");
   const fold: RailFold | undefined =
     original && count > 0

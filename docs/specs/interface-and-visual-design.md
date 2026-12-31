@@ -688,8 +688,10 @@ run's row lit, and the run's own conversation, an Experiment's chat or an
 orchestrator's, takes the thread's place with the same composer, controls and cards as
 in the project. The page keeps every run and the member's own threads to itself: run
 cards, the Running list, plan cards and origin links open them here. Inside a project
-the same links stay in the project. An open run keeps its row after it ends. A chat
-branched from a shared run chat is the project's, so it opens there.
+the same links stay in the project. An open run keeps its row after it ends.
+Any other project chat reached from here, such as a branch of a run's chat, opens at
+`#/agent/chat/<project>/<chat>` and has a row under its project's agent only while it
+is open; the project's Agents keeps it.
 
 An original with rows beneath it carries their count, which folds and unfolds
 them; the fold is remembered per device, and opening a branch or a run unfolds its

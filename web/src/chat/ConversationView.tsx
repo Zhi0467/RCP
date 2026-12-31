@@ -43,6 +43,8 @@ interface Props {
   watchers: WatcherRecord[];
   history?: ChatMessage[];
   archived: boolean;
+  /** Reloads the list a branched chat must be on before it opens. */
+  reloadThreads?: () => Promise<unknown>;
   onRestore: () => void;
   /** The orchestrator chain's current episode; null for any other conversation. */
   episode: Episode | null;

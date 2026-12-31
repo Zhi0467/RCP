@@ -2065,9 +2065,12 @@ export function AgentChatView({
     await reloadThreads?.();
     window.location.hash =
       project && !(feed && links.inSpace)
-        ? projectViewHash(project.id, branched.graph_target, "chats", {
-            chatId: branched.chat_id,
-          })
+        ? links.chat(
+            branched.chat_id,
+            projectViewHash(project.id, branched.graph_target, "chats", {
+              chatId: branched.chat_id,
+            }),
+          )
         : agentThreadHash(branched.chat_id);
   };
 

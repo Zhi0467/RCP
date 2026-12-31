@@ -32,6 +32,7 @@ import {
   turnStepsSummary,
   upcomingSchedules,
   watcherWakes,
+  spaceChatLink,
   spaceRunLink,
   withDockRuns,
 } from "../src/agents/agentThreadModel.ts";
@@ -240,6 +241,13 @@ test("a run's project link becomes its Agent page address, and other links stay"
   for (const other of [agentThreadHash("moss"), "#/projects/p?view=runs"])
     assert.equal(spaceRunLink(other), other);
   assert.equal(parseAgentHash("#/agent/run/p/%E0"), null);
+  const chat = spaceChatLink("#/projects/p%201?view=chats&chat=c%2F1&turn=op&branch_id=b");
+  assert.deepEqual(parseAgentHash(chat), {
+    threadId: null,
+    run: { projectId: "p 1", chatId: "c/1", target: { kind: "branch", branch_id: "b" } },
+  });
+  assert.equal(turnFromHash(chat), "op");
+  assert.equal(spaceChatLink("#/projects/p?view=runs"), "#/projects/p?view=runs");
 });
 
 test("runs the open thread shows join the Running list once, and only while open", () => {
@@ -590,7 +598,7 @@ const renderServer = await createServer({
   optimizeDeps: { noDiscovery: true },
 });
 const { FreshSessionMarker } = await renderServer.ssrLoadModule("/src/chat/agentViewPieces.tsx");
-const { currentRun } = await renderServer.ssrLoadModule("/src/agents/useOpenRun.ts");
+const { newestRun } = await renderServer.ssrLoadModule("/src/agents/useOpenRun.ts");
 const { AskedApprovalCard } = await renderServer.ssrLoadModule("/src/agents/ApprovalCard.tsx");
 after(() => renderServer.close());
 
@@ -831,6 +839,6 @@ test("an open run follows its own conversation to the run its added turns starte
   const first = run("first", "chat", "2026-12-01T00:00:00Z");
   const next = run("next", "chat", "2026-12-02T00:00:00Z");
   const other = run("other", "another", "2026-12-03T00:00:00Z");
-  assert.equal(currentRun(first, [other, first, next]).episode_id, "next");
-  assert.equal(currentRun(first, [other]).episode_id, "first");
+  assert.equal(newestRun("chat", [other, first, next]).episode_id, "next");
+  assert.equal(newestRun("branch", [other, first]), null);
 });

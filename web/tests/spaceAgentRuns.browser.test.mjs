@@ -15,6 +15,27 @@ const main = { kind: "main", branch_id: null };
 const branch = { kind: "branch", branch_id: "b-merge" };
 const profile = { provider: "claude", model: "opus", reasoning: "high", run_on: "local" };
 
+const vocabNode = {
+  id: "exp/vocab",
+  type: "experiment",
+  title: "Vocab 32k",
+  status: "running",
+  standing: "asserted",
+  created_rev: 1,
+  updated_rev: 1,
+  source_refs: [],
+  extension_fields: {},
+  objective: "Compare vocabulary sizes",
+  design: "",
+  expected_outcomes: [],
+  interpretation_rules: [],
+  completion_criteria: [],
+  invocation_ceiling: 5,
+  attempts: [],
+  current_summary: "",
+  next_action: null,
+};
+
 const task = (operationId, episodeId, chatId, target, extra = {}) =>
   withTaskAnswers({
     operation_id: operationId,
@@ -30,7 +51,8 @@ const task = (operationId, episodeId, chatId, target, extra = {}) =>
     can_steer: false,
     request: {
       patch_kind: "experiment_loop",
-      control_node_id: "exp/vocab",
+      node_id: vocabNode.id,
+      control_node_id: vocabNode.id,
       control_episode_id: episodeId,
       chat_id: chatId,
       mode: "work",
@@ -39,7 +61,7 @@ const task = (operationId, episodeId, chatId, target, extra = {}) =>
     },
     ...extra,
   });
-const vocabTask = task("op-vocab", "vocab", "vocab-chat", main);
+const vocabTask = task("op-vocab", "vocab", "vocab-chat", main, { can_branch: true });
 const mergeTask = task("op-merge", "merge", "b-merge", branch, {
   kind: "auto_research",
   request: { ...profile, patch_kind: "auto_research", chat_id: "b-merge", message: "Merge sweep" },
@@ -128,7 +150,7 @@ const graph = (target) => ({
   counts: {},
   graph: {
     revision: 1,
-    nodes: {},
+    nodes: { [vocabNode.id]: vocabNode },
     edges: {},
     proposals: {},
     glossary: {},
@@ -151,13 +173,35 @@ const chat = (id, title, target, answer) => ({
   graph_target: target,
 });
 const chats = {
-  "vocab-chat": chat("vocab-chat", "Vocab 32k", main, "The 32k run reached step 20k."),
+  "vocab-chat": {
+    ...chat("vocab-chat", "Vocab 32k", main, "The 32k run reached step 20k."),
+    kind: "node_chat",
+    node_id: vocabNode.id,
+  },
   "b-merge": chat("b-merge", "Merge sweep", branch, "Two merge orders are left to compare."),
 };
 
 /** The Agent page with two open runs under Biscuit's project. `running` answers the Running read. */
 async function mockRuns(page, running = async () => [vocab, merge]) {
   await mockApi(page, []);
+  const listed = { ...chats };
+  await page.route("**/api/agent-threads/vocab-chat/branch", (route) => {
+    listed["vocab-branch"] = {
+      ...transcript("vocab-branch", []),
+      title: "Try 48k instead",
+      graph_target: main,
+      conversation_kind: "chat",
+      origin: {
+        source_chat_id: "vocab-chat",
+        source_operation_id: "op-vocab",
+        source_graph_target: main,
+        source_title: "Vocab 32k",
+        pending: true,
+        ...profile,
+      },
+    };
+    return route.fulfill({ json: listed["vocab-branch"] });
+  });
   await page.route("**/api/agent-threads/running", async (route) => {
     const rows = (await running()).map(runRow);
     await route.fulfill({ json: { rows, needs: 0, total: rows.length } });
@@ -176,8 +220,8 @@ async function mockRuns(page, running = async () => [vocab, merge]) {
     if (path === "/tasks") return json([vocabTask, mergeTask]);
     if (path === "/chats")
       return json({
-        items: Object.values(chats).map(({ messages: _, ...item }) => item),
-        total: 2,
+        items: Object.values(listed).map(({ messages: _, ...item }) => item),
+        total: Object.keys(listed).length,
       });
     if (path === "/chat-reads")
       return json({ baseline: ago(0), reads: {}, latest_finished: {}, archived: [] });
@@ -281,3 +325,36 @@ test("the rail shows a run the open thread already shows, even while the Running
     await page.close();
   });
 });
+
+for (const width of [1440, 390]) {
+  test(`a branch of a run's chat opens on the Agent page and links back to the run at ${width}px`, async () => {
+    await withFixture(async (browser, base) => {
+      const page = await browser.newPage({ viewport: { width, height: 844 } });
+      page.setDefaultTimeout(10000);
+      await mockRuns(page);
+      await page.goto(`${base}#/agent/run/p2/vocab`);
+      await page.getByText("The 32k run reached step 20k.").hover();
+      await page.getByRole("button", { name: "Branch from here", exact: true }).first().click();
+      await page.getByRole("menuitem").click();
+
+      const origin = page.locator(".conversation-surface .chat-origin-link");
+      await origin.waitFor();
+      assert.equal(await page.evaluate(() => location.hash), "#/agent/chat/p2/vocab-branch");
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      if (width === 1440)
+        assert.equal(
+          await rowNamed(page, /^Try 48k instead/).getAttribute("aria-selected"),
+          "true",
+        );
+
+      await origin.click();
+      await page.getByText("The 32k run reached step 20k.").waitFor();
+      assert.match(await page.evaluate(() => location.hash), /^#\/agent\/chat\/p2\/vocab-chat/);
+      if (width === 1440) {
+        assert.equal(await rowNamed(page, /^Vocab 32k/).getAttribute("aria-selected"), "true");
+        assert.equal(await rowNamed(page, /^Try 48k instead/).count(), 0);
+      }
+      await page.close();
+    });
+  });
+}

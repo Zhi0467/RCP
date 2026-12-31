@@ -1,7 +1,7 @@
 import { LoaderCircle, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AgentHeader } from "../chat/AgentHeader";
-import { chatResourceProfile, chatsResourceProfile } from "../chat/chatResources";
+import { chatResourceProfile, chatsResourceKey, chatsResourceProfile } from "../chat/chatResources";
 import {
   conversationAgentStatus,
   groupChatConversations,
@@ -12,7 +12,7 @@ import type { SendOrchestratorMessage } from "../chat/OrchestratorComposer";
 import { sendEpisodeMessage } from "../core/api";
 import { errorMessage } from "../core/errors";
 import { resourceKeyId } from "../core/resourceStore";
-import type { AgentTask, Episode, WatcherRecord } from "../core/types";
+import type { AgentTask, Episode, GraphTargetRef, WatcherRecord } from "../core/types";
 import { useRefreshRuntime, useResource } from "../core/useResource";
 import { useEpisodeActions } from "../experiments/episodeActions";
 import { episodesProfile, watchersProfile } from "../experiments/episodeResources";
@@ -28,7 +28,7 @@ import {
   stopProjectWatcher,
 } from "./projectTaskActions";
 import { selectTasks, taskProgressProfile, taskStatusProfile } from "./taskResources";
-import { runChatId, type OpenRun } from "./useOpenRun";
+import type { OpenRun } from "./useOpenRun";
 
 const NO_WATCHERS: WatcherRecord[] = [];
 const NO_UNREAD: ReadonlySet<string> = new Set();
@@ -58,7 +58,7 @@ function RunPlaceholder({
   );
 }
 
-/** An Experiment's or Auto-research run's own conversation on the Space's Agent page. */
+/** A run's own conversation, or any other project chat, on the Space's Agent page. */
 export function AgentRunView({
   run,
   actorId,
@@ -68,7 +68,7 @@ export function AgentRunView({
   actorId: string | null;
   leading: ReactNode;
 }) {
-  if (!run.episode)
+  if (!run.chat)
     return (
       <RunPlaceholder
         leading={leading}
@@ -76,23 +76,34 @@ export function AgentRunView({
         failure={run.error ? `This run could not be opened: ${errorMessage(run.error)}` : null}
       />
     );
-  return <RunConversation episode={run.episode} actorId={actorId} leading={leading} />;
+  return (
+    <RunConversation
+      projectId={run.route.projectId}
+      chatId={run.chat.chatId}
+      target={run.chat.target}
+      episode={run.episode}
+      actorId={actorId}
+      leading={leading}
+    />
+  );
 }
 
 function RunConversation({
+  projectId,
+  chatId,
+  target,
   episode,
   actorId,
   leading,
 }: {
-  episode: Episode;
+  projectId: string;
+  chatId: string | null;
+  target: GraphTargetRef;
+  episode: Episode | null;
   actorId: string | null;
   leading: ReactNode;
 }) {
   const { store, scheduler } = useRefreshRuntime();
-  const projectId = episode.project_id;
-  const target = episode.graph_target;
-  const chatId = runChatId(episode);
-  const title = episode.presentation.title;
   const apiBase = `/api/projects/${encodeURIComponent(projectId)}`;
   const owner = "space-run:conversation";
   const graph = useResource(owner, graphProfile(projectId, target), undefined, true);
@@ -109,6 +120,7 @@ function RunConversation({
     undefined,
     true,
   );
+  const title = episode?.presentation.title ?? summary?.title ?? "";
   const project = graph.value ?? null;
   const reads = chats.value?.reads ?? null;
   const tasks = useMemo(
@@ -154,7 +166,9 @@ function RunConversation({
           failed
             ? `This run could not be opened: ${errorMessage(failed)}`
             : loaded
-              ? "This run has no conversation yet."
+              ? episode
+                ? "This run has no conversation yet."
+                : "This chat is not in the project."
               : null
         }
       />
@@ -199,8 +213,9 @@ function RunConversation({
         watchers={watchers.value ?? NO_WATCHERS}
         history={transcript.value?.messages}
         archived={reads?.archived.includes(conversation.chatId) ?? false}
+        reloadThreads={() => store.refresh(resourceKeyId(chatsResourceKey(projectId)))}
         onRestore={() => report(restoreProjectChat(store, projectId, conversation.chatId))}
-        episode={episode.mode === "auto_research" ? episode : null}
+        episode={episode?.mode === "auto_research" ? episode : null}
         episodeAction={episodeAction}
         onSendOrchestratorMessage={messageOrchestrator}
         graphChangesDisabled={projectGraphMutationsDisabled(project)}

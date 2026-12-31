@@ -1,7 +1,8 @@
 import { useEffect } from "react";
+import { chatsResourceProfile } from "../chat/chatResources";
 import { chatIdForTask } from "../chat/chatWorkspace";
-import { graphTargetKey } from "../core/graphTarget";
-import type { Episode } from "../core/types";
+import { graphTargetKey, MAIN_GRAPH } from "../core/graphTarget";
+import type { ChatSummary, Episode, GraphTargetRef } from "../core/types";
 import { useRefreshRuntime, useResource } from "../core/useResource";
 import { episodeProfile, episodesProfile } from "../experiments/episodeResources";
 import type { AgentRunRoute } from "./agentThreadModel";
@@ -16,23 +17,30 @@ export function runChatId(episode: Episode): string | null {
   return null;
 }
 
-/** The newest run of the conversation `episode` ran in, so added turns show the run they started. */
-export function currentRun(episode: Episode, episodes: readonly Episode[]): Episode {
-  const chatId = runChatId(episode);
-  if (!chatId) return episode;
+/** The newest run of a conversation, so added turns show the run they started; null for other chats. */
+export function newestRun(chatId: string | null, episodes: readonly Episode[]): Episode | null {
+  if (!chatId) return null;
   return episodes
-    .filter((item) => item.mode === episode.mode && runChatId(item) === chatId)
-    .reduce((newest, item) => (item.created_at > newest.created_at ? item : newest), episode);
+    .filter((item) => runChatId(item) === chatId)
+    .reduce<Episode | null>(
+      (newest, item) => (newest && newest.created_at >= item.created_at ? newest : item),
+      null,
+    );
 }
 
 export interface OpenRun {
   route: AgentRunRoute;
+  /** The run the conversation belongs to; null while it loads and for any other chat. */
   episode: Episode | null;
+  /** The conversation to show, once known. */
+  chat: { chatId: string | null; target: GraphTargetRef } | null;
+  /** The open chat as its project lists it, when no run owns it. */
+  summary: ChatSummary | null;
   error: unknown;
 }
 
 /**
- * The run the Space's Agent page shows, kept current while it is open. A run the
+ * The run or project chat the Space's Agent page shows, kept current while it is open. A run the
  * project's list leaves out, such as one on an archived branch, is read by itself.
  */
 export function useOpenRun(route: AgentRunRoute | null): OpenRun | null {
@@ -44,21 +52,49 @@ export function useOpenRun(route: AgentRunRoute | null): OpenRun | null {
     undefined,
     true,
   );
-  const listed = list.value?.find((item) => item.episode_id === route?.episodeId) ?? null;
+  const byChat = route && "chatId" in route ? route : null;
+  const episodeId = route && "episodeId" in route ? route.episodeId : null;
+  const listed = list.value?.find((item) => item.episode_id === episodeId) ?? null;
   const exact = useResource(
     "space-run:episode",
-    route && list.value && !listed ? episodeProfile(route.projectId, route.episodeId) : null,
+    projectId && episodeId && list.value && !listed ? episodeProfile(projectId, episodeId) : null,
     undefined,
     true,
   );
   const found = listed ?? exact.value?.episode ?? null;
-  const episode = found && currentRun(found, list.value ?? []);
-  const currentRef = episode ? graphTargetKey(episode.graph_target) : "main";
+  const episode =
+    newestRun(byChat ? byChat.chatId : found && runChatId(found), list.value ?? []) ?? found;
+  const chat = episode
+    ? { chatId: runChatId(episode), target: episode.graph_target }
+    : byChat && (list.value || list.error)
+      ? byChat
+      : null;
+  const chats = useResource(
+    "space-run:chats",
+    byChat && !episode
+      ? chatsResourceProfile(
+          byChat.projectId,
+          `/api/projects/${encodeURIComponent(byChat.projectId)}`,
+        )
+      : null,
+    undefined,
+    true,
+  );
+  const summary =
+    (byChat && !episode && chats.value?.summaries.find((item) => item.chat_id === byChat.chatId)) ||
+    null;
+  const currentRef = graphTargetKey(chat?.target ?? MAIN_GRAPH);
   useEffect(
     () => (projectId ? scheduler.holdProject({ projectId, currentRef }) : undefined),
     [scheduler, projectId, currentRef],
   );
   if (!route) return null;
   const missing = exact.value && !exact.value.episode ? new Error("Run not found") : null;
-  return { route, episode, error: episode ? null : (missing ?? exact.error ?? list.error) };
+  return {
+    route,
+    episode,
+    chat,
+    summary,
+    error: chat ? null : (missing ?? exact.error ?? list.error),
+  };
 }

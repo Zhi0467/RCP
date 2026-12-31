@@ -22,6 +22,7 @@ import {
   agentThreadHash,
   chosenThread,
   episodeRunRow,
+  openChatRow,
   projectRuns,
   railThreads,
   threadFamilies,
@@ -97,7 +98,7 @@ export function AgentHome({
   const openRun = useOpenRun(runRoute);
   const openBranch = open && !open.is_default ? open : null;
   const revealing = runRoute
-    ? { id: `${runRoute.projectId}/${runRoute.episodeId}`, place: runRoute.projectId }
+    ? { id: JSON.stringify(runRoute), place: runRoute.projectId }
     : openBranch
       ? { id: openBranch.thread_id, place: threadPlace(openBranch) }
       : null;
@@ -123,9 +124,15 @@ export function AgentHome({
   const dockRuns = useCachedThreadRuns(open?.thread_id ?? null);
   const shownRuns = withDockRuns(running.list?.rows ?? [], dockRuns, open?.project_name ?? "");
   const openEpisode = openRun?.episode ?? null;
+  const routedRunId = runRoute && "episodeId" in runRoute ? runRoute.episodeId : null;
+  const openRow = openEpisode
+    ? episodeRunRow(openEpisode, "")
+    : openRun?.summary
+      ? openChatRow(openRun.route.projectId, openRun.summary, window.location.hash)
+      : null;
   const runRows =
-    openEpisode && !shownRuns.some((row) => row.id === openEpisode.episode_id)
-      ? [...shownRuns, episodeRunRow(openEpisode, "")]
+    openRow && !shownRuns.some((row) => row.id === openRow.id)
+      ? [...shownRuns, openRow]
       : shownRuns;
   const threadIds = useMemo(
     () => new Set(threads?.map((thread) => thread.thread_id) ?? []),
@@ -231,7 +238,7 @@ export function AgentHome({
                   folded={original !== null && foldedPlaces.includes(place)}
                   onToggle={() => toggleBranches(place)}
                   openThreadId={open?.thread_id ?? null}
-                  openRunId={openEpisode?.episode_id ?? runRoute?.episodeId ?? null}
+                  openRunId={openRow?.id ?? routedRunId}
                   now={now}
                   actions={actions}
                 />
@@ -260,7 +267,7 @@ export function AgentHome({
         {openRun && (
           <div className="conversation-surface">
             <AgentRunView
-              key={`${openRun.route.projectId}/${openRun.route.episodeId}`}
+              key={`${openRun.route.projectId}/${openRun.chat?.chatId ?? ""}`}
               run={openRun}
               actorId={actorId}
               leading={leading}

@@ -6,7 +6,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { FlaskConical, Telescope, type LucideIcon } from "lucide-react";
+import { FlaskConical, MessageSquare, Telescope, type LucideIcon } from "lucide-react";
 import type { AgentThread } from "../core/types";
 import { avatarTone, stablePick } from "../ui/Avatar";
 import {
@@ -224,11 +224,12 @@ function AgentMarkBadge({ signal }: { signal: ThreadSignal | null }) {
   );
 }
 
-type RunLook = { Icon: LucideIcon; motion: MarkMotion; bubbles: boolean };
+type RunLook = { Icon: LucideIcon; motion: MarkMotion | null; bubbles: boolean };
 
 const RUN_LOOKS: Record<RunRow["kind"], RunLook> = {
   experiment_loop: { Icon: FlaskConical, motion: "brew", bubbles: true },
   auto_research: { Icon: Telescope, motion: "scan", bubbles: false },
+  chat: { Icon: MessageSquare, motion: null, bubbles: false },
 };
 
 /** A run's icon: a running Experiment's flask swirls and bubbles, an Auto-research telescope sweeps. */
