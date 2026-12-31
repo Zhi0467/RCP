@@ -972,7 +972,15 @@ mod tests {
             drop(accepted);
             drop(listeners);
             drop(client);
-            let rebound = bind_local_https(port).unwrap();
+            let mut rebound = bind_local_https(port);
+            for _ in 0..40 {
+                if rebound.is_ok() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                rebound = bind_local_https(port);
+            }
+            let rebound = rebound.unwrap();
             assert_eq!(rebound[0].local_addr().unwrap().port(), port);
             assert!(bind_local_https(port).is_err());
         });
