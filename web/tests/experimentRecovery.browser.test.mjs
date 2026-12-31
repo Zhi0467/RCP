@@ -45,7 +45,7 @@ for (const scenario of ["retry", "resume", "switch provider"]) {
       if (scenario !== "retry") ownThreads.resolve([]);
       const submissions = [];
       page.on("requestfailed", (request) => {
-        // Closing a chat abandons its Terminal button's reads. A Runs refresh supersedes an in-flight artifact list,
+        // Closing a chat abandons its Terminal button's and agent picker's reads. A Runs refresh supersedes an in-flight artifact list,
         // question read, or opened card's episode detail. A deliberate abort is
         // cleanup, not a failure.
         const url = new URL(request.url());
@@ -53,6 +53,7 @@ for (const scenario of ["retry", "resume", "switch provider"]) {
         if (
           (aborted.endsWith("/terminals") ||
             aborted.endsWith("/terminals/repositories") ||
+            aborted.endsWith("/readiness") ||
             aborted.endsWith("/artifacts") ||
             aborted.endsWith("/questions") ||
             (aborted.endsWith("/episodes") && url.searchParams.has("episode_id")) ||
