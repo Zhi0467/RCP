@@ -523,8 +523,9 @@ the visible transcript, a pill centered above the composer shows an inbox icon a
 open card that waits on the member counts, including an unparked out-of-date or
 refreshing Proposal and a question labelled Agent is waiting. Each thing the member must act on counts
 once: a started plan card leaves the count to its run, whose open questions count
-as their own cards, and whose run card counts only while no question of its own is open. It rises above Jump to latest while that arrow
-shows. It hides while the agent pane covers the
+as their own cards, and whose run card counts only while no question of its own is open. While any card is open,
+Jump to latest sits above the pill's place, shown or not, so a repeated click never lands on
+the other button. It hides while the agent pane covers the
 transcript. It fades in and out
 and names itself only on hover. Clicking it scrolls to the nearest open card
 above the view, else the nearest below, else the first one outside the view,
