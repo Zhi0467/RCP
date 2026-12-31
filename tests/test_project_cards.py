@@ -369,8 +369,12 @@ def _private_thread(client, store, project_id):
 
 @pytest.mark.parametrize("closed", ["completed", "abandoned"])
 def test_a_run_paused_at_its_limit_needs_the_member_until_its_experiment_closes(
-    questions_api, closed
+    questions_api, closed, monkeypatch
 ):
+    from functools import partial
+
+    from rcp.api.chats import runs_needing_member
+    from rcp.runs.agent_threads import thread_projection
     from tests.helpers import (
         append_fixture_patch,
         authorized_human,
@@ -412,6 +416,13 @@ def test_a_run_paused_at_its_limit_needs_the_member_until_its_experiment_closes(
         return run["episode"]["presentation"]["needs_you"]
 
     assert (card_needs(), state()) == (True, "needs_you")
+    thread = store.agent_thread(thread_id)
+    connect = store._connect
+    opened = []
+    monkeypatch.setattr(store, "_connect", lambda: opened.append(1) or connect())
+    needing = partial(runs_needing_member, store, app.state.catalog)
+    assert thread_projection(store, thread, runs_needing=needing)["chat_state"] == "needs_you"
+    assert opened == []
     append_agent_patch(
         service,
         [

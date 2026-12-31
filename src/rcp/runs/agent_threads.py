@@ -117,7 +117,6 @@ def thread_projections(
                 thread_ids,
             )
         }
-        states = _chat_states(store, connection, scopes, latest, proposing, runs_needing)
         baseline = connection.execute(
             "SELECT completed_at FROM storage_schema_migrations "
             "WHERE migration_name = 'chat_reads_and_pins_v1'"
@@ -163,6 +162,7 @@ def thread_projections(
                 project_ids,
             )
         }
+    states = _chat_states(store, scopes, latest, proposing, runs_needing)
     rows = []
     for thread, (scope, thread_id) in zip(threads, scopes, strict=True):
         task = latest[(scope, thread_id)]
@@ -263,80 +263,83 @@ def chat_states(
                 [value for chat in chats for value in chat],
             )
         }
-        return _chat_states(
-            store,
-            connection,
-            [(scope, chat_id) for scope, chat_id, _kind in chats],
-            latest,
-            proposing,
-            runs_needing,
-        )
+    return _chat_states(
+        store,
+        [(scope, chat_id) for scope, chat_id, _kind in chats],
+        latest,
+        proposing,
+        runs_needing,
+    )
 
 
 def _chat_states(
     store: AppStore,
-    connection: sqlite3.Connection,
     chats: Sequence[tuple[str, str]],
     latest: Mapping[tuple[str, str], sqlite3.Row],
     proposing: AbstractSet[tuple[str, str]] = frozenset(),
     runs_needing: RunsNeedingMember | None = None,
 ) -> dict[tuple[str, str], ChatState]:
+    """`chat_states` over turns already read. Call it holding no connection: a nested read
+    misses the kept handle, and the run reads here would each open a new one."""
     chat_ids = sorted({chat_id for _scope, chat_id in chats})
     scopes = sorted({scope for scope, _chat_id in chats})
     ids = ",".join("?" for _ in chat_ids)
     in_scopes = ",".join("?" for _ in scopes)
-    asking = {
-        (row["project_id"], row["owner_id"])
-        for row in connection.execute(
-            "SELECT DISTINCT project_id, owner_id FROM questions WHERE owner_kind='chat' "
-            f"AND owner_id IN ({ids}) AND {HUMAN_OPEN_SQL} "
-            f"AND NOT {PARKED_CARD_SQL}",
-            chat_ids,
+    with store.connection() as connection:
+        asking = {
+            (row["project_id"], row["owner_id"])
+            for row in connection.execute(
+                "SELECT DISTINCT project_id, owner_id FROM questions WHERE owner_kind='chat' "
+                f"AND owner_id IN ({ids}) AND {HUMAN_OPEN_SQL} "
+                f"AND NOT {PARKED_CARD_SQL}",
+                chat_ids,
+            )
+        }
+        waiting = {
+            (row["project_id"], row["agent_id"])
+            for row in connection.execute(
+                f"SELECT DISTINCT w.project_id, w.agent_id {_WATCHER_ORIGIN}"
+                f"WHERE w.agent_id IN ({ids}) AND {_WATCHING}",
+                chat_ids,
+            )
+        }
+        episode_asks = {
+            (row["project_id"], row["owner_id"])
+            for row in connection.execute(
+                "SELECT DISTINCT project_id, owner_id FROM questions WHERE owner_kind='episode' "
+                f"AND project_id IN ({in_scopes}) AND {HUMAN_OPEN_SQL} "
+                f"AND NOT {PARKED_CARD_SQL}",
+                scopes,
+            )
+        }
+        episode_watchers = {
+            (row["project_id"], row["episode_id"])
+            for row in connection.execute(
+                f"SELECT DISTINCT w.project_id, origin.episode_id {_WATCHER_ORIGIN}"
+                f"WHERE w.project_id IN ({in_scopes}) AND origin.episode_id IS NOT NULL "
+                f"AND {_WATCHING}",
+                scopes,
+            )
+        }
+        open_tips = {
+            row["episode_id"]: row["project_id"]
+            for row in connection.execute(
+                "SELECT e.episode_id, e.project_id FROM episodes AS e "
+                f"WHERE e.project_id IN ({in_scopes}) "
+                "AND e.status NOT IN ('completed', 'stopped', 'failed') "
+                "AND NOT EXISTS (SELECT 1 FROM episodes AS next "
+                "WHERE next.continues_episode_id = e.episode_id) "
+                "AND NOT EXISTS (SELECT 1 FROM episode_archives AS archive "
+                "WHERE archive.episode_id = e.episode_id)",
+                scopes,
+            )
+        }
+        started_from = store._episode_started_from_chats(
+            connection,
+            sorted(
+                {episode for _scope, episode in episode_asks | episode_watchers} | set(open_tips)
+            ),
         )
-    }
-    waiting = {
-        (row["project_id"], row["agent_id"])
-        for row in connection.execute(
-            f"SELECT DISTINCT w.project_id, w.agent_id {_WATCHER_ORIGIN}"
-            f"WHERE w.agent_id IN ({ids}) AND {_WATCHING}",
-            chat_ids,
-        )
-    }
-    episode_asks = {
-        (row["project_id"], row["owner_id"])
-        for row in connection.execute(
-            "SELECT DISTINCT project_id, owner_id FROM questions WHERE owner_kind='episode' "
-            f"AND project_id IN ({in_scopes}) AND {HUMAN_OPEN_SQL} "
-            f"AND NOT {PARKED_CARD_SQL}",
-            scopes,
-        )
-    }
-    episode_watchers = {
-        (row["project_id"], row["episode_id"])
-        for row in connection.execute(
-            f"SELECT DISTINCT w.project_id, origin.episode_id {_WATCHER_ORIGIN}"
-            f"WHERE w.project_id IN ({in_scopes}) AND origin.episode_id IS NOT NULL "
-            f"AND {_WATCHING}",
-            scopes,
-        )
-    }
-    open_tips = {
-        row["episode_id"]: row["project_id"]
-        for row in connection.execute(
-            "SELECT e.episode_id, e.project_id FROM episodes AS e "
-            f"WHERE e.project_id IN ({in_scopes}) "
-            "AND e.status NOT IN ('completed', 'stopped', 'failed') "
-            "AND NOT EXISTS (SELECT 1 FROM episodes AS next "
-            "WHERE next.continues_episode_id = e.episode_id) "
-            "AND NOT EXISTS (SELECT 1 FROM episode_archives AS archive "
-            "WHERE archive.episode_id = e.episode_id)",
-            scopes,
-        )
-    }
-    started_from = store._episode_started_from_chats(
-        connection,
-        sorted({episode for _scope, episode in episode_asks | episode_watchers} | set(open_tips)),
-    )
     listed = set(chats)
     children = {
         episode_id: (project_id, source.chat_id)
