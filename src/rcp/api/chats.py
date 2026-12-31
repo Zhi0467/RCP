@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import heapq
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import datetime
+from functools import partial
 from typing import Annotated, Any, Literal
 
 from fastapi import (
@@ -70,6 +71,7 @@ from rcp.service import (
 from rcp.storage import AgentTaskAdmissionConflict, AgentTaskRecord, AppStore
 from rcp.storage.chat_forks import ChatForkRefused
 from rcp.storage.chat_names import ChatNameError
+from rcp.storage.models import EpisodeRecord
 from rcp.transport.state import StateUnavailable
 
 router = APIRouter(dependencies=[Depends(require_project_membership)])
@@ -586,6 +588,7 @@ def chats(
             if item.orchestrator_episode_id != item.chat_id
         ],
         proposing_chats(store, catalog, [project_id]),
+        partial(runs_needing_member, store, catalog),
     )
     return page.model_copy(
         update={
@@ -616,6 +619,30 @@ def proposing_chats(
             for chat_id in chats_with_pending_proposals(store, project, targets)
         }
     return pairs
+
+
+def runs_needing_member(
+    store: AppStore, catalog: ProjectCatalog, episodes: Sequence[EpisodeRecord]
+) -> set[str]:
+    """The runs whose published presentation needs the member, as a chat's run cards and
+    Runs show them, so a chat's state never names a run neither one does."""
+    by_project: dict[str, list[EpisodeRecord]] = {}
+    for episode in episodes:
+        by_project.setdefault(episode.project_id, []).append(episode)
+    return {
+        run.episode_id
+        for project_id, records in by_project.items()
+        for run in with_experiment_presentations(
+            store,
+            catalog,
+            project_id,
+            [
+                serialize_episode(store, project_id, record, include_graph_branch=False)
+                for record in records
+            ],
+        )
+        if run.presentation.needs_you
+    }
 
 
 def _episode_notices(
