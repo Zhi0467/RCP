@@ -9,6 +9,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Iterable
 from contextlib import nullcontext
+from functools import partial
 from typing import Annotated, Any, Literal, Self, cast
 from urllib.parse import quote, urlencode
 
@@ -47,6 +48,7 @@ from rcp.api.chats import (
     proposing_chats,
     remove_attachment,
     rename_chat,
+    runs_needing_member,
     set_chat_browser,
     stamp_shown_at,
     transcript_tasks,
@@ -219,6 +221,7 @@ def agent_threads(
         proposing_chats(
             store, catalog, [thread.project_id for thread in shown if thread.project_id]
         ),
+        partial(runs_needing_member, store, catalog),
     )
     created = {thread.thread_id: thread.created_at for thread in shown}
     rows.sort(key=lambda row: str(created[str(row["thread_id"])]), reverse=True)
@@ -230,7 +233,12 @@ def _projection(
     store: AppStore, catalog: ProjectCatalog, thread: AgentThreadRecord
 ) -> dict[str, object]:
     projects = [thread.project_id] if thread.project_id else []
-    return thread_projection(store, thread, proposing_chats(store, catalog, projects))
+    return thread_projection(
+        store,
+        thread,
+        proposing_chats(store, catalog, projects),
+        partial(runs_needing_member, store, catalog),
+    )
 
 
 def _card_threads(store: AppStore, user_id: str, thread_id: str | None) -> list[AgentThreadRecord]:

@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import uuid4
 
+import pytest
+
 from tests import test_api_questions as api_fixtures
 from tests.lifecycles.proposals import (
     EV,
@@ -351,3 +353,95 @@ def test_a_proposal_that_records_a_decision_choice_carries_its_ballot(questions_
     assert cards["prop/choose"]["changes"] == []
     assert cards["prop/shared"]["decision"] is None
     assert cards["prop/shared"]["changes"]
+
+
+def _private_thread(client, store, project_id):
+    """The member's project thread that ran the chat's turns, and a reader of its state."""
+    rows = client.get("/api/agent-threads").json()["threads"]
+    thread_id = next(row["thread_id"] for row in rows if row["project_id"] == project_id)
+
+    def state():
+        listed = client.get("/api/agent-threads").json()["threads"]
+        return next(row for row in listed if row["thread_id"] == thread_id)["chat_state"]
+
+    return thread_id, state
+
+
+@pytest.mark.parametrize("closed", ["completed", "abandoned"])
+def test_a_run_paused_at_its_limit_needs_the_member_until_its_experiment_closes(
+    questions_api, closed
+):
+    from tests.helpers import (
+        append_fixture_patch,
+        authorized_human,
+        seed_patch,
+        start_experiment_episode,
+    )
+
+    app, client, store, project_id = questions_api
+    service = app.state.catalog.open(project_id)
+    append_fixture_patch(service, seed_patch())
+    node = {
+        "id": "exp/sweep",
+        "type": "experiment",
+        "title": "Sweep",
+        "objective": "Test it.",
+        "status": "running",
+    }
+    append_agent_patch(service, [{"op": "create_nodes", "nodes": [node]}])
+    thread_id, state = _private_thread(client, store, project_id)
+    _thread_turn(store, project_id, "kickoff", human=authorized_human(store), thread_id=thread_id)
+    run_id = str(uuid4())
+    start_experiment_episode(
+        store,
+        "root",
+        run_id,
+        project_id=project_id,
+        control_node_id="exp/sweep",
+        request_fields={"started_from_operation_id": "kickoff"},
+    )
+    store.complete_agent_task("root", applied_revision=None, result={})
+    store.end_episode_without_report(run_id, ending="exhausted")
+    with store.connection() as connection:
+        connection.execute("UPDATE episodes SET wrapup_state='ready'")
+
+    def card_needs():
+        assert app.state.services.project_display_cache.rebuild_cached_snapshot(project_id)
+        dock = client.get("/api/agent-threads/cards", params={"thread_id": thread_id}).json()
+        [run] = dock["episodes"]
+        return run["episode"]["presentation"]["needs_you"]
+
+    assert (card_needs(), state()) == (True, "needs_you")
+    append_agent_patch(
+        service,
+        [
+            {
+                "op": "update_nodes",
+                "nodes": [{"id": "exp/sweep", "changes": {"status": closed}}],
+            }
+        ],
+    )
+    assert (card_needs(), state()) == (False, "done")
+
+
+def test_a_child_question_its_agent_holds_does_not_need_the_member(questions_api):
+    from tests.test_api_questions import _child_of_chat, _question
+
+    _app, client, store, project_id = questions_api
+    thread_id, state = _private_thread(client, store, project_id)
+    _child_of_chat(store, project_id, thread_id)
+    with store.connection() as connection:
+        connection.execute("UPDATE graph_runs SET status='succeeded'")
+    question = _question(store, project_id, owner_kind="episode", owner_id="child")
+
+    def hold(held_by):
+        with store.connection() as connection:
+            connection.execute(
+                "UPDATE questions SET held_by=? WHERE question_id=?",
+                (held_by, question.question_id),
+            )
+
+    hold("parent")
+    assert state() != "needs_you"
+    hold("human")
+    assert state() == "needs_you"

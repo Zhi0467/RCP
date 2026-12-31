@@ -13,6 +13,7 @@ from rcp.storage import AppStore
 from rcp.storage.agent_tasks import SESSION_TASK_KINDS
 from rcp.storage.agent_threads import AgentThreadRecord, bound_thread
 from rcp.storage.digest import PARKED_CARD_SQL
+from rcp.storage.question_models import HUMAN_OPEN_SQL
 from rcp.storage.watchers import _OPEN
 
 if TYPE_CHECKING:
@@ -28,7 +29,10 @@ if TYPE_CHECKING:
     from rcp.runs.space_chat import SpaceThreadOwner
     from rcp.service import ChatMessage, ProjectService, RunRequest
     from rcp.storage import AgentTaskRecord
+    from rcp.storage.models import EpisodeRecord
     from rcp.transport.run_stage import RemoteRunStage
+
+    RunsNeedingMember = Callable[[Sequence[EpisodeRecord]], AbstractSet[str]]
 
 
 _WATCHING = (
@@ -51,19 +55,22 @@ def thread_projection(
     store: AppStore,
     thread: AgentThreadRecord,
     proposing: AbstractSet[tuple[str, str]] = frozenset(),
+    runs_needing: RunsNeedingMember | None = None,
 ) -> dict[str, object]:
-    return thread_projections(store, [thread], proposing)[0]
+    return thread_projections(store, [thread], proposing, runs_needing)[0]
 
 
 def thread_projections(
     store: AppStore,
     threads: Sequence[AgentThreadRecord],
     proposing: AbstractSet[tuple[str, str]] = frozenset(),
+    runs_needing: RunsNeedingMember | None = None,
 ) -> list[dict[str, object]]:
     """Each thread's list row; a fixed number of reads whatever the thread count.
 
     `proposing` names the (scope, chat id) pairs whose turns raised an unparked pending
     Proposal, as `chat_states` takes them; they need the member like an open question.
+    `runs_needing` is `chat_states`' own.
     """
     if not threads:
         return []
@@ -110,7 +117,7 @@ def thread_projections(
                 thread_ids,
             )
         }
-        states = _chat_states(store, connection, scopes, latest, proposing)
+        states = _chat_states(store, connection, scopes, latest, proposing, runs_needing)
         baseline = connection.execute(
             "SELECT completed_at FROM storage_schema_migrations "
             "WHERE migration_name = 'chat_reads_and_pins_v1'"
@@ -127,7 +134,7 @@ def thread_projections(
             (row["project_id"], row["owner_id"])
             for row in connection.execute(
                 "SELECT DISTINCT project_id, owner_id FROM questions WHERE owner_kind='chat' "
-                f"AND owner_id IN ({ids}) AND state='pending' AND withdrawn_readonly=0 "
+                f"AND owner_id IN ({ids}) AND {HUMAN_OPEN_SQL} "
                 f"AND NOT {PARKED_CARD_SQL}",
                 thread_ids,
             )
@@ -224,13 +231,15 @@ def chat_states(
     store: AppStore,
     chats: Sequence[tuple[str, str, str]],
     proposing: AbstractSet[tuple[str, str]] = frozenset(),
+    runs_needing: RunsNeedingMember | None = None,
 ) -> dict[tuple[str, str], ChatState]:
     """Each chat's one state, keyed by (scope, chat id); `chats` names each one's turn kind.
 
-    Needs you: an open question or plan card of the chat or of a run it started, a run it
-    started whose open chain tip needs action, a pending Proposal its turns raised
+    Needs you: an open question or plan card the member holds, of the chat or of a run it
+    started, a run it started whose open chain tip needs action, a pending Proposal its turns raised
     (`proposing`), or a latest turn that paused, was interrupted, or failed. A reply
-    alone never counts.
+    alone never counts. `runs_needing` keeps, of the runs whose own record needs action,
+    those whose published presentation does too: a closed Experiment's paused run is over.
     Working: the latest turn is queued or running. Waiting: a live watcher will
     continue the chat, armed by the chat itself or by a run it started. A watcher
     armed by a run that ended and was not continued waits for that run's Continue,
@@ -260,6 +269,7 @@ def chat_states(
             [(scope, chat_id) for scope, chat_id, _kind in chats],
             latest,
             proposing,
+            runs_needing,
         )
 
 
@@ -269,6 +279,7 @@ def _chat_states(
     chats: Sequence[tuple[str, str]],
     latest: Mapping[tuple[str, str], sqlite3.Row],
     proposing: AbstractSet[tuple[str, str]] = frozenset(),
+    runs_needing: RunsNeedingMember | None = None,
 ) -> dict[tuple[str, str], ChatState]:
     chat_ids = sorted({chat_id for _scope, chat_id in chats})
     scopes = sorted({scope for scope, _chat_id in chats})
@@ -278,7 +289,7 @@ def _chat_states(
         (row["project_id"], row["owner_id"])
         for row in connection.execute(
             "SELECT DISTINCT project_id, owner_id FROM questions WHERE owner_kind='chat' "
-            f"AND owner_id IN ({ids}) AND state='pending' AND withdrawn_readonly=0 "
+            f"AND owner_id IN ({ids}) AND {HUMAN_OPEN_SQL} "
             f"AND NOT {PARKED_CARD_SQL}",
             chat_ids,
         )
@@ -295,7 +306,7 @@ def _chat_states(
         (row["project_id"], row["owner_id"])
         for row in connection.execute(
             "SELECT DISTINCT project_id, owner_id FROM questions WHERE owner_kind='episode' "
-            f"AND project_id IN ({in_scopes}) AND state='pending' AND withdrawn_readonly=0 "
+            f"AND project_id IN ({in_scopes}) AND {HUMAN_OPEN_SQL} "
             f"AND NOT {PARKED_CARD_SQL}",
             scopes,
         )
@@ -333,11 +344,17 @@ def _chat_states(
         if (source := started_from.get(episode_id)) is not None
         and (project_id, source.chat_id) in listed
     }
-    for episode_id, (health, _step, _control, blocked) in load_episode_health(
-        store, list(store.episodes_by_ids(sorted(children)).values())
-    ).items():
-        if episode_needs_action(health, blocked, archived=False):
-            asking.add(children[episode_id])
+    tips = store.episodes_by_ids(sorted(children))
+    needing = {
+        episode_id
+        for episode_id, (health, _step, _control, blocked) in load_episode_health(
+            store, list(tips.values())
+        ).items()
+        if episode_needs_action(health, blocked, archived=False)
+    }
+    if needing and runs_needing is not None:
+        needing &= runs_needing([tips[episode_id] for episode_id in sorted(needing)])
+    asking |= {children[episode_id] for episode_id in needing}
     for project_id, episode_id in episode_asks:
         if (source := started_from.get(episode_id)) is not None:
             asking.add((project_id, source.chat_id))
