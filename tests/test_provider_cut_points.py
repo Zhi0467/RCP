@@ -430,7 +430,9 @@ async def test_launcher_stop_during_fork_preparation_never_delivers_prompt(
 import os, sys, time
 from pathlib import Path
 if sys.argv[1] == "serve":
-    Path({str(server_pid)!r}).write_text(str(os.getpid()))
+    written = Path({str(server_pid) + ".tmp"!r})
+    written.write_text(str(os.getpid()))
+    written.rename({str(server_pid)!r})
     time.sleep(60)
 else:
     Path({str(prompt_marker)!r}).write_text(sys.stdin.read())
