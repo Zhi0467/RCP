@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { graphTargetKey } from "../core/graphTarget";
 import {
   RESOURCE_STALE_AFTER_FAILURES,
@@ -88,6 +96,21 @@ export function cacheAgentCards(
     if (cache.size <= AGENT_CARDS_CACHE_LIMIT) break;
     cache.delete(oldest);
   }
+  for (const listener of cacheListeners) listener();
+}
+
+const cacheListeners = new Set<() => void>();
+const subscribeToCache = (listener: () => void) => {
+  cacheListeners.add(listener);
+  return () => cacheListeners.delete(listener);
+};
+const NO_RUNS: readonly DockEpisode[] = [];
+
+/** The runs a thread's own view last read, without reading them again. */
+export function useCachedThreadRuns(threadId: string | null): readonly DockEpisode[] {
+  const { store } = useRefreshRuntime();
+  const snapshot = () => (threadId && cachedAgentCards(store, threadId)?.episodes) || NO_RUNS;
+  return useSyncExternalStore(subscribeToCache, snapshot, snapshot);
 }
 
 const unsettleListeners = new Set<(key: string) => void>();

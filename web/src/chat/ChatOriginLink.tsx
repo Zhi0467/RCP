@@ -1,5 +1,6 @@
 import { CornerUpLeft } from "lucide-react";
 import { agentThreadHash } from "../agents/agentThreadModel";
+import { useAgentLinks } from "../agents/spaceAgentLinks";
 import { projectViewHash } from "../core/graphTarget";
 import type { ChatOrigin } from "../core/types";
 import "./chatOrigin.css";
@@ -13,15 +14,20 @@ export function ChatOriginLink({
   projectId: string | null;
   origin: ChatOrigin;
 }) {
+  const links = useAgentLinks();
   return (
     <a
       className="chat-origin-link"
       href={
         projectId
-          ? projectViewHash(projectId, origin.source_graph_target, "chats", {
-              chatId: origin.source_chat_id,
-              turnId: origin.source_operation_id,
-            })
+          ? links.chat(
+              origin.source_chat_id,
+              projectViewHash(projectId, origin.source_graph_target, "chats", {
+                chatId: origin.source_chat_id,
+                turnId: origin.source_operation_id,
+              }),
+              origin.source_operation_id,
+            )
           : agentThreadHash(origin.source_chat_id, origin.source_operation_id)
       }
     >

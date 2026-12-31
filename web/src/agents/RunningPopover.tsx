@@ -4,6 +4,7 @@ import type { RunningList, RunningRow, RunningRowKind } from "../core/types";
 import { useLayerDismiss } from "../core/useLayerDismiss";
 import { useMinuteClock } from "../core/useMinuteClock";
 import { sinceLabel } from "./agentThreadModel";
+import { useAgentLinks } from "./spaceAgentLinks";
 
 const KIND_LABEL: Record<RunningRowKind, string> = {
   experiment_loop: "Experiment",
@@ -12,9 +13,10 @@ const KIND_LABEL: Record<RunningRowKind, string> = {
 };
 
 function RunningEntry({ row, now, onOpen }: { row: RunningRow; now: number; onOpen: () => void }) {
+  const links = useAgentLinks();
   const watching = row.watching > 0 && !/watching/i.test(row.label);
   return (
-    <a className="upcoming-row running-row" href={row.link} onClick={onOpen}>
+    <a className="upcoming-row running-row" href={links.run(row.link)} onClick={onOpen}>
       <strong title={row.title}>{row.title}</strong>
       <span className="upcoming-when">
         {row.project_name} · {KIND_LABEL[row.kind]}

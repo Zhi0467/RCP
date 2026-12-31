@@ -401,6 +401,37 @@ test("hidden projects are due every third beat and failures back off", async () 
   scheduler.stop();
 });
 
+test("a held project beats as the active one until its release", async () => {
+  const time = fakeClock();
+  const beats = [];
+  const scheduler = new RefreshScheduler({
+    store: new ResourceStore(() => time.clock.now()),
+    clientId: "c",
+    openProjects: () => [{ projectId: "hidden", currentRef: "main" }],
+    activeProjectId: () => null,
+    send: async (request) => {
+      beats.push(request.due);
+      return { epoch: "e", as_of: "", projects: [], unavailable: [] };
+    },
+    onLostAccess: () => {},
+    clock: time.clock,
+    visibility: { isHidden: () => false, listen: () => () => {} },
+  });
+  scheduler.start();
+  const release = scheduler.holdProject({ projectId: "held", currentRef: "main" });
+  await time.advance(5000);
+  assert.ok(beats.length > 3);
+  const held = beats.slice(1);
+  assert.ok(held.every((due) => due.includes("held")));
+  assert.ok(held.some((due) => !due.includes("hidden")));
+  release();
+  beats.length = 0;
+  await time.advance(5000);
+  assert.ok(beats.length > 0);
+  assert.ok(beats.every((due) => !due.includes("held")));
+  scheduler.stop();
+});
+
 test("a live hold quickens the beat until its release", async () => {
   const time = fakeClock();
   const beats = [];

@@ -1,12 +1,12 @@
 // The one timer that keeps open project tabs current.
 //
-// Each beat sends one batched watermark request for every open project: the
-// active project is due every beat, hidden projects every third beat, and any
-// project whose `valid_until` has passed. While anything watches the member's
-// agent threads or their read marks, each beat also carries `agent_threads`,
-// even with no project open. Only one request is in flight; the next beat is scheduled after it
-// settles. Failures back off 3, 6, 12, 30 s while every tab keeps its last good data. The scheduler never names a
-// resource; owners register profiles with the store.
+// Each beat sends one batched watermark request for every open project: the active
+// project, or else the one a Space view holds, is due every beat, hidden projects every
+// third beat, and any whose `valid_until` has passed. While anything watches the
+// member's agent threads or their read marks, each beat also carries `agent_threads`,
+// even with no project open. Only one request is in flight; the next beat is scheduled
+// after it settles. Failures back off 3, 6, 12, 30 s while every tab keeps its last good
+// data. The scheduler never names a resource; owners register profiles with the store.
 
 import {
   retryBackoffMs,
@@ -126,6 +126,7 @@ export class RefreshScheduler {
     (reads: string | null) => void,
     string | null | undefined
   >();
+  private readonly heldProjects: OpenProject[] = [];
   private liveHolds = 0;
   private timer: unknown = null;
   private retryTimer: unknown = null;
@@ -208,6 +209,16 @@ export class RefreshScheduler {
     return () => this.agentThreadReadWatchers.delete(watcher);
   };
 
+  /** Keeps a project current for a view outside its tab until the returned release. */
+  holdProject = (project: OpenProject): (() => void) => {
+    this.heldProjects.push(project);
+    this.now();
+    return () => {
+      const index = this.heldProjects.indexOf(project);
+      if (index >= 0) this.heldProjects.splice(index, 1);
+    };
+  };
+
   /** Beats at the live pace until the returned release; holds from several owners stack. */
   quicken = (): (() => void) => {
     this.liveHolds += 1;
@@ -262,14 +273,16 @@ export class RefreshScheduler {
   private async run(): Promise<void> {
     if (this.visibility.isHidden()) return;
     const { store } = this.options;
-    const open = this.options.openProjects();
+    const open = [...this.options.openProjects()];
+    for (const held of this.heldProjects)
+      if (!open.some((project) => project.projectId === held.projectId)) open.push(held);
     const agentThreads = this.agentThreadWatchers.size > 0 || this.agentThreadReadWatchers.size > 0;
     const agentCards = this.agentCardWatchers.size > 0;
     if (open.length === 0 && !agentThreads && !agentCards) {
       this.schedule(this.beatMs());
       return;
     }
-    const active = this.options.activeProjectId();
+    const active = this.options.activeProjectId() ?? this.heldProjects.at(-1)?.projectId ?? null;
     store.setActiveProject(active);
     const due = this.due(open, active);
     const activated = this.activated;

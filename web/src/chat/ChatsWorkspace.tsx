@@ -39,15 +39,14 @@ import {
   type AgentListSection,
   type ConversationAgentRow,
   type ConversationAgentStatus,
-  orchestratorCanUnlock,
-  orchestratorChatTurns,
   type StartConversationTask,
   chainEpisode,
   runnerEpisode,
   withEpisodeAttention,
 } from "./chatWorkspace";
 import { nextTaskAction } from "./agentStatusModel";
-import { OrchestratorComposer, type SendOrchestratorMessage } from "./OrchestratorComposer";
+import type { SendOrchestratorMessage } from "./OrchestratorComposer";
+import { ConversationView } from "./ConversationView";
 import {
   AGENT_BOARD_COLUMNS,
   agentBoardColumn,
@@ -58,7 +57,7 @@ import {
   type AgentBoardColumn,
   type AgentBoardDrop,
 } from "./agentBoardModel";
-import { buildGlossaryIndex, type GlossaryIndex } from "../graph/glossary";
+import type { GlossaryIndex } from "../graph/glossary";
 import {
   CHAT_LIST_DEFAULT_WIDTH,
   CHAT_LIST_COLLAPSED_WIDTH,
@@ -87,10 +86,8 @@ import { EpisodeAuthor } from "../experiments/EpisodeRunControls";
 import { loadChatDisplay, setChatArchived, setChatPinned, setChatTitle } from "../core/api";
 import { AgentChatView } from "./AgentChatView";
 import { profileRunConfig, providerModels } from "../core/AgentConfigControls";
-import { sameGraphTarget, MAIN_GRAPH, projectViewHash } from "../core/graphTarget";
+import { sameGraphTarget, MAIN_GRAPH } from "../core/graphTarget";
 import { useNarrowViewport } from "../ui/useNarrowViewport";
-import { useResource } from "../core/useResource";
-import { watchersProfile } from "../experiments/episodeResources";
 import {
   externalWatcherLabel,
   graphConditionLabel,
@@ -277,7 +274,6 @@ const NO_RUN_CONFIG: AgentRunConfig = {
 };
 const NO_NODES: Record<string, GraphNode> = {};
 const NO_WATCHERS: WatcherRecord[] = [];
-const NO_GLOSSARY = buildGlossaryIndex({});
 
 /** The orchestrator card's episode comes from the server's projection, not its tasks. */
 function agentTypeLabel(conversation: ChatConversation): string {
@@ -871,39 +867,6 @@ export function ChatsWorkspace({
   const selectedStatus = selected ? conversationAgentStatus(selected, unreadChatIds) : null;
   const selectedChainEpisode = selected ? chainEpisode(selected, orchestratorEpisodes) : null;
   const selectedHistory = selected ? chatTranscripts.get(selected.chatId)?.messages : undefined;
-  const selectedOffGraph =
-    selected !== null && !sameGraphTarget(selected.graphTarget ?? MAIN_GRAPH, graphTarget);
-  // The view's watchers cover its own graph; an orchestrator listed from another
-  // graph reads its branch's, so its turns' watchers still show.
-  const offGraphOrchestrator =
-    selected?.conversationKind === "auto_research" && selectedOffGraph ? selected : null;
-  const offGraphWatcherView = useResource(
-    `${project.id}:orchestrator-watcher-view`,
-    offGraphOrchestrator
-      ? watchersProfile(project.id, offGraphOrchestrator.graphTarget ?? MAIN_GRAPH, {
-          ownTargetOnly: true,
-        })
-      : null,
-  );
-  const orchestratorWatchers = offGraphOrchestrator
-    ? (offGraphWatcherView.value ?? NO_WATCHERS)
-    : watchers;
-  const selectedOrchestratorTurns = useMemo(
-    () =>
-      selected?.conversationKind === "auto_research"
-        ? orchestratorChatTurns(selected, selectedHistory ?? [])
-        : null,
-    [selected, selectedHistory],
-  );
-  // An Auto-research child lives on its orchestrator's branch; its links stay there.
-  const orchestratorHref = projectViewHash(
-    project.id,
-    selected?.graphTarget ?? MAIN_GRAPH,
-    "execution",
-    selected?.orchestratorEpisodeId
-      ? { autoResearchEpisodeId: selected.orchestratorEpisodeId }
-      : {},
-  );
   const selectedArchived = selected !== null && archivedChatIds.has(selected.chatId);
   const selectedWorking = selectedStatus?.state === "working";
   const headerActions =
@@ -919,36 +882,28 @@ export function ChatsWorkspace({
           },
         ]
       : [];
-  const conversationHeading =
-    selected && selectedStatus ? (
-      <>
-        {renamingInHeader ? (
-          <AgentRename
-            title={selected.title}
-            onDone={(title) => {
-              // A rename ended from its field (Enter or Escape), not by leaving it,
-              // hands focus back to the menu it was opened from.
-              const fromField = document.activeElement?.closest(".agent-row-rename");
-              setRenamingInHeader(false);
-              finishRename(selected, title);
-              if (fromField)
-                requestAnimationFrame(() =>
-                  workspace.current
-                    ?.querySelector<HTMLButtonElement>(".chat-header-menu > button")
-                    ?.focus(),
-                );
-            }}
-          />
-        ) : (
-          <strong>{selected.title}</strong>
-        )}
-        {selected.conversationKind === "auto_research_child" && (
-          <a className="button compact conversation-header-orchestrator" href={orchestratorHref}>
-            Orchestrator
-          </a>
-        )}
-      </>
-    ) : null;
+  const conversationTitle =
+    selected &&
+    (renamingInHeader ? (
+      <AgentRename
+        title={selected.title}
+        onDone={(title) => {
+          // A rename ended from its field (Enter or Escape), not by leaving it,
+          // hands focus back to the menu it was opened from.
+          const fromField = document.activeElement?.closest(".agent-row-rename");
+          setRenamingInHeader(false);
+          finishRename(selected, title);
+          if (fromField)
+            requestAnimationFrame(() =>
+              workspace.current
+                ?.querySelector<HTMLButtonElement>(".chat-header-menu > button")
+                ?.focus(),
+            );
+        }}
+      />
+    ) : (
+      <strong>{selected.title}</strong>
+    ));
 
   // One reading of what an agent runs on, for both its card and its list row.
   const agentSetup = (conversation: ChatConversation, latest: AgentTask | null) => {
@@ -1441,94 +1396,25 @@ export function ChatsWorkspace({
             <PanelLeft size={16} />
           </button>
         )}
-        {showingOwnThread ? null : selected && selected.conversationKind === "auto_research" ? (
-          <AgentChatView
-            key={selected.chatId}
+        {!showingOwnThread && selected && (
+          <ConversationView
             project={project}
             actorId={actorId}
-            graphTarget={selected.graphTarget ?? graphTarget}
-            node={null}
-            // From another graph, main's nodes would link the wrong version.
-            nodes={selectedOffGraph ? NO_NODES : nodes}
-            glossaryIndex={selectedOffGraph ? NO_GLOSSARY : glossaryIndex}
-            header={conversationHeading}
-            headerActions={headerActions}
-            headerState={selectedStatus?.state}
-            tasks={selectedOrchestratorTurns?.tasks ?? []}
-            historyMessages={selectedOrchestratorTurns?.history}
-            watchers={orchestratorWatchers}
-            agentSetup={selected.agentSetup}
-            chatId={selected.chatId}
-            archived={selectedArchived}
-            onRestore={() => void archive(selected.chatId, false)}
-            presentation="workspace"
-            // While the chain runs its turns are the orchestrator's; once it ends,
-            // the card takes ordinary chat turns on the chain's branch.
-            readOnly={!selectedChainEpisode || Boolean(selected.humanTurnRefusal)}
-            questionEpisodeId={selectedChainEpisode?.episode_id}
-            runEpisode={selectedChainEpisode}
-            readOnlyNotice={
-              selectedChainEpisode && selected.humanTurnRefusal && onSendOrchestratorMessage ? (
-                <OrchestratorComposer
-                  episode={selectedChainEpisode}
-                  busyAction={episodeAction}
-                  onSendMessage={onSendOrchestratorMessage}
-                />
-              ) : undefined
-            }
-            graphChangesDisabled={graphChangesDisabled}
-            onStartTask={(kind, request, requestId) =>
-              onStartTask(kind, request, requestId, selected.graphTarget ?? graphTarget)
-            }
-            onResumeTask={onResumeTask}
-            onRetryTask={onRetryTask}
-            composerRetry={composerRetry}
-            onComposerRetryTaken={onComposerRetryTaken}
-            onRefreshTask={onRefreshTask}
-            onInspectTask={onInspectTask}
-            onOpenInbox={onOpenInbox}
-            onRepairGraphUpdate={onRepairGraphUpdate}
-            onOpenNode={onOpenNode}
-            onStopWatcher={onStopWatcher}
-            onNewSession={() => undefined}
-            onClose={() => undefined}
-          />
-        ) : selected && sameGraphTarget(selected.graphTarget ?? MAIN_GRAPH, graphTarget) ? (
-          <AgentChatView
-            key={selected.chatId}
-            project={project}
-            actorId={actorId}
+            conversation={selected}
             graphTarget={graphTarget}
-            node={selected.nodeId ? (nodes[selected.nodeId] ?? null) : null}
             nodes={nodes}
             glossaryIndex={glossaryIndex}
-            conversationTitle={selected.kind === "node_chat" ? selected.title : undefined}
-            header={conversationHeading}
+            title={conversationTitle}
             headerActions={headerActions}
             headerState={selectedStatus?.state}
             tasks={tasks}
             watchers={watchers}
-            historyMessages={chatTranscripts.get(selected.chatId)?.messages}
-            origin={selected.origin}
-            agentSetup={selected.agentSetup}
-            chatId={selected.chatId}
+            history={selectedHistory}
             archived={selectedArchived}
             onRestore={() => void archive(selected.chatId, false)}
-            presentation="workspace"
-            readOnly={Boolean(selected.humanTurnRefusal)}
-            allowArtifactComments={selected.conversationKind === "auto_research_child"}
-            readOnlyNotice={
-              selected.humanTurnRefusal ? (
-                <div className="chat-composer" role="status">
-                  <p>{selected.humanTurnRefusal.detail}</p>
-                  {orchestratorCanUnlock(selected.humanTurnRefusal) && (
-                    <a className="button compact" href={orchestratorHref}>
-                      Message orchestrator
-                    </a>
-                  )}
-                </div>
-              ) : undefined
-            }
+            episode={selectedChainEpisode}
+            episodeAction={episodeAction}
+            onSendOrchestratorMessage={onSendOrchestratorMessage}
             graphChangesDisabled={graphChangesDisabled}
             onStartTask={onStartTask}
             onResumeTask={onResumeTask}
@@ -1542,9 +1428,8 @@ export function ChatsWorkspace({
             onOpenNode={onOpenNode}
             onStopWatcher={onStopWatcher}
             onNewSession={() => onNewSession(selected)}
-            onClose={() => undefined}
           />
-        ) : null}
+        )}
       </div>
     </section>
   );

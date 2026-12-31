@@ -1,3 +1,4 @@
+import { useAgentLinks } from "../agents/spaceAgentLinks";
 import {
   ArrowUp,
   ArrowUpRight,
@@ -518,13 +519,18 @@ export function RunChip({
       branchId?.slice(0, 8) ??
       episode.presentation.title);
   const Glyph = nodeId ? FlaskConical : GitBranch;
+  const links = useAgentLinks();
   const starter = episode.started_by;
   const planHref =
     starter.chat_id && starter.operation_id && starter.graph_target
-      ? projectViewHash(episode.project_id, starter.graph_target, "chats", {
-          chatId: starter.chat_id,
-          turnId: starter.operation_id,
-        })
+      ? links.chat(
+          starter.chat_id,
+          projectViewHash(episode.project_id, starter.graph_target, "chats", {
+            chatId: starter.chat_id,
+            turnId: starter.operation_id,
+          }),
+          starter.operation_id,
+        )
       : null;
   const openNode = nodeId && onOpenNode ? () => onOpenNode(nodeId) : null;
   const go = (run: () => void) => {

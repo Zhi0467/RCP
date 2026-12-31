@@ -1,7 +1,7 @@
 {
   "src/App.tsx": {
     "rcp/no-comments": {
-      "count": 159
+      "count": 157
     }
   },
   "src/agentWindow/AgentWindowTranscript.tsx": {
@@ -161,7 +161,7 @@
   },
   "src/chat/ChatsWorkspace.tsx": {
     "rcp/no-comments": {
-      "count": 35
+      "count": 29
     }
   },
   "src/chat/OrchestratorComposer.tsx": {

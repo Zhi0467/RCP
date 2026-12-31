@@ -8,10 +8,15 @@ import type {
   AgentThread,
   ApprovalCard,
   ChatMessage,
+  ChatSummary,
   ChatTranscript,
+  DockEpisode,
+  Episode,
+  GraphTargetRef,
   RunningRow,
   RunningRowKind,
 } from "../core/types";
+import { graphTargetFromHash } from "../core/graphTarget.ts";
 
 /** How long ago, as the Agents list shows it: now, 12m, 3h, then a date. */
 export function sinceLabel(timestamp: string | null | undefined, now: number): string {
@@ -97,14 +102,82 @@ export function foldedSignal(signals: readonly (ThreadSignal | null)[]): ThreadS
   );
 }
 
-/** A Running row that is an Experiment or Auto-research run, not a thread. */
-export type RunRow = RunningRow & { kind: Exclude<RunningRowKind, "thread"> };
+/** A rail row under a project's agent: an Experiment or Auto-research run, or the open chat of neither. */
+export type RunRow = Omit<RunningRow, "kind"> & {
+  kind: Exclude<RunningRowKind, "thread"> | "chat";
+};
 
 /** A project's open Experiments and Auto-research runs, newest first. */
-export function projectRuns(rows: readonly RunningRow[], projectId: string | null): RunRow[] {
+export function projectRuns(
+  rows: readonly (RunningRow | RunRow)[],
+  projectId: string | null,
+): RunRow[] {
   return rows
     .filter((row): row is RunRow => row.kind !== "thread" && row.project_id === projectId)
     .sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
+}
+
+/** An episode as the Running list would show it. */
+export function episodeRunRow(
+  episode: Episode,
+  projectName: string,
+  link = agentRunHash(episode.project_id, episode.episode_id),
+): RunRow {
+  const { title, label, tone, needs_you } = episode.presentation;
+  return {
+    kind: episode.mode,
+    id: episode.episode_id,
+    project_id: episode.project_id,
+    project_name: projectName,
+    title,
+    label,
+    tone,
+    needs_you,
+    watching: 0,
+    at: episode.updated_at,
+    link,
+  };
+}
+
+/** A project chat no run owns, as the rail shows it while it is open. */
+export function openChatRow(
+  projectId: string,
+  chat: Pick<ChatSummary, "chat_id" | "title" | "updated_at" | "chat_state">,
+  link: string,
+): RunRow {
+  return {
+    kind: "chat",
+    id: chat.chat_id,
+    project_id: projectId,
+    project_name: "",
+    title: chat.title,
+    label: "Chat",
+    tone: chat.chat_state === "working" ? "running" : null,
+    needs_you: chat.chat_state === "needs_you",
+    watching: 0,
+    at: chat.updated_at,
+    link,
+  };
+}
+
+/** The Running list's rows, with open runs the open thread's cards already show and the list lacks. */
+export function withDockRuns(
+  rows: readonly RunningRow[],
+  dock: readonly DockEpisode[],
+  projectName: string,
+): (RunningRow | RunRow)[] {
+  const listed = new Set(rows.map((row) => row.id));
+  return [
+    ...rows,
+    ...dock
+      .filter(
+        ({ episode }) =>
+          !listed.has(episode.episode_id) &&
+          !episode.archived &&
+          episode.presentation.section === "running",
+      )
+      .map(({ episode, link }) => episodeRunRow(episode, projectName, link)),
+  ];
 }
 
 /** The thread on screen is being read, so only other threads show the unread mark. */
@@ -151,9 +224,60 @@ export function agentThreadHash(threadId: string | null, turnId?: string): strin
   return turnId ? `${thread}?${new URLSearchParams({ turn: turnId })}` : thread;
 }
 
-/** `#/agent` opens the Agent view; `#/agent/<thread>` opens one thread, `?turn=` at a turn. */
-export function parseAgentHash(hash: string): { threadId: string | null } | null {
+/** What the Agent page opens beside the threads: a run, or any chat of a project. */
+export type AgentRunRoute =
+  | { projectId: string; episodeId: string }
+  | { projectId: string; chatId: string; target: GraphTargetRef };
+
+export function agentRunHash(projectId: string, episodeId: string): string {
+  return `${AGENT_HASH}/run/${encodeURIComponent(projectId)}/${encodeURIComponent(episodeId)}`;
+}
+
+/** A run's project address as the Space page opens it; any other link is unchanged. */
+export function spaceRunLink(link: string): string {
+  const match = /^#\/projects\/([^/?#]+)\/targets\/[^/?#]+\/episode\/([^/?#]+)$/.exec(link);
+  return match ? `${AGENT_HASH}/run/${match[1]}/${match[2]}` : link;
+}
+
+/** A project chat's address as the Space page opens it; any other link is unchanged. */
+export function spaceChatLink(link: string): string {
+  const match = /^#\/projects\/([^/?#]+)\?(.+)$/.exec(link);
+  const params = new URLSearchParams(match?.[2]);
+  const chatId = params.get("chat");
+  if (!match || !chatId || params.get("view") !== "chats") return link;
+  params.delete("chat");
+  params.delete("view");
+  const path = `${AGENT_HASH}/chat/${match[1]}/${encodeURIComponent(chatId)}`;
+  return params.size ? `${path}?${params}` : path;
+}
+
+/**
+ * `#/agent` opens the Agent view; `#/agent/<thread>` opens one thread, `?turn=` at a turn;
+ * `#/agent/run/<project>/<episode>` opens one run's conversation, and
+ * `#/agent/chat/<project>/<chat>` any other chat of a project.
+ */
+export function parseAgentHash(
+  hash: string,
+): { threadId: string | null; run?: AgentRunRoute } | null {
   if (hash === AGENT_HASH) return { threadId: null };
+  const run = /^#\/agent\/(run|chat)\/([^/?#]+)\/([^/?#]+)(?:\?[^#]*)?$/.exec(hash);
+  if (run) {
+    try {
+      return {
+        threadId: null,
+        run:
+          run[1] === "run"
+            ? { projectId: decodeURIComponent(run[2]), episodeId: decodeURIComponent(run[3]) }
+            : {
+                projectId: decodeURIComponent(run[2]),
+                chatId: decodeURIComponent(run[3]),
+                target: graphTargetFromHash(hash),
+              },
+      };
+    } catch {
+      return null;
+    }
+  }
   const match = /^#\/agent\/([^/?#]+)(?:\?[^#]*)?$/.exec(hash);
   if (!match) return null;
   try {

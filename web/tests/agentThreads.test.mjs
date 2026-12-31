@@ -32,6 +32,9 @@ import {
   turnStepsSummary,
   upcomingSchedules,
   watcherWakes,
+  spaceChatLink,
+  spaceRunLink,
+  withDockRuns,
 } from "../src/agents/agentThreadModel.ts";
 import {
   decideProposalCard,
@@ -227,6 +230,56 @@ test("an agent deep link round-trips and other hashes are not agent routes", () 
   assert.equal(turnFromHash(agentThreadHash("a", "op 1")), "op 1");
   assert.equal(parseAgentHash("#/projects/p"), null);
   assert.equal(parseAgentHash("#/agent/%E0"), null);
+});
+
+test("a run's project link becomes its Agent page address, and other links stay", () => {
+  const link = "#/projects/p%201/targets/branch-1/episode/ep%2F1";
+  assert.deepEqual(parseAgentHash(spaceRunLink(link)), {
+    threadId: null,
+    run: { projectId: "p 1", episodeId: "ep/1" },
+  });
+  for (const other of [agentThreadHash("moss"), "#/projects/p?view=runs"])
+    assert.equal(spaceRunLink(other), other);
+  assert.equal(parseAgentHash("#/agent/run/p/%E0"), null);
+  const chat = spaceChatLink("#/projects/p%201?view=chats&chat=c%2F1&turn=op&branch_id=b");
+  assert.deepEqual(parseAgentHash(chat), {
+    threadId: null,
+    run: { projectId: "p 1", chatId: "c/1", target: { kind: "branch", branch_id: "b" } },
+  });
+  assert.equal(turnFromHash(chat), "op");
+  assert.equal(spaceChatLink("#/projects/p?view=runs"), "#/projects/p?view=runs");
+});
+
+test("runs the open thread shows join the Running list once, and only while open", () => {
+  const shown = (id, section, extra = {}) => ({
+    link: `#/projects/p/targets/main/episode/${id}`,
+    episode: {
+      episode_id: id,
+      project_id: "p",
+      mode: "experiment_loop",
+      updated_at: "2026-12-01T00:00:00Z",
+      presentation: { title: id, label: "Running", tone: "running", needs_you: false, section },
+      ...extra,
+    },
+  });
+  const listed = { id: "a", project_id: "p", kind: "experiment_loop", title: "Listed" };
+  const rows = withDockRuns(
+    [listed],
+    [
+      shown("a", "running"),
+      shown("b", "running"),
+      shown("c", "ended"),
+      shown("d", "running", { archived: true }),
+    ],
+    "Project",
+  );
+  assert.deepEqual(
+    rows.map((row) => [row.id, row.title]),
+    [
+      ["a", "Listed"],
+      ["b", "b"],
+    ],
+  );
 });
 
 test("a turn's commands pair start with exit, and the total waits for every exit", () => {
@@ -545,6 +598,7 @@ const renderServer = await createServer({
   optimizeDeps: { noDiscovery: true },
 });
 const { FreshSessionMarker } = await renderServer.ssrLoadModule("/src/chat/agentViewPieces.tsx");
+const { newestRun } = await renderServer.ssrLoadModule("/src/agents/useOpenRun.ts");
 const { AskedApprovalCard } = await renderServer.ssrLoadModule("/src/agents/ApprovalCard.tsx");
 after(() => renderServer.close());
 
@@ -772,4 +826,19 @@ test("a working agent never repeats a move, reaches all three, and ends each on 
       assert.ok(played >= 3_900 && played <= 8_300);
     }
   assert.notEqual(moveTempo(0, 9), moveTempo(8, 9));
+});
+
+test("an open run follows its own conversation to the run its added turns started", () => {
+  const run = (episode_id, chat_id, created_at) => ({
+    episode_id,
+    created_at,
+    mode: "experiment_loop",
+    graph_target: { kind: "main" },
+    tasks: [{ operation_id: `op-${episode_id}`, kind: "node_chat", request: { chat_id } }],
+  });
+  const first = run("first", "chat", "2026-12-01T00:00:00Z");
+  const next = run("next", "chat", "2026-12-02T00:00:00Z");
+  const other = run("other", "another", "2026-12-03T00:00:00Z");
+  assert.equal(newestRun("chat", [other, first, next]).episode_id, "next");
+  assert.equal(newestRun("branch", [other, first]), null);
 });
