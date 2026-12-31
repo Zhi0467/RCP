@@ -215,7 +215,7 @@ function RunConversation({
         archived={reads?.archived.includes(conversation.chatId) ?? false}
         reloadThreads={() => store.refresh(resourceKeyId(chatsResourceKey(projectId)))}
         onRestore={() => report(restoreProjectChat(store, projectId, conversation.chatId))}
-        episode={episode?.mode === "auto_research" ? episode : null}
+        episode={episode}
         episodeAction={episodeAction}
         onSendOrchestratorMessage={messageOrchestrator}
         graphChangesDisabled={projectGraphMutationsDisabled(project)}

@@ -64,7 +64,13 @@ const task = (operationId, episodeId, chatId, target, extra = {}) =>
 const vocabTask = task("op-vocab", "vocab", "vocab-chat", main, { can_branch: true });
 const mergeTask = task("op-merge", "merge", "b-merge", branch, {
   kind: "auto_research",
-  request: { ...profile, patch_kind: "auto_research", chat_id: "b-merge", message: "Merge sweep" },
+  request: {
+    ...profile,
+    patch_kind: "auto_research",
+    role: "orchestrator",
+    chat_id: "b-merge",
+    message: "Merge sweep",
+  },
 });
 
 const episode = (id, title, extra) =>

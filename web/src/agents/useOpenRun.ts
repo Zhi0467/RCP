@@ -9,7 +9,6 @@ import type { AgentRunRoute } from "./agentThreadModel";
 
 /** The conversation a run's agent works in: an orchestrator's branch, or an Experiment's own chat. */
 export function runChatId(episode: Episode): string | null {
-  if (episode.mode === "auto_research") return episode.graph_target.branch_id ?? null;
   for (const task of episode.tasks) {
     const chatId = chatIdForTask(task);
     if (chatId) return chatId;

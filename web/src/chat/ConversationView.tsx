@@ -46,7 +46,7 @@ interface Props {
   /** Reloads the list a branched chat must be on before it opens. */
   reloadThreads?: () => Promise<unknown>;
   onRestore: () => void;
-  /** The orchestrator chain's current episode; null for any other conversation. */
+  /** The run the conversation belongs to, which an orchestrator's composer messages. */
   episode: Episode | null;
   episodeAction: string | null;
   onSendOrchestratorMessage?: SendOrchestratorMessage;
