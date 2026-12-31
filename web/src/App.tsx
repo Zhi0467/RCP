@@ -1,4 +1,5 @@
-import { projectAgentPath, threadPath } from "./agents/agentRoutes.ts";
+import { chatsResourceProfile } from "./chat/chatResources";
+import { threadPath } from "./agents/agentRoutes.ts";
 import { projectGroupHash } from "./projects/projectGroups";
 import { EvidenceFlagProvider } from "./graph/EvidenceFlagContext";
 import { StaleEdgeProvider } from "./graph/StaleEdgeContext";
@@ -11,10 +12,16 @@ import { reportClientEvent } from "./core/clientEvents";
 import { PinnedView, PinnedViewTab } from "./graph/PinnedView";
 import { pinRequest, pinScopeKey, researchViewsProfile } from "./graph/researchViewResources";
 import { useProjectTabResources } from "./projects/projectTabResources";
+import {
+  recoverGraphUpdate,
+  refreshProjectTask,
+  restoreProjectChat,
+  startProjectTask,
+  stopProjectWatcher,
+} from "./agents/projectTaskActions";
 import { KeptAgentViews, type AgentsViewProps } from "./projects/KeptAgentViews";
 import { createPortal } from "react-dom";
 import { beginTaskMutation, beginTaskPublication } from "./agents/taskActions";
-import { beginChatSend } from "./agents/chatSendMutation";
 import { ArtifactViewer } from "./artifacts/ArtifactViewer";
 import { ResourceStore, resourceKeyId } from "./core/resourceStore";
 import {
@@ -32,7 +39,6 @@ import {
   ResourcePresentationContext,
 } from "./core/useResource";
 import {
-  taskResourceProfile,
   tasksResourceKey,
   taskStatusProfile,
   taskProgressProfile,
@@ -53,10 +59,8 @@ import {
   refsProfile,
   historyProfile,
 } from "./graph/graphResources";
-import { chatsResourceKey, chatsResourceProfile, type ChatsResource } from "./chat/chatResources";
 import {
   watchersProfile,
-  watcherResourceKey,
   episodesProfile,
   experimentIndexProfile,
 } from "./experiments/episodeResources";
@@ -172,7 +176,6 @@ import {
   mergeGraphFork,
   refreshEdge,
   sendEpisodeMessage,
-  setChatArchived,
   startEpisode,
   startExperimentRun,
   createGraphFork,
@@ -325,7 +328,6 @@ import type {
   ProjectSnapshot,
   ProjectTransitionResponse,
   TransitionPreviewResponse,
-  WatcherRecord,
 } from "./core/types";
 import { decodeProjectTransitionResponse, DISPLAY_NAME_MAX_LENGTH } from "./core/types";
 import { ProjectLanding } from "./projects/ProjectLanding";
@@ -349,11 +351,7 @@ import {
   type TextScaleAction,
 } from "./ui/textScale";
 import { useTheme } from "./ui/useTheme";
-import {
-  IDEMPOTENT_TASK_START_TIMEOUT_MS,
-  INVITATION_REFRESH_MS,
-  NOTICE_TIMEOUT_MS,
-} from "./core/uiConstants";
+import { INVITATION_REFRESH_MS, NOTICE_TIMEOUT_MS } from "./core/uiConstants";
 import {
   createWebMcpToolRegistry,
   episodeStopRefusal,
@@ -3228,53 +3226,27 @@ function MemberApp({
     ): Promise<AgentTask | QueuedSend> => {
       const finishTaskStart = beginTaskStart();
       if (!finishTaskStart) throw new Error("Another task start is already being submitted.");
-      const admissionId = requestId ?? crypto.randomUUID();
-      const mutation =
-        projectId && (kind === "node_chat" || kind === "project_chat")
-          ? beginChatSend(store, projectId, target, kind, request, admissionId)
-          : projectId
-            ? beginTaskPublication(store, projectId)
-            : null;
       try {
-        const task = await api<AgentTask | QueuedSend>(
-          kind === "node_chat" || kind === "project_chat"
-            ? graphTargetUrl(
-                projectAgentPath(apiBase, request.chat_id ?? admissionId, "turns"),
-                target,
-              )
-            : `${apiBase}/tasks/${kind}`,
-          {
-            method: "POST",
-            body: JSON.stringify(request),
-            headers: { "Idempotency-Key": admissionId },
-          },
-          // A keyed start can be sent again safely, so a lost request ends
-          // instead of holding the start lock with no answer.
-          { attemptTimeoutMs: IDEMPOTENT_TASK_START_TIMEOUT_MS },
+        if (!projectId) throw new Error("No RCP project is open.");
+        const task = await startProjectTask(
+          store,
+          projectId,
+          kind,
+          request,
+          requestId ?? crypto.randomUUID(),
+          target,
         );
-        if ("queue_id" in task) {
-          if (mutation && "queued" in mutation) mutation.queued();
-          return task;
-        }
-        if (
-          (kind === "node_chat" || kind === "project_chat") &&
-          !sameGraphTarget(task.graph_target, target)
-        )
-          throw new Error("Conversation start returned a different graph target.");
-        mutation?.settle(task);
-        if (projectId && isActiveGraph(projectId)) {
+        if ("queue_id" in task) return task;
+        if (isActiveGraph(projectId)) {
           recordStartedTask(task);
           setNotice(null);
         }
         return task;
-      } catch (error) {
-        mutation?.fail(error);
-        throw error;
       } finally {
         finishTaskStart();
       }
     },
-    [apiBase, graphTarget, projectId, isActiveGraph, beginTaskStart, recordStartedTask, store],
+    [graphTarget, projectId, isActiveGraph, beginTaskStart, recordStartedTask, store],
   );
   const loadWebMcpConversation = useCallback(
     (chatId: string) => loadChatTranscript(apiBase, chatId, api, graphTarget),
@@ -3319,33 +3291,10 @@ function MemberApp({
     [loadWebMcpEpisode, loadWebMcpTask, loadWebMcpSavedArtifacts],
   );
   const restoreConversation = async (chatId: string) => {
-    const mutation = store.beginMutation(
-      crypto.randomUUID(),
-      new Map(
-        projectId
-          ? [
-              [
-                resourceKeyId(chatsResourceKey(projectId)),
-                (value: unknown) => {
-                  const current = value as ChatsResource;
-                  return {
-                    ...current,
-                    reads: {
-                      ...current.reads,
-                      archived: current.reads.archived.filter((id) => id !== chatId),
-                    },
-                  };
-                },
-              ],
-            ]
-          : [],
-      ),
-    );
+    if (!projectId) return;
     try {
-      await setChatArchived(apiBase, chatId, false);
-      mutation.settle();
+      await restoreProjectChat(store, projectId, chatId);
     } catch (error) {
-      mutation.fail();
       reportErrorNotice(errorMessage(error));
     }
   };
@@ -3366,41 +3315,13 @@ function MemberApp({
   );
 
   const stopWatcher = async (watcherId: string) => {
-    if (!apiBase) return;
-    const mutation = store.beginMutation(
-      crypto.randomUUID(),
-      new Map(
-        projectId
-          ? [
-              [
-                resourceKeyId(watcherResourceKey(projectId, graphTarget)),
-                (value: unknown) =>
-                  (value as WatcherRecord[]).map((watcher) =>
-                    watcher.watcher_id === watcherId
-                      ? {
-                          ...watcher,
-                          status: "stopped" as const,
-                          stopped_by: "human" as const,
-                          stopped_at: new Date().toISOString(),
-                          can_stop_watching: false,
-                        }
-                      : watcher,
-                  ),
-              ],
-            ]
-          : [],
-      ),
-    );
+    if (!projectId) return;
     try {
-      await api<WatcherRecord>(`${apiBase}/watchers/${encodeURIComponent(watcherId)}/stop`, {
-        method: "POST",
-      });
-      mutation.settle();
+      await stopProjectWatcher(store, projectId, graphTarget, watcherId);
       // Retiring an observer can release an Experiment that was held shut by it,
       // so the control projection is re-read here rather than waiting for a poll.
       await reload();
     } catch (error) {
-      mutation.fail();
       setNotice({ kind: "error", text: error instanceof Error ? error.message : String(error) });
     }
   };
@@ -4067,17 +3988,13 @@ function MemberApp({
     if (!finishTaskRepair) {
       throw new Error("Another task action is already being submitted.");
     }
-    const mutation = projectId ? beginTaskPublication(store, projectId, operationId) : null;
     try {
       if (mutationsDisabled) {
         throw new Error("Graph repair is unavailable while replay is degraded.");
       }
+      if (!projectId) throw new Error("No RCP project is open.");
+      const next = await recoverGraphUpdate(store, projectId, operationId, action);
       if (action === "apply_again") {
-        const updated = await api<AgentTask>(
-          `${apiBase}/tasks/${encodeURIComponent(operationId)}/apply-graph-update-again`,
-          { method: "POST" },
-        );
-        mutation?.settle(updated);
         setNotice(null);
         // The task stays succeeded, so completion-driven refresh never fires:
         // reload the graph and chats to show the new receipt and its actions.
@@ -4089,16 +4006,8 @@ function MemberApp({
         );
         return;
       }
-      const next = await api<AgentTask>(
-        `${apiBase}/tasks/${encodeURIComponent(operationId)}/repair-graph-update`,
-        { method: "POST" },
-      );
-      mutation?.settle(next);
       recordStartedTask(next);
       setNotice(null);
-    } catch (error) {
-      mutation?.fail();
-      throw error;
     } finally {
       finishTaskRepair();
     }
@@ -4144,15 +4053,7 @@ function MemberApp({
   const refreshAgentTask = useCallback(
     async (operationId: string, requestedProjectId = projectId): Promise<AgentTask> => {
       if (!requestedProjectId) throw new Error("No project is open.");
-      const owner = crypto.randomUUID();
-      const id = store.register(owner, taskResourceProfile(requestedProjectId, operationId));
-      try {
-        await store.refresh(id);
-        store.invalidate(tasksResourceKey(requestedProjectId));
-        return store.committedValue<AgentTask>(id)!;
-      } finally {
-        store.release(owner, [id]);
-      }
+      return refreshProjectTask(store, requestedProjectId, operationId);
     },
     [projectId, store],
   );

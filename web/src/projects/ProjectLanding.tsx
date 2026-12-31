@@ -634,7 +634,7 @@ export function ProjectLanding({
 
   return (
     <div
-      className={`landing-shell${agentRoute ? " agent-mode" : ""}${agentRoute?.threadId && narrow ? " show-thread" : ""}`}
+      className={`landing-shell${agentRoute ? " agent-mode" : ""}${(agentRoute?.threadId || agentRoute?.run) && narrow ? " show-thread" : ""}`}
     >
       <header className="landing-header space-header">
         <div className="space-title-start">
@@ -710,6 +710,7 @@ export function ProjectLanding({
           >
             <AgentHome
               threadId={agentRoute.threadId}
+              run={agentRoute.run}
               actorId={identity?.user?.user_id ?? null}
               voice={voice}
             />

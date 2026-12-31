@@ -9,6 +9,8 @@ import type {
   ApprovalCard,
   ChatMessage,
   ChatTranscript,
+  DockEpisode,
+  Episode,
   RunningRow,
   RunningRowKind,
 } from "../core/types";
@@ -107,6 +109,48 @@ export function projectRuns(rows: readonly RunningRow[], projectId: string | nul
     .sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
 }
 
+/** An episode as the Running list would show it. */
+export function episodeRunRow(
+  episode: Episode,
+  projectName: string,
+  link = agentRunHash(episode.project_id, episode.episode_id),
+): RunRow {
+  const { title, label, tone, needs_you } = episode.presentation;
+  return {
+    kind: episode.mode,
+    id: episode.episode_id,
+    project_id: episode.project_id,
+    project_name: projectName,
+    title,
+    label,
+    tone,
+    needs_you,
+    watching: 0,
+    at: episode.updated_at,
+    link,
+  };
+}
+
+/** The Running list's rows, with open runs the open thread's cards already show and the list lacks. */
+export function withDockRuns(
+  rows: readonly RunningRow[],
+  dock: readonly DockEpisode[],
+  projectName: string,
+): RunningRow[] {
+  const listed = new Set(rows.map((row) => row.id));
+  return [
+    ...rows,
+    ...dock
+      .filter(
+        ({ episode }) =>
+          !listed.has(episode.episode_id) &&
+          !episode.archived &&
+          episode.presentation.section === "running",
+      )
+      .map(({ episode, link }) => episodeRunRow(episode, projectName, link)),
+  ];
+}
+
 /** The thread on screen is being read, so only other threads show the unread mark. */
 export function threadShowsUnread(
   thread: Pick<AgentThread, "thread_id" | "unread">,
@@ -151,9 +195,37 @@ export function agentThreadHash(threadId: string | null, turnId?: string): strin
   return turnId ? `${thread}?${new URLSearchParams({ turn: turnId })}` : thread;
 }
 
-/** `#/agent` opens the Agent view; `#/agent/<thread>` opens one thread, `?turn=` at a turn. */
-export function parseAgentHash(hash: string): { threadId: string | null } | null {
+export type AgentRunRoute = { projectId: string; episodeId: string };
+
+export function agentRunHash(projectId: string, episodeId: string): string {
+  return `${AGENT_HASH}/run/${encodeURIComponent(projectId)}/${encodeURIComponent(episodeId)}`;
+}
+
+/** A run's project address as the Space page opens it; any other link is unchanged. */
+export function spaceRunLink(link: string): string {
+  const match = /^#\/projects\/([^/?#]+)\/targets\/[^/?#]+\/episode\/([^/?#]+)$/.exec(link);
+  return match ? `${AGENT_HASH}/run/${match[1]}/${match[2]}` : link;
+}
+
+/**
+ * `#/agent` opens the Agent view; `#/agent/<thread>` opens one thread, `?turn=` at a turn;
+ * `#/agent/run/<project>/<episode>` opens one run's conversation.
+ */
+export function parseAgentHash(
+  hash: string,
+): { threadId: string | null; run?: AgentRunRoute } | null {
   if (hash === AGENT_HASH) return { threadId: null };
+  const run = /^#\/agent\/run\/([^/?#]+)\/([^/?#]+)(?:\?[^#]*)?$/.exec(hash);
+  if (run) {
+    try {
+      return {
+        threadId: null,
+        run: { projectId: decodeURIComponent(run[1]), episodeId: decodeURIComponent(run[2]) },
+      };
+    } catch {
+      return null;
+    }
+  }
   const match = /^#\/agent\/([^/?#]+)(?:\?[^#]*)?$/.exec(hash);
   if (!match) return null;
   try {

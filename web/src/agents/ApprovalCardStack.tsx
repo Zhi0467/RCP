@@ -1,3 +1,4 @@
+import { useAgentLinks } from "./spaceAgentLinks";
 import { FlaskConical, Files, Telescope, SquareStack } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type {
@@ -264,6 +265,7 @@ function RunCard({
       }
     }
   };
+  const links = useAgentLinks();
   const episode = state.updated?.source === run.episode ? state.updated.episode : run.episode;
   const presentation = episode.presentation;
   const setError = (error: string | null) => update({ error });
@@ -291,7 +293,7 @@ function RunCard({
         presentation={presentation}
         icon={episode.mode === "auto_research" ? Telescope : FlaskConical}
         title={run.title}
-        href={run.link}
+        href={links.run(run.link)}
         meta={<AskedTime at={episode.ended_at ?? episode.created_at} />}
       />
       {state.error && (

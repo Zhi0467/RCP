@@ -1,4 +1,5 @@
 import { RunMark } from "./AgentMark";
+import { useAgentLinks } from "./spaceAgentLinks";
 import { AgentRailRow, type RailActions, type RailFold } from "./AgentRailRow";
 import {
   foldedSignal,
@@ -15,11 +16,19 @@ const SIGNAL_NOTES = { needs_you: ", needs you", live: ", working", unread: ", u
 const counted = (count: number, one: string, many: string) =>
   count ? [`${count} ${count === 1 ? one : many}`] : [];
 
-function RailRun({ run, now }: { run: RunRow; now: number }) {
+function RailRun({ run, now, active }: { run: RunRow; now: number; active: boolean }) {
+  const links = useAgentLinks();
   const signal = runSignal(run);
   return (
     <div className="thread-row is-branch is-run">
-      <a href={run.link} title={`${run.title}\n${run.label}`}>
+      <a
+        role="option"
+        aria-selected={active}
+        aria-current={active ? "page" : undefined}
+        className={active ? "active" : undefined}
+        href={links.run(run.link)}
+        title={`${run.title}\n${run.label}`}
+      >
         <RunMark run={run} />
         <span className="agent-row-title">{run.title}</span>
         <span className="visually-hidden">, {run.label}</span>
@@ -37,6 +46,7 @@ export function AgentRailFamily({
   runs,
   folded,
   onToggle,
+  openRunId,
   ...row
 }: {
   family: ThreadFamily;
@@ -44,6 +54,7 @@ export function AgentRailFamily({
   folded: boolean;
   onToggle: () => void;
   openThreadId: string | null;
+  openRunId: string | null;
   now: number;
   actions: RailActions;
 }) {
@@ -66,7 +77,10 @@ export function AgentRailFamily({
           label: `${folded ? "Show" : "Hide"} ${contents} of ${original.agent_name}${signal ? SIGNAL_NOTES[signal] : ""}`,
           folded,
           signal,
-          holdsOpen: folded && branches.some((branch) => branch.thread_id === row.openThreadId),
+          holdsOpen:
+            folded &&
+            (branches.some((branch) => branch.thread_id === row.openThreadId) ||
+              runs.some((run) => run.id === openRunId)),
           listId,
           onToggle,
         }
@@ -86,7 +100,7 @@ export function AgentRailFamily({
               <AgentRailRow {...row} key={branch.thread_id} thread={branch} branch />
             ))}
             {runs.map((run) => (
-              <RailRun key={run.id} run={run} now={row.now} />
+              <RailRun key={run.id} run={run} now={row.now} active={run.id === openRunId} />
             ))}
           </div>
         </div>

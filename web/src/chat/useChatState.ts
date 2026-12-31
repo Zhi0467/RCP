@@ -1,21 +1,15 @@
-import { projectAgentPath } from "../agents/agentRoutes.ts";
+import { markShownChatRead } from "../agents/projectTaskActions";
 import { useProjectTabResources } from "../projects/projectTabResources";
 import { useRefreshRuntime, useResource, useResourcePresentation } from "../core/useResource";
 import { resourceKeyId, type ResourceView } from "../core/resourceStore";
-import {
-  chatResourceProfile,
-  chatsResourceKey,
-  chatsResourceProfile,
-  type ChatsResource,
-} from "./chatResources";
+import { chatResourceProfile, chatsResourceKey, chatsResourceProfile } from "./chatResources";
 import { MAIN_GRAPH, sameGraphTarget } from "../core/graphTarget";
 import type { GraphTargetRef } from "../core/types";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ApiError, markChatRead } from "../core/api";
+import { ApiError } from "../core/api";
 import { CHAT_PREFETCH_TRANSCRIPTS } from "../core/uiConstants";
 import { chatSummariesForTarget, mergeChatSummaryPage } from "./chatApi";
 import {
-  chatReadThrough,
   pickOrCreateConversation,
   type ChatConversation,
   type ChatKind,
@@ -422,47 +416,20 @@ export function useChatState({
   const markVisibleChatRead = useCallback(
     (tasks: AgentTask[], visibleChatId: string | null) => {
       if (!projectId || !visibleChatId || !chatReads) return;
-      const readThrough = chatReadThrough(tasks, chatReads, visibleChatId);
-      const marker = chatReads.reads[visibleChatId] ?? chatReads.baseline;
-      if (!readThrough || Date.parse(readThrough) <= Date.parse(marker)) return;
-      const attempt = `${visibleChatId} ${readThrough}`;
-      if (refusedReads.current.has(attempt)) return;
-      const id = resourceKeyId(chatsResourceKey(projectId));
-      const mutation = store.beginMutation(
-        crypto.randomUUID(),
-        new Map([
-          [
-            id,
-            (value: unknown) => {
-              const current = value as ChatsResource;
-              return {
-                ...current,
-                reads: {
-                  ...current.reads,
-                  reads: { ...current.reads.reads, [visibleChatId]: readThrough },
-                },
-              };
-            },
-          ],
-        ]),
-      );
-      void markChatRead(
-        `${projectAgentPath(apiBase, visibleChatId, "read")}&inventory=true`,
-        readThrough,
-      )
-        .then((reads) => {
-          const current = store.view<ChatsResource>(id).value;
-          mutation.settle(current ? new Map([[id, { ...current, reads }]]) : undefined);
-        })
-        .catch((error) => {
-          if (error instanceof ApiError && error.status < 500) refusedReads.current.add(attempt);
-          mutation.fail();
-          reportError(
-            `Chat could not be marked read: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        });
+      markShownChatRead(
+        store,
+        projectId,
+        visibleChatId,
+        tasks,
+        chatReads,
+        refusedReads.current,
+      ).catch((error) => {
+        reportError(
+          `Chat could not be marked read: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
     },
-    [apiBase, chatReads, projectId, reportError, store],
+    [chatReads, projectId, reportError, store],
   );
   const resetProjectChats = useCallback(() => {
     setFloatingChat(null);

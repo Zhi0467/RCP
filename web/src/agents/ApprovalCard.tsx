@@ -1,3 +1,4 @@
+import { useAgentLinks } from "./spaceAgentLinks";
 import {
   Check,
   ChevronRight,
@@ -380,6 +381,7 @@ function RefreshStaleProposal({
 }
 
 function ProposalRefreshing({ view, chatId }: { view: ProposalCardView; chatId: string }) {
+  const links = useAgentLinks();
   return (
     <span className="proposal-refreshing">
       <LoaderCircle size={14} className="spin" aria-hidden />
@@ -388,7 +390,10 @@ function ProposalRefreshing({ view, chatId }: { view: ProposalCardView; chatId: 
         className="icon-button"
         aria-label="Open chat"
         title="Open chat"
-        href={projectViewHash(view.project_id, view.graph_target, "chats", { chatId })}
+        href={links.chat(
+          chatId,
+          projectViewHash(view.project_id, view.graph_target, "chats", { chatId }),
+        )}
       >
         <MessageSquare size={14} />
       </a>

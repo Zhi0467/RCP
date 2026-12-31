@@ -124,6 +124,7 @@ import {
   relatedChatTasks,
   resumablePausedChatTask,
 } from "../agents/agentTasks";
+import { useAgentLinks } from "../agents/spaceAgentLinks";
 import { agentThreadHash, handoffReport, localClock } from "../agents/agentThreadModel";
 import { useAgentThread, type SendDelivery } from "../agents/useAgentThread";
 import { useWaitingSends, waitingClientId, type WaitingSend } from "./useWaitingSends";
@@ -473,6 +474,7 @@ export function AgentChatView({
   reloadThreads,
   onArchive,
 }: Props) {
+  const links = useAgentLinks();
   const chatLinesRef = useRef<HTMLDivElement | null>(null);
   const scroll = useRef<AgentWindowScroll>(null);
   const feed = useAgentThread({
@@ -2061,11 +2063,12 @@ export function AgentChatView({
   const branchTurn = async (operationId: string, requestId: string) => {
     const branched = await branchChat(chatId, operationId, requestId);
     await reloadThreads?.();
-    window.location.hash = project
-      ? projectViewHash(project.id, branched.graph_target, "chats", {
-          chatId: branched.chat_id,
-        })
-      : agentThreadHash(branched.chat_id);
+    window.location.hash =
+      project && !(feed && links.inSpace)
+        ? projectViewHash(project.id, branched.graph_target, "chats", {
+            chatId: branched.chat_id,
+          })
+        : agentThreadHash(branched.chat_id);
   };
 
   const ownRun = runEpisode ?? cards.run;

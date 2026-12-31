@@ -594,7 +594,7 @@ test("a rail row's menu offers what its thread supports and shows a refusal", as
 });
 
 for (const width of [1440, 390]) {
-  test(`a project's open runs list under its agent, count in its fold, and open their page at ${width}px`, async () => {
+  test(`a project's open runs list under its agent, count in its fold, and open on the page at ${width}px`, async () => {
     await withFixture(async (browser, base) => {
       const page = await browser.newPage({ viewport: { width, height: 844 } });
       await mockBranches(page, []);
@@ -623,9 +623,9 @@ for (const width of [1440, 390]) {
       await page.goto(`${base}#/agent`);
       const rail = page.getByRole("listbox", { name: "Threads" });
       const under = rail.getByRole("group", { name: "Under Biscuit" });
-      const links = under.getByRole("link");
+      const links = under.getByRole("option");
       await links.nth(1).waitFor();
-      assert.equal(await rail.getByRole("link").count(), 2);
+      assert.equal(await links.count(), 2);
       assert.equal(await under.locator('[data-signal="needs_you"]').count(), 1);
       assert.match(await links.nth(1).getAttribute("title"), /Waiting on watchers/);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
@@ -636,7 +636,10 @@ for (const width of [1440, 390]) {
       assert.equal(await fold.getAttribute("data-signal"), "needs_you");
       await fold.click();
       await links.nth(1).click();
-      assert.equal(await page.evaluate(() => decodeURIComponent(location.hash)), rows[1].link);
+      assert.equal(
+        await page.evaluate(() => decodeURIComponent(location.hash)),
+        "#/agent/run/p2/Merge sweep",
+      );
       await page.close();
     });
   });

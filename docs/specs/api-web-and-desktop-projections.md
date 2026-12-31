@@ -880,7 +880,8 @@ unvisited-ref warming. Closing a tab releases its resources.
 
 One completion-scheduled watermark request sends the complete open set. Active
 projects are due every beat, hidden projects every third beat, and expired
-deadlines immediately. A beat is one second, or 300 ms while the open agent thread's
+deadlines immediately. A run open on the space Agent page holds its project, which
+then beats as the active one without an open tab. A beat is one second, or 300 ms while the open agent thread's
 turn runs or a tapped card run awaits its read. Only one request runs at a time, with a 15-second
 browser timeout, which also covers time queued behind the browser's
 per-origin connection limit, and failure backoff of 3, 6, 12, then 30 seconds. A resource is marked

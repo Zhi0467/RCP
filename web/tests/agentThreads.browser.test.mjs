@@ -3686,7 +3686,10 @@ test("Pip's Running button counts what needs the member and each row opens its r
       for (const [index, row] of rows.entries()) {
         const entry = shown.nth(index);
         assert.equal(await entry.locator("strong").textContent(), row.title);
-        assert.equal(await entry.getAttribute("href"), row.link);
+        assert.equal(
+          await entry.getAttribute("href"),
+          row.kind === "thread" ? row.link : `#/agent/run/${row.project_id}/${row.id}`,
+        );
         assert.equal(await entry.locator("time").getAttribute("datetime"), row.at);
         assert.equal(await entry.locator("[data-deferred]").count(), row.needs_you ? 1 : 0);
       }
@@ -3694,7 +3697,7 @@ test("Pip's Running button counts what needs the member and each row opens its r
         const divider = panel.querySelectorAll(".running-divider");
         return [divider.length, divider[0]?.previousElementSibling?.getAttribute("href")];
       });
-      assert.deepEqual(divided, [1, rows[1].link]);
+      assert.deepEqual(divided, [1, "#/agent/run/p1/e1"]);
       const box = await popover.boundingBox();
       assert.ok(box.x >= 0 && box.x + box.width <= width);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
@@ -4583,7 +4586,7 @@ test("a started run's pause shows in its parent thread as a link to that run", a
       const moss = page.getByRole("region", { name: "Moss" });
       const notice = moss.locator(".agent-chat-view-line.episode-notice a.chat-episode-notice");
       await notice.waitFor();
-      assert.equal(await notice.getAttribute("href"), link);
+      assert.equal(await notice.getAttribute("href"), "#/agent/run/p1/ep-child");
       assert.equal(await moss.locator(".chat-human-message", { has: notice }).count(), 0);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
       await shoot(page, `thread-episode-notice-${width}`);

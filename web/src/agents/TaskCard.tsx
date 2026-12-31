@@ -14,6 +14,7 @@ import { openEpisodeReport } from "../artifacts/artifactViewerModel";
 import { errorMessage } from "../core/errors";
 import type { AgentQuestion, ApprovalCard, DockEpisode } from "../core/types";
 import { EpisodeControls } from "../experiments/EpisodeControls";
+import { useAgentLinks } from "./spaceAgentLinks";
 import { useEpisodeActions } from "../experiments/episodeActions";
 import type { GlossaryIndex } from "../graph/glossary";
 import { graphProfile } from "../graph/graphResources";
@@ -166,6 +167,7 @@ function StartedTaskCard({
 }: TaskCardProps & { run: DockEpisode | null }) {
   const card = question?.card;
   const view = taskCardView(card, run?.episode.presentation);
+  const links = useAgentLinks();
   const menu = useRunControls(run, onChanged);
   const [handoffShown, setHandoffShown] = useState(false);
   const action = planCardAction(card);
@@ -210,7 +212,7 @@ function StartedTaskCard({
         )}
         {menu.saveReport}
         {run && !episode?.ended_at && (
-          <a className="button secondary" href={run.link}>
+          <a className="button secondary" href={links.run(run.link)}>
             Open agent
           </a>
         )}
@@ -289,6 +291,7 @@ export function TaskCardRow({
 }) {
   const card = question?.card;
   const view = taskCardView(card, run?.episode.presentation);
+  const links = useAgentLinks();
   const menu = useRunControls(run, onChanged);
   const planTitle = usePlanTitle(run ? null : question);
   const [expanded, setExpanded] = useState(false);
@@ -301,7 +304,7 @@ export function TaskCardRow({
     items.push({
       label: "Open agent",
       icon: Bot,
-      onSelect: () => window.location.assign(run.link),
+      onSelect: () => window.location.assign(links.run(run.link)),
     });
   if (menu.openReport)
     items.push({ label: "Open report", icon: FileText, onSelect: menu.openReport });
@@ -361,7 +364,7 @@ export function TaskCardRow({
         {run && (
           <a
             className="icon-button task-row-agent"
-            href={run.link}
+            href={links.run(run.link)}
             aria-label="Open agent"
             title="Open agent"
           >

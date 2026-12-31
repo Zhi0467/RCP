@@ -679,12 +679,23 @@ Auto-research runs, newest first: the
 episode rows, whoever started them, so ended runs leave. A run shows its kind's
 icon in place of a face, a flask that bubbles or a telescope that sweeps while it
 runs, the same amber "!", its title, and its health
-text on hover. It opens its run.
+text on hover. The thread on screen adds the open runs it shows that the Running list
+lacks, so the rail never trails the page.
+
+A run opens on this page, at `#/agent/run/<project>/<episode>`. The rail stays with the
+run's row lit, and the run's own conversation, an Experiment's chat or an
+orchestrator's, takes the thread's place with the same composer, controls and cards as
+in the project. The page keeps every run and the member's own threads to itself: run
+cards, the Running list, plan cards and origin links open them here. Inside a project
+the same links stay in the project. An open run keeps its row after it ends. A chat
+branched from a shared run chat is the project's, so it opens there.
 
 An original with rows beneath it carries their count, which folds and unfolds
-them; the fold is remembered per device, and opening a branch unfolds its place.
+them; the fold is remembered per device, and opening a branch or a run unfolds its
+place.
 While folded, the count shows its rows' most pressing signal: needs you, then
-live, then unread, and it is tinted while it holds the open branch.
+live, then unread, and it is tinted while it holds the open branch or
+run.
 
 A row's ⋯ menu takes the time's place on hover and always shows on a phone or
 without hover. It holds Rename, Mark as read while unread, Stop while live or
@@ -693,7 +704,7 @@ Restore. Opening the menu reads the latest turn, whose task view decides whether
 Stop or Branch is enabled. A refused action restores the row and shows its reason
 above the list. The rail folds like
 the Agents conversation list and remembers its fold per device. At phone width
-the rail is the list, and a chosen thread fills the screen.
+the rail is the list, and a chosen thread or run fills the screen.
 
 Inside a project, Agents opens the member's original project thread, which
 leads the conversation list and counts in its filters. A first entry shows that
@@ -955,7 +966,7 @@ date when not today.
 In the space home, the Space thread header holds a Running button, present only
 while something runs, that reads needs-you over total. Its popover lists the
 rows that need the member, a divider, then the rest. Each row shows its title,
-project and kind, state and time, and only opens its run or thread.
+project and kind, state and time, and only opens its run or thread on the page.
 Transcript lines show their time only on hover or keyboard focus within the
 row, and on touch a tap on the line toggles it, except on a link, control or
 chip, or when it selects text. Nothing else in the row moves. A schedule wake's
