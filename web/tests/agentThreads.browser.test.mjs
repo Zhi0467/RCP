@@ -3279,8 +3279,7 @@ test("Pip shows every relayed card in its scroll at its time, and a decided one 
       });
       await moss.locator(".chat-annotatable-answer").first().waitFor();
       await mossCards;
-      await page.waitForTimeout(100);
-      assert.equal(await warmup(moss).count(), 0);
+      await warmup(moss).waitFor({ state: "detached" });
       await page.evaluate(() => {
         location.hash = "#/agent/space";
       });
