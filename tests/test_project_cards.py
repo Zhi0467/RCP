@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import uuid4
 
+import pytest
+
 from tests import test_api_questions as api_fixtures
 from tests.lifecycles.proposals import (
     EV,
@@ -365,7 +367,10 @@ def _private_thread(client, store, project_id):
     return thread_id, state
 
 
-def test_a_run_paused_at_its_limit_needs_the_member_until_its_experiment_closes(questions_api):
+@pytest.mark.parametrize("closed", ["completed", "abandoned"])
+def test_a_run_paused_at_its_limit_needs_the_member_until_its_experiment_closes(
+    questions_api, closed
+):
     from tests.helpers import (
         append_fixture_patch,
         authorized_human,
@@ -397,6 +402,8 @@ def test_a_run_paused_at_its_limit_needs_the_member_until_its_experiment_closes(
     )
     store.complete_agent_task("root", applied_revision=None, result={})
     store.end_episode_without_report(run_id, ending="exhausted")
+    with store.connection() as connection:
+        connection.execute("UPDATE episodes SET wrapup_state='ready'")
 
     def card_needs():
         assert app.state.services.project_display_cache.rebuild_cached_snapshot(project_id)
@@ -410,7 +417,7 @@ def test_a_run_paused_at_its_limit_needs_the_member_until_its_experiment_closes(
         [
             {
                 "op": "update_nodes",
-                "nodes": [{"id": "exp/sweep", "changes": {"status": "completed"}}],
+                "nodes": [{"id": "exp/sweep", "changes": {"status": closed}}],
             }
         ],
     )
