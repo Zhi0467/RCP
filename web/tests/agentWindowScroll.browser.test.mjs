@@ -213,7 +213,9 @@ test("a view following the bottom keeps following when content above shrinks", a
       rows[1].style.display = "none";
       void root.scrollTop;
       await new Promise((resolve) => setTimeout(resolve));
-      rows[rows.length - 1].style.paddingBottom = "600px";
+      const growth = document.createElement("div");
+      growth.style.height = "600px";
+      rows[rows.length - 1].append(growth);
     });
     const followed = await lines.evaluate(
       (root) =>

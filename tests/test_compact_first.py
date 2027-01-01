@@ -1,7 +1,7 @@
 """Compact first: each runtime compacts the resumed session, then writes the held prompt.
 
 The wire shapes come from real provider runs (Claude Code 2.1.330, Antigravity
-1.5.18, codex-cli 0.171.0). The shipped fence must agree with the decoder on
+1.5.18 and 1.6.7, codex-cli 0.171.0). The shipped fence must agree with the decoder on
 where the turn ends, or a remote host would close the provider after compaction.
 """
 
@@ -152,32 +152,110 @@ def test_agy_compaction_failure_never_writes_the_prompt(tmp_path: Path) -> None:
     assert step.events[0].text.startswith("Compaction failed:")
 
 
-def test_agy_compact_answered_as_a_message_fails_without_a_compaction_or_the_prompt(
-    tmp_path: Path,
-) -> None:
-    turn = _turn(tmp_path, "agy")
-    fence = turn_fence(profile_for("agy").legacy_runtime_id)
-    fence.input(json.loads(turn.initial_input()))
-    answered = {
+_AGY_CHECKPOINT = {
+    "event": "step_update",
+    "step_update": {
+        "step_type": "checkpoint",
+        "state": "DONE",
+        "usage": {"input_tokens": 2614, "cache_read_tokens": 10808, "output_tokens": 1335},
+    },
+}
+_AGY_ANSWERED_AS_TEXT = [
+    {
         "event": "step_update",
         "step_update": {
             "step_type": "agent_response",
             "state": "DONE",
+            "text_delta": "Context compacted. Ready for your next request.",
             "usage": {"input_tokens": 2358, "cache_read_tokens": 379332, "output_tokens": 764},
         },
-    }
-    replied = turn.receive_line(json.dumps(answered))
-    fence.output(answered)
-    result = _agy_result("Context compacted. Ready for your next request.\n")
-    step = turn.receive_line(json.dumps(result))
-    fence.output(result)
+    },
+    _agy_result("Context compacted. Ready for your next request.\n"),
+]
 
-    assert step.complete and step.stop_process and not step.outgoing
+
+def _agy_drive(turn, fence, lines: list[dict]):
+    """Feed agy output to the decoder and the fence, writing back what the decoder sends."""
+    steps = []
+    for line in lines:
+        step = turn.receive_line(json.dumps(line))
+        fence.output(line)
+        for item in step.outgoing:
+            fence.input(json.loads(item))
+        assert step.complete == fence.terminal
+        steps.append(step)
+    return steps
+
+
+def _agy_sent(steps) -> list[str]:
+    return [json.loads(item)["message"]["content"] for step in steps for item in step.outgoing]
+
+
+def test_agy_compacts_again_when_the_first_compact_was_answered_as_text(tmp_path: Path) -> None:
+    turn = _turn(tmp_path, "agy")
+    fence = turn_fence(profile_for("agy").legacy_runtime_id)
+    fence.input(json.loads(turn.initial_input()))
+
+    steps = _agy_drive(turn, fence, _AGY_ANSWERED_AS_TEXT)
+    assert _agy_sent(steps) == [COMPACT_COMMAND]
+    assert not turn.steering_state().can_steer
+
+    steps += _agy_drive(turn, fence, [_AGY_CHECKPOINT, _agy_result()])
+    assert _agy_sent(steps) == [COMPACT_COMMAND, "What word did I ask you to remember?"]
+    assert not fence.terminal
+
+    steps += _agy_drive(turn, fence, [_agy_result("pelican\n")])
     assert fence.terminal
-    assert not [status for status in _status(replied) + _status(step) if status.compaction]
-    (error,) = [event for event in step.events if event.event == "error"]
+    events = [event for step in steps for event in step.events]
+    assert [event.text for event in events if event.event == "answer"] == ["pelican\n"]
+    assert len([item for item in events if item.status and item.status.compaction]) == 1
+
+
+def test_agy_fails_without_the_prompt_when_no_compact_makes_a_checkpoint(tmp_path: Path) -> None:
+    turn = _turn(tmp_path, "agy")
+    fence = turn_fence(profile_for("agy").legacy_runtime_id)
+    fence.input(json.loads(turn.initial_input()))
+
+    steps = _agy_drive(turn, fence, _AGY_ANSWERED_AS_TEXT * 2)
+
+    assert _agy_sent(steps) == [COMPACT_COMMAND]
+    assert fence.terminal and steps[-1].stop_process
+    events = [event for step in steps for event in step.events]
+    assert not [item for item in events if item.status and item.status.compaction]
+    (error,) = [event for event in events if event.event == "error"]
     assert error.text.startswith("Compaction failed:")
-    assert not [event for event in step.events if event.event == "answer"]
+    assert not [event for event in events if event.event == "answer"]
+
+
+@pytest.mark.parametrize(
+    ("inputs", "lines", "ending"),
+    [
+        (
+            4,
+            [
+                *_AGY_ANSWERED_AS_TEXT,
+                _AGY_CHECKPOINT,
+                _agy_result(),
+                _agy_result("pelican"),
+                _agy_result("heron"),
+            ],
+            "heron",
+        ),
+        (1, _AGY_ANSWERED_AS_TEXT, "Your message was not sent."),
+    ],
+    ids=["compacted-again-then-steered", "recorded-before-compacting-again"],
+)
+def test_agy_replay_follows_the_inputs_the_pass_recorded(
+    tmp_path: Path, inputs: int, lines: list[dict], ending: str
+) -> None:
+    turn = _turn(tmp_path, "agy")
+    turn.initial_input()
+    turn.adopt_recorded_inputs([str(index) for index in range(inputs)], {})
+
+    steps = [turn.receive_line(json.dumps(line)) for line in lines]
+
+    assert [step.complete for step in steps] == [False] * (len(lines) - 1) + [True]
+    assert steps[-1].events[-1].text.endswith(ending)
 
 
 def _codex_resumed(turn, fence):

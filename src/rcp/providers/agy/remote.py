@@ -26,6 +26,7 @@ else:
     AGY_SESSION_FORK_TIMEOUT_SECONDS = globals()["AGY_SESSION_FORK_TIMEOUT_SECONDS"]
 
 FORK_SESSION_MARKER = ".rcp-agy-fork-session"
+COMPACT_ATTEMPTS = 2
 
 
 AGY_HOME_LAYOUT = HomeLayout(
@@ -45,6 +46,7 @@ class AgyStreamTurnFence(TurnFence):
         super().__init__(runtime_id)
         self.results = 0
         self.checkpointed = False
+        self.compacting = False
 
     @property
     def prompt_started(self) -> bool:
@@ -55,6 +57,7 @@ class AgyStreamTurnFence(TurnFence):
             message = value.get("message")
             if not self.message_ids and isinstance(message, dict):
                 self.compact_first = message.get("content") == COMPACT_COMMAND
+                self.compacting = self.compact_first
             self.message_ids[str(len(self.message_ids))] = None
 
     def _output(self, value: dict) -> None:
@@ -69,12 +72,11 @@ class AgyStreamTurnFence(TurnFence):
             self.terminal = True
             return
         succeeded = result.get("status") == "SUCCESS" and not result.get("denied_actions")
-        compacting = self.compact_first and self.results == 1
-        self.terminal = (
-            not succeeded
-            or (compacting and not self.checkpointed)
-            or (not compacting and self.results >= len(self.message_ids))
-        )
+        if self.compacting:
+            self.compacting = not self.checkpointed
+            self.terminal = not succeeded or (self.compacting and self.results >= COMPACT_ATTEMPTS)
+            return
+        self.terminal = not succeeded or self.results >= len(self.message_ids)
 
 
 def agy_browser_environment(directory: Path) -> dict[str, str]:
