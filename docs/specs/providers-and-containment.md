@@ -320,16 +320,19 @@ stream-json input and write the message when its result arrives; Claude's
 result names the input and says `local_command: "compact"`. Antigravity marks
 every compaction, automatic or `/compact`, with a completed `checkpoint` step,
 read as a compaction whose before count is that step's input; during compact-first
-it is the manual one. A `/compact` result with no checkpoint before it fails the
-turn as a failed compaction, and the turn fence ends there too: agy 1.6.0 reads the
-first input of a process that sets a permission mode as plain text, so the model
-answers `/compact` instead of compacting, and RCP always sets accept-edits. The compaction input starts the
+it is the manual one. agy loads its slash commands after it starts reading
+input, and even after its `init` event, so a `/compact` written at launch can
+reach the model as plain text: the model answers that it compacted, and no
+checkpoint comes (measured on agy 1.6.7, with and without accept-edits). RCP then
+writes `/compact` once more to the same process, which is ready by the time it has
+answered. A second result with no checkpoint fails the turn as a failed
+compaction, and the turn fence ends there too. The compaction input starts the
 turn, so the launch never falls back to another runtime. A runtime that cannot
 compact (Codex exec, OpenCode) fails the turn instead. A failed compaction ends
 the turn with `Compaction failed: … Your message was not sent.` and the message
 is never written. Only a turn's first attempt compacts; Retry and Resume never
 compact again. Each remote turn fence records `compact_first` in its outcome so
-replay reads the first result as the compaction step, not as the answer. A task
+replay reads the compaction's results as compaction steps, not as the answer. A task
 response's `can_compact_first` says whether the runtime that holds its session
 can do this.
 

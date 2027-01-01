@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
-from rcp.providers.agy.remote import AgyStreamTurnFence, agy_agent_name
+from rcp.providers.agy.remote import COMPACT_ATTEMPTS, AgyStreamTurnFence, agy_agent_name
 from rcp.providers.base import (
     AgentCapability,
     AgentCompaction,
@@ -200,6 +200,8 @@ class _AgyStreamTurn(ProviderTurn):
         self.completed = False
         self.compacting = request.compact_first
         self.compaction_reported = False
+        self.compact_attempts = 1
+        self._recorded_inputs: list[str] | None = None
         self._held_text: tuple[object, str] | None = None
 
     def initial_input(self) -> bytes:
@@ -225,8 +227,8 @@ class _AgyStreamTurn(ProviderTurn):
         self, message_ids: list[str], steer_requests: dict[str, object]
     ) -> None:
         if self.compacting:
-            message_ids = message_ids[1:]
-        if message_ids:
+            self._recorded_inputs = list(message_ids)
+        elif message_ids:
             self.ids = list(message_ids)
 
     def receive_line(self, line: str) -> ProviderRuntimeStep:
@@ -275,11 +277,23 @@ class _AgyStreamTurn(ProviderTurn):
         )
 
     def _compacted(self, event: ProviderStreamEvent) -> ProviderRuntimeStep:
-        """The compaction input's result: write the held prompt once a checkpoint came, or fail."""
+        """The compaction input's result: write the held prompt, compact again, or fail.
 
-        self.compacting = False
+        Only a checkpoint proves a compaction. Antigravity loads its slash commands
+        after it starts reading input, so an early `/compact` reaches the model as text.
+        """
+
+        recorded = self._recorded_inputs
         if event.event != "error" and self.compaction_reported:
+            self.compacting = False
+            if recorded is not None:
+                self.ids = recorded[self.compact_attempts :] or self.ids
             return ProviderRuntimeStep(outgoing=(self._input(self.prompt),))
+        resent = recorded is None or len(recorded) > self.compact_attempts
+        if event.event != "error" and self.compact_attempts < COMPACT_ATTEMPTS and resent:
+            self.compact_attempts += 1
+            return ProviderRuntimeStep(outgoing=(self._input(COMPACT_COMMAND),))
+        self.compacting = False
         self.completed = True
         self.last_error = compaction_failed_text(
             event.text if event.event == "error" else "Antigravity reported no compaction"
