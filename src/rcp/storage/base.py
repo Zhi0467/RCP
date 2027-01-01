@@ -291,6 +291,23 @@ class AppStoreBase:
         return cls._open_read_only(path, immutable=False)
 
     @classmethod
+    def open_stopped_read_only(cls, path: Path) -> AppStore:
+        """Open a stopped server's database, with any WAL it left, without write authority.
+
+        A checkpoint that a reader held back leaves a main file that is whole only
+        together with its WAL.
+        """
+
+        return cls._open_read_only(path, immutable=not cls.has_leftover_wal(path))
+
+    @staticmethod
+    def has_leftover_wal(path: Path) -> bool:
+        try:
+            return path.with_name(f"{path.name}-wal").stat().st_size > 0
+        except FileNotFoundError:
+            return False
+
+    @classmethod
     def _open_read_only(cls, path: Path, *, immutable: bool) -> AppStore:
         description = "snapshot" if immutable else "database"
 

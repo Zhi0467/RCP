@@ -2014,7 +2014,7 @@ def prepare_restore(request: RestorePrepareRequest) -> dict[str, object]:
         from rcp.server_ops.deployment import InspectRequest, inspect
 
         previous = (
-            AppStore.open_read_only_snapshot(data / "rcp.sqlite3")
+            AppStore.open_stopped_read_only(data / "rcp.sqlite3")
             if inspect(InspectRequest(version=1, data_dir=str(data)))["status"]
             == "initialized_team"
             else None

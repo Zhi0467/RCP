@@ -622,7 +622,9 @@ The root startup guard recovers from local code, journals and checkpoints
 without network. It completes rollback before startup. It never recursively
 controls its own unit. Coordinator contention grants nothing. Startup still
 requires a durable choice and a matching receipt and pointer. Unknown, corrupt,
-inconsistent or multiple active journals cause refusal.
+inconsistent or multiple active journals cause refusal. The guard's database check
+reads a stopped database together with any WAL it left, because a checkpoint that a
+reader held back leaves the main file malformed on its own.
 
 Before a stopped-source checkpoint is published, the journal remains in
 `preparing_stopped_source`. Recovery aborts that attempt without changing roots
