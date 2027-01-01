@@ -1137,6 +1137,54 @@ def test_offline_protect_uses_complete_typed_capture_and_existing_archive_publis
     assert receipt.protected_project_count == 1
 
 
+def _leave_partly_checkpointed_wal(database):
+    """Stop the database as a held-back checkpoint leaves it: whole only with its WAL."""
+    stopped = database.with_name("stopped")
+    stopped.mkdir(mode=0o700)
+    with (
+        closing(sqlite3.connect(database, isolation_level=None)) as writer,
+        closing(sqlite3.connect(database, isolation_level=None)) as reader,
+    ):
+        writer.execute("PRAGMA journal_mode = WAL")
+        writer.execute("PRAGMA wal_autocheckpoint = 0")
+        writer.execute("CREATE TABLE filler (id INTEGER PRIMARY KEY, body TEXT)")
+        writer.execute("CREATE INDEX filler_body ON filler (body)")
+        rows = [(f"{index:05d}" * 20,) for index in range(2000)]
+        writer.execute("BEGIN")
+        writer.executemany("INSERT INTO filler (body) VALUES (?)", rows)
+        writer.execute("COMMIT")
+        reader.execute("BEGIN")
+        reader.execute("SELECT COUNT(*) FROM filler").fetchone()
+        writer.execute("DELETE FROM filler WHERE id % 7 = 0")
+        writer.execute("PRAGMA wal_checkpoint(PASSIVE)")
+        for suffix in ("", "-wal"):
+            name = database.name + suffix
+            shutil.copyfile(database.with_name(name), stopped / name)
+        reader.execute("COMMIT")
+    for path in stopped.iterdir():
+        path.chmod(0o600)
+        path.replace(database.with_name(path.name))
+    stopped.rmdir()
+
+
+def test_inspect_reads_a_stopped_database_together_with_its_leftover_wal(captured):
+    from rcp.server_ops.deployment import InspectRequest, inspect
+    from rcp.storage import AppStore
+
+    request, _, _ = captured
+    database = Path(request.data_dir) / "rcp.sqlite3"
+    _leave_partly_checkpointed_wal(database)
+    with pytest.raises(ValueError, match="SQLite snapshot"):
+        AppStore.open_read_only_snapshot(database)
+    files = {name: database.with_name(name) for name in ("rcp.sqlite3", "rcp.sqlite3-wal")}
+    before = {name: path.read_bytes() for name, path in files.items()}
+
+    result = inspect(InspectRequest(version=1, data_dir=request.data_dir))
+
+    assert result["status"] == "initialized_team"
+    assert {name: path.read_bytes() for name, path in files.items()} == before
+
+
 @pytest.mark.parametrize("empty_sqlite", [False, True])
 def test_inspect_uninitialized_does_not_create_schema(tmp_path, empty_sqlite):
     from rcp.server_ops.deployment import InspectRequest, inspect

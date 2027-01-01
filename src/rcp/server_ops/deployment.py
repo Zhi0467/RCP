@@ -667,13 +667,16 @@ def inspect(request: InspectRequest) -> dict[str, object]:
     info = database.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o022:
         raise MaintenanceRefused("Application database has unsafe metadata.")
-    with sqlite3.connect(f"{database.as_uri()}?mode=ro&immutable=1", uri=True) as connection:
+    immutable = "" if AppStore.has_leftover_wal(database) else "&immutable=1"
+    with closing(
+        sqlite3.connect(f"{database.as_uri()}?mode=ro{immutable}", uri=True)
+    ) as connection:
         schema = connection.execute(
             "SELECT name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'"
         ).fetchall()
     if not schema:
         return {"version": 1, "status": "uninitialized"}
-    with closing(AppStore.open_read_only_snapshot(database)) as store:
+    with closing(AppStore.open_stopped_read_only(database)) as store:
         if store.space_kind != "team" or not store.space_name:
             raise MaintenanceRefused("Existing database is not an initialized team.")
         return {"version": 1, "status": "initialized_team", "space_id": store.space_id}
