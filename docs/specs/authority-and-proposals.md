@@ -606,6 +606,9 @@ turn, so that chat may later resume, extend or stop it. **Don't run**, named
 never starts or deletes one. Outcomes reach the agent through ordinary answer delivery.
 The Auto-research orchestrator starts its own children without cards.
 
+Start and Run in this chat stay disabled while the card's Experiment is absent from its
+graph, and the card says so.
+
 **Run in this chat** is an Experiment card's third decision and starts no episode. After
 the same pin and node-revision checks as Start, it queues one message to the
 card's own chat as the tapping member, through the chat's ordinary message queue
