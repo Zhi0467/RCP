@@ -52,7 +52,7 @@ from rcp.watchers import (
 )
 from tests.helpers import fake_launch_admitted, signed_in_client
 
-from .helpers import append_fixture_patch, async_wait_until, wait_until
+from .helpers import TASK_SETTLE_TIMEOUT, append_fixture_patch, async_wait_until, wait_until
 from .helpers import create_named_app as create_app
 from .test_branch_target_storage import _store as _project_store
 
@@ -1109,6 +1109,7 @@ def test_app_lifespan_evaluates_conditions_satisfied_before_restart(
         assert client.get("/api/health").status_code == 200
         wait_until(
             lambda: len({item for batch in claimed for item in batch}) == 2 or None,
+            timeout=TASK_SETTLE_TIMEOUT,
             detail="startup graph watcher delivery did not run",
         )
 
