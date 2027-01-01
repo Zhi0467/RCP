@@ -591,6 +591,59 @@ def test_local_main_commit_moves_agent_cards_not_agent_threads(manifest, tmp_pat
     assert after["agent_threads"] == before["agent_threads"]
 
 
+def test_a_graph_read_after_its_token_moved_carries_that_commit(manifest, tmp_path):
+    from tests.helpers import append_fixture_patch, create_named_app, seed_patch, signed_in_client
+
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    client = signed_in_client(app)
+    project = app.state.default_project_id
+    body = {
+        "client_id": "graph",
+        "open": [{"project_id": project, "resources": [{"name": "graph", "ref": "main"}]}],
+        "due": [project],
+    }
+
+    def token() -> str:
+        answer = client.post("/api/resource-watermarks", json=body).json()
+        return answer["projects"][0]["resources"][0]["version"]
+
+    before = client.get(f"/api/projects/{project}").json()
+    opened = token()
+    append_fixture_patch(app.state.service, seed_patch())
+    moved = token()
+    assert moved != opened
+
+    read = client.get(f"/api/projects/{project}").json()
+
+    assert read["revision"] > before["revision"]
+    assert read["graph"]["nodes"].keys() > before["graph"]["nodes"].keys()
+    assert app.state.services.project_display_cache.rebuild_cached_snapshot(project)
+    assert token() == moved
+
+
+def test_a_commit_during_a_cache_rebuild_is_not_hidden_by_it(manifest, tmp_path, monkeypatch):
+    from tests.helpers import append_fixture_patch, create_named_app, seed_patch, signed_in_client
+
+    app = create_named_app(str(manifest.path), data_dir=tmp_path / "data")
+    client = signed_in_client(app)
+    project = app.state.default_project_id
+    before = client.get(f"/api/projects/{project}").json()
+    cache = app.state.services.project_display_cache
+    reconcile = cache.reconcile_snapshot
+
+    def commit_after_build(project_id: str):
+        built = reconcile(project_id)
+        append_fixture_patch(app.state.service, seed_patch())
+        return built
+
+    monkeypatch.setattr(cache, "reconcile_snapshot", commit_after_build)
+    assert cache.rebuild_cached_snapshot(project)
+
+    read = client.get(f"/api/projects/{project}").json()
+
+    assert read["graph"]["nodes"].keys() > before["graph"]["nodes"].keys()
+
+
 @pytest.mark.parametrize("kind", ["space", "project"])
 @pytest.mark.parametrize("owner", ["member", "other_member", None])
 @pytest.mark.parametrize(

@@ -781,6 +781,11 @@ function ExperimentPlanCardView({
           {SYNC_BEFORE_START}
         </p>
       )}
+      {snapshot && !node && (
+        <p className="plan-note" role="status">
+          This Experiment is not in the project graph, so it cannot start.
+        </p>
+      )}
       {nodeMoves > 0 && (
         <p className="plan-note" role="status">
           The node changed. Design and Done when show its new text.

@@ -78,12 +78,13 @@ def _project_snapshot(
 ) -> dict[str, object]:
     """Resolve and refresh one project snapshot away from the event loop."""
 
-    cached = project_display_cache.cached_project_snapshot(project_id)
+    cached = project_display_cache.current_project_snapshot(project_id)
     if cached is not None:
         return cached
     try:
         generation = catalog.reserve_cached_snapshot_generation(project_id)
-        service, snapshot = project_display_cache.open_snapshot(project_id)
+        patch_log_head = catalog.published_patch_log_head(project_id)
+        _service, snapshot = project_display_cache.open_snapshot(project_id)
     except KeyError as exc:
         raise _ProjectSnapshotNotFound from exc
     except (FileNotFoundError, OSError, ValueError, StateUnavailable) as exc:
@@ -93,7 +94,7 @@ def _project_snapshot(
             project_id,
             snapshot,
             generation=generation,
-            patch_log_head=service.history.workspace.cached_patch_log_head(),
+            patch_log_head=patch_log_head,
         )
     except KeyError as exc:
         raise _ProjectSnapshotNotFound from exc

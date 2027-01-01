@@ -941,6 +941,18 @@ class ProjectCatalog:
         """Resolve cached transport metadata without opening state or touching disk."""
         return self._display_workspaces.get(self.resolve_project_id(project_id))
 
+    def published_patch_log_head(self, project_id: str) -> int | None:
+        """The newest published Patch; read it before building a snapshot saved under it."""
+        workspace = self.workspace_for_display(project_id)
+        return workspace.cached_patch_log_head() if workspace is not None else None
+
+    def cached_snapshot_covers(self, project_id: str, patch_log_head: int | None) -> bool:
+        """Whether the cache last read was built from at least this much of the Patch log."""
+        project_id = self._canonical_project_id(project_id)
+        with self._snapshot_lock(project_id):
+            cached = self._cached_snapshot_patch_heads.get(project_id)
+        return patch_log_head is None or (cached is not None and cached >= patch_log_head)
+
     def _display_workspace_or_refresh(self, project_id: str) -> tuple[str, StateWorkspace]:
         """The canonical id and cached workspace, re-reading the catalog once on a miss.
 
@@ -2685,16 +2697,7 @@ class ProjectCatalog:
         project_id = self._canonical_project_id(project_id)
         service.update_settings(request)
         self._persist_bootstrap_locator(project_id, service)
-        snapshot = _snapshot_payload(service.project_snapshot())
-        self._stamp_snapshot_identity(snapshot, project_id)
-        self.mark_snapshot_fresh(snapshot)
-        self.commit_cached_snapshot(
-            project_id,
-            snapshot,
-            generation=generation,
-            patch_log_head=service.history.workspace.cached_patch_log_head(),
-        )
-        return _ProjectSnapshotDraft(snapshot)
+        return self._commit_service_snapshot(project_id, service, generation=generation)
 
     def add_existing_repository(
         self,
@@ -2735,16 +2738,7 @@ class ProjectCatalog:
         service = self.open(project_id)
         change(service)
         self._persist_bootstrap_locator(project_id, service)
-        snapshot = _snapshot_payload(service.project_snapshot())
-        self._stamp_snapshot_identity(snapshot, project_id)
-        self.mark_snapshot_fresh(snapshot)
-        self.commit_cached_snapshot(
-            project_id,
-            snapshot,
-            generation=generation,
-            patch_log_head=service.history.workspace.cached_patch_log_head(),
-        )
-        return _ProjectSnapshotDraft(snapshot)
+        return self._commit_service_snapshot(project_id, service, generation=generation)
 
     def add_machine(self, project_id: str, machine_id: str) -> _ProjectSnapshotDraft:
         """Add one space card to a project's manifest by its id."""
@@ -2756,16 +2750,7 @@ class ProjectCatalog:
         project_id = self._canonical_project_id(project_id)
         service.add_machine(machine_id)
         self._persist_bootstrap_locator(project_id, service)
-        snapshot = _snapshot_payload(service.project_snapshot())
-        self._stamp_snapshot_identity(snapshot, project_id)
-        self.mark_snapshot_fresh(snapshot)
-        self.commit_cached_snapshot(
-            project_id,
-            snapshot,
-            generation=generation,
-            patch_log_head=service.history.workspace.cached_patch_log_head(),
-        )
-        return _ProjectSnapshotDraft(snapshot)
+        return self._commit_service_snapshot(project_id, service, generation=generation)
 
     def remove_machine(self, project_id: str, machine_id: str) -> _ProjectSnapshotDraft:
         """Drop one machine from a project's manifest; the space card stays."""
@@ -2777,14 +2762,17 @@ class ProjectCatalog:
         service.remove_machine(machine_id)
         self.store.delete_compute_backend_probe(project_id, machine_id)
         self._persist_bootstrap_locator(project_id, service)
+        return self._commit_service_snapshot(project_id, service, generation=generation)
+
+    def _commit_service_snapshot(
+        self, project_id: str, service: ProjectService, *, generation: int
+    ) -> _ProjectSnapshotDraft:
+        patch_log_head = service.history.workspace.cached_patch_log_head()
         snapshot = _snapshot_payload(service.project_snapshot())
         self._stamp_snapshot_identity(snapshot, project_id)
         self.mark_snapshot_fresh(snapshot)
         self.commit_cached_snapshot(
-            project_id,
-            snapshot,
-            generation=generation,
-            patch_log_head=service.history.workspace.cached_patch_log_head(),
+            project_id, snapshot, generation=generation, patch_log_head=patch_log_head
         )
         return _ProjectSnapshotDraft(snapshot)
 
@@ -2936,6 +2924,22 @@ class ProjectDisplayCache:
             self._start_legacy_rebuild(project_id)
         return self.complete_snapshot(project_id, snapshot)
 
+    def current_project_snapshot(self, project_id: str) -> dict[str, object] | None:
+        """The cached snapshot, or None when a published Patch has overtaken it.
+
+        A commit moves the graph token before its turn rebuilds the cache. A client keeps
+        what it reads under a token until the token moves again, so a read that follows a
+        token must carry its commit.
+        """
+
+        patch_log_head = self._catalog.published_patch_log_head(project_id)
+        snapshot = self.cached_project_snapshot(project_id)
+        workspace = self._catalog.workspace_for_display(project_id)
+        if snapshot is None or workspace is None or workspace.remote:
+            return snapshot
+        covered = self._catalog.cached_snapshot_covers(project_id, patch_log_head)
+        return snapshot if covered else None
+
     def _start_legacy_rebuild(self, project_id: str) -> None:
         """Rebuild, once per process, a cache that predates declared skill defaults.
 
@@ -2985,7 +2989,8 @@ class ProjectDisplayCache:
         for _attempt in range(2):
             try:
                 generation = self._catalog.reserve_cached_snapshot_generation(project_id)
-                service, snapshot = self.reconcile_snapshot(project_id)
+                patch_log_head = self._catalog.published_patch_log_head(project_id)
+                _service, snapshot = self.reconcile_snapshot(project_id)
                 canonical = snapshot.get("canonical_state")
                 if isinstance(canonical, dict) and canonical.get("reachable") is False:
                     # A cold open falls back to the retained mirror; that is not a rebuild.
@@ -2994,7 +2999,7 @@ class ProjectDisplayCache:
                     project_id,
                     snapshot,
                     generation=generation,
-                    patch_log_head=service.history.workspace.cached_patch_log_head(),
+                    patch_log_head=patch_log_head,
                     # Cache maintenance is not the human opening the project.
                     touch_opened=False,
                 ):
@@ -3160,6 +3165,7 @@ class ProjectDisplayCache:
                     return False
             # A missing or invalid cache is rebuilt from canonical state like a valid one,
             # so aggregate reads recover once the turn closes.
+            patch_log_head = service.history.workspace.cached_patch_log_head()
             materialization = service.history.materialize(write_outputs=False)
             snapshot = self.complete_snapshot(
                 project_id,
@@ -3170,7 +3176,7 @@ class ProjectDisplayCache:
                 project_id,
                 snapshot,
                 generation=generation,
-                patch_log_head=service.history.workspace.cached_patch_log_head(),
+                patch_log_head=patch_log_head,
             )
             return True
         except Exception as exc:
