@@ -947,6 +947,10 @@ it is behind and excluded from Sync until edited or an incoming field is
 reversibly swapped in. Paper uses its whole-document equivalent. Display caches
 are never canonical input. When a graph-capable turn closes, RCP rebuilds the main
 display cache from canonical state, replacing a missing or invalid one too.
+A Patch's graph token moves before that rebuild, so a project read replays canonical
+state when the cache was built from less of the Patch log than is published. The client
+keeps what it reads under a token until the token moves again. A cache records the log
+head read before its snapshot was built, so a commit during the build still counts as newer.
 Committed branch merges, including agentless and no-change deliveries, use
 [durable merge settlement](auto-research-and-branch-merge.md#semantic-rebase-and-merge)
 to publish attention as well as the graph before recording publication complete.

@@ -117,6 +117,13 @@ test("Start waits for Sync while the member has staged changes on the card's gra
   assert.match(startButton(render({ staged: () => true })), /disabled/);
 });
 
+test("a card whose Experiment is gone from the graph says why it cannot start", () => {
+  const notes = (markup) => markup.match(/class="plan-note"/g)?.length ?? 0;
+  assert.equal(notes(render({ snapshot: { ...snapshot, graph: { nodes: {} } } })), 1);
+  assert.equal(notes(render()), 0);
+  assert.equal(notes(render({ snapshot: null })), 0);
+});
+
 test("Start waits for a live node, a goal, and a limit within the node's cap", () => {
   assert.match(
     startButton(render({ snapshot: { ...snapshot, graph: { nodes: {} } } })),

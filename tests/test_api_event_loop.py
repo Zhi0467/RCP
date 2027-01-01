@@ -100,6 +100,7 @@ def test_project_cache_miss_does_not_block_event_loop(
     original_cached_snapshot = display_cache.cached_project_snapshot
     original_reserve = catalog.reserve_cached_snapshot_generation
     original_open = display_cache.open_snapshot
+    original_patch_head = catalog.published_patch_log_head
     original_commit = catalog.commit_cached_snapshot
     entered = threading.Event()
     release = threading.Event()
@@ -126,17 +127,12 @@ def test_project_cache_miss_does_not_block_event_loop(
     def blocked_open(candidate_project_id: str):
         if blocked_step == "open":
             block()
-        service, snapshot = original_open(candidate_project_id)
+        return original_open(candidate_project_id)
+
+    def blocked_patch_head(candidate_project_id: str):
         if blocked_step == "patch_head":
-            workspace = service.history.workspace
-            original_patch_head = workspace.cached_patch_log_head
-
-            def blocked_patch_head():
-                block()
-                return original_patch_head()
-
-            monkeypatch.setattr(workspace, "cached_patch_log_head", blocked_patch_head)
-        return service, snapshot
+            block()
+        return original_patch_head(candidate_project_id)
 
     def blocked_commit(*args, **kwargs):
         if blocked_step == "commit":
@@ -147,6 +143,7 @@ def test_project_cache_miss_does_not_block_event_loop(
     monkeypatch.setattr(display_cache, "cached_project_snapshot", miss_then_fallback)
     monkeypatch.setattr(catalog, "reserve_cached_snapshot_generation", blocked_reserve)
     monkeypatch.setattr(display_cache, "open_snapshot", blocked_open)
+    monkeypatch.setattr(catalog, "published_patch_log_head", blocked_patch_head)
     monkeypatch.setattr(catalog, "commit_cached_snapshot", blocked_commit)
 
     async def drive() -> httpx.Response:
