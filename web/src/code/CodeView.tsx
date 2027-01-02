@@ -619,7 +619,7 @@ function CodeBrowser({
       </label>
       <div className="code-files" hidden={hidden} onKeyDown={walkRows}>
         {error && !repositories.length && <Refused message={error} onRetry={onRetry} />}
-        <div hidden={Boolean(wanted)}>
+        <div className="code-folders" hidden={Boolean(wanted)}>
           {repositories.map((repository, index) => (
             <RepositoryFiles
               git={gits[index]}
