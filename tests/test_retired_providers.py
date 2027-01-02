@@ -12,9 +12,11 @@ from rcp.config import load_manifest
 from rcp.machine_cards import BACKEND_MACHINE_ID, LoginKey
 from rcp.project_snapshot_compat import migrate_display_snapshot_settings
 from rcp.providers import DEFAULT_PROVIDER, PROVIDER_IDS, RETIRED_PROVIDERS, profile_for
+from rcp.runs.agent_thread_queue import queued_turn_operation_id
 from rcp.service import AgentProfileSettings, RunRequest
 from rcp.storage import AgentTaskRecord
-from tests.helpers import authorized_human, create_named_app, signed_in_client
+from rcp.storage.agent_threads import QueuedTurnPicks
+from tests.helpers import authorized_human, create_named_app, signed_in_client, wait_until
 
 RETIRED = "opencode"
 REFUSAL = "RCP no longer supports OpenCode. Choose another agent."
@@ -166,3 +168,51 @@ def test_old_work_opens_after_an_upgrade_and_only_running_it_is_refused(manifest
                 "SELECT COUNT(*) FROM graph_runs WHERE status IN ('running', 'queued')"
             ).fetchone()[0]
         assert live == 0
+
+
+def test_a_message_queued_before_the_upgrade_starts_on_the_project_default(manifest, tmp_path):
+    data_dir = tmp_path / "data"
+    app = create_named_app(str(manifest.path), data_dir=data_dir)
+    chat_id = str(uuid.uuid4())
+    queued = {chat_id: str(uuid.uuid4())}
+    with signed_in_client(app):
+        store = app.state.catalog.store
+        member = authorized_human(store)
+        project_id = app.state.default_project_id
+        _task(store, project_id, "succeeded", chat_id=chat_id)
+        thread = next(
+            item
+            for item in store.ensure_agent_threads(
+                member.user_id,
+                list(store.member_project_ids(member.user_id)),
+                default_names=("Pip",),
+            )
+            if item.project_id == project_id
+        )
+        queued[thread.thread_id] = str(uuid.uuid4())
+    picks = {thread.thread_id: QueuedTurnPicks(provider=RETIRED, model="opencode/big-pickle")}
+    for agent_id, queue_id in queued.items():
+        store.queue_agent_thread_message(
+            queue_id=queue_id,
+            thread_id=agent_id,
+            user_id=member.user_id,
+            idempotency_key=queue_id,
+            message="go on",
+            request_sha256="0" * 64,
+            picks=picks.get(agent_id),
+        )
+
+    app = create_named_app(str(manifest.path), data_dir=data_dir)
+    with signed_in_client(app):
+        store = app.state.catalog.store
+        for queue_id in queued.values():
+            operation_id = queued_turn_operation_id(queue_id)
+
+            def started(operation_id: str = operation_id) -> bool:
+                return store.agent_task(operation_id) is not None
+
+            wait_until(started)
+            task = store.agent_task(operation_id)
+            assert task is not None
+            assert task.request["provider"] == DEFAULT_PROVIDER
+            assert task.request["model"] != "opencode/big-pickle"

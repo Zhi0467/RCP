@@ -768,6 +768,9 @@ record:
 - A chat, a thread pick or an Experiment's last agent that names it starts its next
   turn on the project default, in a fresh session seeded with the
   [earlier conversation](conversations-episodes-and-watchers.md#private-agent-threads).
+- A message already queued in such a chat also starts on the project default. A
+  watcher update or scheduled note in a chat whose last turn names it waits until a
+  member's message moves the chat to a supported agent.
 - Its sign-in rows, saved executable paths and provider sessions are kept and
   unused.
 

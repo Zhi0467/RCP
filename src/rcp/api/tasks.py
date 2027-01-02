@@ -74,7 +74,7 @@ from rcp.keyed_locks import ExperimentAdmission, KeyedLocks
 from rcp.limits import ARTIFACT_CONTEXT_MAX_SELECTIONS, STEERING_MESSAGE_MAX_CHARS
 from rcp.machine_cards import BACKEND_MACHINE_ID, LoginKey
 from rcp.projects import ProjectCatalog
-from rcp.providers import profile_for, runtime_compacts_first
+from rcp.providers import provider_label, runtime_compacts_first
 from rcp.report_reader import html_download
 from rcp.runs.agent_thread_queue import queued_turn_operation_id
 from rcp.runs.agent_threads import task_owner
@@ -275,7 +275,7 @@ def _provider_limits(store: AppStore, record: AgentTaskRecord) -> dict[str, obje
     )
     if reading is None:
         return None
-    return {**reading.model_dump(mode="json"), "provider_label": profile_for(provider).label}
+    return {**reading.model_dump(mode="json"), "provider_label": provider_label(provider)}
 
 
 def _agent_task_response(
