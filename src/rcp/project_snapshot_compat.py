@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from rcp.config import DEFAULT_AUTO_RESEARCH_INVOCATION_CEILING
-from rcp.providers import configured_runtime
+from rcp.providers import RETIRED_PROVIDERS, configured_runtime
 from rcp.skill_registry import SkillDefaults
 
 
@@ -12,6 +12,7 @@ def migrate_display_snapshot_settings(snapshot: dict[str, object]) -> bool:
     # machine settings and reach live on the space machine card now.
     snapshot.pop("compute_connections", None)
     snapshot.pop("compute_status", None)
+    _drop_retired_provider_readiness(snapshot)
     if not _migrate_agent_profile_runtimes(snapshot):
         return False
     skill_defaults = snapshot.get("skill_defaults")
@@ -32,6 +33,20 @@ def migrate_display_snapshot_settings(snapshot: dict[str, object]) -> bool:
     snapshot.setdefault(current_key, snapshot[legacy_key])
     del snapshot[legacy_key]
     return True
+
+
+def _drop_retired_provider_readiness(snapshot: dict[str, object]) -> None:
+    """Stop a cached projection from offering a provider RCP has since removed."""
+
+    machines = snapshot.get("provider_readiness")
+    catalogs = [
+        snapshot.get("providers"),
+        *(machines.values() if isinstance(machines, dict) else ()),
+    ]
+    for catalog in catalogs:
+        if isinstance(catalog, dict):
+            for provider in RETIRED_PROVIDERS:
+                catalog.pop(provider, None)
 
 
 def _migrate_agent_profile_runtimes(snapshot: dict[str, object]) -> bool:

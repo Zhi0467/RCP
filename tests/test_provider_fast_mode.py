@@ -86,7 +86,7 @@ def test_claude_fast_merges_settings_with_shell_timeout(tmp_path: Path, fast: bo
         assert "fastMode" not in settings
 
 
-@pytest.mark.parametrize("provider", ["opencode", "agy"])
+@pytest.mark.parametrize("provider", ["agy"])
 def test_unsupported_provider_refuses_fast(tmp_path: Path, provider: str) -> None:
     profile = profile_for(provider)
     with pytest.raises(ValueError, match="[Ff]ast"):

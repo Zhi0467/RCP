@@ -22,7 +22,7 @@ from rcp.limits import PROVIDER_TOKEN_MAX_CHARS
 from rcp.machine_cards import LoginKey, card
 from rcp.projects import ProjectCatalog
 from rcp.provider_login_rows import provider_login_row
-from rcp.providers import PROVIDER_IDS, ProviderId, profile_for
+from rcp.providers import PROVIDER_IDS, SupportedProviderId, profile_for
 from rcp.runs import provider_login
 from rcp.runs.provider_sign_in import (
     ProviderLoginRefused,
@@ -242,7 +242,7 @@ def provider_logins(
 
 @router.post("/api/providers/{provider}/logins/verify")
 def verify_provider_login(
-    provider: ProviderId,
+    provider: SupportedProviderId,
     body: ProviderAccountRequest,
     request: Request,
     sign_ins: SignInsDependency,
@@ -265,7 +265,7 @@ def verify_provider_login(
 
 @router.post("/api/providers/{provider}/logins/sign-in")
 def start_provider_sign_in(
-    provider: ProviderId,
+    provider: SupportedProviderId,
     body: ProviderAccountRequest,
     request: Request,
     sign_ins: SignInsDependency,
@@ -280,7 +280,7 @@ def start_provider_sign_in(
 
 @router.get("/api/providers/{provider}/logins/sign-in/{attempt_id}")
 def provider_sign_in_status(
-    provider: ProviderId,
+    provider: SupportedProviderId,
     attempt_id: str,
     request: Request,
     sign_ins: SignInsDependency,
@@ -294,7 +294,7 @@ def provider_sign_in_status(
 
 @router.post("/api/providers/{provider}/logins/sign-in/{attempt_id}/cancel")
 def cancel_provider_sign_in(
-    provider: ProviderId,
+    provider: SupportedProviderId,
     attempt_id: str,
     request: Request,
     sign_ins: SignInsDependency,
@@ -318,7 +318,7 @@ def cancel_provider_sign_in(
 
 @router.post("/api/providers/{provider}/logins/sign-in/{attempt_id}/code")
 def submit_provider_sign_in_code(
-    provider: ProviderId,
+    provider: SupportedProviderId,
     attempt_id: str,
     body: ProviderCodeRequest,
     request: Request,
@@ -336,7 +336,7 @@ def submit_provider_sign_in_code(
 
 @router.post("/api/providers/{provider}/logins/token")
 def save_provider_token(
-    provider: ProviderId,
+    provider: SupportedProviderId,
     body: ProviderTokenRequest,
     request: Request,
     sign_ins: SignInsDependency,
@@ -359,7 +359,7 @@ def save_provider_token(
 
 @router.post("/api/providers/{provider}/logins/sign-out")
 def sign_out_provider_login(
-    provider: ProviderId,
+    provider: SupportedProviderId,
     body: ProviderAccountRequest,
     request: Request,
     sign_ins: SignInsDependency,
@@ -450,7 +450,7 @@ def provider_login_settings(
 
 @router.put("/api/providers/{provider}/logins/setting")
 def set_provider_login_setting(
-    provider: ProviderId,
+    provider: SupportedProviderId,
     body: ProviderLoginSettingRequest,
     request: Request,
     sign_ins: SignInsDependency,
@@ -472,7 +472,7 @@ def set_provider_login_setting(
 
 @router.post("/api/providers/{provider}/logins/add")
 def add_provider_login(
-    provider: ProviderId,
+    provider: SupportedProviderId,
     body: ProviderLoginAddRequest,
     request: Request,
     sign_ins: SignInsDependency,
@@ -506,7 +506,7 @@ def add_provider_login(
 
 @router.post("/api/providers/{provider}/logins/remove")
 def remove_provider_login(
-    provider: ProviderId,
+    provider: SupportedProviderId,
     body: ProviderAccountRequest,
     request: Request,
     sign_ins: SignInsDependency,

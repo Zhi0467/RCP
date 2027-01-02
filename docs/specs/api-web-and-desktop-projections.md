@@ -2070,7 +2070,7 @@ shown on hover and always on touch screens and at phone width, hidden while the
 card signs in, drains or takes a token. Explanations are hover text only. An open token
 field keeps the provider's token instructions on an info icon inside it.
 Personal and team spaces draw the same fold; a provider whose login RCP does not
-manage, such as OpenCode, shows only its machine sign-in card, without state or
+manage shows only its machine sign-in card, without state or
 actions. A collapsed Members row, shown when the space has other members, counts
 their signed-in own logins. A signed-out login's notice is one row: key mark,
 provider, an icon (hover "Sign-ins") that opens this fold, and Dismiss. On Runs,
@@ -2121,7 +2121,7 @@ default, and a provider without the setting is refused. The launcher reads the
 card at every launch on that machine, so an edit applies from the next turn and
 is not recorded with any turn.
 A `PATCH` of `provider_shell_timeout` uses the same per-provider merge and empty
-value removal. Claude, OpenCode and Codex accept whole minutes from 2 through
+value removal. Claude and Codex accept whole minutes from 2 through
 120. The card exposes `shell_timeout_providers` entries with `provider`, `label`
 and `default_minutes`, alongside `autocompact_providers`, and uses one setting
 row component for both fields. Unset shell timeouts keep the provider default;

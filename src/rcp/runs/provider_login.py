@@ -16,7 +16,7 @@ from rcp.config import Manifest, load_manifest
 from rcp.core.models import AuthorizedHuman
 from rcp.limits import LIMIT_AUTO_RESUME_MAX, LIMIT_RESUME_DEFER_MAX, LIMIT_RESUME_RETRY_SECONDS
 from rcp.machine_cards import BACKEND_MACHINE_ID, LoginKey
-from rcp.providers import profile_for
+from rcp.providers import RETIRED_PROVIDERS, profile_for
 from rcp.server_ops.provider_cleanup import cleanup_provider_login_credential
 from rcp.storage.models import (
     AgentTaskAdmissionConflict,
@@ -330,7 +330,7 @@ def resolved_task_login(
 ) -> LoginKey | None:
     """Dry-run a turn boundary with the session's stay-put login preference."""
     provider = str(task.request.get("provider") or "")
-    if not provider:
+    if not provider or provider in RETIRED_PROVIDERS:
         return None
     if machine_id is None:
         run_on = task.request.get("run_on")

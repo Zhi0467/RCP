@@ -35,15 +35,9 @@ if TYPE_CHECKING:
 SESSION_ID_SHAPES = {
     "codex": re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"),
     "claude": re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"),
-    "opencode": re.compile(r"ses_[A-Za-z0-9]+"),
 }
 CLAUDE_PROJECT_KEY = re.compile(r"[A-Za-z0-9-]+")
-OPENCODE_VERIFIED_MAJOR = 1
-OPENCODE_VERSION = re.compile(r"(\d+)\.\d+")
-GONE_MARKERS = {
-    "codex": "no active or archived session found",
-    "opencode": "session not found",
-}
+CODEX_GONE_MARKER = "no active or archived session found"
 
 
 def delete_sessions(items: Iterable[dict], *, timeout: float, discover: Discover) -> list[Outcome]:
@@ -67,17 +61,7 @@ def _delete(item: dict, *, timeout: float, discover: Discover) -> Outcome:
     binary = item.get("binary") or discover(provider, tuple(item.get("install_paths") or ()))
     if not binary:
         return ("failed", f"{provider} executable not found")
-    if provider == "codex":
-        return _delete_codex(binary, session_id, item.get("codex_login_home") or "", since, timeout)
-    activity = _opencode_store_check(binary, timeout) or _opencode_activity(
-        binary, session_id, since, timeout
-    )
-    if activity is not None:
-        return activity
-    failure, _output = _run([binary, "session", "delete", session_id], timeout)
-    if failure is None or GONE_MARKERS[provider] in failure.casefold():
-        return ("deleted", None)
-    return ("failed", failure)
+    return _delete_codex(binary, session_id, item.get("codex_login_home") or "", since, timeout)
 
 
 def _delete_codex(
@@ -106,46 +90,12 @@ def _delete_codex(
     for home in holding or [None]:
         env = None if home is None else {**os.environ, "CODEX_HOME": str(home)}
         failure, _output = _run([binary, "delete", "--force", session_id], timeout, env)
-        if failure is None or GONE_MARKERS["codex"] in failure.casefold():
+        if failure is None or CODEX_GONE_MARKER in failure.casefold():
             continue
         probe, _output = _run([binary, "delete", session_id], timeout, env)
-        if probe is None or GONE_MARKERS["codex"] not in probe.casefold():
+        if probe is None or CODEX_GONE_MARKER not in probe.casefold():
             return ("failed", failure)
     return ("deleted", None)
-
-
-def _opencode_store_check(binary: str, timeout: float) -> Outcome | None:
-    """Refuse any OpenCode major but 1.x, whose `session` table the use check reads."""
-
-    failure, output = _run([binary, "--version"], timeout)
-    if failure is not None:
-        return ("failed", failure)
-    version = OPENCODE_VERSION.search(output)
-    if version is None or int(version.group(1)) != OPENCODE_VERIFIED_MAJOR:
-        return ("failed", f"unsupported OpenCode session store {output.strip()[:40]!r}")
-    return None
-
-
-def _opencode_activity(
-    binary: str, session_id: str, since: float, timeout: float
-) -> Outcome | None:
-    query = (
-        "SELECT time_updated, (SELECT COUNT(*) FROM session AS child "
-        "WHERE child.parent_id = session.id) AS children "
-        f"FROM session WHERE id = '{session_id}'"
-    )
-    failure, output = _run([binary, "db", query, "--format", "json"], timeout)
-    if failure is not None:
-        return ("failed", failure)
-    try:
-        rows = json.loads(output)
-        row = rows[0] if rows else None
-        active = row is not None and (
-            float(row["time_updated"]) / 1000 > since or int(row["children"]) > 0
-        )
-    except (ValueError, TypeError, KeyError, IndexError):
-        return ("failed", "unexpected OpenCode session query result")
-    return ("kept", None) if active else None
 
 
 def _modified_since(path: str, since: float) -> bool:

@@ -10,7 +10,6 @@ import shlex
 import signal
 import stat
 import subprocess
-import sys
 import threading
 import time
 from collections import Counter
@@ -203,55 +202,6 @@ class ProviderExecutionAccount(BaseModel):
         if not self.reachable and not self.reason:
             raise ValueError("an unreachable execution account requires a reason")
         return self
-
-
-async def _prepare_opencode_fork(
-    *,
-    source_session_id: str,
-    source_cwd: str,
-    cwd: Path,
-    cut: str,
-    binary: str,
-    environment: dict[str, str] | None,
-    control: AgentProcessControl | None,
-) -> None:
-    command = [
-        sys.executable,
-        *(() if getattr(sys, "frozen", False) else ("-m", "rcp")),
-        "_opencode-session-fork",
-        "--source-session-id",
-        source_session_id,
-        "--source-cwd",
-        source_cwd,
-        "--cwd",
-        str(cwd),
-        "--cut",
-        cut,
-        "--binary",
-        binary,
-    ]
-    process = await asyncio.create_subprocess_exec(
-        *command,
-        env=environment,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-        start_new_session=True,
-    )
-    if control is not None:
-        control.attach(process)
-    try:
-        _, stderr = await process.communicate()
-        if process.returncode and not (control is not None and control.pause_requested.is_set()):
-            raise ValueError(
-                stderr.decode(errors="replace").strip() or "OpenCode fork preparation failed."
-            )
-    finally:
-        if process.returncode is None:
-            with suppress(ProcessLookupError):
-                os.killpg(process.pid, signal.SIGKILL)
-            await process.wait()
-        if control is not None:
-            control.detach(process)
 
 
 class AgentEvent(BaseModel):
@@ -1764,26 +1714,15 @@ class AgentLauncher:
                     )
             if fork_session_id and not host and profile.session_format is not None:
                 assert fork_source_cwd is not None
-                if provider == "opencode" and fork_cut_point:
-                    await _prepare_opencode_fork(
-                        source_session_id=fork_session_id,
-                        source_cwd=fork_source_cwd,
-                        cwd=cwd,
-                        cut=fork_cut_point,
-                        binary=resolved_binary,
-                        environment=environment.local_env,
-                        control=control,
-                    )
-                else:
-                    await asyncio.to_thread(
-                        profile.session_format.prepare_session_fork,
-                        source_session_id=fork_session_id,
-                        source_cwd=Path(fork_source_cwd),
-                        cwd=cwd,
-                        cut=fork_cut_point,
-                        binary=resolved_binary,
-                        environment=environment.local_env,
-                    )
+                await asyncio.to_thread(
+                    profile.session_format.prepare_session_fork,
+                    source_session_id=fork_session_id,
+                    source_cwd=Path(fork_source_cwd),
+                    cwd=cwd,
+                    cut=fork_cut_point,
+                    binary=resolved_binary,
+                    environment=environment.local_env,
+                )
                 if control is not None and control.pause_requested.is_set():
                     credential_hold.release()
                     yield AgentEvent(event="paused", text="Paused before the provider started.")

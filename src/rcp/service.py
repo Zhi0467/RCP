@@ -109,6 +109,7 @@ from rcp.providers import (
     ModelChoice,
     ProviderId,
     ProviderSkillReference,
+    SupportedProviderId,
     configured_runtime,
     profile_for,
 )
@@ -1315,7 +1316,7 @@ def resolve_dispatch_authority(
 
 
 class AgentProfileSettings(BaseModel):
-    provider: ProviderId
+    provider: SupportedProviderId
     runtime: str = ""
     model: str = ""
     reasoning: str = "medium"
@@ -1419,9 +1420,9 @@ def agent_login_accounts(
             )
         for task_id in task_ids:
             task = store.agent_task(task_id)
-            if task is None or not task.request.get("provider"):
+            provider = task.request.get("provider") if task is not None else None
+            if task is None or not isinstance(provider, str) or provider not in PROVIDER_IDS:
                 continue
-            provider = str(task.request["provider"])
             pairs.add((provider, task_login_machine(store, task, lambda: manifest)))
     for provider, machine_id in pairs:
         selected, _ = resolver.resolve_login(provider, machine_id, viewer_id)

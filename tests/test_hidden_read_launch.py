@@ -75,7 +75,7 @@ def test_claude_all_capabilities_render_scope(capability, tmp_path):
     assert f"Edit(/{wrapper_root}/**)" in settings["permissions"]["deny"]
 
 
-@pytest.mark.parametrize("provider", ("claude", "codex", "opencode"))
+@pytest.mark.parametrize("provider", ("claude", "codex", "agy"))
 @pytest.mark.parametrize("capability", CAPABILITIES)
 @pytest.mark.parametrize("resolved", (True, False))
 @pytest.mark.asyncio
@@ -151,16 +151,14 @@ async def test_launcher_always_passes_scope(monkeypatch, tmp_path, provider, cap
         assert actual.enforcement.reasons
 
 
-@pytest.mark.parametrize("provider", ("claude", "opencode"))
+@pytest.mark.parametrize("provider", ("claude", "codex"))
 @pytest.mark.parametrize("profile_gaps", (False, True))
 @pytest.mark.parametrize("failed", (False, True))
 @pytest.mark.parametrize("remote", (False, True))
 def test_preparation_confirms_before_resolving_and_stages_same_policy(
     monkeypatch, tmp_path, manifest, provider, profile_gaps, failed, remote
 ):
-    """The wrapper is staged outside the writable workspace, inside a folder the scope hides, and
-    OpenCode executes it directly as its SHELL.
-    """
+    """The wrapper is staged outside the writable workspace, inside a folder the scope hides,."""
     from rcp import ssh_agent
     from rcp.agents import hidden_read
 
@@ -257,7 +255,7 @@ def test_preparation_confirms_before_resolving_and_stages_same_policy(
         assert os.access(wrapper, os.X_OK)
     assert HiddenReadScope.model_validate_json(files[wrapper.name + ".policy.json"]) == scope
     assert files[wrapper.name] == staged_hidden_read_source()
-    if provider == "opencode" or profile_gaps:
+    if provider == "codex" or profile_gaps:
         assert "provider_native_tools_uncovered" in scope.enforcement.reasons
 
 

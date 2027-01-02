@@ -243,7 +243,6 @@ def install(directory, files):
         descriptor, temporary = tempfile.mkstemp(prefix="." + name + ".", dir=str(target))
         with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
             stream.write(content)
-        # OpenCode executes the wrapper as its SHELL; the policy stays read-only.
         os.chmod(temporary, 0o500 if name.endswith(".py") else 0o400)
         os.replace(temporary, target / name)
 

@@ -10,6 +10,7 @@ import type {
   ProjectSnapshot,
   QueuedSend,
 } from "../core/types";
+import { supportedConfig } from "../projects/providers";
 import { resolvedChatSessionId, relatedChatTasks, taskArtifacts } from "../agents/agentTasks";
 import {
   latestPersistedChatConfig,
@@ -175,11 +176,15 @@ async function resolveProjectConversationContext(
     run_on: project.run_on,
   };
   // The same reading as the visible composer: a branched chat starts on its origin's agent.
-  const config = latestPersistedChatConfig(
-    transcript.messages,
-    relatedTasks,
-    originRunConfig(transcript.origin, fallbackConfig),
-    transcript.agent_setup,
+  const config = supportedConfig(
+    project.provider_readiness,
+    latestPersistedChatConfig(
+      transcript.messages,
+      relatedTasks,
+      originRunConfig(transcript.origin, fallbackConfig),
+      transcript.agent_setup,
+    ),
+    fallbackConfig,
   );
   const readiness = project.provider_readiness[config.run_on]?.[config.provider];
   const providerReady =

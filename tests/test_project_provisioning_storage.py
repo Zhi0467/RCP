@@ -74,7 +74,7 @@ def _provider() -> ProjectProvisioningProviderIntent:
 
 
 def test_a_model_without_reasoning_effort_is_a_valid_provider_intent():
-    intent = _provider().model_copy(update={"provider": "opencode", "reasoning": ""})
+    intent = _provider().model_copy(update={"provider": "agy", "reasoning": ""})
     assert ProjectProvisioningProviderIntent.model_validate(intent.model_dump()).reasoning == ""
 
 

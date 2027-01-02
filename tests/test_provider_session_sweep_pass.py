@@ -18,31 +18,16 @@ RCP_CODEX = "019a0000-0000-7000-8000-00000000000a"
 GONE_CODEX = "019a0000-0000-7000-8000-00000000000b"
 FORKED_CODEX = "019a0000-0000-7000-8000-00000000000c"
 HUMAN_CODEX = "019a0000-0000-7000-8000-00000000000d"
-RCP_OPENCODE = "ses_rcpOld1"
-GONE_OPENCODE = "ses_rcpGone2"
+RETIRED_SESSION = "ses_rcpOld1"
 RCP_CLAUDE = "019a0000-0000-7000-8000-00000000000e"
 OTHER_CLAUDE = "019a0000-0000-7000-8000-00000000000f"
 
 FAKE = """#!/usr/bin/env python3
-import json, os, re, sys
-if sys.argv[1] == "--version":
-    print(os.environ.get("FAKE_OPENCODE_VERSION", "1.0.150"))
-    sys.exit(0)
-if sys.argv[1] == "db":
-    rows = json.loads(os.environ.get("FAKE_OPENCODE_ROWS", "{{}}"))
-    session = re.search("id = '([^']+)'", sys.argv[2]).group(1)
-    print(json.dumps(rows.get(session, []), indent=2))
-    sys.exit(0)
+import json, os, sys
 with open(os.environ["FAKE_ARGV_LOG"], "a") as log:
     log.write(json.dumps([os.path.basename(sys.argv[0]), *sys.argv[1:]]) + "\\n")
 session = sys.argv[-1]
 home = os.environ["FAKE_PROVIDER_HOME"]
-if os.path.basename(sys.argv[0]) == "opencode":
-    if session == "{gone_opencode}":
-        print("Error: Session not found: " + session, file=sys.stderr)
-        sys.exit(1)
-    os.unlink(os.path.join(home, session))
-    sys.exit(0)
 if session in ("{gone_codex}", "{forked_codex}"):
     if "--force" in sys.argv:
         print("Error: failed to delete session", file=sys.stderr)
@@ -92,9 +77,7 @@ def _sweep(store, stop=None):
 def fake_providers(tmp_path, monkeypatch):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    source = FAKE.format(
-        gone_opencode=GONE_OPENCODE, gone_codex=GONE_CODEX, forked_codex=FORKED_CODEX
-    )
+    source = FAKE.format(gone_codex=GONE_CODEX, forked_codex=FORKED_CODEX)
     for name in ("codex", "opencode"):
         path = bin_dir / name
         path.write_text(source)
@@ -105,7 +88,7 @@ def fake_providers(tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_ARGV_LOG", str(log))
     home = tmp_path / "provider-home"
     home.mkdir()
-    for session in (RCP_CODEX, HUMAN_CODEX, RCP_OPENCODE):
+    for session in (RCP_CODEX, HUMAN_CODEX, RETIRED_SESSION):
         (home / session).write_text("transcript")
     monkeypatch.setenv("FAKE_PROVIDER_HOME", str(home))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-home"))
@@ -118,16 +101,14 @@ def test_a_pass_deletes_only_recorded_sessions_and_keeps_failures_marked(tmp_pat
     _run(store, "codex-turn", RCP_CODEX, "codex")
     _run(store, "codex-gone", GONE_CODEX, "codex")
     _run(store, "codex-forked", FORKED_CODEX, "codex")
-    _run(store, "opencode-turn", RCP_OPENCODE, "opencode")
-    _run(store, "opencode-gone", GONE_OPENCODE, "opencode")
+    _run(store, "retired-turn", RETIRED_SESSION, "opencode")
     _run(store, "agy-turn", "agy-session", "agy")
     _sweep(store)
     calls = [json.loads(line) for line in fake_providers.read_text().splitlines()]
     named = {call[-1] for call in calls}
     assert HUMAN_CODEX not in named
-    assert named == {RCP_CODEX, GONE_CODEX, FORKED_CODEX, RCP_OPENCODE, GONE_OPENCODE}
+    assert named == {RCP_CODEX, GONE_CODEX, FORKED_CODEX}
     assert ["codex", "delete", "--force", RCP_CODEX] in calls
-    assert ["opencode", "session", "delete", RCP_OPENCODE] in calls
     with store.connection() as connection:
         rows = {
             row["native_session_id"]: (row["deleted_at"] is not None, row["last_error"])
@@ -137,11 +118,12 @@ def test_a_pass_deletes_only_recorded_sessions_and_keeps_failures_marked(tmp_pat
         RCP_CODEX: True,
         GONE_CODEX: True,
         FORKED_CODEX: False,
-        RCP_OPENCODE: True,
-        GONE_OPENCODE: True,
     }
     assert rows[FORKED_CODEX][1]
-    assert sorted(path.name for path in (tmp_path / "provider-home").iterdir()) == [HUMAN_CODEX]
+    assert sorted(path.name for path in (tmp_path / "provider-home").iterdir()) == [
+        HUMAN_CODEX,
+        RETIRED_SESSION,
+    ]
     fake_providers.write_text("")
     _sweep(store)
     retried = {json.loads(line)[-1] for line in fake_providers.read_text().splitlines()}
@@ -161,17 +143,6 @@ def test_sessions_used_outside_rcp_are_kept_unmarked_and_stay_eligible(
     old_rollout = rollouts / f"rollout-2026-10-01T00-00-00-{HUMAN_CODEX}.jsonl"
     old_rollout.write_text("{}")
     os.utime(old_rollout, (stale, stale))
-    monkeypatch.setenv(
-        "FAKE_OPENCODE_ROWS",
-        json.dumps(
-            {
-                RCP_OPENCODE: [
-                    {"time_updated": int(datetime.now(UTC).timestamp() * 1000), "children": 0}
-                ],
-                GONE_OPENCODE: [{"time_updated": int(stale * 1000), "children": 1}],
-            }
-        ),
-    )
     config = tmp_path / "claude"
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
     stage = tmp_path / "stage"
@@ -182,38 +153,20 @@ def test_sessions_used_outside_rcp_are_kept_unmarked_and_stay_eligible(
     store = AppStore(tmp_path / "app.sqlite3")
     _run(store, "codex-resumed", RCP_CODEX, "codex")
     _run(store, "codex-idle", HUMAN_CODEX, "codex")
-    _run(store, "opencode-resumed", RCP_OPENCODE, "opencode")
-    _run(store, "opencode-parent", GONE_OPENCODE, "opencode")
     _run(store, "claude-resumed", RCP_CLAUDE, "claude", stage_root=str(stage))
     with caplog.at_level(logging.INFO):
         _sweep(store)
     deleted = [json.loads(line)[-1] for line in fake_providers.read_text().splitlines()]
     assert deleted == [HUMAN_CODEX]
     assert (project / f"{RCP_CLAUDE}.jsonl").exists()
-    assert "in use outside RCP claude 1, codex 1, opencode 2" in caplog.text
-    in_use = {RCP_CODEX, RCP_OPENCODE, GONE_OPENCODE, RCP_CLAUDE}
+    assert "in use outside RCP claude 1, codex 1" in caplog.text
+    in_use = {RCP_CODEX, RCP_CLAUDE}
     assert not any(store.provider_session_swept(session) for session in in_use)
     assert {
         target.session_id
         for target in store.provider_session_sweep_targets(store.now())
         if not target.marked
     } == in_use
-
-
-@pytest.mark.real_provider_discovery
-def test_an_unverified_opencode_store_version_is_never_deleted(
-    tmp_path, monkeypatch, fake_providers
-):
-    monkeypatch.setenv("FAKE_OPENCODE_VERSION", "2.0.0")
-    store = AppStore(tmp_path / "app.sqlite3")
-    _run(store, "opencode-turn", RCP_OPENCODE, "opencode")
-    _sweep(store)
-    assert fake_providers.read_text() == ""
-    assert (tmp_path / "provider-home" / RCP_OPENCODE).exists()
-    with store.connection() as connection:
-        row = connection.execute("SELECT * FROM provider_session_sweeps").fetchone()
-    assert row["deleted_at"] is None
-    assert row["last_error"]
 
 
 def test_claude_deletes_the_exact_transcript_and_its_folder(tmp_path, monkeypatch):

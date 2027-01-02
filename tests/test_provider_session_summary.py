@@ -86,4 +86,4 @@ def test_summary_resume_has_no_write_grants(tmp_path, provider, runtime, fork):
     with pytest.raises(ValueError):
         profile_for(provider).runtime(runtime).turn(replace(request, write_dirs=[tmp_path]))
     with pytest.raises(ValueError):
-        profile_for("opencode").runtime("opencode.run-json.v1").turn(request)
+        profile_for("agy").runtime(profile_for("agy").legacy_runtime_id).turn(request)

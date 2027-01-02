@@ -99,12 +99,12 @@ def test_empty_model_resolves_to_the_first_catalogued_model(manifest, tmp_path) 
     def cached_readiness(login: LoginKey, *, binary: str | None = None):
         """A catalog default the head itself does not list must not be used."""
         probed.append((login.provider, login.machine_id, binary))
-        if login.provider == "opencode":
+        if login.provider == "agy":
             return ProviderReadiness(
-                provider="opencode",
+                provider="agy",
                 installed=True,
                 authenticated=True,
-                models=[ModelChoice(id="opencode/big-pickle", label="Big Pickle", reasoning=[])],
+                models=[ModelChoice(id="gemini-flash", label="Gemini Flash", reasoning=[])],
             )
         if login.provider != "codex":
             return None
@@ -134,10 +134,10 @@ def test_empty_model_resolves_to_the_first_catalogued_model(manifest, tmp_path) 
     )
     unknown_catalog = service.resolve_agent_profile("project_chat", provider="claude", model="")
     no_efforts = service.resolve_agent_profile(
-        "project_chat", provider="opencode", model="", reasoning="medium"
+        "project_chat", provider="agy", model="", reasoning="medium"
     )
     stale_effort = service.resolve_agent_profile(
-        "project_chat", provider="opencode", model="opencode/big-pickle", reasoning="high"
+        "project_chat", provider="agy", model="gemini-flash", reasoning="high"
     )
 
     assert resolved.model == "gpt-5.6-sol"
@@ -147,8 +147,8 @@ def test_empty_model_resolves_to_the_first_catalogued_model(manifest, tmp_path) 
     assert explicit.model == "gpt-5.5"
     assert explicit.reasoning == "medium"
     assert unknown_catalog.model == ""
-    assert (no_efforts.model, no_efforts.reasoning) == ("opencode/big-pickle", "")
-    assert (stale_effort.model, stale_effort.reasoning) == ("opencode/big-pickle", "")
+    assert (no_efforts.model, no_efforts.reasoning) == ("gemini-flash", "")
+    assert (stale_effort.model, stale_effort.reasoning) == ("gemini-flash", "")
 
     effective = ProjectService.effective_profiles(manifest, service.launcher)
     assert effective["project_chat"]["model"] == ""
@@ -180,7 +180,7 @@ def test_fast_follows_the_profile_unless_picked_and_drops_where_the_model_lacks_
             ModelChoice(id="gpt-5.5", label="GPT-5.5", fast=True),
             ModelChoice(id="gpt-5.5-mini", label="GPT-5.5 mini"),
         ],
-        "opencode": [ModelChoice(id="opencode/big-pickle", label="Big Pickle")],
+        "agy": [ModelChoice(id="gemini-flash", label="Gemini Flash")],
     }
     service.launcher.cached_readiness = lambda login, *, binary=None: (  # type: ignore[method-assign]
         ProviderReadiness(
@@ -203,6 +203,6 @@ def test_fast_follows_the_profile_unless_picked_and_drops_where_the_model_lacks_
     assert fast() is True
     assert fast(fast=False) is False
     assert fast(model="gpt-5.5-mini") is False
-    assert fast(provider="opencode", fast=True) is False
-    assert fast(provider="opencode", model="opencode/big-pickle", fast=True) is False
+    assert fast(provider="agy", fast=True) is False
+    assert fast(provider="agy", model="gemini-flash", fast=True) is False
     assert fast(provider="claude", fast=True) is True

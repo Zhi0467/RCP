@@ -29,23 +29,21 @@ def account(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(
         provider_discovery.pwd, "getpwuid", lambda _: SimpleNamespace(pw_dir=str(home))
     )
+    monkeypatch.setattr(type(profile_for("claude")), "install_paths", (".native/bin/claude",))
     return home
 
 
 def executable(path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        f"#!{sys.executable}\n"
-        "import sys\n"
-        "if sys.argv[1:] == ['--version']: print('1.18.33')\n"
-        "elif sys.argv[1:] == ['models', '--verbose']: print('opencode/test\\n{}')\n"
+        f"#!{sys.executable}\nimport sys\nif sys.argv[1:] == ['--version']: print('1.18.33')\n"
     )
     path.chmod(0o755)
     return path
 
 
 def discover() -> str | None:
-    return provider_discovery.discover_provider("opencode", profile_for("opencode").install_paths)
+    return provider_discovery.discover_provider("claude", profile_for("claude").install_paths)
 
 
 def isolated_script(account: Path, source: str, *arguments: str) -> list[str]:
@@ -59,13 +57,13 @@ def isolated_script(account: Path, source: str, *arguments: str) -> list[str]:
 
 
 @pytest.mark.parametrize("host", ["", "execution.example"])
-def test_native_install_is_ready_without_path_or_symlink(
+def test_native_install_is_found_without_path_or_symlink(
     account: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host: str
 ) -> None:
     """Only the SSH transport and OS account database are replaced, so no human account
     is touched.
     """
-    binary = executable(account / ".opencode/bin/opencode")
+    binary = executable(account / ".native/bin/claude")
     if host:
 
         def probe(_host: str, command: list[str], **_kwargs):
@@ -81,23 +79,22 @@ def test_native_install_is_ready_without_path_or_symlink(
         else BACKEND_MACHINE_ID
     )
     readiness = AgentLauncher(accounts=ProviderAccounts.for_store(store)).readiness(
-        LoginKey("opencode", machine_id, MACHINE_LOGIN_ID)
+        LoginKey("claude", machine_id, MACHINE_LOGIN_ID)
     )
-    assert readiness.installed and readiness.authenticated
+    assert readiness.installed
     assert readiness.binary_path == str(binary)
     assert readiness.version == "1.18.33"
-    assert [model.id for model in readiness.models] == ["opencode/test"]
 
 
 def test_discovery_precedence_and_stable_symlink(
     account: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    native = executable(account / ".opencode/bin/opencode")
-    local = account / ".local/bin/opencode"
+    native = executable(account / ".native/bin/claude")
+    local = account / ".local/bin/claude"
     local.parent.mkdir(parents=True)
     local.symlink_to(native)
     assert discover() == str(local)
-    path_binary = executable(account / "path-bin/opencode")
+    path_binary = executable(account / "path-bin/claude")
     monkeypatch.setenv("PATH", str(path_binary.parent))
     assert discover() == str(path_binary)
     path_binary.unlink()
@@ -108,7 +105,7 @@ def test_discovery_precedence_and_stable_symlink(
 
 @pytest.mark.parametrize("kind", ["missing", "directory", "nonexecutable", "dangling"])
 def test_invalid_native_install_is_not_discovered(account: Path, kind: str) -> None:
-    candidate = account / ".opencode/bin/opencode"
+    candidate = account / ".native/bin/claude"
     candidate.parent.mkdir(parents=True)
     if kind == "directory":
         candidate.mkdir()
@@ -121,10 +118,10 @@ def test_invalid_native_install_is_not_discovered(account: Path, kind: str) -> N
 
 
 def test_invalid_configured_path_does_not_fall_back(account: Path) -> None:
-    executable(account / ".opencode/bin/opencode")
-    configured = str(account / "missing-configured-opencode")
+    executable(account / ".native/bin/claude")
+    configured = str(account / "missing-configured-claude")
     readiness = AgentLauncher().readiness(
-        LoginKey("opencode", BACKEND_MACHINE_ID, MACHINE_LOGIN_ID), binary=configured
+        LoginKey("claude", BACKEND_MACHINE_ID, MACHINE_LOGIN_ID), binary=configured
     )
     assert not readiness.installed
     assert readiness.binary_path == configured
@@ -134,10 +131,10 @@ def test_invalid_configured_path_does_not_fall_back(account: Path) -> None:
 def test_shipped_discovery_uses_path_in_a_real_subprocess(
     account: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    binary = executable(account / "path-bin/opencode")
+    binary = executable(account / "path-bin/claude")
     monkeypatch.setenv("PATH", str(binary.parent))
     result = subprocess.run(
-        isolated_script(account, _remote_script("provider_discovery.py"), "opencode"),
+        isolated_script(account, _remote_script("provider_discovery.py"), "claude"),
         env=os.environ.copy(),
         capture_output=True,
         text=True,

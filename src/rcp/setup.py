@@ -39,7 +39,7 @@ from rcp.projects import ProjectCatalog
 from rcp.providers import (
     DEFAULT_PROVIDER,
     PROVIDER_IDS,
-    ProviderId,
+    SupportedProviderId,
     configured_runtime,
     configured_runtime_id,
 )
@@ -314,7 +314,7 @@ class SetupExecution(_StrictSetupModel):
 
 
 class SetupAgentProfile(_StrictSetupModel):
-    provider: ProviderId = DEFAULT_PROVIDER
+    provider: SupportedProviderId = DEFAULT_PROVIDER
     runtime: str = ""
     model: str = ""
     reasoning: str = "medium"

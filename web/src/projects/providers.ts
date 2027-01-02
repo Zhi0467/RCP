@@ -1,4 +1,4 @@
-import type { ModelChoice, ProviderReadiness } from "../core/types";
+import type { AgentRunConfig, ModelChoice, ProviderReadiness } from "../core/types";
 import type { ProjectLoginNotice, ProviderLoginState } from "../core/types";
 import { sameLogin } from "./providerLoginsModel.ts";
 
@@ -33,6 +33,20 @@ export function providerOptions(
     providers.map((item) => ({ id: item.provider, label: item.label || item.provider })),
     saved,
   );
+}
+
+/**
+ * The agent a next turn starts on. A machine's readiness lists every provider RCP
+ * supports, so one missing from it was removed from RCP, and its chats and runs
+ * continue on `fallback`.
+ */
+export function supportedConfig(
+  readiness: Record<string, Record<string, unknown>>,
+  config: AgentRunConfig,
+  fallback: AgentRunConfig,
+): AgentRunConfig {
+  const supported = Object.keys(readiness[config.run_on] ?? {});
+  return supported.length > 0 && !supported.includes(config.provider) ? fallback : config;
 }
 
 export function readinessFor(

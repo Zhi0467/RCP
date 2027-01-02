@@ -1719,7 +1719,6 @@ async def test_member_git_identity_reaches_local_and_remote_provider_turns(
         ("claude", "stream-json", "2.1.287", ["--autocompact", "300000"]),
         ("codex", "exec", "0.160.0", ["--config", "model_auto_compact_token_limit=200000"]),
         ("codex", "app-server", "0.160.0", ["--config", "model_auto_compact_token_limit=200000"]),
-        ("opencode", None, "1.18.30", None),
         ("agy", None, "1.5.18", {"AGY_CLI_AUTO_COMPACT_OVERRIDE": "400000"}),
     ],
 )
@@ -1739,7 +1738,6 @@ async def test_machine_autocompact_reaches_its_provider_argv(
         provider_autocompact={
             "claude": "300000",
             "codex": "200000",
-            "opencode": "1",
             "agy": "400000",
         },
     )
@@ -1784,8 +1782,6 @@ async def test_machine_autocompact_reaches_its_provider_argv(
     command, environment = captured[0]
     if isinstance(flag, dict):
         assert flag.items() <= environment.items()
-    elif flag is None:
-        assert not any("compact" in part for part in command)
     else:
         index = command.index(flag[1])
         assert command[index - 1 : index + 1] == flag
@@ -1795,17 +1791,16 @@ async def test_machine_autocompact_reaches_its_provider_argv(
 @pytest.mark.parametrize("configured", [None, 120, 1800])
 @pytest.mark.parametrize("staged", [False, True])
 @pytest.mark.parametrize(
-    ("provider", "version", "runtime_id", "variables"),
+    ("provider", "version", "runtime_id"),
     [
-        ("claude", "2.1.287", "stream-json", {"BASH_DEFAULT_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS"}),
-        ("opencode", "1.18.30", "run-json", {"OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS"}),
-        ("codex", "0.160.0", "exec", set()),
-        ("codex", "0.160.0", "app-server", set()),
+        ("claude", "2.1.287", "stream-json"),
+        ("codex", "0.160.0", "exec"),
+        ("codex", "0.160.0", "app-server"),
     ],
 )
 @pytest.mark.asyncio
 async def test_machine_shell_timeout_reaches_provider_environment(
-    monkeypatch, tmp_path, host, configured, staged, provider, version, runtime_id, variables
+    monkeypatch, tmp_path, host, configured, staged, provider, version, runtime_id
 ) -> None:
     from rcp.agents.provider_accounts import ProviderAccounts
     from rcp.storage import AppStore
@@ -1813,7 +1808,6 @@ async def test_machine_shell_timeout_reaches_provider_environment(
     names = {
         "BASH_DEFAULT_TIMEOUT_MS",
         "BASH_MAX_TIMEOUT_MS",
-        "OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS",
     }
     for name in names:
         monkeypatch.delenv(name, raising=False)
@@ -1881,19 +1875,14 @@ async def test_machine_shell_timeout_reaches_provider_environment(
         pass
 
     async def capture(*command, **kwargs):
-        expected = variables if configured and provider == "opencode" else set()
         if host:
             payload = shlex.split(command[-1])[-1]
             for name in names:
-                assert (f"export {name}=" in payload) == (name in expected)
-                if name in expected:
-                    assert f"export {name}={configured * 1000}" in payload
+                assert f"export {name}=" not in payload
             assert kwargs["env"] is None
         else:
             environment = kwargs["env"] or {}
-            assert {name: environment[name] for name in names if name in environment} == {
-                name: str(configured * 1000) for name in expected
-            }
+            assert not names & set(environment)
         raise Captured
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", capture)

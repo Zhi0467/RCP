@@ -341,7 +341,6 @@ def test_codex_compaction_failure_never_starts_the_prompt(tmp_path: Path, failur
         ("codex", "codex.exec-json.v1", False),
         ("codex", CODEX, True),
         ("claude", "claude.stream-json.v1", True),
-        ("opencode", "opencode.run-json.v1", False),
     ],
 )
 def test_only_a_runtime_that_can_compact_offers_it(provider, runtime_id, offered) -> None:

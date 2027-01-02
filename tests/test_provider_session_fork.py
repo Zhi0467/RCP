@@ -32,7 +32,7 @@ def _request(tmp_path: Path, provider: str) -> ProviderTurnRequest:
     )
 
 
-@pytest.mark.parametrize("provider", ["codex", "claude", "opencode"])
+@pytest.mark.parametrize("provider", ["codex", "claude"])
 def test_native_fork_commands_and_source_identity_refusal(tmp_path: Path, provider: str) -> None:
     profile = profile_for(provider)
     request = _request(tmp_path, provider)
@@ -42,14 +42,10 @@ def test_native_fork_commands_and_source_identity_refusal(tmp_path: Path, provid
         assert turn.command[-2:] == ["source-session", "-"]
         assert "--cd" not in turn.command and "--sandbox" not in turn.command
         session = {"type": "thread.started", "thread_id": "source-session"}
-    elif provider == "claude":
+    else:
         assert turn.command[turn.command.index("--resume") + 1] == "source-session"
         assert "--fork-session" in turn.command
         session = {"type": "system", "subtype": "init", "session_id": "source-session"}
-    else:
-        assert turn.command[turn.command.index("--session") + 1] == "source-session"
-        assert "--fork" in turn.command
-        session = {"type": "step_start", "sessionID": "source-session"}
     step = turn.receive_line(json.dumps(session))
     assert step.complete and step.stop_process
     assert any(event.event == "error" for event in step.events)

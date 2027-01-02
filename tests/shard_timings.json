@@ -306,7 +306,6 @@
   "tests/test_one_chat_mode.py": 10.5,
   "tests/test_ontology_evolution.py": 0.1,
   "tests/test_ontology_v05.py": 1.0,
-  "tests/test_opencode_provider.py": 0.1,
   "tests/test_operation_profiles.py": 0.0,
   "tests/test_operational_retention.py": 1.4,
   "tests/test_operations.py": 0.1,

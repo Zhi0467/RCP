@@ -76,23 +76,27 @@ def prepare(root: Path) -> dict[str, str]:
         "os.execv('/usr/bin/rsync', ['rsync', *args])\n",
     )
     _script(
-        remote_bin / "opencode",
+        remote_bin / "codex",
         f"#!{sys.executable}\n"
         "import json, sys\n"
         "from pathlib import Path\n"
         "args = sys.argv[1:]\n"
-        "if args == ['--version']: print('1.18.33')\n"
-        "elif args == ['providers', 'list']: print('[]')\n"
-        "elif args == ['models', '--verbose']:\n"
-        "    print('opencode/smoke\\n' + json.dumps({'name': 'Smoke', 'status': 'active'}))\n"
-        "elif args == ['debug', 'skill']: print('[]')\n"
-        "elif args and args[0] == 'run':\n"
+        "if args == ['--version']: print('codex-cli 0.154.0')\n"
+        "elif args == ['login', 'status']: print('Logged in using ChatGPT')\n"
+        "elif args == ['debug', 'models']:\n"
+        "    print(json.dumps({'models': [{'slug': 'smoke', 'visibility': 'list'}]}))\n"
+        "elif args and args[0] == 'app-server': raise SystemExit('No skills here')\n"
+        "elif args and args[0] == 'exec':\n"
         "    prompt = sys.stdin.read()\n"
         "    if not prompt: raise SystemExit('The provider received no prompt')\n"
         "    if not any((Path.cwd().parent / 'inputs').iterdir()):\n"
         "        raise SystemExit('No remote inputs were staged')\n"
         f"    Path({str(root / 'provider-ran')!r}).write_text(prompt)\n"
-        f"    print(json.dumps({{'type': 'text', 'sessionID': 'ses_smoke', 'part': {{'text': {ANSWER!r}}}}}), flush=True)\n"
+        "    for event in (\n"
+        "        {'type': 'thread.started', 'thread_id': '00000000-0000-4000-8000-000000000001'},\n"
+        f"        {{'type': 'item.completed', 'item': {{'type': 'agent_message', 'text': {ANSWER!r}}}}},\n"
+        "        {'type': 'turn.completed', 'usage': {}},\n"
+        "    ): print(json.dumps(event), flush=True)\n"
         "else: raise SystemExit('Unexpected provider command: ' + repr(args))\n",
     )
     return {"HOME": str(home), "PATH": f"{binaries}:/usr/bin:/bin:/usr/sbin:/sbin"}
@@ -124,8 +128,9 @@ def verify(base_url: str, root: Path) -> None:
     repository = root / "remote" / "repository"
     repository.mkdir()
     profile = {
-        "provider": "opencode",
-        "model": "opencode/smoke",
+        "provider": "codex",
+        "runtime": "exec",
+        "model": "smoke",
         "reasoning": "",
         "location": "ssh",
         "host": HOST,

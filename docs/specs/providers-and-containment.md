@@ -33,7 +33,7 @@ other table is refused.
 The launcher reads each execution machine card's `provider_autocompact` at
 launch using provider-owned validation and CLI rendering; unset values preserve
 CLI defaults. `provider_shell_timeout` accepts whole minutes from 2 through 120,
-with a default of 2 minutes for Claude, OpenCode and Codex. Antigravity has no
+with a default of 2 minutes for Claude and Codex. Antigravity has no
 shell-timeout lever, so its card omits the field. A Discuss, Work, or
 Experiment turn resolves its configured shell timeout once at staging and carries
 that value through every launch, including Patch corrections. Unset remains
@@ -44,8 +44,7 @@ that launch.
 Claude renders configured `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS`
 into the `--settings` JSON's `env`, preserving other entries and overriding
 user/project/local settings. The maximum is at least Claude's 600-second default.
-OpenCode renders `OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS` in its process
-environment. All values are milliseconds; Codex renders no timeout variable.
+The values are milliseconds; Codex renders no timeout variable.
 Local and SSH launches use the same resolved value.
 
 For live ask calls, the staged client and prompt use that shell timeout minus
@@ -184,7 +183,7 @@ Until that checkpoint, a switched turn retains its
 previous held session for continuation.
 
 Each project profile selects a provider-owned runtime. Defaults are Codex
-`app-server`, Claude `stream-json`, and OpenCode `run-json`; Codex also offers
+`app-server` and Claude `stream-json`; Codex also offers
 `exec`. A profile that names no runtime follows the default.
 Readiness exports choices and the explicit default. Settings validates the pair,
 profiles always resolve a runtime, and task requests cannot override it. One
@@ -205,7 +204,7 @@ Codex model choices advertise fast support only when their catalog lists the
 same choice through `-c service_tier`. Off is explicit because provider defaults may
 select the paid priority tier. Claude advertises support for every model and merges
 `fastMode: true` into its single settings JSON when enabled; account eligibility is
-reported by the provider. OpenCode and Antigravity refuse fast requests.
+reported by the provider. Antigravity refuses fast requests.
 
 The current profile preference applies on every invocation, even when resuming
 a native session. Tasks record the actual runtime.
@@ -238,19 +237,6 @@ cuts. Claude captures top-level assistant UUIDs and adds `--resume-session-at` t
 last line and reuses an existing copy. Codex app-server captures the completed
 turn id and supplies `lastTurnId` to `thread/fork`. Exec records no cut and refuses
 a cut fork. Compaction turns supply no cut.
-
-OpenCode captures the last assistant part's `messageID`. For cut forks its
-session-format preparation starts an authenticated, loopback-only temporary
-server using the resolved binary and launch environment. It finds the cut,
-translates it to the successor's exclusive id and forks. Without a successor it
-forks the whole session and checks the retained message count.
-An append race deletes the incorrect child and retries once; another mismatch
-fails. The resulting session id is atomically staged for launch and reused on
-Retry. The preparation has one bounded timeout and always stops its server.
-Locally `_opencode-session-fork` runs as a controlled child process, including in
-the frozen backend; remotely the host supervisor owns it. Stop and shutdown end
-preparation before a prompt launches. Without a cut, ordinary provider fork
-arguments remain available.
 
 Antigravity captures each finished `agent_response` step as cut `step-<index>`.
 Its stream-JSON mode refuses `/fork`, so a fork launch passes the source and cut
@@ -328,7 +314,7 @@ writes `/compact` once more to the same process, which is ready by the time it h
 answered. A second result with no checkpoint fails the turn as a failed
 compaction, and the turn fence ends there too. The compaction input starts the
 turn, so the launch never falls back to another runtime. A runtime that cannot
-compact (Codex exec, OpenCode) fails the turn instead. A failed compaction ends
+compact (Codex exec) fails the turn instead. A failed compaction ends
 the turn with `Compaction failed: … Your message was not sent.` and the message
 is never written. Only a turn's first attempt compacts; Retry and Resume never
 compact again. Each remote turn fence records `compact_first` in its outcome so
@@ -504,10 +490,7 @@ write access, and directories owned by another account are refused.
 Selected-secret policy is rendered from `HiddenReadScope` on every capability:
 Claude receives the staged shell prefix plus native read-path denies; Codex
 receives only the environment deny list, so every Codex launch reports
-`unhidden` with `provider_native_tools_uncovered`; OpenCode receives the shell wrapper and native
-`read` denies only; its grep and glob rules match search patterns rather than
-paths, so every OpenCode launch reports `unhidden` with
-`provider_native_tools_uncovered`. An uncovered native tool makes the launch
+`unhidden` with `provider_native_tools_uncovered`. An uncovered native tool makes the launch
 visibly unhidden. macOS shell calls use a selected
 path Seatbelt deny policy; Linux uses `bwrap` without a network namespace.
 On Linux the wrapper empties the parent of a glob whose wildcard is in its last
@@ -567,6 +550,13 @@ made every command fail on an account where it could not start, and its
 permission profiles left stand-in files that broke later sandboxes. As with
 [Claude](#claude), Work on this provider is meant to run real compute, and a
 containment that forbids that is not usable containment.
+
+### Staged command client
+
+Every staged command client, including Work's, and its broker wrapper use Python
+`-I -S`: no script-directory or `PYTHONPATH` imports, user-site imports, or site
+initialization.
+The prompt and exact-client shell grants derive from that same executable argv.
 
 ### Browser grants
 
@@ -657,60 +647,11 @@ The internal `session_summary` capability forks or resumes a native session for 
 summary answer. It accepts no write roots, command gate, browser grant, or graph
 output collection. Codex runs unsandboxed and disables shell, subagents, and web
 search. Claude disables tools,
-hooks, external settings sources, and MCP servers. OpenCode and Antigravity
-refuse this capability. An `unhidden` policy does not stop a summary. The [private-thread switch](conversations-episodes-and-watchers.md#private-agent-threads)
+hooks, external settings sources, and MCP servers. Antigravity
+refuses this capability. An `unhidden` policy does not stop a summary. The [private-thread switch](conversations-episodes-and-watchers.md#private-agent-threads)
 owner records the tail fallback when the old provider cannot summarize safely,
 including when the captured login belongs to someone other than the member
 requesting the switch.
-
-### OpenCode
-
-Every OpenCode launch carries its rules in `OPENCODE_CONFIG_CONTENT`, which
-OpenCode merges last, and sets `OPENCODE_DISABLE_PROJECT_CONFIG`. The rules
-belong to an RCP agent that the launch selects with `--agent`. OpenCode applies
-agent rules after top-level ones, so neither the user's global rules nor their
-own agents can widen them. The agent is named after a digest of its rules, so no
-user agent can share the name and be merged in. Every launch also passes
-`--pure`, because a plugin's config hook could rewrite the rules.
-
-The rules deny every tool first, then allow only OpenCode's built-in read-only
-tools, then add each capability's edit and shell rules. So OpenCode subagents
-(`task`) are unavailable, since every subagent, built-in ones included, runs
-under its own rules. So are MCP and custom tools from the member's global
-config. Every launch also turns off formatters and language servers, which run
-their own commands on edited files outside any tool rule.
-
-Work edit rules allow everything, then deny protected paths, then allow again
-each root inside a protected path, such as a stage inside RCP storage; OpenCode
-applies the last rule that matches. Other capabilities deny every edit, then
-allow their workspace and write folders.
-Every capability may read outside its folders. OpenCode
-matches them against paths relative to its project root, which is the enclosing
-Git work tree, or `/` outside one. RCP writes them for `/`. A launch that carries
-path rules therefore refuses to start inside a Git work tree, rather than let
-the rules name the wrong paths. Task stages are outside Git.
-Discuss may edit only its workspace and its own
-write folders. Discuss denies general shell commands, allowing only
-`python3 -I -S <staged-client-path> *` when its broker gate names that client.
-Discuss also allows `playwright-cli *` and the artifact preview command when the
-human granted the browser. Final edit denies protect the
-client directory itself and all descendants in split and legacy stages.
-Without a broker gate, including artifact edits, there is no client allowance.
-Command selection and launch configuration derive the same rules, including on resumed sessions.
-
-Every staged command client, including Work's, and its broker wrapper use Python
-`-I -S`: no script-directory or `PYTHONPATH` imports, user-site imports, or site
-initialization.
-The prompt and exact-client shell grants derive from that same executable argv.
-
-Work keeps the shell. Like Claude's rules, these bound every file-editing tool
-and do not bound the shell, so the same accepted accidental-write gap applies.
-A rule that would ask is rejected, because `opencode run` cannot ask.
-
-OpenCode prints no event when a turn ends, and a step that stops can be followed
-by another. The launch wrapper therefore prints one `rcp.provider_exit` line
-after the process exits; that line ends the turn locally and in the remote
-fence. Every text part is part of the reply.
 
 ### Antigravity
 
@@ -750,7 +691,7 @@ tools otherwise write on Linux under every preset. A launch whose stage or
 writable root is inside a temp folder omits that deny and reports the gap. agy
 rules cannot express wildcards, and agy's shell ignores RCP's hidden-read
 wrapper, so every agy launch reports `unhidden` through the profile's
-`hidden_read_gaps`. The Work shell is unbounded, as Claude's and OpenCode's.
+`hidden_read_gaps`. The Work shell is unbounded, as Claude's.
 
 Hooks in the global config, plugins, the stage and every `--add-dir` root run
 outside every rule, and agy has no switch to turn them off. The member's
@@ -813,12 +754,31 @@ cover every provider iterate `PROVIDER_IDS`; only tests of one provider's
 protocol name it. Before merge, drive the served app through chat,
 Sign-ins, and the model picker, locally and on an SSH execution machine.
 
+### Retired providers
+
+`RETIRED_PROVIDERS` names each provider RCP removed, with its label. A stored
+record may still name one (`ProviderId`); a request may not (`SupportedProviderId`),
+and `profile_for` refuses it, so nothing launches one. RCP rewrites no stored
+record:
+
+- Its tasks and chats stay readable under its label. Retry, Resume and a send that
+  names it are refused, and a turn that was running settles as interrupted.
+- A project default that names it loads as the built-in default. The manifest
+  keeps the old value until a member saves the project's settings.
+- A chat, a thread pick or an Experiment's last agent that names it starts its next
+  turn on the project default, in a fresh session seeded with the
+  [earlier conversation](conversations-episodes-and-watchers.md#private-agent-threads).
+- Its sign-in rows, saved executable paths and provider sessions are kept and
+  unused.
+
+**Why:** A backend must open every database and project an older release wrote.
+
 ## Continuation binding
 
 Launch receipts record project, execution machine id, capability, canonical
 write roots, fingerprint, enforcement mode and fresh/resumed state. Their
 canonical-state boundary is `file_tools_only` where file tools are bounded and
-the Work shell is not (Claude, OpenCode, Antigravity), and `none` where nothing is (Codex). A resumed
+the Work shell is not (Claude, Antigravity), and `none` where nothing is (Codex). A resumed
 launch checks that its stage still belongs to the same project and machine id, then
 records the scope it built; the provider receives exactly that scope.
 
@@ -857,20 +817,17 @@ and deletes it by exact id:
   own, and the turn's added login home when it still exists and keeps its own copy. Codex refuses to delete a session while a fork of it
   exists; the fork does not need its source, so the source waits until its forks
   are swept.
-- OpenCode: `opencode session delete <id>`, only when `opencode --version` reports
-  major version 1, the store the use check below reads; any other version fails.
 - Claude has no delete command and prunes only interactive sessions, so RCP removes
   `<config>/projects/<key>/<id>.jsonl` and the `<id>/` folder beside it, where
   `<config>` is `CLAUDE_CONFIG_DIR` or `~/.claude` and `<key>` is the project key of
   the chat's stage workspace as the host resolves it. A transcript already gone is
   logged as absent. Claude sessions outside node and project chats have no
   recorded workspace and are kept.
-- Antigravity has no delete command; its sessions are kept.
+- Antigravity has no delete command; its sessions are kept. So are a
+  [retired provider's](#retired-providers).
 
 The provider stores are the account's own, so the machine checks for use outside
-RCP first. A Codex rollout or Claude transcript modified within the window, or an
-OpenCode session whose `opencode db` row was updated within it or has any child
-session (RCP denies `task`, so it never creates one), is kept: its mark is dropped and a later pass may mark it again.
+RCP first. A Codex rollout or Claude transcript modified within the window is kept: its mark is dropped and a later pass may mark it again.
 
 A provider answer that the id does not exist counts as deleted. Any other failure
 keeps the mark with its `last_error`, and a later pass retries it. After
@@ -901,8 +858,7 @@ question answer and an orchestrator seed start fresh instead of resuming it, and
 branching from that chat is refused as `chat_session_expired`. A turn that resumed
 the session just before its mark fails as a classified stale session, and its Retry
 starts fresh. The probed missing-session texts ("no thread with id", "no rollout
-found for thread id", "No conversation found with session ID", OpenCode's "Session
-not found: ses_…") classify as `stale_session`, so a session a provider removed costs one
+found for thread id", "No conversation found with session ID") classify as `stale_session`, so a session a provider removed costs one
 failed turn.
 
 Both tables are in backups but never travel with a project. A restored database may
@@ -1222,7 +1178,7 @@ missing one, are the answer. Codex exec items carry no phase, so it holds every
 `agent_message`, releases it on the next `item.started`, and answers with the one
 still held at `turn.completed`. agy holds the text deltas of one `agent_response`
 step and releases them when any other step starts; its result clears them and
-carries the answer. OpenCode reports none. The
+carries the answer. The
 fold keeps the newest `AGENT_STATUS_MESSAGE_LIMIT`, cuts each at
 `AGENT_STATUS_MESSAGE_MAX_CHARS` with an ellipsis, stamps each when the
 background task sees it, and writes at once. Recovered turns replay their
@@ -1505,7 +1461,7 @@ Sign-out records a new generation, `source="sign_out"` and actor.
 the machine's row, migration fallback `*`, then the built-in default. PUT
 `/api/providers/{provider}/logins/setting` accepts only `own`, `own_then_shared`,
 `shared_then_own` or `shared`. Personal and team spaces follow the same rules;
-only the built-in default differs. OpenCode has no added login or setting. No agent command reaches these routes.
+only the built-in default differs. No agent command reaches these routes.
 
 Member removal fences and retains own login rows, deletes member settings and
 removes credentials without deleting sessions. Shared logins stay. A credential
@@ -1524,12 +1480,11 @@ still be running.
 ### Member sign-in settings and selection
 
 Each machine keeps a set of shared logins per provider: the machine sign-in
-(`login_id = ""`, the OS account's own CLI login for Codex and OpenCode, the
+(`login_id = ""`, the OS account's own CLI login for Codex, the
 stored token for Claude) plus every login a member added as shared. Each member
 may also add one own login per provider and machine. Shared logins belong to the
 machine: any member may add, sign in, verify, sign out or remove them, except
 that the machine sign-in cannot be removed. Only the owner can use or manage a personal login.
-OpenCode has only its machine sign-in, because RCP does not sign it in.
 
 Each member chooses which source to try first per `(provider, machine_id)`.
 Both their own sign-in and the shared pool are eligible. Lookup uses the
@@ -1551,8 +1506,7 @@ login. Provider profiles own the failure signatures.
 
 The resolver in `agents/provider_accounts.py` picks one login, first match wins:
 
-1. A task without an authorizer, and every OpenCode task, uses the machine
-   sign-in.
+1. A task without an authorizer uses the machine sign-in.
 2. A transport reattempt or the initial `graph_repair` correction keeps its
    parent's login, and later provider passes in one task keep the turn's, while
    that login is usable and shared or owned by the turn's authorizer. The
@@ -1886,7 +1840,7 @@ An app-process service coalesces startup executable, version, authentication,
 model and machine probes. Navigation does not own warmup or block ordinary use.
 Profiles probe what their CLI can enumerate and declare the rest: Codex models
 and per-model efforts, Claude declared model aliases and probed provider-wide
-efforts, OpenCode models and optional reasoning variants. Antigravity model ids
+efforts. Antigravity model ids
 name their effort, so its catalog lists none. Pickers offer no effort for a catalog
 whose model takes none and store an empty one, even over a saved effort. Unreadable catalogs
 use the declared list; that cannot approve an explicitly saved unknown model.
@@ -1923,7 +1877,7 @@ closed empty stdin. It proves CLI acceptance, not containment. Its availability
 and diagnostic are separate from general readiness and shown for profiles that
 can launch Work, including chat. Work/orchestrate refuse launch when this probe
 fails and enforce the version floor; a probe that could not run does not refuse; a historical Discuss run does
-neither, except that OpenCode enforces its version floor for every capability. Paper
+neither, except that Antigravity enforces its version floor for every capability. Paper
 chats are checked as Work. Chat profiles are checked as Work, in
 readiness and in `rcp server provider check`, so a provider that fails the probe
 or the floor is unavailable for chat; there is no Discuss fallback. Transport failures stay transport failures.
@@ -1973,8 +1927,7 @@ Native skill inventory is app-scoped, separate from official packages. Each
 provider loads skills its own way from the account it runs as; RCP never copies,
 stages or manages them, and agents are not told how skills arrive. The inventory
 probe carries the launch's skill-affecting flags (Claude's setting sources,
-Codex's disabled features, which exec and app-server turns share, OpenCode's
-`--pure` and disabled project config), so the menu offers only skills a launch
+Codex's disabled features, which exec and app-server turns share), so the menu offers only skills a launch
 loads. A Codex exec turn ignores user config, so it still loads skills that
 config turns off. A one-shot probe's output passes through a file, because some
 provider runtimes exit before a pipe drains. Startup

@@ -391,7 +391,7 @@ def test_authentication_is_read_the_way_each_cli_reports_it() -> None:
 
 
 def test_the_registry_is_the_only_list_of_providers() -> None:
-    assert PROVIDER_IDS == ("codex", "claude", "opencode", "agy")
+    assert PROVIDER_IDS == ("codex", "claude", "agy")
     for provider in PROVIDER_IDS:
         assert profile_for(provider).id == provider
         assert profile_for(provider).label
@@ -760,7 +760,7 @@ def test_an_unreachable_host_is_not_reported_as_a_missing_install(
 @pytest.mark.parametrize(
     ("returncode", "stdout", "stderr", "expected"),
     [
-        (0, "/home/rcp/.opencode/bin/opencode\n", "", "/home/rcp/.opencode/bin/opencode"),
+        (0, "/home/rcp/.local/bin/claude\n", "", "/home/rcp/.local/bin/claude"),
         (1, "", "", None),
         (255, "", "ssh: connect to host gpu port 22: Connection refused", "unreachable"),
         (127, "", "bash: python3: command not found", "could not run"),
@@ -778,10 +778,10 @@ def test_discover_provider_separates_absent_from_no_verdict(
     )
     launcher = AgentLauncher()
     if expected in (None, stdout.strip()):
-        assert launcher.discover_provider("opencode", host="gpu") == expected
+        assert launcher.discover_provider("claude", host="gpu") == expected
         return
     with pytest.raises(ProviderDiscoveryUnavailable) as raised:
-        launcher.discover_provider("opencode", host="gpu")
+        launcher.discover_provider("claude", host="gpu")
     assert expected == "could not run" or "gpu" in str(raised.value)
     if expected == "could not run":
         assert str(raised.value) == "Provider discovery could not run on gpu: " + stderr

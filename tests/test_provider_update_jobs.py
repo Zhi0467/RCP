@@ -93,7 +93,7 @@ def test_daily_and_on_demand_jobs_share_the_update_hold(tmp_path, monkeypatch):
     release = threading.Event()
 
     def runner(account, argv, timeout):
-        if argv[-1] == "upgrade":
+        if argv[-1] == "update":
             entered.set()
             assert release.wait(5)
         return backend.runner(account, argv, timeout)
@@ -101,7 +101,7 @@ def test_daily_and_on_demand_jobs_share_the_update_hold(tmp_path, monkeypatch):
     jobs = ProviderUpdateRunner(store, backend.launcher)
     monkeypatch.setattr(jobs, "_target", lambda machine: LocalUpdateTarget(backend.account, runner))
     try:
-        jobs.start("opencode", "backend")
+        jobs.start("claude", "backend")
         assert entered.wait(5)
         auto_update_providers(
             store, backend.launcher, account=backend.account, runner=runner, stop=threading.Event()
