@@ -397,11 +397,11 @@ def test_machine_shell_timeout_round_trip_and_refusal(app) -> None:
     assert {
         option["provider"]: option["default_minutes"]
         for option in machine["shell_timeout_providers"]
-    } == {"claude": 2, "codex": 2, "opencode": 2}
+    } == {"claude": 2, "codex": 2}
     url = f"/api/space/machines/{machine['machine_id']}"
-    saved = {"claude": "30", "codex": "120", "opencode": "2"}
+    saved = {"claude": "30", "codex": "120"}
     response = client.patch(
-        url, json={"provider_shell_timeout": {"claude": " 030 ", "codex": "120", "opencode": "2"}}
+        url, json={"provider_shell_timeout": {"claude": " 030 ", "codex": "120"}}
     )
     assert response.status_code == 200, response.text
     assert response.json()["provider_shell_timeout"] == saved
@@ -409,7 +409,7 @@ def test_machine_shell_timeout_round_trip_and_refusal(app) -> None:
     for refused in (
         {"claude": "1"},
         {"codex": "121"},
-        {"opencode": "2.5"},
+        {"codex": "2.5"},
         {"claude": "auto"},
         {"agy": "30"},
         {"unknown": "30"},
@@ -420,7 +420,7 @@ def test_machine_shell_timeout_round_trip_and_refusal(app) -> None:
     merged = client.patch(url, json={"provider_shell_timeout": {"claude": "60"}})
     assert merged.json()["provider_shell_timeout"] == {**saved, "claude": "60"}
     cleared = client.patch(url, json={"provider_shell_timeout": {"codex": ""}})
-    assert cleared.json()["provider_shell_timeout"] == {"claude": "60", "opencode": "2"}
+    assert cleared.json()["provider_shell_timeout"] == {"claude": "60"}
 
 
 def test_local_writable_paths_must_be_folders_outside_rcp_storage(app, manifest, tmp_path) -> None:
@@ -1004,9 +1004,9 @@ def test_provider_resolve_records_the_discovered_executable_on_the_card(app) -> 
 def test_machine_omits_unsupported_shell_timeout(app, monkeypatch):
     from rcp.providers import profile_for
 
-    monkeypatch.setattr(type(profile_for("opencode")), "shell_timeout_default_seconds", None)
+    monkeypatch.setattr(type(profile_for("codex")), "shell_timeout_default_seconds", None)
     machine = _backend(signed_in_client(app))
-    assert "opencode" not in {item["provider"] for item in machine["shell_timeout_providers"]}
+    assert "codex" not in {item["provider"] for item in machine["shell_timeout_providers"]}
 
 
 def test_cards_offer_a_newer_cli_on_listing_and_after_a_save(app, monkeypatch) -> None:

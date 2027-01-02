@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
 
 from pydantic import BaseModel, Field, model_validator
 
+from rcp.providers import RETIRED_PROVIDERS
 from rcp.storage.agents import ensure_agent
 from rcp.storage.artifact_models import Artifact
 from rcp.storage.chat_names import normalize_chat_name
@@ -64,8 +65,8 @@ class AgentThreadRecord(BaseModel):
 
     @property
     def agent(self) -> ThreadAgentPick | None:
-        """The member's stored agent pick; None until one is made."""
-        if self.agent_provider is None:
+        """The member's stored agent pick; None until one is made, or once RCP retired it."""
+        if self.agent_provider is None or self.agent_provider in RETIRED_PROVIDERS:
             return None
         return {
             "provider": self.agent_provider,

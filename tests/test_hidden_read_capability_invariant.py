@@ -22,9 +22,6 @@ from rcp.providers.codex.app_server import CodexAppServerRuntime
 
 
 def _render(provider, request):
-    """OpenCode addresses the permission-bearing agent by its policy hash, so only that identifier
-    is normalized.
-    """
     profile = profile_for(provider.split("_")[0])
     runtime = (
         CodexAppServerRuntime()
@@ -64,13 +61,6 @@ def _render(provider, request):
                 .replace(agent_name, "<agent>")
             )
             command[command.index("--agent") + 1] = "<agent>"
-    elif provider == "opencode":
-        settings = json.loads(environment.pop("OPENCODE_CONFIG_CONTENT"))
-        agent_name = command[command.index("--agent") + 1]
-        assert list(settings["agent"]) == [agent_name]
-        settings["agent"] = {"<agent>": settings["agent"][agent_name]}
-        command[command.index("--agent") + 1] = "<agent>"
-        result["settings"] = settings
     else:
         configs = []
         index = 0
@@ -118,10 +108,6 @@ def _remove_only_added_denies(provider, rendered, empty, populated):
         for path in (*populated.hidden_directories, *populated.hidden_files):
             denials.remove(f"read_file({path})")
         assert all(f"read_file({path})" not in denials for path in populated.hidden_globs)
-    elif provider == "opencode":
-        read = rendered["settings"]["agent"]["<agent>"]["permission"]["read"]
-        for path in (*paths, *(path + "/**" for path in populated.hidden_directories)):
-            assert read.pop(path.lstrip("/")) == "deny"
     else:
         for config in rendered["configs"]:
             if "shell_environment_policy" in config:
@@ -134,7 +120,7 @@ def _remove_only_added_denies(provider, rendered, empty, populated):
             policy["exclude"] = list(empty.env_deny_list)
 
 
-@pytest.mark.parametrize("provider", ("claude", "codex", "codex_app_server", "opencode", "agy"))
+@pytest.mark.parametrize("provider", ("claude", "codex", "codex_app_server", "agy"))
 @pytest.mark.parametrize("capability", get_args(AgentCapability))
 @pytest.mark.parametrize("browser_enabled", (False, True))
 def test_hidden_read_only_adds_denies(provider, capability, browser_enabled, tmp_path):
@@ -213,14 +199,12 @@ def test_hidden_read_only_adds_denies(provider, capability, browser_enabled, tmp
         write_dirs=([Path(path) for path in write_scope.repository_roots] if write_scope else []),
         write_scope=write_scope,
         capability=capability,
-        provider_version={"claude": "2.1.288", "opencode": "1.18.30", "agy": "1.5.8"}.get(
-            provider, "0.160.0"
-        ),
+        provider_version={"claude": "2.1.288", "agy": "1.5.8"}.get(provider, "0.160.0"),
         browser_grant=grant,
         hidden_read_scope=empty,
     )
     hidden_request = replace(request, hidden_read_scope=populated)
-    if capability == "session_summary" and provider in {"opencode", "agy"}:
+    if capability == "session_summary" and provider == "agy":
         for summary_request in (request, hidden_request):
             with pytest.raises(ValueError, match="session summaries"):
                 _render(provider, summary_request)

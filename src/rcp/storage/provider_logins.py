@@ -169,11 +169,16 @@ class ProviderLoginStoreMixin(StoreMixinBase):
         return [str(row["operation_id"]) for row in rows]
 
     def provider_login_states(self) -> list[ProviderLoginStateRecord]:
+        """Every kept login of a supported provider; a retired provider's rows stay stored."""
+        from rcp.providers import PROVIDERS
+
         with self.connection() as connection:
             rows = connection.execute(
                 "SELECT * FROM provider_login_states WHERE removed_at IS NULL ORDER BY provider, machine_id, login_id"
             ).fetchall()
-        return [ProviderLoginStateRecord(**dict(row)) for row in rows]
+        return [
+            ProviderLoginStateRecord(**dict(row)) for row in rows if row["provider"] in PROVIDERS
+        ]
 
     def provider_logins(
         self, provider: str, machine_id: str, *, connection: sqlite3.Connection | None = None
@@ -194,7 +199,7 @@ class ProviderLoginStoreMixin(StoreMixinBase):
         from rcp.providers import profile_for
 
         if not profile_for(provider).authentication.manages_login:
-            raise ValueError("OpenCode only supports the machine sign-in.")
+            raise ValueError(f"{profile_for(provider).label} only supports the machine sign-in.")
         record = ProviderLoginStateRecord(
             provider=provider,
             machine_id=machine_id,

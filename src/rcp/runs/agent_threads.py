@@ -752,13 +752,16 @@ async def _summarize_thread_session(
     from rcp.background import TaskPaused
     from rcp.limits import AGENT_THREAD_COMPACT_MAX_BYTES
     from rcp.machine_cards import LoginKey, host_of
-    from rcp.providers import profile_for
+    from rcp.providers import RETIRED_PROVIDERS, profile_for
     from rcp.rcp_home import rcp_temp_dir
     from rcp.runs.provider_process import require_remote_provider_quiescence
     from rcp.transport.run_stage import run_stage_partition
 
     assert source.stage_root and source.native_session_id and request.provider
-    if not profile_for(request.provider).supports_session_summary:
+    if (
+        request.provider in RETIRED_PROVIDERS
+        or not profile_for(request.provider).supports_session_summary
+    ):
         raise _SessionSummaryUnavailable("provider_error")
     machine_id = source.stage_machine_id or BACKEND_MACHINE_ID
     host = host_of(execution.store, machine_id)

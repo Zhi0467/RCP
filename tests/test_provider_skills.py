@@ -541,12 +541,12 @@ def test_claude_inventory_preserves_unicode_line_separators():
 
 
 def test_one_shot_probe_keeps_output_a_provider_left_unflushed(tmp_path, monkeypatch):
-    """Mimics OpenCode's runtime, one non-blocking write then exit; a pipe keeps only
+    """Mimics a runtime that makes one non-blocking write then exit; a pipe keeps only
     its buffer's worth.
     """
-    skills = [{"name": f"skill-{index}", "description": "x" * 2000} for index in range(200)]
+    skills = [f"skill-{index}-{'x' * 2000}" for index in range(200)]
     payload = tmp_path / "skills.json"
-    payload.write_text(json.dumps(skills))
+    payload.write_text(json.dumps({"type": "system", "subtype": "init", "skills": skills}))
     script = tmp_path / "provider.py"
     script.write_text(
         "import fcntl, os, sys\n"
@@ -559,7 +559,7 @@ def test_one_shot_probe_keeps_output_a_provider_left_unflushed(tmp_path, monkeyp
         "os._exit(0)\n"
     )
     monkeypatch.setattr(
-        profile_for("opencode"),
+        profile_for("claude"),
         "skill_probe",
         lambda binary: ProviderSkillProbe(
             command=[sys.executable, str(script), str(payload)], protocol="jsonl"
@@ -567,7 +567,7 @@ def test_one_shot_probe_keeps_output_a_provider_left_unflushed(tmp_path, monkeyp
     )
     manager = ProviderSkillInventoryManager(AppStore(tmp_path / "app.sqlite3"))
     snapshot = manager.refresh(
-        "opencode", BACKEND_MACHINE_ID, "/test/opencode", _ready("opencode", "/test/opencode")
+        "claude", BACKEND_MACHINE_ID, "/test/claude", _ready("claude", "/test/claude")
     )
     assert snapshot.status == "fresh", snapshot.diagnostic
     assert len(snapshot.skills) == len(skills)
@@ -588,7 +588,7 @@ def test_one_shot_probe_timeout_kills_the_provider_and_its_children(tmp_path, mo
         "time.sleep(30)\n"
     )
     monkeypatch.setattr(
-        profile_for("opencode"),
+        profile_for("claude"),
         "skill_probe",
         lambda binary: ProviderSkillProbe(
             command=[sys.executable, str(script), str(report)], protocol="jsonl"
@@ -597,7 +597,7 @@ def test_one_shot_probe_timeout_kills_the_provider_and_its_children(tmp_path, mo
     manager = ProviderSkillInventoryManager(AppStore(tmp_path / "app.sqlite3"), timeout=0.1)
 
     snapshot = manager.refresh(
-        "opencode", BACKEND_MACHINE_ID, "/test/opencode", _ready("opencode", "/test/opencode")
+        "claude", BACKEND_MACHINE_ID, "/test/claude", _ready("claude", "/test/claude")
     )
 
     assert snapshot.status == "unavailable"

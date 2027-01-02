@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from rcp.api.dependencies import get_identity_access, get_provider_updates, get_store
 from rcp.machine_cards import card
-from rcp.providers import ProviderId
+from rcp.providers import SupportedProviderId
 from rcp.runs.provider_update import ProviderUpdateRunner
 from rcp.server_ops.provider_update import ProviderUpdateRefused
 from rcp.storage import AppStore
@@ -29,7 +29,7 @@ def _require_machine(request: Request, store: AppStore, machine_id: str) -> None
 @router.post("/api/space/machines/{machine_id}/providers/{provider}/update", status_code=202)
 def start_provider_update(
     machine_id: str,
-    provider: ProviderId,
+    provider: SupportedProviderId,
     request: Request,
     store: StoreDependency,
     updates: UpdatesDependency,

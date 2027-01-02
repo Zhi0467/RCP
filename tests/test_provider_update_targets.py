@@ -74,11 +74,11 @@ def target(request, tmp_path):
 
 def test_native_update_verifies_new_version(target) -> None:
     destination, transport = target
-    binary = destination.home + "/.local/bin/opencode"
+    binary = destination.home + "/.local/bin/claude"
     if isinstance(destination, LocalUpdateTarget):
         Path(binary).parent.mkdir(parents=True)
         Path(binary).touch(mode=0o755)
-    change = update_installed_provider(destination, "opencode", binary)
+    change = update_installed_provider(destination, "claude", binary)
     assert (change.before, change.after) == ("1.0", "2.0")
     if transport.destinations:
         assert set(transport.destinations) == {"worker@machine"}
@@ -88,17 +88,17 @@ def test_native_update_failure_is_reported(target) -> None:
     destination, transport = target
     transport.failure = True
     with pytest.raises(ProviderUpdateRefused):
-        update_installed_provider(destination, "opencode", destination.home + "/bin/opencode")
+        update_installed_provider(destination, "claude", destination.home + "/bin/claude")
     assert transport.version == "1.0"
 
 
-@pytest.mark.parametrize("binary", ["/usr/local/bin/opencode", "/home/../usr/bin/opencode"])
+@pytest.mark.parametrize("binary", ["/usr/local/bin/claude", "/home/../usr/bin/claude"])
 def test_outside_home_is_refused_without_running_binary(target, binary: str) -> None:
     destination, transport = target
     assert destination.home
     transport.calls.clear()
     with pytest.raises(ProviderUpdateRefused):
-        update_installed_provider(destination, "opencode", binary)
+        update_installed_provider(destination, "claude", binary)
     assert transport.calls == []
 
 
@@ -175,7 +175,7 @@ def test_remote_target_resolves_unspecified_account_lazily(host: str) -> None:
     transport.run = run
     target = RemoteUpdateTarget(host, "", runner=transport.ssh)
     assert transport.destinations == []
-    change = update_installed_provider(target, "opencode", target.home + "/bin/opencode")
+    change = update_installed_provider(target, "claude", target.home + "/bin/claude")
     assert (change.before, change.after) == ("1.0", "2.0")
     assert transport.destinations[0] == host
     assert set(transport.destinations[1:]) == {"worker@machine"}
@@ -203,11 +203,11 @@ def test_update_verifies_the_selected_executable_when_discovery_differs(target):
 @pytest.mark.parametrize("inside", [False, True])
 def test_symlinked_executable_must_resolve_inside_home(target, tmp_path, inside: bool) -> None:
     destination, transport = target
-    binary = destination.home + "/.local/bin/opencode"
+    binary = destination.home + "/.local/bin/claude"
     real = (
-        destination.home + "/.local/share/opencode/versions/1.0"
+        destination.home + "/.local/share/claude/versions/1.0"
         if inside
-        else str(tmp_path / "system/opencode")
+        else str(tmp_path / "system/claude")
     )
     if isinstance(destination, LocalUpdateTarget):
         Path(real).parent.mkdir(parents=True)
@@ -217,9 +217,9 @@ def test_symlinked_executable_must_resolve_inside_home(target, tmp_path, inside:
     else:
         transport.links[binary] = real
     if inside:
-        change = update_installed_provider(destination, "opencode", binary)
+        change = update_installed_provider(destination, "claude", binary)
         assert (change.before, change.after) == ("1.0", "2.0")
         return
     with pytest.raises(ProviderUpdateRefused):
-        update_installed_provider(destination, "opencode", binary)
+        update_installed_provider(destination, "claude", binary)
     assert transport.version == "1.0"

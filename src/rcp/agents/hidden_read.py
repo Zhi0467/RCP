@@ -381,11 +381,6 @@ def resolve_machine_hidden_read_scope(
     )
     if (directories, files, globs) != (filtered_dirs, filtered_files, filtered_globs):
         reasons.add("credential_compatibility_exception")
-    # OpenCode's path permission grammar cannot denote a literal glob character.
-    if provider == "opencode" and any(
-        char in path for path in (*filtered_dirs, *filtered_files) for char in "*?["
-    ):
-        reasons.add("provider_native_tools_uncovered")
     return HiddenReadScope(
         machine_id=machine.machine_id,
         os_account=facts["os_account"],

@@ -18,9 +18,6 @@ BODIES = {
         {"tag_name": "rust-v0.172.0", "assets": []}
     ).encode(),
     "downloads.claude.ai/claude-code-releases/latest": b"2.1.332\n",
-    "api.github.com/repos/anomalyco/opencode/releases/latest": json.dumps(
-        {"tag_name": "v1.19.6"}
-    ).encode(),
     "antigravity-cli-auto-updater-974169037036.us-central1.run.app/": (
         b"Antigravity CLI auto updater is running! Stable Version: 1.5.20. Rolled out to 100%"
     ),
@@ -70,13 +67,12 @@ def test_each_source_parses_its_recorded_body():
     assert {provider: value.version for provider, value in latest.snapshot().items()} == {
         "codex": "0.172.0",
         "claude": "2.1.332",
-        "opencode": "1.19.6",
         "agy": "1.5.20",
     }
 
 
 def test_every_source_is_declared_on_its_profile():
-    for provider in ("codex", "claude", "opencode", "agy"):
+    for provider in ("codex", "claude", "agy"):
         source = profile_for(provider).native_update.latest
         assert source is not None
         assert f"{httpx.URL(source.url).host}{httpx.URL(source.url).path}" in BODIES

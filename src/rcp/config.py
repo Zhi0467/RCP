@@ -11,6 +11,7 @@ from rcp.compute_jobs.text import COMPUTE_CREDENTIAL_PATH, validate_compute_meta
 from rcp.machine_cards import BACKEND_MACHINE_ID
 from rcp.providers import (
     DEFAULT_PROVIDER,
+    RETIRED_PROVIDERS,
     AgentCapability,
     ProviderId,
     configured_runtime,
@@ -216,6 +217,12 @@ class AgentConfig(BaseModel):
                 "orchestrator",
                 {key: item for key, item in legacy_refresh.items() if key != "permissions"},
             )
+        for surface in AGENT_EXECUTION_PROFILES:
+            profile = migrated.get(surface)
+            if isinstance(profile, dict) and profile.get("provider") in RETIRED_PROVIDERS:
+                migrated[surface] = {
+                    key: item for key, item in profile.items() if key == "permissions"
+                }
         legacy_key = "default_campaign_invocation_ceiling"
         current_key = "default_auto_research_invocation_ceiling"
         if legacy_key not in migrated:

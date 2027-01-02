@@ -12,20 +12,20 @@ from rcp.runs.provider_auto_update import auto_update_providers
 from rcp.storage import AppStore
 from tests.test_server_provider_update import _account, _layout, _seed_turn
 
-_LOGIN = LoginKey("opencode", BACKEND_MACHINE_ID, "")
+_LOGIN = LoginKey("claude", BACKEND_MACHINE_ID, "")
 
 
 class _Backend:
-    """An idle backend whose service account has OpenCode 1.18.33 in its home."""
+    """An idle backend whose service account has Claude Code 2.1.332 in its home."""
 
     def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.layout = _layout(tmp_path)
         self.account = _account(self.layout)
-        self.binary = self.layout.service_home / ".opencode" / "bin" / "opencode"
+        self.binary = self.layout.service_home / ".local" / "bin" / "claude"
         self.binary.parent.mkdir(parents=True)
         self.binary.write_text("#!/bin/sh\n", encoding="utf-8")
         self.binary.chmod(0o755)
-        self.version = "1.18.33"
+        self.version = "2.1.332"
         self.upgrade_exit = 0
         self.calls: list[tuple[str, ...]] = []
         self.launcher = AgentLauncher()
@@ -45,8 +45,8 @@ class _Backend:
         self.calls.append(argv)
         if argv[-1] == "--version":
             return subprocess.CompletedProcess(argv, 0, self.version, "")
-        if argv[-1] == "upgrade" and self.upgrade_exit == 0:
-            self.version = "1.18.34"
+        if argv[-1] == "update" and self.upgrade_exit == 0:
+            self.version = "2.1.333"
         return subprocess.CompletedProcess(argv, self.upgrade_exit, "", "no network")
 
     def run_pass(self) -> ProviderReadiness:
@@ -67,7 +67,7 @@ class _Backend:
 
     @property
     def upgrades(self) -> int:
-        return sum(call[-1] == "upgrade" for call in self.calls)
+        return sum(call[-1] == "update" for call in self.calls)
 
 
 def test_an_idle_backend_updates_its_cli_and_reads_the_new_version(tmp_path, monkeypatch) -> None:
@@ -76,10 +76,10 @@ def test_an_idle_backend_updates_its_cli_and_reads_the_new_version(tmp_path, mon
     readiness = backend.run_pass()
 
     assert backend.upgrades == 1
-    assert readiness.version == "1.18.34"
-    assert readiness.updated_from == "1.18.33"
+    assert readiness.version == "2.1.333"
+    assert readiness.updated_from == "2.1.332"
     assert readiness.update_warning is None
-    other = backend.launcher.readiness(_LOGIN, binary="/opt/other/opencode")
+    other = backend.launcher.readiness(_LOGIN, binary="/opt/other/claude")
     assert other.updated_from is None
 
 
@@ -98,7 +98,7 @@ def test_the_card_reads_updating_until_the_new_readiness_is_cached(tmp_path, mon
     backend.run_pass()
 
     assert seen and all(read is not None and read.updating for read in seen)
-    assert backend.launcher.cached_readiness(_LOGIN).version == "1.18.34"
+    assert backend.launcher.cached_readiness(_LOGIN).version == "2.1.333"
 
 
 @pytest.mark.parametrize("status", ["queued", "running", "pausing"])
@@ -106,12 +106,12 @@ def test_the_update_waits_while_a_backend_turn_uses_the_provider(
     tmp_path, monkeypatch, status: str
 ) -> None:
     backend = _Backend(tmp_path, monkeypatch)
-    _seed_turn(backend.layout, "opencode", status, None)
+    _seed_turn(backend.layout, "claude", status, None)
 
     readiness = backend.run_pass()
 
     assert backend.upgrades == 0
-    assert readiness.version == "1.18.33"
+    assert readiness.version == "2.1.332"
     assert readiness.update_warning is None
 
 
@@ -122,7 +122,7 @@ def test_a_failed_update_warns_on_the_card_and_keeps_the_old_version(tmp_path, m
     readiness = backend.run_pass()
 
     assert backend.upgrades == 1
-    assert readiness.version == "1.18.33"
+    assert readiness.version == "2.1.332"
     assert readiness.installed and readiness.authenticated
     assert readiness.update_warning
 
@@ -154,14 +154,14 @@ def test_a_cli_installed_outside_the_account_home_is_left_alone(tmp_path, monkey
 
 def test_the_backends_configured_executable_is_the_one_updated(tmp_path, monkeypatch) -> None:
     backend = _Backend(tmp_path, monkeypatch)
-    configured = backend.layout.service_home / ".local" / "bin" / "opencode"
+    configured = backend.layout.service_home / "custom" / "bin" / "claude"
     configured.parent.mkdir(parents=True)
     configured.write_text("#!/bin/sh\n", encoding="utf-8")
     configured.chmod(0o755)
     monkeypatch.setattr(
         backend.launcher,
         "provider_binary",
-        lambda provider, _machine: str(configured) if provider == "opencode" else None,
+        lambda provider, _machine: str(configured) if provider == "claude" else None,
     )
 
     backend.run_pass()
@@ -181,7 +181,7 @@ def test_on_demand_refuses_busy_machine_inside_hold(tmp_path, monkeypatch, machi
     from tests.test_provider_update_targets import Transport
 
     backend = _Backend(tmp_path, monkeypatch)
-    _seed_turn(backend.layout, "opencode", "running", machine_id)
+    _seed_turn(backend.layout, "claude", "running", machine_id)
     store = AppStore(backend.layout.data_dir / "rcp.sqlite3")
     transport = Transport("/home/worker")
     target = (
@@ -202,7 +202,7 @@ def test_on_demand_refuses_busy_machine_inside_hold(tmp_path, monkeypatch, machi
             update_provider(
                 store,
                 backend.launcher,
-                "opencode",
+                "claude",
                 machine_id,
                 target=target,
                 stop=threading.Event(),
@@ -217,7 +217,7 @@ def test_on_demand_refuses_busy_machine_inside_hold(tmp_path, monkeypatch, machi
 
 def test_daily_pass_defers_to_an_on_demand_hold(tmp_path, monkeypatch) -> None:
     backend = _Backend(tmp_path, monkeypatch)
-    with backend.launcher.provider_update("opencode", BACKEND_MACHINE_ID):
+    with backend.launcher.provider_update("claude", BACKEND_MACHINE_ID):
         backend.run_pass()
     assert backend.upgrades == 0
 
@@ -227,14 +227,14 @@ def test_on_demand_refuses_outside_home_after_admission(tmp_path, monkeypatch) -
     from rcp.server_ops.provider_update import LocalUpdateTarget, ProviderUpdateRefused
 
     backend = _Backend(tmp_path, monkeypatch)
-    monkeypatch.setattr(backend.launcher, "provider_binary", lambda *_: "/usr/bin/opencode")
+    monkeypatch.setattr(backend.launcher, "provider_binary", lambda *_: "/usr/bin/claude")
     store = AppStore(tmp_path / "store.sqlite3")
     try:
         with pytest.raises(ProviderUpdateRefused):
             update_provider(
                 store,
                 backend.launcher,
-                "opencode",
+                "claude",
                 BACKEND_MACHINE_ID,
                 target=LocalUpdateTarget(backend.account, backend.runner),
                 stop=threading.Event(),
@@ -252,27 +252,27 @@ def test_busy_count_uses_queued_target_until_stage_is_captured(tmp_path, stage, 
     from rcp.runs.provider_auto_update import turns_using
 
     layout = _layout(tmp_path)
-    _seed_turn(layout, "opencode", "queued", stage)
+    _seed_turn(layout, "claude", "queued", stage)
     store = AppStore(layout.data_dir / "rcp.sqlite3")
     with store.connection() as connection:
         connection.execute(
             "UPDATE graph_runs SET request_json=json_set(request_json, '$.run_on', ?)",
             (run_on,),
         )
-    assert turns_using(store, "opencode", expected) == 1
-    assert turns_using(store, "opencode", BACKEND_MACHINE_ID) == 0
-    assert turns_using(store, "claude", expected) == 0
+    assert turns_using(store, "claude", expected) == 1
+    assert turns_using(store, "claude", BACKEND_MACHINE_ID) == 0
+    assert turns_using(store, "codex", expected) == 0
 
 
 def test_busy_count_resolves_unstaged_default_to_project_base_machine(tmp_path):
     from rcp.runs.provider_auto_update import turns_using
 
     layout = _layout(tmp_path)
-    _seed_turn(layout, "opencode", "queued", None)
+    _seed_turn(layout, "claude", "queued", None)
     store = AppStore(layout.data_dir / "rcp.sqlite3")
     project = store.project("project")
     assert project is not None
     manifest = Path(project.locator)
     manifest.write_text(manifest.read_text().replace('"backend"', '"remote"'))
-    assert turns_using(store, "opencode", "remote") == 1
-    assert turns_using(store, "opencode", BACKEND_MACHINE_ID) == 0
+    assert turns_using(store, "claude", "remote") == 1
+    assert turns_using(store, "claude", BACKEND_MACHINE_ID) == 0

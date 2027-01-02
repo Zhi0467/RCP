@@ -3,7 +3,6 @@ import type { CSSProperties } from "react";
 const PROVIDER_LOGOS: Record<string, string> = {
   claude: "/providers/claude.svg",
   codex: "/providers/codex.svg",
-  opencode: "/providers/opencode.svg",
   agy: "/providers/agy.svg",
 };
 

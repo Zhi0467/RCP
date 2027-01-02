@@ -175,19 +175,6 @@ On a browser-equipped machine with the intended Claude subscription, run
 `claude setup-token`; paste its token into **Settings → the machine card → Sign-ins → Claude → Sign in**.
 Never put the token in command arguments, logs, issues or project files.
 
-### OpenCode
-
-```bash
-sudo -u rcp -H /bin/bash -lc \
-  'curl -fsSL https://opencode.ai/install | bash -s -- --no-modify-path'
-```
-
-For a model backend needing credentials:
-
-```bash
-sudo -u rcp -H /bin/bash -lc '~/.opencode/bin/opencode providers login'
-```
-
 ### Update provider CLIs
 
 The running backend updates each provider CLI installed in the `rcp` home once a
@@ -202,7 +189,6 @@ To update outside that schedule:
 ```bash
 sudo /usr/local/bin/rcp server provider update codex
 sudo /usr/local/bin/rcp server provider update claude
-sudo /usr/local/bin/rcp server provider update opencode
 sudo -u rcp -H /usr/local/bin/rcp server provider check --project <project-id>
 ```
 

@@ -399,30 +399,6 @@ def test_sign_in_preserves_remote_discovery_failure(
     assert store.provider_login_states() == []
 
 
-def test_an_unmanaged_login_note_names_the_machine_card_executable(tmp_path):
-    store = AppStore(tmp_path / "login.sqlite3")
-    credentials = ProviderCredentialStore(tmp_path / "providers")
-    accounts = ProviderAccounts(store, credentials)
-    catalog = SimpleNamespace(provider_targets=lambda: [("opencode", BACKEND_MACHINE_ID, None)])
-    runner = ProviderSignInRunner(store, AgentLauncher(accounts=accounts), accounts)
-
-    def note():
-        (account,) = (
-            account
-            for account in provider_login.provider_login_accounts(
-                store, catalog, credentials, runner, set()
-            )
-            if account.provider == "opencode"
-        )
-        assert not account.managed
-        return account.login_command
-
-    assert note() == "opencode providers login"
-    card = store.backend_space_machine()
-    store.update_space_machine(card.machine_id, provider_paths={"opencode": "/opt/oc bin/opencode"})
-    assert note() == "'/opt/oc bin/opencode' providers login"
-
-
 def test_only_accounts_an_agent_launches_on_are_marked_agent_used(tmp_path, monkeypatch, manifest):
     store = AppStore(tmp_path / "login.sqlite3")
     gpu = store.create_space_machine(name="GPU", host="gpu.example", os_account="").machine_id

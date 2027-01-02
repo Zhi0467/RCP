@@ -72,7 +72,7 @@ def test_branch_chat_defers_fork_and_keeps_source_unchanged(manifest, tmp_path, 
             "message": "Investigate this",
             **(
                 {
-                    "provider": "opencode",
+                    "provider": "agy",
                     "model": "wrong-model",
                     "reasoning": "wrong",
                     "run_on": "missing-machine",

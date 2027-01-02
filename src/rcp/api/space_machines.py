@@ -55,7 +55,7 @@ from rcp.machine_upgrade import read_legacy_manifest
 from rcp.operator_commands import operator_route
 from rcp.projects import ProjectCatalog, ProjectDisplayCache
 from rcp.provider_latest import LatestVersion, update_available
-from rcp.providers import PROVIDER_IDS, ProviderId, profile_for
+from rcp.providers import PROVIDER_IDS, ProviderId, SupportedProviderId, profile_for
 from rcp.rcp_home import command_socket_directory
 from rcp.setup import MachineBrowseFailure, browse_machine_directory, run_machine_directory_request
 from rcp.ssh_validation import validate_ssh_destination
@@ -149,7 +149,7 @@ class UpdateSpaceMachineRequest(BaseModel):
     jobs_root: str | None = Field(default=None, max_length=1024)
     access_hint: str | None = Field(default=None, max_length=512)
     #: The providers to change; an empty value forgets that provider's executable.
-    provider_paths: dict[ProviderId, Annotated[str, Field(max_length=1024)]] | None = None
+    provider_paths: dict[SupportedProviderId, Annotated[str, Field(max_length=1024)]] | None = None
 
     @field_validator("jobs_root")
     @classmethod

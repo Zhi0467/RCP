@@ -303,12 +303,7 @@ def test_historical_cross_member_session_can_only_move_to_an_eligible_login(acco
     assert accounts.resolve_login("codex", BACKEND_MACHINE_ID, "other")[0] == other
 
 
-def test_opencode_and_legacy_authorizer_use_machine(accounts):
-    accounts.store.set_provider_login_setting("member", "opencode", BACKEND_MACHINE_ID, "own")
-    assert accounts.resolve_login("opencode", BACKEND_MACHINE_ID, "member") == (
-        LoginKey("opencode", BACKEND_MACHINE_ID, ""),
-        None,
-    )
+def test_legacy_authorizer_uses_machine(accounts):
     accounts.store.set_provider_login_setting("", "codex", BACKEND_MACHINE_ID, "own")
     assert accounts.resolve_login("codex", BACKEND_MACHINE_ID, None) == (
         LoginKey("codex", BACKEND_MACHINE_ID, ""),

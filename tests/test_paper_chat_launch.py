@@ -55,7 +55,6 @@ def test_paper_root_is_a_writable_root_that_changes_scope_identity() -> None:
 def test_each_provider_writes_the_paper_only_with_a_paper_scope(paper_root, tmp_path) -> None:
     from rcp.providers.agy.profile import _policy as agy_policy
     from rcp.providers.claude.profile import _claude_write_settings
-    from rcp.providers.opencode.profile import _permission, _root_pattern
 
     scope = _scope(paper_root)
     granted = paper_root is not None
@@ -63,13 +62,6 @@ def test_each_provider_writes_the_paper_only_with_a_paper_scope(paper_root, tmp_
     claude = _claude_write_settings(scope)["permissions"]
     assert (f"Edit(/{PAPER}/**)" in claude["allow"]) is granted
     assert ("Edit(//home/rcp/data/**)" in claude["deny"]) is not granted
-
-    edit = _permission("work_auto", tmp_path, [], scope)["edit"]
-    assert isinstance(edit, dict)
-    order = list(edit)
-    assert (edit.get(_root_pattern(PAPER)) == "allow") is granted
-    if granted:
-        assert order.index(_root_pattern(PAPER)) > order.index(_root_pattern("/home/rcp/data"))
 
     agy = agy_policy("work_auto", tmp_path, [], scope, None)["permissions"]
     assert (f"write_file({PAPER})" in agy["allow"]) is granted

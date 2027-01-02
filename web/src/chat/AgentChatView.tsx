@@ -223,6 +223,7 @@ import type {
   WatcherRecord,
   WorktreeIntegrationOption,
 } from "../core/types";
+import { supportedConfig } from "../projects/providers";
 import { launchProviderReady, profileRunConfig } from "../core/AgentConfigControls";
 import { FastToggle, runnableConfig } from "./fastToggle";
 import { useSkillPicker } from "../core/SkillPicker";
@@ -644,21 +645,20 @@ export function AgentChatView({
       <span className="chat-turn-trigger watcher">Watcher</span>
     );
   const profile = project?.agent_profiles[profileName ?? surface] ?? null;
-  const derivedConfig = useMemo(
-    () =>
-      feed
-        ? (feed.config ?? BLANK_CONFIG)
-        : latestPersistedChatConfig(
-            historyMessages,
-            relatedTasks,
-            originRunConfig(
-              origin,
-              profile ? profileRunConfig(profile, project!.run_on) : BLANK_CONFIG,
-            ),
-            agentSetup,
-          ),
-    [feed, agentSetup, historyMessages, origin, profile, project, relatedTasks],
-  );
+  const derivedConfig = useMemo(() => {
+    if (feed) return feed.config ?? BLANK_CONFIG;
+    const projectDefault = profile ? profileRunConfig(profile, project!.run_on) : BLANK_CONFIG;
+    return supportedConfig(
+      project!.provider_readiness,
+      latestPersistedChatConfig(
+        historyMessages,
+        relatedTasks,
+        originRunConfig(origin, projectDefault),
+        agentSetup,
+      ),
+      projectDefault,
+    );
+  }, [feed, agentSetup, historyMessages, origin, profile, project, relatedTasks]);
   const configSource = feed ? (feed.picker?.source ?? null) : project;
   const [configOverride, setConfigOverride] = useState<{
     chatId: string;

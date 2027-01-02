@@ -37,7 +37,7 @@ from rcp.policies import provisioning as provisioning_policy
 from rcp.policies import transfer as transfer_policy
 from rcp.project_transfer import capture_project_transfer_source
 from rcp.projects import ProjectCatalog
-from rcp.providers import ProviderId, profile_for
+from rcp.providers import ProviderId, provider_label
 from rcp.provisioning_repositories import effective_repositories
 from rcp.server_ops.github import GitHubRepositoryRef, parse_github_repository_ref
 from rcp.server_ops.layout import DEFAULT_SERVER_LAYOUT
@@ -2210,7 +2210,7 @@ def _provider_projection(
     return ProjectProvisioningProviderProjection(
         profile=check.profile,
         provider=check.provider,
-        provider_label=profile_for(check.provider).label,
+        provider_label=provider_label(check.provider),
         runtime_id=check.runtime_id,
         model=check.model,
         reasoning=check.reasoning,

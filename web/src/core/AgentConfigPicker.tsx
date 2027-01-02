@@ -6,6 +6,7 @@ import {
   profileRunConfig,
   type AgentConfigSource,
 } from "./AgentConfigControls";
+import { supportedConfig } from "../projects/providers";
 import type { AgentProfile, AgentRunConfig, ProjectSnapshot } from "./types";
 import { useLayerDismiss } from "./useLayerDismiss";
 
@@ -30,8 +31,12 @@ export function useLaunchConfig(
 ) {
   const [picked, setConfig] = useState<AgentRunConfig | null>(null);
   const reset = useCallback(() => setConfig(null), []);
-  const chosen =
-    picked ?? seed ?? (project && profile ? profileRunConfig(profile, project.run_on) : undefined);
+  const fallback = project && profile ? profileRunConfig(profile, project.run_on) : undefined;
+  const seeded =
+    seed && project && fallback
+      ? supportedConfig(project.provider_readiness, seed, fallback)
+      : seed;
+  const chosen = picked ?? seeded ?? fallback;
   const config = useMemo(() => chosen && { ...chosen, fast: false }, [chosen]);
   return {
     config,

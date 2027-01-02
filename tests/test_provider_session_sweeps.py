@@ -292,7 +292,6 @@ def test_marking_rechecks_the_rule_and_a_swept_session_is_dropped(store):
     [
         "thread/resume failed: no rollout found for thread id 019a (code -32600)",
         "No conversation found with session ID: 019a",
-        "Error: Session not found: ses_2a9f0c1d",
     ],
 )
 def test_probed_missing_session_texts_are_stale_sessions(text):

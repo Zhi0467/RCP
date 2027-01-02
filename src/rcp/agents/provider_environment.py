@@ -375,9 +375,6 @@ def prepare_hidden_read_launch(
         reasons = set(scope.enforcement.reasons)
         if profile_for(provider).hidden_read_gaps:
             reasons.add("provider_native_tools_uncovered")
-        if provider == "opencode":
-            # grep/glob permissions match search patterns, not filesystem paths.
-            reasons.add("provider_native_tools_uncovered")
         if reasons:
             scope = HiddenReadScope.model_validate(
                 {

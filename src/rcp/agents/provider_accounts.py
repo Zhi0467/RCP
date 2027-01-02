@@ -8,7 +8,7 @@ from typing import Literal
 
 from rcp.agents.provider_environment import ProviderCredentialStore
 from rcp.machine_cards import LoginKey
-from rcp.providers import profile_for
+from rcp.providers import RETIRED_PROVIDERS, profile_for, retired_provider_text
 from rcp.storage import AgentTaskRecord, AppStore
 from rcp.storage.models import MACHINE_LOGIN_ID, ProviderLoginStateRecord, _required_timestamp
 
@@ -273,6 +273,8 @@ class ProviderAccounts:
         choice. An eligible login can continue an existing session (Codex
         logins share one session store).
         """
+        if provider in RETIRED_PROVIDERS:
+            return LoginRefusal("shared", retired_provider_text(provider)), None
         for key in (lineage_login, previous.login if previous else None):
             if key is not None and (key.provider, key.machine_id) != (provider, machine_id):
                 raise ValueError("Session login does not match the launch provider and machine.")
@@ -306,6 +308,8 @@ class ProviderAccounts:
         0 when one is free, or when no login is allowed and admission refuses
         instead. A human-started turn never waits; it takes a limited login.
         """
+        if provider in RETIRED_PROVIDERS:
+            return 0.0
         with self.store.connection() as connection:
             if not profile_for(provider).authentication.manages_login or member_id is None:
                 keys = [LoginKey(provider, machine_id, MACHINE_LOGIN_ID)]
@@ -367,8 +371,7 @@ class ProviderAccounts:
         def usable(state: ProviderLoginStateRecord) -> bool:
             return self._usable(machine_id, state)
 
-        # Legacy tasks without an authorizer retain the machine login. OpenCode
-        # has no RCP-managed added logins, independent of a member's setting.
+        # Legacy tasks without an authorizer retain the machine login.
         if not profile_for(provider).authentication.manages_login or member_id is None:
             state = self.store.provider_login_state(machine, connection=connection)
             if usable(state):

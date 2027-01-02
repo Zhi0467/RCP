@@ -111,7 +111,6 @@ extend-exclude = [
 "src/rcp/providers/codex/homes.py" = "py39"
 "src/rcp/providers/codex/remote.py" = "py39"
 "src/rcp/providers/login_homes.py" = "py39"
-"src/rcp/providers/opencode/remote.py" = "py39"
 "src/rcp/providers/session_format.py" = "py39"
 "src/rcp/providers/turn_fence.py" = "py39"
 "src/rcp/rcp_home.py" = "py39"

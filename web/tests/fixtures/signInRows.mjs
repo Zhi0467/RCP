@@ -112,11 +112,11 @@ export const everyState = [
     }),
   }),
   loginRow({
-    provider: "opencode",
-    label: "OpenCode",
+    provider: "unmanaged",
+    label: "Unmanaged CLI",
     managed: false,
     sign_in_methods: [],
-    login_command: "opencode auth login",
+    login_command: "unmanaged auth login",
   }),
 ];
 

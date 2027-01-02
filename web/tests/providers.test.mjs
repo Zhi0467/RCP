@@ -10,6 +10,7 @@ import {
   providerOptions,
   reasoningFor,
   reasoningOptions,
+  supportedConfig,
 } from "../src/projects/providers.ts";
 
 /** Shaped like a real `codex debug models` probe: efforts differ per model. */
@@ -72,12 +73,22 @@ test("moving to a model that rejects the current effort falls back to an accepte
 });
 
 test("a model that takes no effort drops the current one", () => {
-  const models = [{ id: "opencode/big-pickle", label: "Big Pickle", reasoning: [] }];
-  assert.deepEqual(modelChange(models, "opencode/big-pickle", "medium"), {
-    model: "opencode/big-pickle",
+  const models = [{ id: "no-effort-model", label: "No-effort model", reasoning: [] }];
+  assert.deepEqual(modelChange(models, "no-effort-model", "medium"), {
+    model: "no-effort-model",
     reasoning: "",
   });
-  assert.deepEqual(reasoningOptions(models, "opencode/big-pickle", ""), []);
+  assert.deepEqual(reasoningOptions(models, "no-effort-model", ""), []);
+});
+
+test("a chat on a provider RCP removed continues on the project default", () => {
+  const readiness = { base: { codex: {}, claude: {} } };
+  const fallback = { provider: "codex", model: "", reasoning: "high", fast: false, run_on: "base" };
+  const removed = { ...fallback, provider: "opencode", model: "opencode/big-pickle" };
+  const supported = { ...fallback, provider: "claude", model: "opus" };
+  assert.deepEqual(supportedConfig(readiness, removed, fallback), fallback);
+  assert.deepEqual(supportedConfig(readiness, supported, fallback), supported);
+  assert.deepEqual(supportedConfig({}, removed, fallback), removed);
 });
 
 /** Shaped like a real `agy models` probe: each model id already names its effort. */

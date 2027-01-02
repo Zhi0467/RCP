@@ -52,17 +52,16 @@ from rcp.providers.base import (
 )
 from rcp.providers.claude.profile import ClaudeProfile
 from rcp.providers.codex.profile import CodexProfile
-from rcp.providers.opencode.profile import OpenCodeProfile
 from rcp.providers.session_format import SESSION_FORMATS
 from rcp.providers.turn_fence import TURN_FENCES
 
 PROVIDERS: dict[str, ProviderProfile] = {
-    profile.id: profile
-    for profile in (CodexProfile(), ClaudeProfile(), OpenCodeProfile(), AgyProfile())
+    profile.id: profile for profile in (CodexProfile(), ClaudeProfile(), AgyProfile())
 }
 #: Iteration order for every place that walks all providers.
 PROVIDER_IDS: tuple[str, ...] = tuple(PROVIDERS)
 DEFAULT_PROVIDER = CodexProfile.id
+RETIRED_PROVIDERS: dict[str, str] = {"opencode": "OpenCode"}
 
 for _profile in PROVIDERS.values():
     if _profile.session_format is not None:
@@ -111,10 +110,9 @@ def remote_bundle(driver: str) -> str:
     names = [cls.__name__ for cls in {*session_formats.values(), *fences.values()}]
     if len(names) != len(set(names)):
         raise ValueError("Shipped provider classes must have distinct names.")
-    from rcp.limits import AGY_SESSION_FORK_TIMEOUT_SECONDS, OPENCODE_SESSION_FORK_TIMEOUT_SECONDS
+    from rcp.limits import AGY_SESSION_FORK_TIMEOUT_SECONDS
 
     parts = [
-        f"OPENCODE_SESSION_FORK_TIMEOUT_SECONDS = {OPENCODE_SESSION_FORK_TIMEOUT_SECONDS!r}",
         f"AGY_SESSION_FORK_TIMEOUT_SECONDS = {AGY_SESSION_FORK_TIMEOUT_SECONDS!r}",
     ]
     parts.extend(
@@ -169,7 +167,6 @@ def classify_terminal_error(text: str) -> str:
             "no thread with id",
             "no rollout found for thread id",
             "no conversation found with session id",
-            "session not found: ses_",
         )
     ):
         return "stale_session"
@@ -180,7 +177,19 @@ def profile_for(provider: str) -> ProviderProfile:
     try:
         return PROVIDERS[provider]
     except KeyError:
+        if provider in RETIRED_PROVIDERS:
+            raise ValueError(retired_provider_text(provider)) from None
         raise ValueError(f"Unknown agent provider: {provider!r}") from None
+
+
+def retired_provider_text(provider: str) -> str:
+    return f"RCP no longer supports {RETIRED_PROVIDERS[provider]}. Choose another agent."
+
+
+def provider_label(provider: str) -> str:
+    """Display name of a supported or retired provider, for a record that names it."""
+
+    return RETIRED_PROVIDERS.get(provider) or profile_for(provider).label
 
 
 def legacy_runtime_id(provider: str) -> str:
@@ -234,15 +243,20 @@ def canonical_state_boundary(provider: str) -> str:
     return profile_for(provider).canonical_state_boundary()
 
 
-def _known_provider(value: str) -> str:
+def _supported_provider(value: str) -> str:
     profile_for(value)
     return value
 
 
-#: A provider id validated against the registry. Replaces the
+def _recorded_provider(value: str) -> str:
+    return value if value in RETIRED_PROVIDERS else _supported_provider(value)
+
+
+#: A provider id a record may name: a registered or a retired one. Replaces the
 #: `Literal["claude", "codex"]` that used to be repeated across the schema
 #: layer, so adding a provider does not mean editing every model that names one.
-ProviderId = Annotated[str, AfterValidator(_known_provider)]
+ProviderId = Annotated[str, AfterValidator(_recorded_provider)]
+SupportedProviderId = Annotated[str, AfterValidator(_supported_provider)]
 
 __all__ = [
     "AgentCapability",
@@ -253,6 +267,8 @@ __all__ = [
     "PROVIDERS",
     "PROVIDER_IDS",
     "ProviderId",
+    "RETIRED_PROVIDERS",
+    "SupportedProviderId",
     "ProviderNativeUpdate",
     "ProviderProfile",
     "ProviderRuntime",
@@ -273,7 +289,9 @@ __all__ = [
     "configured_runtime_id",
     "legacy_runtime_id",
     "profile_for",
+    "provider_label",
     "remote_bundle",
+    "retired_provider_text",
     "remote_bundle_modules",
     "project_write_enforcement_mode",
     "require_runtime_id",

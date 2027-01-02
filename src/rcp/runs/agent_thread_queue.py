@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from datetime import datetime
-from typing import TYPE_CHECKING, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from rcp.agents.agent_owner import chat_turn_kind
 from rcp.attachments import ChatAttachmentStore
@@ -21,6 +21,7 @@ from rcp.limits import (
     SENT_MESSAGE_OPENING_SECONDS,
 )
 from rcp.projects import ProjectCatalog
+from rcp.providers import RETIRED_PROVIDERS
 from rcp.runs.agent_thread_commands import _TRANSIENT_DELIVERY, _thread_request
 from rcp.runs.agent_threads import (
     agent_turn_active,
@@ -38,12 +39,12 @@ from rcp.runs.steering import (
 )
 from rcp.runs.turn_attachments import claim_turn_attachments
 from rcp.storage import AgentTaskRecord, AppStore
-from rcp.storage.agent_threads import AgentThreadQueueRecord
+from rcp.storage.agent_threads import AgentThreadQueueRecord, QueuedTurnPicks
 from rcp.storage.agents import AgentRecord
 
 if TYPE_CHECKING:
     from rcp.background import BackgroundAgentTasks
-    from rcp.service import ArtifactContextRequest, ProjectService
+    from rcp.service import ArtifactContextRequest, ProjectService, RunRequest
 
 logger = logging.getLogger(__name__)
 
@@ -431,6 +432,19 @@ def _member_refusal(
     return None
 
 
+def _supported_agent(chosen: RunRequest | QueuedTurnPicks) -> dict[str, Any]:
+    """The recorded agent, or nothing when RCP retired it so the default applies."""
+
+    if chosen.provider is None or chosen.provider in RETIRED_PROVIDERS:
+        return {}
+    return {
+        "provider": chosen.provider,
+        "model": chosen.model,
+        "reasoning": chosen.reasoning,
+        "fast": chosen.fast or False,
+    }
+
+
 def _start_queued_turn(
     store: AppStore,
     catalog: ProjectCatalog,
@@ -462,12 +476,9 @@ def _start_queued_turn(
             chat_scope=scope[0],
             node_id=scope[1],
             mode="work",
-            provider=last.provider,
-            model=last.model,
-            reasoning=last.reasoning,
-            fast=last.fast,
             run_on=last.run_on,
             browser_requested=store.chat_browser_requested(project_id, thread.agent_id),
+            **_supported_agent(last),
         )
         kind = chat_turn_kind(scope[0])
     else:
@@ -491,16 +502,7 @@ def _start_queued_turn(
             "invoked_skill_ids": row.picks.invoked_skill_ids,
             "invoked_provider_skill_names": row.picks.invoked_provider_skill_names,
             "resolved_provider_skills": [],
-            **(
-                {
-                    "provider": row.picks.provider,
-                    "model": row.picks.model,
-                    "reasoning": row.picks.reasoning,
-                    "fast": row.picks.fast or False,
-                }
-                if row.picks.provider is not None
-                else {}
-            ),
+            **_supported_agent(row.picks),
         }
     )
     with project_admission(project_id) if thread.project_id else nullcontext():

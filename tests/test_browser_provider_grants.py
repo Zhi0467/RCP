@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import fnmatch
 import json
 import os
 import shlex
@@ -60,20 +59,17 @@ def _staged_discuss_mailbox(tmp_path: Path, *, broker: bool, layout: str):
 @pytest.mark.parametrize("broker", [False, True])
 @pytest.mark.parametrize("layout", ["split", "legacy"])
 @pytest.mark.parametrize(
-    ("provider", "parent"),
+    "parent",
     [
-        ("claude", "data"),
-        ("claude", "data[1]"),
-        ("claude", "data?literal"),
-        ("claude", "data*x 1"),
-        ("claude", "data\\*literal"),
-        ("claude", "data\\$literal[2]"),
-        ("opencode", "data"),
+        "data",
+        "data[1]",
+        "data?literal",
+        "data*x 1",
+        "data\\*literal",
+        "data\\$literal[2]",
     ],
 )
-def test_discuss_browser_rules_and_command_config_agree(
-    status, broker, layout, provider, parent, tmp_path
-):
+def test_discuss_browser_rules_and_command_config_agree(status, broker, layout, parent, tmp_path):
     staged = _staged_discuss_mailbox(tmp_path / parent, broker=broker, layout=layout)
     gate = staged.invocation_gate
     assert (gate is not None) == broker
@@ -90,9 +86,9 @@ def test_discuss_browser_rules_and_command_config_agree(
         hidden_files=(hidden_file,),
         enforcement=HiddenReadStatus(status="enforced"),
     )
-    profile = profile_for(provider)
+    profile = profile_for("claude")
     request = replace(
-        _request(provider, status),
+        _request("claude", status),
         invocation_gate=gate,
         cwd=Path(staged.workspace),
         read_dirs=[inputs],
@@ -100,47 +96,24 @@ def test_discuss_browser_rules_and_command_config_agree(
     )
     for session in (None, "continued-session"):
         turn = profile.runtime(profile.legacy_runtime_id).turn(replace(request, session_id=session))
-        if provider == "claude":
-            expected_bash = []
-            if status == "granted":
-                expected_bash += ["Bash(playwright-cli:*)", f"Bash({PREVIEW_COMMAND}:*)"]
-            if broker:
-                expected_bash.append(f"Bash({client}:*)")
-            assert [arg for arg in turn.command if arg.startswith("Bash(")] == expected_bash
-            settings = json.loads(turn.command[turn.command.index("--settings") + 1])
-            denied = settings["permissions"]["deny"]
-            assert f"Read(/{hidden_file})" in denied
-            for target in (inputs, Path(staged.client_path), inputs / "argparse.py"):
-                assert _claude_edit_denied(target, denied) == broker
-            if "[1]" in parent:
-                assert not _claude_edit_denied(Path(str(inputs).replace("[1]", "1")), denied)
-            assert not _claude_edit_denied(Path(staged.workspace) / "artifact.html", denied)
-            assert "--strict-mcp-config" in turn.command
-            assert json.loads(turn.command[turn.command.index("--mcp-config") + 1]) == {
-                "mcpServers": {}
-            }
-        else:
-            config = json.loads(turn.environment["OPENCODE_CONFIG_CONTENT"])
-            agent = turn.command[turn.command.index("--agent") + 1]
-            rules = config["agent"][agent]["permission"]
-            assert rules["*"] == "deny"
-            expected_bash = {"*": "deny"}
-            if status == "granted":
-                expected_bash["playwright-cli *"] = "allow"
-                expected_bash[f"{PREVIEW_COMMAND} *"] = "allow"
-            if broker:
-                expected_bash[f"{client} *"] = "allow"
-            assert rules.get("bash") == (expected_bash if len(expected_bash) > 1 else None)
-            for target in (inputs, Path(staged.client_path), inputs / "argparse.py"):
-                assert _opencode_edit_permission(target, rules["edit"]) == (
-                    "deny" if broker or layout == "split" else "allow"
-                )
-            assert (
-                _opencode_edit_permission(Path(staged.workspace) / "artifact.html", rules["edit"])
-                == "allow"
-            )
-            assert "--pure" in turn.command
-            assert "task" not in rules
+        expected_bash = []
+        if status == "granted":
+            expected_bash += ["Bash(playwright-cli:*)", f"Bash({PREVIEW_COMMAND}:*)"]
+        if broker:
+            expected_bash.append(f"Bash({client}:*)")
+        assert [arg for arg in turn.command if arg.startswith("Bash(")] == expected_bash
+        settings = json.loads(turn.command[turn.command.index("--settings") + 1])
+        denied = settings["permissions"]["deny"]
+        assert f"Read(/{hidden_file})" in denied
+        for target in (inputs, Path(staged.client_path), inputs / "argparse.py"):
+            assert _claude_edit_denied(target, denied) == broker
+        if "[1]" in parent:
+            assert not _claude_edit_denied(Path(str(inputs).replace("[1]", "1")), denied)
+        assert not _claude_edit_denied(Path(staged.workspace) / "artifact.html", denied)
+        assert "--strict-mcp-config" in turn.command
+        assert json.loads(turn.command[turn.command.index("--mcp-config") + 1]) == {
+            "mcpServers": {}
+        }
     staged.cleanup()
 
 
@@ -162,14 +135,6 @@ def _claude_edit_denied(path: Path, denied: list[str]) -> bool:
         check=True,
     )
     return json.loads(result.stdout)
-
-
-def _opencode_edit_permission(path: Path, rules: dict[str, str]) -> str:
-    result = "deny"
-    for pattern, permission in rules.items():
-        if fnmatch.fnmatchcase(str(path).lstrip("/"), pattern):
-            result = permission
-    return result
 
 
 @pytest.mark.parametrize("layout", ["split", "legacy"])
@@ -264,10 +229,10 @@ async def test_launcher_delivers_grant_environment(tmp_path, monkeypatch):
         launcher,
         "readiness",
         lambda *args, **kwargs: ProviderReadiness(
-            provider="opencode", label="test", installed=True, authenticated=True, version="1.18.30"
+            provider="claude", label="test", installed=True, authenticated=True, version="2.1.332"
         ),
     )
-    script = 'import json,os; print(json.dumps({"type":"text","part":{"text":json.dumps([os.environ["PLAYWRIGHT_CLI_SESSION"],os.environ["PATH"]])}}))'
+    script = 'import json,os; print(json.dumps({"type":"result","subtype":"success","result":json.dumps([os.environ["PLAYWRIGHT_CLI_SESSION"],os.environ["PATH"]])}))'
     monkeypatch.setattr(
         launcher, "_command", lambda *args, browser_grant, **kwargs: [sys.executable, "-c", script]
     )
@@ -280,7 +245,7 @@ async def test_launcher_delivers_grant_environment(tmp_path, monkeypatch):
     events = [
         event
         async for event in launcher.stream(
-            "opencode",
+            "claude",
             "probe",
             cwd=tmp_path,
             capability="discuss",

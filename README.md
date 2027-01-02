@@ -13,7 +13,7 @@ Run it alone on a Mac, or share one team space with your lab on a Linux server.
 
 ## Who it's for today
 
-- Researchers who run experiments with Codex, Claude Code, or OpenCode.
+- Researchers who run experiments with Codex or Claude Code.
 - Lab teams who want a shared record of questions, evidence, and decisions.
 
 ## What it does
@@ -47,7 +47,7 @@ what a project's graph and history look like on disk.
   questions about a project and starts or stops work when you say so.
 - **Agents that browse.** A per-chat grant gives an agent a headless browser
   to check pages and local services it started.
-- **Your machines, your subscriptions.** Run Codex, Claude Code, or OpenCode
+- **Your machines, your subscriptions.** Run Codex or Claude Code
   locally or over SSH. Choose provider, runtime, and model settings per agent role. A team space
   on your own Linux server adds shared projects, member attribution, central
   Git checkouts, and backup and restore.

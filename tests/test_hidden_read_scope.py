@@ -204,7 +204,7 @@ def test_adding_folder_changes_fingerprint(manifest: Manifest, tmp_path: Path, m
     assert second.enforcement.status == "enforced"
 
 
-@pytest.mark.parametrize("provider", ["codex", "claude", "opencode"])
+@pytest.mark.parametrize("provider", ["codex", "claude", "agy"])
 def test_every_provider_sign_in_stays_readable_to_every_agent(
     manifest, tmp_path, monkeypatch, provider
 ) -> None:
@@ -376,7 +376,7 @@ def test_installed_copies_and_native_tool_gap(manifest, tmp_path, monkeypatch):
         manifest,
         tmp_path,
         monkeypatch,
-        provider="opencode",
+        provider="codex",
         machine_hidden_folders=[str(tmp_path / "literal[folder]")],
     )
     assert str(tmp_path / "checkpoints") in scope.hidden_directories

@@ -27,7 +27,7 @@ test("a card shows the first state that applies: draining, signing in, signed ou
 
 test("rows split by machine into the viewer's own, shared with the machine sign-in first, and members", () => {
   const rows = [...everyState, loginRow({ machine_id: "m-other", login_id: "elsewhere" })];
-  const [claude, codex, opencode] = model.signInsForMachine(rows, MACHINE, "u-me");
+  const [claude, codex, unmanaged] = model.signInsForMachine(rows, MACHINE, "u-me");
   assert.equal(claude.own.login_id, "own-me");
   assert.deepEqual(
     claude.shared.map((row) => row.login_id),
@@ -39,7 +39,7 @@ test("rows split by machine into the viewer's own, shared with the machine sign-
   );
   assert.deepEqual(model.membersSignedIn(claude.members, 4), { signedIn: 1, of: 4 });
   assert.equal(codex.own, null);
-  assert.equal(opencode.managed, false);
+  assert.equal(unmanaged.managed, false);
 });
 
 test("API sends login ids, add and remove bodies, and the setting through their routes", async () => {
@@ -165,7 +165,7 @@ test("Sign-ins fold draws trays per setting, unmanaged rules, and device-code pr
           .map((part) => [part.slice(0, part.indexOf('"')), part]),
       );
     const team = fold(everyState, settingsFor());
-    const { claude, codex, opencode } = panels(team);
+    const { claude, codex, unmanaged } = panels(team);
 
     // Personal sign-ins come first for Claude, with every card state present.
     assert.deepEqual(
@@ -204,8 +204,8 @@ test("Sign-ins fold draws trays per setting, unmanaged rules, and device-code pr
     assert.equal(count(otherViewer, /data-sign-in-action="cancel"/g), 2);
 
     // An unmanaged CLI: its machine card only, no switch, add or ⋯.
-    assert.equal(count(opencode, /data-card-state=/g), 1);
-    assert.equal(count(opencode, /data-tray|data-sign-in-add|sign-in-more/g), 0);
+    assert.equal(count(unmanaged, /data-card-state=/g), 1);
+    assert.equal(count(unmanaged, /data-tray|data-sign-in-add|sign-in-more/g), 0);
 
     // A space with no other members has no Members row; trays stay the same.
     const alone = fold(everyState, { ...settingsFor(), other_member_count: 0 });

@@ -41,6 +41,7 @@ from tests.test_storage import _task_record
         "remote_summary",
         "missing_transcript",
         "no_summary_provider",
+        "retired_provider",
     ],
 )
 def test_provider_switch_seed(manifest, tmp_path, monkeypatch, kind, result):
@@ -61,7 +62,9 @@ def test_provider_switch_seed(manifest, tmp_path, monkeypatch, kind, result):
     request = _work_request().model_copy(
         update={
             "chat_id": thread.thread_id,
-            "provider": "agy" if result == "no_summary_provider" else "claude",
+            "provider": {"no_summary_provider": "agy", "retired_provider": "opencode"}.get(
+                result, "claude"
+            ),
         }
     )
     stage = tmp_path / "old-stage"
@@ -79,9 +82,10 @@ def test_provider_switch_seed(manifest, tmp_path, monkeypatch, kind, result):
             dispatch_authority=_work_authority(request),
             native_session_id=native_session,
             stage_root=str(stage),
-            runtime_id="agy.stream-json.v1"
-            if result == "no_summary_provider"
-            else "claude.stream-json.v1",
+            runtime_id={
+                "no_summary_provider": "agy.stream-json.v1",
+                "retired_provider": "opencode.run-json.v1",
+            }.get(result, "claude.stream-json.v1"),
             login_id="",
         )
     )
@@ -301,6 +305,7 @@ def test_provider_switch_seed(manifest, tmp_path, monkeypatch, kind, result):
         "source_missing",
         "other_members_login",
         "no_summary_provider",
+        "retired_provider",
     }
     assert len(preparations) == len(launches) == (0 if skipped else 1)
     assert store.agent_task(task.operation_id).native_session_id == task.native_session_id
@@ -316,6 +321,7 @@ def test_provider_switch_seed(manifest, tmp_path, monkeypatch, kind, result):
             "wrong_session",
             "missing_transcript",
             "no_summary_provider",
+            "retired_provider",
         }
         else 1
     )

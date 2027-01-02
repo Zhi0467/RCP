@@ -55,6 +55,7 @@ from rcp.limits import (
 )
 from rcp.machine_cards import BACKEND_MACHINE_ID
 from rcp.providers import (
+    RETIRED_PROVIDERS,
     ProviderId,
     ProviderSkill,
     legacy_runtime_id,
@@ -2294,6 +2295,7 @@ class AgentTaskRecord(BaseModel):
             # An old row may name a provider RCP no longer supports. Nothing can
             # launch it, so it needs no runtime identity; keep it readable for
             # project deletion and forensic export instead of failing every read.
+            self.provider_label = RETIRED_PROVIDERS.get(provider, "")
             return self
         if not self.runtime_id:
             self.runtime_id = legacy

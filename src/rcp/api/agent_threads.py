@@ -105,7 +105,7 @@ from rcp.limits import (
     TRANSCRIPT_PAGE_TURNS_MAX,
 )
 from rcp.projects import ProjectCatalog
-from rcp.providers import ProviderId
+from rcp.providers import SupportedProviderId
 from rcp.repository_preview import repository_for_path
 from rcp.run_presentation import RunTone
 from rcp.runs.agent_names import DEFAULT_AGENT_NAMES
@@ -1020,7 +1020,7 @@ _PickReasoning = Annotated[str, Field(min_length=1, max_length=100)]
 class ThreadAgentBody(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    provider: ProviderId
+    provider: SupportedProviderId
     model: _PickName | None = None
     reasoning: _PickReasoning | None = None
     fast: bool = False
@@ -1217,7 +1217,9 @@ class QueuedMessageBody(BaseModel):
     references: list[ProjectReferenceSelector] = Field(
         default_factory=list, max_length=CHAT_ATTACHMENT_MAX_COUNT
     )
-    provider: ProviderId | None = Field(default=None, exclude_if=lambda value: value is None)
+    provider: SupportedProviderId | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     model: _PickName | None = Field(default=None, exclude_if=lambda value: value is None)
     reasoning: _PickReasoning | None = Field(default=None, exclude_if=lambda value: value is None)
     fast: bool | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -1542,7 +1544,7 @@ class SpaceTurnBody(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     message: str = ""
-    provider: ProviderId | None = None
+    provider: SupportedProviderId | None = None
     model: str | None = None
     reasoning: str | None = None
     fast: bool = False
