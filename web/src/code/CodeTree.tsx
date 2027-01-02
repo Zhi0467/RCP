@@ -63,10 +63,6 @@ function parents(path: string): string[] {
 const opened = new Map<string, ReadonlySet<string>>();
 const NONE_OPEN: ReadonlySet<string> = new Set();
 
-export function forgetOpenFolders(roots: readonly string[]) {
-  roots.forEach((root) => opened.delete(root));
-}
-
 export function CodeFiles({
   root,
   files,
@@ -74,7 +70,6 @@ export function CodeFiles({
   unsaved,
   letters,
   guides,
-  collapsed,
   searching,
   onOpen,
 }: {
@@ -85,8 +80,6 @@ export function CodeFiles({
   letters: ReadonlyMap<string, string>;
   /** The folders already drawn around this tree, outermost first. */
   guides: readonly string[];
-  /** Moves when the member collapses every folder. */
-  collapsed: number;
   /** Whether search results stand in the tree's place. */
   searching: boolean;
   onOpen: (path: string) => void;
@@ -102,11 +95,6 @@ export function CodeFiles({
     setRevealed(selected);
     const hidden = selected ? parents(selected).filter((path) => !open.has(path)) : [];
     if (hidden.length) setOpen(new Set([...open, ...hidden]));
-  }
-  const [seen, setSeen] = useState(collapsed);
-  if (collapsed !== seen) {
-    setSeen(collapsed);
-    setOpenState(NONE_OPEN);
   }
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {

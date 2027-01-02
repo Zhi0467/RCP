@@ -1011,9 +1011,7 @@ file's folder always shows. A folder holding only one folder shares its row.
 Up and Down walk the rows, Right opens a folder and Left closes it or goes to its parent. Open folders
 stay at the top while their files scroll, up to five deep, and opening a file scrolls the tree to
 it. The column's edge drags to a width kept per browser. A search lists each file by name with its
-folder beside it, then the matching lines under their file with a count. Collapse
-folders shows only while the tree has an open folder, so it never does nothing: when the
-pointer or focus is in the column, or at any time on a phone or touch screen. A search hides it with the tree.
+folder beside it, then the matching lines under their file with a count.
 Several repositories show as top folders. The Files button folds the tree;
 it starts folded over an open file in a pane narrower than 600px. The pane takes the
 width its edge was dragged to, kept per browser, and always leaves the chat 360px. A
