@@ -167,7 +167,15 @@
   box-shadow: none;
   color: var(--muted);
   opacity: 0;
-  transition: opacity 0.12s ease;
+  transition:
+    opacity 0.12s ease,
+    visibility 0.12s;
+}
+.code-tree:not(:has(.code-folders:not([hidden]) [aria-expanded="true"]))
+  .paper-bar
+  .icon-button.code-collapse {
+  opacity: 0;
+  visibility: hidden;
 }
 .code-tree:hover .paper-bar .code-collapse,
 .code-tree:focus-within .paper-bar .code-collapse {
