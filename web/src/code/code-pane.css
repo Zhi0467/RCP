@@ -160,31 +160,6 @@
 .code-tree .paper-bar {
   padding: 8px 6px 8px 12px;
 }
-.paper-bar .icon-button.code-collapse {
-  background: none;
-  border: 0;
-  border-radius: 5px;
-  box-shadow: none;
-  color: var(--muted);
-  opacity: 0;
-  transition:
-    opacity 0.12s ease,
-    visibility 0.12s;
-}
-.code-tree:not(:has(.code-folders:not([hidden]) [aria-expanded="true"]))
-  .paper-bar
-  .icon-button.code-collapse {
-  opacity: 0;
-  visibility: hidden;
-}
-.code-tree:hover .paper-bar .code-collapse,
-.code-tree:focus-within .paper-bar .code-collapse {
-  opacity: 1;
-}
-.paper-bar .icon-button.code-collapse:hover {
-  background: color-mix(in srgb, var(--paper-ink) 9%, transparent);
-  color: var(--paper-ink);
-}
 .code-files {
   --code-row: 22px;
   flex: 1;
@@ -390,11 +365,6 @@
 .code-pane .cm-editor * {
   transition: none !important;
 }
-@media (hover: none), (max-width: 560px) {
-  .paper-bar .icon-button.code-collapse {
-    opacity: 1;
-  }
-}
 @media (hover: none) {
   .code-files .code-guide:not(.here) {
     border-color: color-mix(in srgb, var(--paper-ink) 16%, transparent);
@@ -425,7 +395,6 @@
     transition: none;
   }
   .code-tree,
-  .code-collapse,
   .code-guide,
   .code-chevron {
     transition: none;
