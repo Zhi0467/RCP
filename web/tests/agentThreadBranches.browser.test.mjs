@@ -598,6 +598,7 @@ for (const width of [1440, 390]) {
     await withFixture(async (browser, base) => {
       const page = await browser.newPage({ viewport: { width, height: 844 } });
       await mockBranches(page, []);
+      const at = new Date().toISOString();
       const run = (id, overrides) => ({
         kind: "experiment_loop",
         id,
@@ -608,7 +609,7 @@ for (const width of [1440, 390]) {
         label: "Running",
         tone: "running",
         watching: 0,
-        at: new Date().toISOString(),
+        at,
         link: `#/projects/p2/targets/main/episode/${id}`,
         ...overrides,
       });
