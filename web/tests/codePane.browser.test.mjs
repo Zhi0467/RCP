@@ -369,27 +369,14 @@ test("full screen gives the code the whole Agents page, and leaving restores the
   await page.close();
 });
 
-test("the file tree joins lone folders, walks by arrow keys and collapses", async () => {
+test("the file tree joins lone folders, walks by arrow keys and folds away", async () => {
   const { page, pane, errors } = await openPane({ width: 1280, height: 800 }, [
     ["lib/core/deep/a.json", "{}\n"],
     ["lib/core/deep/more/b.sh", "ls\n"],
   ]);
   const row = (name) => pane.getByRole("button", { name, exact: true });
   const focused = () => page.evaluate(() => document.activeElement.textContent.trim());
-  const collapse = row("Collapse folders");
-  const search = pane.getByRole("searchbox", { name: "Search files and text" });
-  await row("lib/core/deep").hover();
-  await collapse.waitFor({ state: "hidden" });
   await row("lib/core/deep").click();
-  await collapse.waitFor();
-  await row("lib/core/deep").click();
-  await collapse.waitFor({ state: "hidden" });
-  await row("lib/core/deep").click();
-  await search.fill("value");
-  await collapse.waitFor({ state: "hidden" });
-  await search.fill("");
-  await collapse.waitFor();
-  await row("lib/core/deep").focus();
   await page.keyboard.press("ArrowRight");
   assert.equal(await focused(), "more");
   await page.keyboard.press("ArrowRight");
@@ -407,10 +394,16 @@ test("the file tree joins lone folders, walks by arrow keys and collapses", asyn
   await pane.locator(".cm-content").waitFor();
   assert.equal(await row("a.json").getAttribute("aria-current"), "true");
   assert.equal((await row("a.json").boundingBox()).height, 22);
-  await collapse.click();
+  await row("lib/core/deep").click();
   await row("a.json").waitFor({ state: "detached" });
-  await collapse.waitFor({ state: "hidden" });
-  assert.equal(await row("lib/core/deep").getAttribute("aria-expanded"), "false");
+  const bars = await pane
+    .locator(".paper-bar")
+    .evaluateAll((items) => items.map((item) => item.getBoundingClientRect().height));
+  assert.equal(bars[0], bars[1]);
+  await pane.getByTitle("Files", { exact: true }).click();
+  await row("README.md").waitFor({ state: "hidden" });
+  await pane.getByTitle("Files", { exact: true }).click();
+  await row("README.md").waitFor();
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -470,12 +463,6 @@ test("on a phone the pane covers the chat and the tree gives way to the file", a
   await tree.waitFor();
   const file = await pane.getByRole("button", { name: "README.md", exact: true }).boundingBox();
   assert.ok(file.height >= 44);
-  const collapse = pane.getByRole("button", { name: "Collapse folders" });
-  await page.mouse.move(195, 20);
-  await page.waitForFunction(
-    () => getComputedStyle(document.querySelector(".code-collapse")).opacity === "1",
-  );
-  assert.ok((await collapse.boundingBox()).height >= 44);
   assert.deepEqual(errors, []);
   await page.close();
 });

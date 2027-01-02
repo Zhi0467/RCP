@@ -13,7 +13,7 @@ import {
 } from "react";
 import type { StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { CopyMinus, Eye, Folder, GitBranch, PanelLeft, RotateCcw, Search } from "lucide-react";
+import { Eye, Folder, GitBranch, PanelLeft, RotateCcw, Search } from "lucide-react";
 import { repositoryFilePreviewUrl } from "../core/repositoryFileLinks";
 import { useRepositoryFilePreview } from "../core/useRepositoryFilePreview";
 import { ResizeHandle } from "../ui/ResizeHandle";
@@ -37,7 +37,7 @@ import { CodeSync } from "./CodeChanges";
 import { CodeDiff } from "./CodeDiff";
 import { changeLetters, codeGit, currentDiff, type CodeGit, type ShownDiff } from "./codeGit";
 import { CodeMatches, splitPath } from "./CodeMatches";
-import { CodeFiles, FileRow, FolderRow, forgetOpenFolders, walkRows } from "./CodeTree";
+import { CodeFiles, FileRow, FolderRow, walkRows } from "./CodeTree";
 import "./code-pane.css";
 
 const REFRESH_MS = 2000;
@@ -148,7 +148,6 @@ export function CodeView({
   };
   const branchOf = repository ?? listed[0];
   const tree = useCodeTree(base, branchOf, revision);
-  const [collapsed, setCollapsed] = useState(0);
   const titleOf = ({ alias, path }: CodePlace) => (listed.length > 1 ? `${alias}/${path}` : path);
   const title = place && titleOf(place);
   const bounds = {
@@ -182,23 +181,8 @@ export function CodeView({
                 </>
               )}
             </span>
-            {tab === "files" ? (
-              <button
-                type="button"
-                className="icon-button code-collapse"
-                aria-label="Collapse folders"
-                title="Collapse folders"
-                onClick={() => {
-                  forgetOpenFolders(listed.map((item) => item.root));
-                  setCollapsed((count) => count + 1);
-                }}
-              >
-                <CopyMinus size={15} />
-              </button>
-            ) : (
-              gits.all.length === 1 && (
-                <CodeSync git={gits.all[0]} onPulled={() => setPulls((count) => count + 1)} />
-              )
+            {tab === "changes" && gits.all.length === 1 && (
+              <CodeSync git={gits.all[0]} onPulled={() => setPulls((count) => count + 1)} />
             )}
             {showsMain && !beside && (
               <button
@@ -235,7 +219,6 @@ export function CodeView({
             onRetry={repositories.read}
             revision={revision}
             place={place}
-            collapsed={collapsed}
             onOpen={open}
           />
         </div>
@@ -569,7 +552,6 @@ function CodeBrowser({
   onRetry,
   revision,
   place,
-  collapsed,
   onOpen,
 }: {
   hidden: boolean;
@@ -581,7 +563,6 @@ function CodeBrowser({
   onRetry: () => void;
   revision: string;
   place: CodePlace | null;
-  collapsed: number;
   onOpen: (place: CodePlace) => void;
 }) {
   const [text, setText] = useState("");
@@ -619,7 +600,7 @@ function CodeBrowser({
       </label>
       <div className="code-files" hidden={hidden} onKeyDown={walkRows}>
         {error && !repositories.length && <Refused message={error} onRetry={onRetry} />}
-        <div className="code-folders" hidden={Boolean(wanted)}>
+        <div hidden={Boolean(wanted)}>
           {repositories.map((repository, index) => (
             <RepositoryFiles
               git={gits[index]}
@@ -629,7 +610,6 @@ function CodeBrowser({
               nested={several}
               revision={revision}
               place={place}
-              collapsed={collapsed}
               searching={Boolean(wanted)}
               onNames={onNames}
               onOpen={onOpen}
@@ -694,7 +674,6 @@ function RepositoryFiles({
   nested,
   revision,
   place,
-  collapsed,
   searching,
   onNames,
   onOpen,
@@ -705,7 +684,6 @@ function RepositoryFiles({
   nested: boolean;
   revision: string;
   place: CodePlace | null;
-  collapsed: number;
   searching: boolean;
   onNames: (alias: string, files: readonly string[]) => void;
   onOpen: (place: CodePlace) => void;
@@ -717,11 +695,6 @@ function RepositoryFiles({
   if (here !== revealed) {
     setRevealed(here);
     if (here !== null) setOpen(true);
-  }
-  const [seen, setSeen] = useState(collapsed);
-  if (collapsed !== seen) {
-    setSeen(collapsed);
-    if (nested) setOpen(false);
   }
   const tree = useCodeTree(base, open || searching ? repository : undefined, revision);
   const files = tree.value?.files;
@@ -746,7 +719,6 @@ function RepositoryFiles({
           letters={letters}
           unsaved={(path) => unsaved.has(codeFileKey(root, path))}
           guides={nested ? REPOSITORY_GUIDE : NO_GUIDES}
-          collapsed={collapsed}
           searching={searching}
           onOpen={(path) => onOpen({ alias, path })}
         />
